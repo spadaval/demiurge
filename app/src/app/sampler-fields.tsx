@@ -2,6 +2,7 @@ import { err, ok, type Result } from "neverthrow";
 import { useId, useState } from "react";
 import { outputLimitProblem } from "~/llm/client";
 import type { BackendKind, JsonValue } from "~/llm/types";
+import { FieldProblem, type FieldProblems, refused } from "./field-problem";
 
 interface SamplerField {
   key: string;
@@ -136,6 +137,8 @@ interface SamplerProps {
   kind: BackendKind;
   draft: SamplerDraft;
   change: (patch: SamplerDraft) => void;
+  /** Said under the field each is for, by its key in the draft. */
+  problems: FieldProblems;
 }
 
 function NumberFields({
@@ -144,79 +147,148 @@ function NumberFields({
   kind,
   draft,
   change,
+  problems,
 }: SamplerProps & { fields: readonly SamplerField[] }) {
   const id = useId();
   const { saved } = split(base, kind);
-  return fields.map(({ key, label, min }) => (
-    <div className="settings-field" key={key}>
-      <label className="settings-label" htmlFor={id + key}>
-        {label}
-      </label>
-      <input
-        id={id + key}
-        // A phone's number keys may have no minus sign.
-        inputMode={min < 0 ? "text" : "decimal"}
-        value={draft[typedIn(key)] ?? String(saved[key] ?? "")}
-        placeholder="Server default"
-        onChange={(e) => change({ [typedIn(key)]: e.target.value })}
-      />
+  return (
+    <div className="sampler-grid">
+      {fields.map(({ key, label, min }) => {
+        const problem = problems[typedIn(key)];
+        return (
+          <div className="field" key={key}>
+            <label htmlFor={id + key}>{label}</label>
+            <input
+              id={id + key}
+              // A phone's number keys may have no minus sign.
+              inputMode={min < 0 ? "text" : "decimal"}
+              value={draft[typedIn(key)] ?? String(saved[key] ?? "")}
+              placeholder="Default"
+              onChange={(e) => change({ [typedIn(key)]: e.target.value })}
+              {...refused(`${id + key}-problem`, problem)}
+            />
+            {problem && (
+              <FieldProblem id={`${id + key}-problem`}>{problem}</FieldProblem>
+            )}
+          </div>
+        );
+      })}
     </div>
-  ));
+  );
 }
 
-/** The samplers every server of this kind reads. */
-export const SamplerFields = (props: SamplerProps) => (
-  <NumberFields {...props} fields={mainFields(props.kind)} />
-);
+/** Temperature, which has a slider as well: it is the one writers turn. */
+function Temperature({ base, kind, draft, change, problems }: SamplerProps) {
+  const id = useId();
+  const typed = typedIn("temperature");
+  const value =
+    draft[typed] ?? String(split(base, kind).saved.temperature ?? "");
+  const warmth = Number.parseFloat(value);
+  const problem = problems[typed];
+  const unset = value.trim() === "";
+  const set = (text: string) => change({ [typed]: text });
+  return (
+    <div className="settings-line">
+      <label htmlFor={id}>Temperature</label>
+      <div className="settings-slider">
+        <input
+          type="range"
+          aria-label="Temperature, from 0 to 2"
+          min="0"
+          max="2"
+          step="0.05"
+          // The middle, dimmed, while the server decides.
+          value={
+            unset || !Number.isFinite(warmth)
+              ? 1
+              : Math.min(2, Math.max(0, warmth))
+          }
+          data-unset={unset || problem ? "" : undefined}
+          onChange={(e) => set(e.target.value)}
+        />
+        <input
+          id={id}
+          inputMode="decimal"
+          value={value}
+          placeholder="Default"
+          onChange={(e) => set(e.target.value)}
+          {...refused(`${id}-problem`, problem)}
+        />
+      </div>
+      {problem && <FieldProblem id={`${id}-problem`}>{problem}</FieldProblem>}
+    </div>
+  );
+}
 
-/** XTC and DRY where the server has them, and JSON for everything else. */
-export function MoreSamplers(props: SamplerProps) {
-  const { base, kind, draft, change } = props;
+/**
+ * How the model picks its words: a field for each sampler this kind of server
+ * reads, XTC and DRY where it has them, and JSON for everything else.
+ */
+export function Samplers(props: SamplerProps) {
+  const { base, kind, draft, change, problems } = props;
   const id = useId();
   const { saved, extra } = split(base, kind);
   // Values already in use are in view; after that the writer decides.
   const [open, setOpen] = useState(() =>
     [...XTC, ...DRY].some(({ key }) => key in saved),
   );
+  /** A folded part still says that something in it wasn't saved. */
+  const unsaved = (keys: readonly string[]) =>
+    keys.some((key) => problems[key]) && (
+      <span className="unsaved"> Not saved</span>
+    );
   return (
     <>
+      <Temperature {...props} />
+      <NumberFields
+        {...props}
+        fields={mainFields(kind).filter(({ key }) => key !== "temperature")}
+      />
       {kind === "llamacpp" && (
         <details
-          className="settings-wide"
+          className="settings-parameters"
           open={open}
           onToggle={(e) => setOpen(e.currentTarget.open)}
         >
-          <summary>XTC and DRY</summary>
-          <div className="settings-fields">
-            <NumberFields {...props} fields={XTC} />
-            <p className="settings-hint settings-wide">
-              XTC sometimes skips the likeliest words, for less predictable
-              prose. It is off at probability 0 or a threshold above 0.5.
-            </p>
-            <NumberFields {...props} fields={DRY} />
-            <p className="settings-hint settings-wide">
-              DRY discourages repeating a phrase longer than the allowed length.
-              It is off at multiplier 0. Range is how many tokens back it looks.
-            </p>
-          </div>
+          <summary>
+            XTC and DRY
+            {unsaved([...XTC, ...DRY].map(({ key }) => typedIn(key)))}
+          </summary>
+          <NumberFields {...props} fields={XTC} />
+          <p className="field-hint">
+            XTC sometimes skips the likeliest words, for less predictable prose.
+            It is off at probability 0 or a threshold above 0.5.
+          </p>
+          <NumberFields {...props} fields={DRY} />
+          <p className="field-hint">
+            DRY discourages repeating a phrase longer than the allowed length.
+            It is off at multiplier 0. Range is how many tokens back it looks.
+          </p>
         </details>
       )}
-      <details className="settings-wide">
-        <summary>Additional parameters</summary>
-        <label className="settings-label" htmlFor={`${id}extra`}>
-          Sampler JSON
-        </label>
-        <textarea
-          id={`${id}extra`}
-          className="settings-code"
-          rows={5}
-          spellCheck={false}
-          value={draft.extra ?? extra}
-          onChange={(e) => change({ extra: e.target.value })}
-        />
-        <span className="settings-hint">
-          Anything else the server reads, such as seed, sent with each request.
-        </span>
+      <details className="settings-parameters">
+        <summary>Additional parameters{unsaved(["extra"])}</summary>
+        <div className="field">
+          <label htmlFor={`${id}extra`}>Sampler JSON</label>
+          <textarea
+            id={`${id}extra`}
+            className="settings-code"
+            rows={5}
+            spellCheck={false}
+            value={draft.extra ?? extra}
+            onChange={(e) => change({ extra: e.target.value })}
+            {...refused(`${id}extra-problem`, problems.extra)}
+          />
+          {problems.extra && (
+            <FieldProblem id={`${id}extra-problem`}>
+              {problems.extra}
+            </FieldProblem>
+          )}
+          <span className="field-hint">
+            Anything else the server reads, such as seed, sent with each
+            request.
+          </span>
+        </div>
       </details>
     </>
   );

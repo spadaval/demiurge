@@ -11,8 +11,8 @@ import {
 } from "~/storage/world-registry";
 import { createStorageConnection } from "~/workspace/connection";
 import { requestPersistentStorage } from "~/workspace/persistence";
-import { activeTab, type KeyValueStore } from "~/workspace/tabs";
-import { createWorkspace, type Workspace } from "~/workspace/workspace";
+import type { KeyValueStore } from "~/workspace/tabs";
+import { createWorkspace } from "~/workspace/workspace";
 import { acquireWriterLease } from "~/workspace/writer-lock";
 import { createAppUpdate, readPageBuild } from "./app-update";
 import { describeStorageError, type Environment } from "./environment";
@@ -23,7 +23,6 @@ import { createLayerSource, type LayerSource } from "./layers";
 import { clearOldHistory } from "./old-history";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
-import { INBOX_TAB } from "./tab-routes";
 import { protectBrowserUnload } from "./work-guards";
 import { WorldRecovery } from "./world-chooser";
 import {
@@ -38,6 +37,15 @@ import {
 } from "./world-startup";
 import "./fonts";
 import "./styles.css";
+import "./controls.css";
+import "./masthead.css";
+import "./shell.css";
+import "./document.css";
+import "./slip.css";
+import "./collections.css";
+import "./inspector.css";
+import "./topics.css";
+import "./settings.css";
 
 interface Opened {
   readonly worldId: string;
@@ -174,8 +182,7 @@ async function openWorld(root: HTMLElement): Promise<Opened | null> {
 /**
  * `?demo` opens the synthetic demo world in memory instead of the real one
  * (`?demo&layers=all` with every layer on, `&measure` to time the layer
- * toggles, `&split` to open the World inbox in a second pane beside the
- * scene, `&generate=request|send` to press Prompt (and Send) with
+ * toggles, `&generate=request|send` to press Prompt (and Send) with
  * the demo's canned model, `&stall` to stop that model half-way). Its code
  * is loaded only then.
  */
@@ -240,7 +247,6 @@ async function start(root: HTMLElement) {
     readOnly: environment.role === "reader",
   });
   await workspace.refreshDocuments();
-  if (params.has("demo") && params.has("split")) await splitDemo(workspace);
   const services = await createAppServices({
     workspace,
     keyValue: opened.keyValue,
@@ -276,21 +282,6 @@ async function start(root: HTMLElement) {
     const { measureLayerToggles } = await import("~/demo/measure");
     void measureLayerToggles(document);
   }
-}
-
-/**
- * The demo split in two: the scene in the left pane, which keeps focus, and
- * the World inbox alone in a new pane to its right.
- */
-async function splitDemo(workspace: Workspace) {
-  const left = workspace.tabs.get().activePaneId;
-  const scene = activeTab(workspace.tabs.get());
-  if (scene === null) return;
-  workspace.commands.splitRight(left);
-  const right = workspace.tabs.get().activePaneId;
-  workspace.commands.openSheet(INBOX_TAB, { paneId: right });
-  await workspace.commands.closeTab(scene, { paneId: right });
-  workspace.commands.focusPane(left);
 }
 
 const root = document.getElementById("root");

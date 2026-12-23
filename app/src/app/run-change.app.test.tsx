@@ -444,6 +444,15 @@ test("won't take away an article with unsaved words about it", async () => {
   expect(texts(".run-change-problem")[0]).toBe(
     "“Tam” has unsaved changes. Save or discard them first.",
   );
+  // A name typed over in the sidebar is as unsaved.
+  const rename = services.objects.renames.of("actor:tam");
+  await act(async () => {
+    services.articles.summary(subject).discard();
+    rename.type("Tamsin");
+  });
+  await press("Undo");
+  await until(() => line() !== "", "the line");
+  expect(texts(".run-change-problem")[0]).toContain("“Tam” has unsaved");
   expect((await story()).actors.some(({ id }) => id === "tam")).toBe(true);
 });
 

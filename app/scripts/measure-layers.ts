@@ -7,14 +7,11 @@
  * before and after each step (any movement is reflow). Run `bun run build`
  * first, then `bun scripts/measure-layers.ts`.
  *
- * It measures three layouts: the scene alone in one pane (1440px window);
- * the scene in the left of two panes with the World inbox on the right
- * (2560px window), where the scene's pane is still wide enough (960px or
- * more) to keep its gloss column; and the scene in a pane under 960px (900px
- * window), where the notes follow the prose. Exits non-zero if a toggle
- * takes 200 ms or more, any step moves the prose, a pane has the wrong
+ * It measures two layouts: a wide page (1440px window), which keeps its gloss
+ * column, and one under 960px (900px window), where the notes follow the prose. Exits non-zero if a toggle
+ * takes 200 ms or more, any step moves the prose, the page has the wrong
  * width for its layout, or the open Layers popover or a row label lies
- * outside the pane.
+ * outside the page.
  *
  * Each Chrome gets its own profile in a fresh temporary directory, and picks
  * a free debugging port and writes it there, so two checkouts can measure at
@@ -29,38 +26,28 @@ import { largestMovement, stepsThatMoved } from "./measure-verdict";
 
 const page = fileURLToPath(new URL("../dist/index.html", import.meta.url));
 
-/** A pane at least this wide keeps the gloss column (DESIGN.md). */
+/** A page at least this wide keeps the gloss column (DESIGN.md). */
 const PANE_GLOSS_MIN = 960;
 
 interface Layout {
   readonly name: string;
   readonly query: string;
   readonly window: string;
-  readonly panes: number;
-  /** Whether the scene's pane keeps a gloss column beside the prose. */
+  /** Whether the page keeps a gloss column beside the prose. */
   readonly gloss: boolean;
 }
 
 const LAYOUTS: readonly Layout[] = [
   {
-    name: "one pane",
+    name: "wide page",
     query: "?demo&measure",
     window: "1440,900",
-    panes: 1,
     gloss: true,
   },
   {
-    name: "two panes",
-    query: "?demo&measure&split",
-    window: "2560,1000",
-    panes: 2,
-    gloss: true,
-  },
-  {
-    name: "narrow pane",
+    name: "narrow page",
     query: "?demo&measure",
     window: "900,900",
-    panes: 1,
     gloss: false,
   },
 ];
@@ -139,7 +126,6 @@ interface Result {
   maxShiftPx: number | null;
   notesShown: number;
   lineBoxes: number;
-  panes: number;
   paneWidth: number;
   glossWidth: number;
   popoverInPane: boolean | null;
@@ -183,9 +169,8 @@ async function measure(layout: Layout): Promise<boolean> {
         ({
           layer: _,
           turnedOn: __,
-          panes: ___,
-          paneWidth: ____,
-          glossWidth: _____,
+          paneWidth: ___,
+          glossWidth: ____,
           ...rest
         }) => rest,
       ),
@@ -194,25 +179,23 @@ async function measure(layout: Layout): Promise<boolean> {
     const slowest = Math.max(...toggles.map((r) => r.msToPaint));
     const moved = stepsThatMoved(results);
     const first = results[0];
-    const panes = first?.panes ?? 0;
     const paneWidth = first?.paneWidth ?? 0;
     const glossWidth = first?.glossWidth ?? 0;
     console.log(
-      `steps: ${results.length}, toggles: ${toggles.length}, slowest toggle click-to-paint: ${slowest} ms, largest prose movement: ${largestMovement(results)}, panes: ${panes}, scene pane: ${paneWidth} px, gloss column: ${glossWidth} px`,
+      `steps: ${results.length}, toggles: ${toggles.length}, slowest toggle click-to-paint: ${slowest} ms, largest prose movement: ${largestMovement(results)}, page: ${paneWidth} px, gloss column: ${glossWidth} px`,
     );
     const problems = [
       slowest < 200 ? null : "a toggle took 200 ms or more",
       moved.length === 0 ? null : `the prose moved: ${moved.join(", ")}`,
-      panes === layout.panes ? null : `expected ${layout.panes} panes`,
       !layout.gloss || (paneWidth >= PANE_GLOSS_MIN && glossWidth > 0)
         ? null
-        : `the scene pane should be at least ${PANE_GLOSS_MIN}px with a gloss column beside the prose`,
+        : `the page should be at least ${PANE_GLOSS_MIN}px with a gloss column beside the prose`,
       layout.gloss || (paneWidth < PANE_GLOSS_MIN && glossWidth === 0)
         ? null
-        : `the scene pane should be under ${PANE_GLOSS_MIN}px, with its notes after the prose`,
+        : `the page should be under ${PANE_GLOSS_MIN}px, with its notes after the prose`,
       results.every((r) => r.popoverInPane !== false)
         ? null
-        : "the Layers popover or a row label lies outside the pane",
+        : "the Layers popover or a row label lies outside the page",
     ].filter((problem) => problem !== null);
     for (const problem of problems) console.log(`FAIL: ${problem}`);
     return problems.length === 0;

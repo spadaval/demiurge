@@ -183,10 +183,14 @@ describe.each(adapters)("story store on %s", (_, open) => {
       (await value(storage.storyRecords.load("actor/mara"))).updatedAt,
     ).toBe(1000);
 
+    const confession = renamed.scenes.find((s) => s.id === "confession");
     const moved = run(renamed, {
       type: "moveScene",
       id: "confession",
       index: 0,
+      // Its own chapter, which it holds alone: only the order changes.
+      bookId: null,
+      chapterId: confession?.chapterId ?? null,
     });
     expect(await value(saveStory(storage, moved, 4000))).toMatchObject({
       saved: ["sceneOrder"],

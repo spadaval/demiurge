@@ -363,7 +363,7 @@ test("the Scratchpad has a history too", async () => {
   await type("An idea");
   await until(() => scratchpad.state.get().session !== null, "its document");
   await type(", and a worse one");
-  await press("History", ".inspector-head");
+  await press("History", ".scratchpad .page-head");
   await until(() => rows().length === 2, "its history");
   expect(texts(".history-sheet h1")).toEqual(["History of World Scratchpad"]);
   expect(rows()).toEqual(["Typing", "Created"]);

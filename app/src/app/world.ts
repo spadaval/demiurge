@@ -4,7 +4,8 @@ import type { EntryName } from "~/layers/model";
 import { recordedAs } from "~/storage/origin";
 import type { StorageAdapter } from "~/storage/types";
 import { formatRef } from "~/story/refs";
-import type { Article, Story } from "~/story/story";
+import type { Article, Ref, Story } from "~/story/story";
+import type { ArticleKind } from "~/story/wiki";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import type { CommandError, Workspace } from "~/workspace/workspace";
 import {
@@ -14,6 +15,7 @@ import {
 } from "~/world/store";
 import { activeStory } from "../story/trash";
 import { describeCommandError } from "./environment";
+import { kindHue } from "./kind-hue";
 
 /**
  * The world store as the app uses it:
@@ -114,11 +116,14 @@ export function entryNames(
     records: readonly (Article & { id: string; name: string })[],
   ) =>
     records.flatMap(({ id, name, documentId, aliases: authored }) => {
-      const entryId = documentId ?? formatRef({ kind, id });
+      const ref = formatRef({ kind, id });
+      const entryId = documentId ?? ref;
+      const known = articleKindOf(story, { kind, id });
+      const hue = known ? kindHue(known) : "currentColor";
       const others =
         documentId === undefined ? [] : (aliases.get(documentId) ?? []);
       return [name, ...mergeAliases(others, authored ?? [], name)].map(
-        (alias) => ({ entryId, name: alias }),
+        (alias) => ({ entryId, name: alias, ref, hue }),
       );
     });
   return [
@@ -126,4 +131,18 @@ export function entryNames(
     ...named("object", story.objects),
     ...named("entity", story.entities),
   ];
+}
+
+/** What an article is about: a person, a place, an object and so on. */
+export function articleKindOf(story: Story, ref: Ref): ArticleKind | undefined {
+  switch (ref.kind) {
+    case "actor":
+      return story.actors.find((a) => a.id === ref.id)?.kind ?? "person";
+    case "entity":
+      return story.entities.find((e) => e.id === ref.id)?.kind;
+    case "object":
+      return "object";
+    default:
+      return undefined;
+  }
 }

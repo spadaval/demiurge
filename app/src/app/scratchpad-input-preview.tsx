@@ -1,14 +1,12 @@
 import "./scratchpad-process.css";
 
-/** Shared disclosure preview for Process and explicit Scratchpad discussions. */
+/** Exactly what leaves the Scratchpad, before it does. */
 export function ScratchpadInputPreview({ text }: { text: string }) {
   return (
     <div className="scratchpad-input-preview">
-      <p>Chosen text:</p>
       <blockquote className="excerpt">{text}</blockquote>
       <p>
-        Saved requests travel with the world. Stop cannot recall requests
-        already sent.
+        The request is saved with this world. Once sent, it can’t be recalled.
       </p>
     </div>
   );

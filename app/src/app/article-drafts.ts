@@ -1,8 +1,8 @@
 /**
  * The prose of World Wiki articles that have no document yet. An article's
  * first writing goes into a draft editor kept here, per article, rather than
- * in a mounted sheet, so it outlives the sheet: moving the sheet to another
- * pane, or leaving it while the first write is stored, loses nothing.
+ * in a mounted sheet, so it outlives the sheet: leaving the sheet, even while
+ * the first write is stored, loses nothing.
  *
  * The first change with text stores a document and links it to the article
  * in one batch (`addArticleDocument`). Before that write the draft's editor

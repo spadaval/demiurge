@@ -138,6 +138,82 @@ export function ninefoldStory(): Story {
       { id: "kesh", kind: "person", name: "Kesh", notes: "" },
       { id: "aldric", kind: "person", name: "Aldric II", notes: "" },
     ],
+    drives: [
+      {
+        id: "keep-shut",
+        actorId: "ardelia",
+        want: "Keep the Salt Gate shut",
+        stakes: "What sleeps under the harbour takes the city",
+        method: "Goes alone, and tells no one what the seal cost",
+        origins: ["sealing"],
+        relations: [{ to: "open-gate", type: "opposes" }],
+        turns: [],
+      },
+      {
+        id: "be-forgiven",
+        actorId: "ardelia",
+        want: "Be forgiven by the brother she outlived",
+        stakes: "",
+        method: "",
+        origins: ["coronation"],
+        relations: [],
+        turns: [],
+      },
+      {
+        id: "leave-harbour",
+        actorId: "kesh",
+        want: "Buy a way out of the harbour quarter",
+        stakes: "Every debt there is owed to someone worse",
+        method: "",
+        origins: [],
+        relations: [],
+        turns: [],
+      },
+      {
+        id: "open-gate",
+        actorId: "aldric",
+        want: "Open the gate and be the king who did",
+        stakes: "A crown nobody remembers",
+        method: "",
+        origins: ["answer"],
+        relations: [],
+        turns: [],
+      },
+    ],
+    openQuestions: [
+      {
+        id: "who-lit-lamps",
+        question: "Who lit the lamps along the Salt Gate?",
+        about: [{ kind: "count", id: "lamps" }],
+        conflict: false,
+        candidates: [
+          {
+            id: "kesh-lit",
+            answer: "Kesh, to be sure Ardelia was seen.",
+            touches: [{ kind: "drive", id: "leave-harbour" }],
+          },
+          {
+            id: "wardens-lit",
+            answer: "The wardens, as they do every low tide.",
+            touches: [],
+          },
+          {
+            id: "door-lit",
+            answer: "The door lit them itself.",
+            touches: [],
+            rejected: "Gives away too early that it is awake.",
+          },
+        ],
+      },
+      {
+        id: "masons-or-ardelia",
+        question:
+          "The masons' tablet dates the seal to spring, but the archive says winter.",
+        about: [{ kind: "event", id: "sealing" }],
+        conflict: true,
+        candidates: [],
+      },
+    ],
     facts: [
       {
         id: "kesh-sold",

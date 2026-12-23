@@ -3,14 +3,13 @@ import { nanoid } from "platejs";
 import { recordedAs } from "~/storage/origin";
 import { addSceneWithDocument, type SceneDestination } from "~/story/store";
 import { createStore } from "~/workspace/store";
-import { paneOf } from "~/workspace/tabs";
 import {
   type CommandError,
   UNTITLED,
   type Workspace,
 } from "~/workspace/workspace";
 import type { Bible } from "./bible";
-import { describeCommandError } from "./environment";
+import { describeCommandError, describeRefusal } from "./environment";
 
 /** The reservation survives failed reads; only an explicit new request writes again. */
 export function createSceneCreation(
@@ -23,7 +22,7 @@ export function createSceneCreation(
     problem: null as string | null,
     saved: null as string | null,
   });
-  const titleFocus = createStore<{ tab: string; paneId: string } | null>(null);
+  const titleFocus = createStore<string | null>(null);
   let pending: ResultAsync<{ documentId: string }, CommandError> | null = null;
   let retry: { destination: SceneDestination | undefined } | null = null;
   let savedDestination: SceneDestination | undefined;
@@ -33,17 +32,10 @@ export function createSceneCreation(
     creation.set({ pending: false, problem: null, saved: null });
   };
   workspace.tabs.subscribe(() => {
-    const tabs = workspace.tabs.get();
+    const { active } = workspace.tabs.get();
     const { saved, pending } = creation.get();
-    if (saved && !pending && paneOf(tabs).active === saved)
-      dismissCreatedScene();
-    const focus = titleFocus.get();
-    if (
-      focus &&
-      (tabs.activePaneId !== focus.paneId ||
-        paneOf(tabs, focus.paneId).active !== focus.tab)
-    )
-      titleFocus.set(null);
+    if (saved && !pending && active === saved) dismissCreatedScene();
+    if (titleFocus.get() !== active) titleFocus.set(null);
   });
   bible.state.subscribe(() => {
     const state = bible.state.get();
@@ -67,17 +59,10 @@ export function createSceneCreation(
         kind: "read_only",
       });
     if (pending) return pending;
-    const origin = paneOf(workspace.tabs.get());
+    const origin = workspace.tabs.get().active;
     let departed = false;
     const stop = workspace.tabs.subscribe(() => {
-      const tabs = workspace.tabs.get();
-      if (
-        tabs.activePaneId !== origin.id ||
-        !tabs.panes.some(
-          (p) => p.id === origin.id && p.active === origin.active,
-        )
-      )
-        departed = true;
+      if (workspace.tabs.get().active !== origin) departed = true;
     });
     // Editing or focusing another control is a departure even on the same page.
     // Pointer activation can leave focus elsewhere. A repeat press on the
@@ -118,10 +103,7 @@ export function createSceneCreation(
             const error: CommandError = {
               kind: "failure",
               operation: "save",
-              message:
-                "message" in result.error
-                  ? result.error.message
-                  : "The scene could not be saved.",
+              message: describeRefusal(result.error),
               cause: result.error,
             };
             creation.set({
@@ -189,10 +171,9 @@ export function createSceneCreation(
             // Publish the kept tab synchronously after preloading. No late load
             // may activate it after the writer has chosen something else.
             workspace.commands.showTab(id);
-            workspace.commands.keepTab(id, origin.id);
-            titleFocus.set({ tab: id, paneId: origin.id });
+            workspace.commands.keepTab(id);
+            titleFocus.set(id);
             const opened = await workspace.commands.openDocument(id, {
-              paneId: origin.id,
               background: true,
             });
             if (opened.isErr()) {
@@ -209,10 +190,7 @@ export function createSceneCreation(
           creation.set({
             pending: false,
             problem: null,
-            saved:
-              departed && paneOf(workspace.tabs.get()).active !== id
-                ? id
-                : null,
+            saved: departed && workspace.tabs.get().active !== id ? id : null,
           });
           return ok({ documentId: id });
         } finally {

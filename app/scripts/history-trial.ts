@@ -120,7 +120,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await page.evaluate(`(${element}).focus()`);
     await key(page, "Enter", { type: "keyDown", text: "\r" });
   };
-  const ready = `!!document.querySelector("#sidebar-trees") && new URLSearchParams(location.search).has("world")`;
+  const ready = `!!document.querySelector("#sidebar") && new URLSearchParams(location.search).has("world")`;
   const load = async () => {
     await page.until(ready, "the app");
     await page.evaluate(`${inPage}; true`);
@@ -156,8 +156,8 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
   const textShown = `document.querySelectorAll(".history-block").length > 0`;
   /** Back to the list, where the text took its place. */
   const toList = async () => {
-    if (await page.evaluate(`!!(${named("← All changes")})`)) {
-      await enter(named("← All changes"));
+    if (await page.evaluate(`!!(${named("All changes")})`)) {
+      await enter(named("All changes"));
       await page.until(
         `document.activeElement?.classList.contains("history-row") === true`,
         "focus to go back to the row",

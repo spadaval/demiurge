@@ -8,25 +8,23 @@ import { refExists, type Story } from "~/story/story";
 import { activeStory } from "~/story/trash";
 import { type ArticleKind, wikiTree } from "~/story/wiki";
 import { createStore } from "~/workspace/store";
-import { paneOf, worldTab } from "~/workspace/tabs";
+import { worldTab } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
 import { type ArticleSubject, articleDraftKey } from "./article-drafts";
 import type { Bible } from "./bible";
-import { describeStorageError } from "./environment";
+import { describeRefusal } from "./environment";
 import { createPageField } from "./page-field";
 import { ARTICLE_KINDS, flatFolders, suggestedKind } from "./wiki-model";
 
-const message = (error: StoryStoreError) =>
-  "message" in error ? error.message : describeStorageError(error);
+const message = (error: StoryStoreError) => describeRefusal(error);
 
 interface CreationRequest {
   inside?: string | undefined;
   kind?: ArticleKind;
   destination?: string | null | undefined;
-  paneId?: string;
 }
 
-/** Creation and summaries belong to records, including while no pane shows them. */
+/** Creation and summaries belong to records, including while no page shows them. */
 export function createArticles(bible: Bible, workspace: Workspace) {
   const drafts = new Map<
     string,
@@ -47,17 +45,13 @@ export function createArticles(bible: Bible, workspace: Workspace) {
     retry = null;
     creation.set({ pending: false, problem: null, saved: null });
   };
-  const titleFocus = createStore<{ tab: string; paneId: string } | null>(null);
+  const titleFocus = createStore<string | null>(null);
   workspace.tabs.subscribe(() => {
-    const tabs = workspace.tabs.get();
+    const { active } = workspace.tabs.get();
     const { saved, pending } = creation.get();
-    if (saved && !pending && paneOf(tabs).active === worldTab(formatRef(saved)))
+    if (saved && !pending && active === worldTab(formatRef(saved)))
       dismissCreated();
-    const focus = titleFocus.get();
-    if (!focus) return;
-    const pane = tabs.panes.find((p) => p.id === focus.paneId);
-    if (tabs.activePaneId !== focus.paneId || pane?.active !== focus.tab)
-      titleFocus.set(null);
+    if (titleFocus.get() !== active) titleFocus.set(null);
   });
   const summary = (subject: ArticleSubject) => {
     const key = articleDraftKey(subject);
@@ -98,18 +92,13 @@ export function createArticles(bible: Bible, workspace: Workspace) {
   });
   // Observe the entire write and refresh. Returning to the same tab still
   // counts as leaving, so a late completion cannot steal the writer's focus.
-  const watchOrigin = (paneId?: string) => {
-    const origin = paneOf(workspace.tabs.get(), paneId);
+  const watchOrigin = () => {
+    const origin = workspace.tabs.get().active;
     let departed = false;
     const stop = workspace.tabs.subscribe(() => {
-      const tabs = workspace.tabs.get();
-      if (
-        tabs.activePaneId !== origin.id ||
-        tabs.panes.find((p) => p.id === origin.id)?.active !== origin.active
-      )
-        departed = true;
+      if (workspace.tabs.get().active !== origin) departed = true;
     });
-    return { stop, destination: () => (departed ? null : origin.id) };
+    return { stop, departed: () => departed };
   };
   const refreshSaved = async (
     subject: ArticleSubject,
@@ -134,10 +123,9 @@ export function createArticles(bible: Bible, workspace: Workspace) {
       });
       return;
     }
-    const paneId = origin.destination();
     const tab = worldTab(formatRef(subject));
-    if (paneId === null) {
-      const alreadyOpen = paneOf(workspace.tabs.get()).active === tab;
+    if (origin.departed()) {
+      const alreadyOpen = workspace.tabs.get().active === tab;
       creation.set({
         pending: false,
         problem: null,
@@ -145,9 +133,9 @@ export function createArticles(bible: Bible, workspace: Workspace) {
       });
       return;
     }
-    workspace.commands.openSheet(tab, { paneId });
-    workspace.commands.keepTab(tab, paneId);
-    titleFocus.set({ tab, paneId });
+    workspace.commands.openSheet(tab);
+    workspace.commands.keepTab(tab);
+    titleFocus.set(tab);
     creation.set({ pending: false, problem: null, saved: null });
   };
   const reopen = async () => {
@@ -181,19 +169,18 @@ export function createArticles(bible: Bible, workspace: Workspace) {
       }),
     async create(request: CreationRequest = {}) {
       if (workspace.readOnly || creation.get().pending) return;
-      const { inside, kind, destination, paneId } = request;
+      const { inside, kind, destination } = request;
       if (
         retry &&
         retry.inside === inside &&
         retry.kind === kind &&
-        retry.destination === destination &&
-        retry.paneId === paneId
+        retry.destination === destination
       ) {
         await reopen();
         return;
       }
       retry = null;
-      const origin = watchOrigin(paneId);
+      const origin = watchOrigin();
       creation.set({ pending: true, problem: null, saved: null });
       try {
         const loaded = await loadStory(bible.storage);

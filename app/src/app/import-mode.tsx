@@ -1,5 +1,12 @@
 /** Isolated import: no source storage, services, workspace or writer lock. */
-import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  StrictMode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { COLLECTION_NAMES, type CollectionName } from "~/storage/types";
 import type { WorldHistory } from "~/storage/versions";
@@ -119,7 +126,7 @@ export function ImportPage({ worlds, open, leave }: ImportModeOptions) {
         inventory: COLLECTION_NAMES.map((collection) => ({
           collection,
           count: parsed.value.records[collection].length,
-        })),
+        })).filter(({ count }) => count > 0),
         history: describeHistory(parsed.value.history),
       });
     } finally {
@@ -151,101 +158,115 @@ export function ImportPage({ worlds, open, leave }: ImportModeOptions) {
     setActivity("leaving");
     open(imported.value.id);
   };
+  const chooser = (
+    <button
+      type="button"
+      className={preview ? "button button-ghost" : "button button-primary"}
+      disabled={activity !== null}
+      onClick={() => picker.current?.click()}
+    >
+      {preview ? "Choose another file…" : "Choose a file…"}
+    </button>
+  );
+  const back = (
+    <button
+      type="button"
+      className="button button-ghost"
+      disabled={activity === "importing" || activity === "leaving"}
+      onClick={cancel}
+    >
+      {preview ? "Cancel" : "Back to Demiurge"}
+    </button>
+  );
   return (
-    <main className="world-landing">
-      <div className="world-landing-inner">
-        <p className="world-eyebrow">Demiurge · World file</p>
-        <h1>Bring another world.</h1>
-        <p className="world-lede">
-          Choose a JSON backup to review its contents and name a separate world.
-          Your current world stays untouched, even if it is empty.
-        </p>
-        <p className="world-detail">
-          Everything in the file comes with it, including the history of every
-          version if it was exported with that. Provider connections and keys
-          are never in a file.
-        </p>
+    <main className="import-page">
+      <div className="page-sheet">
+        <header className="page-head">
+          <h1 className="page-title">Import a world</h1>
+          <p className="page-meta">
+            A backup opens as a separate world. Your other worlds stay as they
+            are.
+          </p>
+        </header>
         {preview && (
           <form
-            className="world-import-preview"
-            aria-labelledby="world-import-heading"
+            className="settings-card import-preview"
+            aria-label="Backup to import"
             onSubmit={(event) => {
               event.preventDefault();
               void createWorld();
             }}
           >
-            <h2 id="world-import-heading">Review your backup</h2>
-            <p className="world-detail">
-              {preview.fileName} · File structure checked
+            <div className="field">
+              <label htmlFor="import-world-name">Name</label>
+              <input
+                ref={nameInput}
+                id="import-world-name"
+                value={name}
+                required
+                disabled={activity !== null}
+                onChange={(event) => setName(event.target.value)}
+                aria-describedby="world-import-file"
+              />
+              <p className="field-hint" id="world-import-file">
+                From {preview.fileName}
+              </p>
+            </div>
+            {preview.inventory.length > 0 ? (
+              <dl className="properties">
+                {preview.inventory.map(({ collection, count }) => (
+                  <Fragment key={collection}>
+                    <dt>{INVENTORY_LABELS[collection]}</dt>
+                    <dd>{count}</dd>
+                  </Fragment>
+                ))}
+              </dl>
+            ) : (
+              <p className="field-hint">There is nothing in this backup.</p>
+            )}
+            <p className="field-hint">
+              {preview.history} Provider connections and keys are never in a
+              backup.
             </p>
-            <dl className="world-import-inventory">
-              {preview.inventory.map(({ collection, count }) => (
-                <div key={collection}>
-                  <dt>{INVENTORY_LABELS[collection]}</dt>
-                  <dd>{count}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="world-detail">{preview.history}</p>
-            <label htmlFor="import-world-name">New world name</label>
-            <input
-              ref={nameInput}
-              id="import-world-name"
-              value={name}
-              required
-              disabled={activity !== null}
-              onChange={(event) => setName(event.target.value)}
-              aria-describedby="world-import-confirmation"
-            />
-            <p className="world-detail" id="world-import-confirmation">
-              Create a separate world to open this copy. Existing worlds and
-              their history stay intact.
-            </p>
-            <button
-              type="submit"
-              className="button button-primary"
-              disabled={activity !== null || !name.trim()}
-            >
-              {activity === "importing" ? "Creating…" : "Create separate world"}
-            </button>
+            <div className="actions">
+              <button
+                type="submit"
+                className="button button-primary"
+                disabled={activity !== null || !name.trim()}
+              >
+                {activity === "importing" ? "Creating…" : "Create world"}
+              </button>
+              {chooser}
+              {back}
+            </div>
           </form>
         )}
-        <div className="world-actions">
-          <button
-            type="button"
-            className={`button${preview ? "" : " button-primary"}`}
-            disabled={activity !== null}
-            onClick={() => picker.current?.click()}
-          >
-            {preview ? "Choose another file…" : "Choose a world file…"}
-          </button>
-          <input
-            ref={picker}
-            type="file"
-            accept=".json,application/json"
-            hidden
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void readFile(file);
-            }}
-          />
-          <button
-            type="button"
-            className="button"
-            disabled={activity === "importing" || activity === "leaving"}
-            onClick={cancel}
-          >
-            {preview ? "Cancel" : "Back to Demiurge"}
-          </button>
-        </div>
-        {activity === "reading" && <output>Reading file…</output>}
-        {activity === "importing" && (
-          <output>Importing into a new world…</output>
+        {!preview && (
+          <div className="actions">
+            {chooser}
+            {back}
+          </div>
         )}
-        {activity === "leaving" && (
-          <output>
-            {preview ? "Opening world…" : "Returning to Demiurge…"}
+        <input
+          ref={picker}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void readFile(file);
+          }}
+        />
+        {activity !== null && (
+          <output className="import-status">
+            {activity === "reading"
+              ? "Reading file…"
+              : activity === "importing"
+                ? "Importing into a new world…"
+                : preview
+                  ? "Opening world…"
+                  : "Returning to Demiurge…"}
           </output>
         )}
         {problem && (

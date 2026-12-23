@@ -10,7 +10,6 @@ import { SCRATCHPAD_ID } from "~/story/scratchpad-id";
 import { addScratchpadDocument, loadScratchpad } from "~/story/store";
 import { createTalk } from "~/talk/talk";
 import { createStorageConnection } from "~/workspace/connection";
-import { SCRATCHPAD_TAB } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
 import { preventSwitch } from "./history-control";
 import { AppProviders } from "./hooks";
@@ -32,11 +31,10 @@ const viewport = (width: number) =>
   ).happyDOM.setViewport({ width, height: 900 });
 let root: Root | undefined;
 let container: HTMLElement | undefined;
-const originalRect = HTMLElement.prototype.getBoundingClientRect;
+
 afterEach(() => {
   act(() => root?.unmount());
   container?.remove();
-  HTMLElement.prototype.getBoundingClientRect = originalRect;
   viewport(1024);
 });
 
@@ -46,12 +44,6 @@ async function render(
   width = 1600,
   options: { fetch?: Fetch; reader?: boolean; storage?: StorageAdapter } = {},
 ) {
-  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-    const rect = originalRect.call(this);
-    return this.classList.contains("panes")
-      ? ({ ...rect.toJSON(), width, right: width } as DOMRect)
-      : rect;
-  };
   viewport(width);
   const storage = options.storage ?? createMemoryStorage();
   const doc = {
@@ -171,27 +163,8 @@ test("an orphan reserved document is quarantined from Drafts and the direct rout
   ).toBeUndefined();
 });
 
-for (const width of [400, 860, 1600]) {
-  test(`Scratchpad shares one editor across panes at ${width}px`, async () => {
-    const { workspace, view } = await render("/scratchpad", "owned", width);
-    await act(async () => {
-      workspace.commands.splitRight();
-    });
-    expect(
-      workspace.tabs.get().panes.every((p) => p.active === SCRATCHPAD_TAB),
-    ).toBe(true);
-    expect(view.querySelectorAll('[contenteditable="true"]')).toHaveLength(1);
-    const panes = view.querySelectorAll(".pane");
-    expect(panes.length).toBe(width <= 860 ? 1 : 2);
-    if (width > 860)
-      expect(
-        view.querySelector('[aria-label="Scratchpad mirror"]')?.textContent,
-      ).toContain("Private idea");
-  });
-}
-
 for (const destination of ["back", "direct"] as const) {
-  test(`${destination} navigation releases the split Scratchpad editor before it moves panes`, async () => {
+  test(`${destination} navigation keeps an edit made while the Scratchpad had focus`, async () => {
     const { storage, services, workspace, router, view } = await render(
       "/scratchpad",
       "owned",
@@ -213,30 +186,17 @@ for (const destination of ["back", "direct"] as const) {
       })
     )._unsafeUnwrap();
     await act(async () => {
-      workspace.commands.splitRight();
       await router.navigate({
         to: "/topic/$topicId",
         params: { topicId: topic.id },
       });
       await router.navigate({ to: "/scratchpad" });
     });
-    const focusedPane = workspace.tabs.get().activePaneId;
     const field = view.querySelector<HTMLElement>(
-      '[data-focused="true"] [contenteditable="true"]',
+      '.pane [contenteditable="true"]',
     );
     const editor = services.scratchpad.state.get().editor;
     if (!field || !editor) throw new Error("missing live Scratchpad");
-    let releasedBeforeHandoff = false;
-    field.addEventListener(
-      "blur",
-      () => {
-        releasedBeforeHandoff =
-          field.isConnected &&
-          workspace.tabs.get().panes.find((pane) => pane.id === focusedPane)
-            ?.active === SCRATCHPAD_TAB;
-      },
-      { once: true },
-    );
     await act(async () => {
       editor.tf.select({ path: [0, 0], offset: 0 });
       field.focus();
@@ -251,13 +211,9 @@ for (const destination of ["back", "direct"] as const) {
           params: { topicId: topic.id },
         });
     });
-    expect(releasedBeforeHandoff).toBe(true);
     expect(router.state.location.pathname).toBe(`/topic/${topic.id}`);
-    expect(workspace.tabs.get().activePaneId).toBe(focusedPane);
-    expect(
-      workspace.tabs.get().panes.find((pane) => pane.id === focusedPane)
-        ?.active,
-    ).toBe(topicTab(topic.id));
+    expect(workspace.tabs.get().active).toBe(topicTab(topic.id));
+    await act(() => router.navigate({ to: "/scratchpad" }));
     expect(
       view.querySelector('[aria-label="Scratchpad text"]')?.textContent,
     ).toContain("Kept edit. Private idea");
@@ -315,8 +271,27 @@ function button(view: ParentNode, text: string) {
   if (!found) throw Error(`Missing button ${text}`);
   return found;
 }
+const TOOLS = /^(Process|Discuss) (selection|whole page)$/;
+/** Opens the menu a tool's words are in, leaving it open. */
+const openTool = async (view: ParentNode, name: "Process" | "Discuss") => {
+  await act(() => {
+    const trigger = button(view, name);
+    trigger.focus();
+    trigger.click();
+  });
+};
+const inMenu = (text: string) => {
+  const found = [
+    ...document.querySelectorAll<HTMLButtonElement>(".menu .menu-item"),
+  ].find((b) => b.textContent === text);
+  if (!found) throw Error(`Missing ${text} in the menu`);
+  return found;
+};
 const click = async (view: ParentNode, text: string) => {
-  await act(() => button(view, text).click());
+  const tool = TOOLS.exec(text)?.[1];
+  if (!tool) return act(() => button(view, text).click());
+  await openTool(view, tool === "Process" ? "Process" : "Discuss");
+  await act(() => inMenu(text).click());
 };
 async function until(check: () => boolean) {
   for (let i = 0; i < 100 && !check(); i++)
@@ -368,7 +343,7 @@ for (const width of [320, 860, 1600]) {
           new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
         ),
     );
-    expect(document.activeElement).toBe(button(view, "Process whole page"));
+    expect(document.activeElement).toBe(button(view, "Process"));
     await act(async () => {
       editor.tf.select({
         anchor: { path: [0, 0], offset: 8 },
@@ -376,7 +351,7 @@ for (const width of [320, 860, 1600]) {
       });
     });
     await act(async () => {
-      button(view, "Process selection").focus();
+      button(view, "Process").focus();
       editor.tf.deselect();
     });
     await click(view, "Process selection");
@@ -387,7 +362,7 @@ for (const width of [320, 860, 1600]) {
       "OUTSIDE",
     );
     expect(document.activeElement?.textContent).toBe(
-      "Send selection for review",
+      "Look for story changes in this selection",
     );
     expect(view.querySelector(".process-preview")?.textContent).toContain(
       "configured-agent",
@@ -426,29 +401,33 @@ for (const width of [320, 860, 1600]) {
       JSON.stringify((await loadScratchpad(storage))._unsafeUnwrap()),
     ).toContain("OUTSIDE chosen LATER");
     expect(view.querySelector(".story-review")).toBeNull();
-    await click(view, "Process selection");
+    await openTool(view, "Process");
+    // The changes waiting come before another request.
+    await act(() => inMenu("Review the changes waiting").click());
     await until(() => !!view.querySelector(".review-state"));
     await click(view, "Decline changes");
     await click(view, "Close review");
-    await click(view, "Process selection");
+    // Writing since then has let the selection go.
+    await openTool(view, "Process");
+    expect(document.querySelector(".menu")?.textContent).toBe(
+      "Process whole page",
+    );
     expect(view.querySelector(".process-preview")).toBeNull();
     expect(packets).toHaveLength(1);
-    expect(view.textContent).toContain("Select the words again");
   });
 }
 
-test("readers and split mirrors expose no Process producer", async () => {
-  const { view, workspace } = await render("/scratchpad", "owned");
-  await act(() => workspace.commands.splitRight());
+test("readers see no Process producer", async () => {
+  const { view } = await render("/scratchpad", "owned");
   expect(
     [...view.querySelectorAll("button")].filter(
-      (b) => b.textContent === "Process selection",
+      (b) => b.textContent === "Process",
     ),
   ).toHaveLength(1);
   await act(() => root?.unmount());
   container?.remove();
   const reader = await render("/scratchpad", "owned", 320, { reader: true });
-  expect(reader.view.textContent).not.toContain("Process selection");
+  expect(reader.view.querySelector(".scratchpad-tool")).toBeNull();
 });
 
 test("a saved pending set reopens after reload without another model request", async () => {
@@ -471,7 +450,8 @@ test("a saved pending set reopens after reload without another model request", a
   });
   await until(() => !reopened.services.reviews.inventory.get().loading);
   expect(requests).toBe(1);
-  await click(reopened.view, "Process selection");
+  await openTool(reopened.view, "Process");
+  await act(() => inMenu("Review the changes waiting").click());
   await until(
     () =>
       reopened.view.textContent?.includes("Saved and awaiting your decision") ??
@@ -518,7 +498,19 @@ test("refusing a selection revokes a whole-page preview and its send control", a
   configureAgent(services);
   await click(view, "Process whole page");
   const send = button(view, "Send for review");
-  await click(view, "Process selection");
+  const editor = services.scratchpad.state.get().editor;
+  if (!editor) throw Error("No editor");
+  await act(async () =>
+    editor.tf.select({
+      anchor: { path: [0, 0], offset: 0 },
+      focus: { path: [0, 0], offset: 7 },
+    }),
+  );
+  await openTool(view, "Process");
+  const choice = inMenu("Process selection");
+  // The words are let go while the menu is open.
+  await act(async () => editor.tf.select({ path: [0, 0], offset: 0 }));
+  await act(() => choice.click());
   expect(view.textContent).toContain("Select the words again");
   expect(view.querySelector(".process-preview")).toBeNull();
   await act(() => send.click());
@@ -549,7 +541,7 @@ for (const decision of [null, "Decline changes", "Accept all changes"]) {
     await act(async () => {
       await router.navigate({ to: "/scratchpad" });
     });
-    await until(() => !!view.querySelector(".scratchpad-process"));
+    await until(() => !!view.querySelector(".scratchpad-tool"));
     expect(view.querySelector(".story-review")).toBeNull();
     expect(view.textContent).not.toContain("Ready to review");
     expect(preventSwitch(services)).toBeNull();
@@ -558,7 +550,7 @@ for (const decision of [null, "Decline changes", "Accept all changes"]) {
   });
 }
 
-test("Process completion leaves keyboard focus on Discuss selection", async () => {
+test("Process completion leaves keyboard focus on Discuss", async () => {
   const reply = Promise.withResolvers<Response>();
   const { view, services } = await render("/scratchpad", "owned", 320, {
     fetch: () => reply.promise,
@@ -566,7 +558,7 @@ test("Process completion leaves keyboard focus on Discuss selection", async () =
   configureAgent(services);
   await click(view, "Process whole page");
   await click(view, "Send for review");
-  const discuss = button(view, "Discuss selection");
+  const discuss = button(view, "Discuss");
   await act(() => discuss.focus());
   await act(async () => {
     reply.resolve(modelAnswer());
@@ -653,7 +645,7 @@ test("an arrow immediately after Home uses the current browser caret", async () 
 });
 
 for (const width of [320, 860, 1600]) {
-  test(`Scratchpad discussion previews a fresh selection after a whole-page thread and shares its draft across panes at ${width}px`, async () => {
+  test(`Scratchpad discussion previews a fresh selection after a whole-page thread and keeps its draft at ${width}px`, async () => {
     const packets: string[] = [];
     let hold: Promise<void> | undefined;
     const fetch: Fetch = async (_url, init) => {
@@ -702,7 +694,7 @@ for (const width of [320, 860, 1600]) {
       });
     });
     await act(async () => {
-      button(f.view, "Discuss selection").focus();
+      button(f.view, "Discuss").focus();
       editor.tf.deselect();
     });
     await click(f.view, "Discuss selection");
@@ -773,12 +765,9 @@ for (const width of [320, 860, 1600]) {
     expect(f.services.talk.views.get().get(selected)?.topic.title).toBe(
       "Renamed after send",
     );
-    expect(
-      f.workspace.tabs
-        .get()
-        .panes.flatMap((p) => p.open)
-        .some((t) => t.includes(selected)),
-    ).toBe(true);
+    expect(f.workspace.tabs.get().open.some((t) => t.includes(selected))).toBe(
+      true,
+    );
     hold = undefined;
     await act(() => root?.unmount());
     container?.remove();
@@ -797,13 +786,11 @@ for (const width of [320, 860, 1600]) {
       reopened.view.querySelector(".topic-sheet blockquote")?.textContent,
     ).toBe("chosen");
     expect(
-      reopened.view.querySelector<HTMLInputElement>(".topic-title-row input")
+      reopened.view.querySelector<HTMLTextAreaElement>(".topic-title-field")
         ?.value,
     ).toBe("Renamed after send");
     const history = [...reopened.view.querySelectorAll("details")].find(
-      (d) =>
-        d.querySelector("summary")?.textContent ===
-        "History accompanying sends",
+      (d) => d.querySelector("summary")?.textContent === "What was said before",
     );
     expect(history?.textContent).toContain("Read selection");
     expect(history?.textContent).toContain("Ready");
@@ -884,6 +871,5 @@ test("a Scratchpad discussion URL opens a list without manufacturing a disclosur
   await act(() => root?.unmount());
   container?.remove();
   const reader = await render("/scratchpad", "owned", 860, { reader: true });
-  expect(reader.view.textContent).not.toContain("Discuss selection");
-  expect(reader.view.textContent).not.toContain("Discuss whole page");
+  expect(reader.view.querySelector(".scratchpad-tool")).toBeNull();
 });

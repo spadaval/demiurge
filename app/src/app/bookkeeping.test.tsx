@@ -386,7 +386,7 @@ describe("<Bookkeeping />", () => {
 
     // Click manual Review button.
     const reviewBtn = [...el.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Review",
+      (b) => b.textContent?.trim() === "Check",
     );
     expect(reviewBtn).toBeDefined();
     await act(async () => {
@@ -481,13 +481,13 @@ describe("<Bookkeeping />", () => {
     });
     await act(async () => {
       [...el.querySelectorAll("button")]
-        .find((b) => b.textContent?.trim() === "Review")
+        .find((b) => b.textContent?.trim() === "Check")
         ?.click();
     });
     await waitFor(() => el.querySelectorAll(".bookkeeping-row").length === 1);
     expect(el.textContent).toContain("Article summary");
     expect(
-      el.querySelector('.comparison-text[aria-label="Current at review"]')
+      el.querySelector('.comparison-text[aria-label="When it was checked"]')
         ?.textContent,
     ).toBe("Earlier summary");
     expect(
@@ -547,7 +547,7 @@ describe("<Bookkeeping />", () => {
     });
 
     const reviewBtn = [...el.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Review",
+      (b) => b.textContent?.trim() === "Check",
     );
     await act(async () => {
       reviewBtn?.click();
@@ -562,7 +562,7 @@ describe("<Bookkeeping />", () => {
       fetch: scripted.fetch,
     });
 
-    expect(el.textContent).toContain("Prose changed since this review");
+    expect(el.textContent).toContain("Prose changed since this check");
     const applyBtn = [
       ...(el.querySelector(".bookkeeping-row")?.querySelectorAll("button") ??
         []),
@@ -587,8 +587,7 @@ describe("<Bookkeeping />", () => {
     });
 
     await waitFor(
-      () =>
-        el.textContent?.includes("Prose changed since this review") ?? false,
+      () => el.textContent?.includes("Prose changed since this check") ?? false,
     );
     const applyAfterEdit = [
       ...(el.querySelector(".bookkeeping-row")?.querySelectorAll("button") ??
@@ -634,7 +633,7 @@ describe("<Bookkeeping />", () => {
     ) as HTMLInputElement | null;
     expect(toggle?.checked).toBe(false);
 
-    // Editing while Auto on idle is OFF does NOT trigger inference.
+    // Editing while When I pause is OFF does NOT trigger inference.
     await act(async () => {
       articleSession.editor.tf.insertText(" She keeps old charts.", {
         at: { path: [0, 0], offset: 70 },
@@ -645,7 +644,7 @@ describe("<Bookkeeping />", () => {
     });
     expect(scripted.calls).toHaveLength(0);
 
-    // Opt in to Auto on idle: toggling alone does not fire immediately.
+    // Opt in to When I pause: toggling alone does not fire immediately.
     await act(async () => {
       toggle?.click();
     });
@@ -662,8 +661,8 @@ describe("<Bookkeeping />", () => {
     await waitFor(() => el.querySelectorAll(".bookkeeping-row").length === 1);
     const callsAfterFirstAuto = scripted.calls.length;
     expect(callsAfterFirstAuto).toBe(2);
-    expect(el.textContent).toContain("Auto on idle (1/1)");
-    expect(el.textContent).toContain("setArticleMetadata");
+    expect(el.textContent).toContain("When I pause (1/1)");
+    expect(el.textContent).toContain("Article summary");
 
     // Further writing respects maxAutoRuns=1 and makes zero additional auto calls.
     await act(async () => {
@@ -733,7 +732,7 @@ for (const change of [
     const { container: el, rerender } = await mount(services, props);
     await act(async () => {
       [...el.querySelectorAll("button")]
-        .find((b) => b.textContent?.trim() === "Review")
+        .find((b) => b.textContent?.trim() === "Check")
         ?.click();
     });
     await waitFor(() => el.querySelectorAll(".bookkeeping-row").length === 1);
@@ -797,7 +796,7 @@ for (const change of [
       expect(
         el.querySelector(".bookkeeping-notice")?.textContent,
       ).not.toContain("Prose changed");
-      expect(el.textContent).toContain("Re-review before applying");
+      expect(el.textContent).toContain("Check again before applying");
       expect(el.querySelector(".bookkeeping")?.getAttribute("data-stale")).toBe(
         "true",
       );
@@ -808,7 +807,7 @@ for (const change of [
         ).toBe("Newer live summary");
       await act(async () => {
         [...el.querySelectorAll("button")]
-          .find((b) => b.textContent?.trim() === "Re-review")
+          .find((b) => b.textContent?.trim() === "Check again")
           ?.click();
       });
       await waitFor(
@@ -871,7 +870,7 @@ test("A newer saved article summary refuses only its suggestion; another fact st
   });
   await act(async () => {
     [...el.querySelectorAll("button")]
-      .find((b) => b.textContent?.trim() === "Review")
+      .find((b) => b.textContent?.trim() === "Check")
       ?.click();
   });
   await waitFor(() => el.querySelectorAll(".bookkeeping-row").length === 2);
@@ -950,7 +949,7 @@ for (const change of ["summary draft", "prose edit"] as const)
     });
     await act(async () => {
       [...el.querySelectorAll("button")]
-        .find((b) => b.textContent?.trim() === "Review")
+        .find((b) => b.textContent?.trim() === "Check")
         ?.click();
     });
     await waitFor(() => el.querySelectorAll(".bookkeeping-row").length === 1);
@@ -1071,7 +1070,7 @@ for (const kind of ["summary", "fact", "discrepancy"] as const)
         (b) => b.textContent?.trim() === label,
       );
     await act(async () => {
-      button("Review")?.click();
+      button("Check")?.click();
     });
     await waitFor(() => el.querySelectorAll(".bookkeeping-row").length === 1);
     await act(async () => {
@@ -1160,7 +1159,7 @@ test("A saved suggestion offers visible refresh recovery without another effect"
       (b) => b.textContent?.trim() === label,
     );
   await act(async () => {
-    button("Review")?.click();
+    button("Check")?.click();
   });
   await waitFor(() => el.querySelectorAll(".bookkeeping-row").length === 1);
   await act(async () => {
@@ -1226,7 +1225,7 @@ test("A manual inference finishing after an equal-text alternative switch stays 
   const { container: el, rerender } = await mount(services, props);
   await act(async () => {
     [...el.querySelectorAll("button")]
-      .find((b) => b.textContent?.trim() === "Review")
+      .find((b) => b.textContent?.trim() === "Check")
       ?.click();
     await entered.promise;
   });
@@ -1270,7 +1269,7 @@ test("Restored pages accept a fresh run and permanently discard the old in-fligh
       (b) => b.textContent?.trim() === label,
     );
   await act(async () => {
-    button("Review")?.click();
+    button("Check")?.click();
     await entered.promise;
   });
   await act(async () => {
@@ -1278,7 +1277,7 @@ test("Restored pages accept a fresh run and permanently discard the old in-fligh
     pageTransition("pageshow");
   });
   await act(async () => {
-    button("Review")?.click();
+    button("Check")?.click();
   });
   await waitFor(() => el.textContent?.includes("Fresh suggestion") === true);
   await act(async () => {
@@ -1336,7 +1335,7 @@ for (const failureKind of ["unexpected read", "unrelated Trash"] as const)
     });
     const button = () =>
       [...el.querySelectorAll("button")].find(
-        (b) => b.textContent?.trim() === "Review",
+        (b) => b.textContent?.trim() === "Check",
       );
     await act(async () => {
       button()?.click();
@@ -1361,7 +1360,8 @@ for (const failureKind of ["unexpected read", "unrelated Trash"] as const)
 
 function clickReview(el: HTMLElement, label: string) {
   const button = [...el.querySelectorAll("button")].find(
-    (b) => b.textContent?.trim() === label,
+    (b) =>
+      b.textContent?.trim() === label || b.getAttribute("aria-label") === label,
   );
   if (!button) throw Error(`Missing ${label}: ${el.textContent}`);
   button.click();
@@ -1383,7 +1383,7 @@ for (const indexeddb of [false, true]) {
       const scripted = scriptedFetch(summaryReview("Retained suggestion"));
       const props = { session, profile: AGENT_PROFILE, fetch: scripted.fetch };
       const view = await mount(f.services, props);
-      await act(() => clickReview(view.container, "Review"));
+      await act(() => clickReview(view.container, "Check"));
       await waitFor(
         () =>
           view.container.textContent?.includes("Retained suggestion") === true,
@@ -1446,7 +1446,7 @@ for (const indexeddb of [false, true]) {
         };
         const view = await mount(f.services, props);
         await act(async () => {
-          clickReview(view.container, "Review");
+          clickReview(view.container, "Check");
           await entered.promise;
         });
         const slot = bookkeepingSlot(
@@ -1553,7 +1553,7 @@ for (const indexeddb of [false, true]) {
       const scripted = scriptedFetch(summaryReview("Applied exactly once"));
       const props = { session, profile: AGENT_PROFILE, fetch: scripted.fetch };
       const view = await mount(f.services, props);
-      await act(() => clickReview(view.container, "Review"));
+      await act(() => clickReview(view.container, "Check"));
       await waitFor(
         () =>
           view.container.textContent?.includes("Applied exactly once") === true,
@@ -1617,7 +1617,7 @@ for (const indexeddb of [false, true]) {
       ]);
       const props = { session, profile: AGENT_PROFILE, fetch: scripted.fetch };
       const view = await mount(f.services, props);
-      await act(() => clickReview(view.container, "Review"));
+      await act(() => clickReview(view.container, "Check"));
       await waitFor(
         () => view.container.textContent?.includes("Old suggestion") === true,
       );
@@ -1653,7 +1653,7 @@ for (const indexeddb of [false, true]) {
       await act(() => slot.discard());
       expect(writing.state.get().direction).toBe("Keep this direction");
       expect(departureBlocked(f.services)).toBe(true);
-      await act(() => clickReview(view.container, "Review"));
+      await act(() => clickReview(view.container, "Check"));
       await waitFor(
         () => view.container.textContent?.includes("Fresh review") === true,
       );
@@ -1698,33 +1698,29 @@ for (const article of [false, true]) {
         </AppProviders>,
       ),
     );
-    await waitFor(
-      () => !!el.querySelector('[aria-label="Pending document work"]'),
-    );
+    await waitFor(() => !!el.querySelector('[aria-label="Unfinished"]'));
     expect(el.textContent).toContain(article ? "Mara Vance" : "At the Dock");
-    await act(() => clickReview(el, "Return to Bookkeeping"));
-    await waitFor(() => !!el.querySelector(".bookkeeping-list"));
+    await act(() => clickReview(el, "Return to Check scene"));
+    await waitFor(() => !!el.querySelector(".bookkeeping-row"));
     expect(
       el.querySelector('.document-toolbar [aria-expanded="true"]')?.textContent,
-    ).toContain("Bookkeeping");
+    ).toContain("Check scene");
     expect(el.textContent).toContain("Home retained review");
     expect(scripted.calls).toHaveLength(2);
     if (article) {
       expect(router.state.location.pathname).toBe("/world");
       expect(router.state.location.search).toEqual({ at: "actor:mara" });
     }
-    await act(() => clickReview(el, "Bookkeeping · Pending"));
+    await act(() => clickReview(el, "Check scene · Pending"));
     expect(el.querySelector(".bookkeeping")?.parentElement?.hidden).toBe(true);
     expect(departureBlocked(f.services)).toBe(true);
     await act(() => router.navigate({ to: "/overview" }));
-    await waitFor(
-      () => !!el.querySelector('[aria-label="Pending document work"]'),
-    );
-    await act(() => clickReview(el, "Discard Bookkeeping"));
+    await waitFor(() => !!el.querySelector('[aria-label="Unfinished"]'));
+    await act(() => clickReview(el, "Discard Check scene"));
     expect(review.pending()).toBe(false);
     expect(writing.pending()).toBe(true);
     expect(preventDeparture(f.services, "switching versions")).not.toBeNull();
-    await act(() => clickReview(el, "Return to Write & revise"));
+    await act(() => clickReview(el, "Return to Write"));
     await waitFor(() => !!el.querySelector(".writing-body"));
     expect(el.querySelector(".writing-body textarea")?.textContent).toBe(
       "Independent direction",
@@ -1776,9 +1772,9 @@ test("Home returns to the same Stop control after closing the last tab during co
     ),
   );
   await waitFor(
-    () => el.textContent?.includes("Return to Bookkeeping · Running") === true,
+    () => !!el.querySelector('[aria-label="Return to Check scene, running"]'),
   );
-  await act(() => clickReview(el, "Return to Bookkeeping · Running"));
+  await act(() => clickReview(el, "Return to Check scene, running"));
   await waitFor(() => !!el.querySelector(".bookkeeping"));
   await act(() => clickReview(el, "Stop"));
   await run;
@@ -1912,7 +1908,7 @@ for (const indexeddb of [false, true]) {
       fetch: scripted.fetch,
     };
     const view = await mount(f.services, props);
-    await act(() => clickReview(view.container, "Review"));
+    await act(() => clickReview(view.container, "Check"));
     await waitFor(
       () => view.container.textContent?.includes("Original approval") === true,
     );
@@ -1949,14 +1945,14 @@ for (const indexeddb of [false, true]) {
       profile: AGENT_PROFILE,
       fetch: scripted.fetch,
     });
-    await act(() => clickReview(view.container, "Review"));
+    await act(() => clickReview(view.container, "Check"));
     await waitFor(
       () => view.container.textContent?.includes("Superseded") === true,
     );
     const slot = bookkeepingSlot(f.services.documentWork, "dock");
     const old = slot.state.get().review?.suggestions[0];
     if (!old) throw Error("Missing old suggestion");
-    await act(() => clickReview(view.container, "Re-review"));
+    await act(() => clickReview(view.container, "Check again"));
     await waitFor(
       () => view.container.textContent?.includes("Current suggestion") === true,
     );
@@ -1988,7 +1984,7 @@ test("An offscreen review refuses browser-restored Apply without claiming the pr
     fetch: scripted.fetch,
   };
   const view = await mount(f.services, props);
-  await act(() => clickReview(view.container, "Review"));
+  await act(() => clickReview(view.container, "Check"));
   await waitFor(
     () => view.container.textContent?.includes("Before restoration") === true,
   );
@@ -2010,7 +2006,7 @@ test("An offscreen review refuses browser-restored Apply without claiming the pr
     )?.disabled,
   ).toBe(true);
   expect(scripted.calls).toHaveLength(2);
-  await act(() => clickReview(view.container, "Re-review"));
+  await act(() => clickReview(view.container, "Check again"));
   await waitFor(
     () => view.container.textContent?.includes("After restoration") === true,
   );
@@ -2027,7 +2023,7 @@ test("Dismissing the last suggestion releases departure guards while retaining t
     profile: AGENT_PROFILE,
     fetch: scripted.fetch,
   });
-  await act(() => clickReview(view.container, "Review"));
+  await act(() => clickReview(view.container, "Check"));
   await waitFor(
     () => view.container.textContent?.includes("Dismiss me") === true,
   );
@@ -2088,7 +2084,8 @@ function publishTestState<T>(store: Store<T>, value: T) {
 }
 function reviewButton(el: HTMLElement, label: string) {
   const button = [...el.querySelectorAll("button")].find(
-    (b) => b.textContent?.trim() === label,
+    (b) =>
+      b.textContent?.trim() === label || b.getAttribute("aria-label") === label,
   );
   if (!button) throw Error(`Missing ${label}: ${el.textContent}`);
   return button;
@@ -2152,7 +2149,7 @@ for (const indexeddb of [false, true]) {
           fetch: scripted.fetch,
         };
         const view = await mount(f.services, props);
-        await act(() => clickReview(view.container, "Review"));
+        await act(() => clickReview(view.container, "Check"));
         await waitFor(
           () =>
             view.container.textContent?.includes("Readiness protected") ===
@@ -2197,9 +2194,9 @@ for (const indexeddb of [false, true]) {
           "loading",
         );
         expect(reviewButton(view.container, "Apply").disabled).toBe(true);
-        expect(reviewButton(view.container, "Re-review").disabled).toBe(true);
+        expect(reviewButton(view.container, "Check again").disabled).toBe(true);
         expect(view.container.textContent).toContain(
-          "Passage alternatives are loading",
+          "Earlier versions are loading",
         );
         expect(view.container.textContent).not.toContain("Prose changed");
         await act(async () => {
@@ -2223,8 +2220,10 @@ for (const indexeddb of [false, true]) {
         gate = undefined;
         if (outcome === "failed" || outcome === "unreadable") {
           expect(reviewButton(view.container, "Apply").disabled).toBe(true);
-          expect(reviewButton(view.container, "Re-review").disabled).toBe(true);
-          expect(view.container.textContent).toContain("Outline & versions");
+          expect(reviewButton(view.container, "Check again").disabled).toBe(
+            true,
+          );
+          expect(view.container.textContent).toContain("Earlier versions");
           await act(async () => {
             await collectBookkeeping(
               f.services,
@@ -2256,7 +2255,7 @@ for (const indexeddb of [false, true]) {
             await applyBookkeeping(f.services, slot, suggestion);
           });
           expect(view.container.textContent).toContain(
-            "Re-review before applying",
+            "Check again before applying",
           );
           expect(slot.state.get().states.get(suggestion.id)?.kind).toBe(
             "error",
@@ -2284,7 +2283,7 @@ for (const indexeddb of [false, true]) {
         profile: AGENT_PROFILE,
         fetch: scripted.fetch,
       });
-      await act(() => clickReview(view.container, "Review"));
+      await act(() => clickReview(view.container, "Check"));
       await waitFor(
         () =>
           view.container.textContent?.includes("Dismissed suggestion") === true,
@@ -2316,7 +2315,7 @@ for (const indexeddb of [false, true]) {
         profile: AGENT_PROFILE,
         fetch: scripted.fetch,
       });
-      await act(() => clickReview(view.container, "Review"));
+      await act(() => clickReview(view.container, "Check"));
       await waitFor(
         () =>
           view.container.textContent?.includes("Handled suggestion") === true,
@@ -2354,7 +2353,7 @@ for (const indexeddb of [false, true]) {
           profile: AGENT_PROFILE,
           fetch: scripted.fetch,
         });
-        await act(() => clickReview(view.container, "Review"));
+        await act(() => clickReview(view.container, "Check"));
         await waitFor(
           () => view.container.textContent?.includes("First review") === true,
         );
@@ -2375,7 +2374,7 @@ for (const indexeddb of [false, true]) {
           ).toBe("First review");
           clickReview(view.container, action);
         });
-        await act(() => clickReview(view.container, "Re-review"));
+        await act(() => clickReview(view.container, "Check again"));
         await waitFor(() => !slot.busy());
         expect(slot.state.get().review?.suggestions[0]?.id).toBe(
           old?.suggestions[0]?.id,
@@ -2424,7 +2423,7 @@ for (const indexeddb of [false, true]) {
         profile: AGENT_PROFILE,
         fetch: scripted.fetch,
       });
-      await act(() => clickReview(view.container, "Review"));
+      await act(() => clickReview(view.container, "Check"));
       await waitFor(
         () =>
           view.container.textContent?.includes("First link protected") === true,
@@ -2547,7 +2546,7 @@ for (const boundary of ["preparation", "reconnect"] as const) {
         profile: AGENT_PROFILE,
         fetch: scripted.fetch,
       });
-      await act(() => clickReview(view.container, "Review"));
+      await act(() => clickReview(view.container, "Check"));
       await waitFor(
         () =>
           view.container.textContent?.includes("Guarded readiness") === true,
@@ -2579,8 +2578,8 @@ for (const boundary of ["preparation", "reconnect"] as const) {
       expect(reviewButton(view.container, "Apply").disabled).toBe(true);
       expect(view.container.textContent).toContain(
         unavailable === "loading"
-          ? "Passage alternatives are loading"
-          : "Outline & versions",
+          ? "Earlier versions are loading"
+          : "Earlier versions",
       );
       await act(() => publishTestState(passages, ready));
       await act(() => clickReview(view.container, "Apply"));

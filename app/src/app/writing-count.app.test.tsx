@@ -100,19 +100,11 @@ async function render({
   const view = document.createElement("div");
   document.body.append(view);
   const root = createRoot(view);
-  const rect = HTMLElement.prototype.getBoundingClientRect;
-  HTMLElement.prototype.getBoundingClientRect = function () {
-    const r = rect.call(this);
-    return this.classList.contains("panes")
-      ? ({ ...r.toJSON(), width: 1600, right: 1600 } as DOMRect)
-      : r;
-  };
   cleanups.push(() => {
     act(() => root.unmount());
     services.writing.dispose();
     for (const id of workspace.loaded.get()) workspace.session(id)?.dispose();
     view.remove();
-    HTMLElement.prototype.getBoundingClientRect = rect;
   });
   await act(async () =>
     root.render(
@@ -122,7 +114,7 @@ async function render({
     ),
   );
   await until(
-    () => view.querySelector(".writing-count, .home-manuscript") !== null,
+    () => view.querySelector(".writing-count, .manuscript-count") !== null,
   );
   return { view, services, workspace, router, requests: () => requests };
 }
@@ -181,8 +173,8 @@ for (const reader of [false, true])
     ] as const) {
       await visit(f, `/${kind}`, id);
       expect(
-        local(f, kind, reader).querySelector("summary")?.textContent,
-      ).toContain(`${words} words`);
+        local(f, kind, reader).querySelector(".manuscript-words")?.textContent,
+      ).toBe(`${words} words`);
       const links = [
         ...f.view.querySelectorAll<HTMLAnchorElement>(
           `[aria-label="${kind} contents"] a`,
@@ -201,17 +193,8 @@ for (const reader of [false, true])
                 ?.slice(6),
         ),
       ).toEqual([...ids]);
-      const details = local(f, kind, reader);
-      const summary = details.querySelector("summary");
-      assert(summary);
-      await act(async () => {
-        summary.focus();
-        summary.click();
-      });
-      expect(document.activeElement).toBe(summary);
-      expect(details.hasAttribute("open")).toBe(true);
-      expect(button(details, "Refresh").disabled).toBe(false);
-      if (reader) expect(details.textContent).not.toContain("Retry saves");
+      // Nothing is wrong, so there is nothing to press.
+      expect(local(f, kind, reader).querySelector("button")).toBeNull();
     }
     await visit(f, "/world", undefined, "scene:plan");
     expect(local(f, "scene", reader).textContent).toContain("0 words");
@@ -257,10 +240,10 @@ test("conflicting and split assignments use the exact listed IDs with the placem
   await visit(f, "/chapter", "lamp");
   expect(local(f, "chapter").textContent).toContain("14 words");
   await visit(f, "/overview");
-  expect(count(f.view, "Current manuscript").textContent).toContain("28 words");
+  expect(local(f, "manuscript").textContent).toContain("28 words");
 });
 
-test("scene count follows rapid typing, selection, Undo, alternatives and both panes while tools and title keep their DOM", async () => {
+test("scene count follows rapid typing, selection, Undo, and alternatives while tools and title keep their DOM", async () => {
   const base = createMemoryStorage();
   let reads = 0;
   const f = await render({
@@ -279,7 +262,12 @@ test("scene count follows rapid typing, selection, Undo, alternatives and both p
   const title = f.view.querySelector(".title-field");
   const tools = f.view.querySelector(".document-toolbar");
   assert(tools);
-  expect(tools.querySelectorAll("button")).toHaveLength(6);
+  const ways = () =>
+    [...f.view.querySelectorAll(".document-ways button")].map(
+      (b) => b.getAttribute("aria-label") ?? b.textContent,
+    );
+  const listed = ["Check scene", "Links", "History", "Paragraph history"];
+  expect(ways()).toEqual(listed);
   const readBefore = reads;
   await act(async () => {
     session.editor.tf.select({ path: [0, 0], offset: 23 });
@@ -322,78 +310,19 @@ test("scene count follows rapid typing, selection, Undo, alternatives and both p
   });
   await until(() => local(f, "scene").textContent?.includes("1 word") === true);
   expect(local(f, "scene").textContent).not.toContain("private");
+  // No beat steps through the text it replaced, so there is a way to it.
+  expect(ways()).toEqual([
+    ...listed.slice(0, 2),
+    "Earlier versions",
+    ...listed.slice(2),
+  ]);
   expect(reads).toBe(readBefore);
-  await act(async () => f.workspace.commands.splitRight());
-  await until(
-    () =>
-      f.view.querySelectorAll(
-        '.writing-count[aria-label="Current scene word count"]',
-      ).length === 2,
+  expect(local(f, "scene").querySelector("summary")?.textContent).toBe(
+    "Current scene · 1 word",
   );
-  expect(
-    [...f.view.querySelectorAll(".writing-count summary")].map(
-      (s) => s.textContent,
-    ),
-  ).toEqual(["Current scene · 1 word", "Current scene · 1 word"]);
-  expect(f.view.querySelectorAll(".document-toolbar > button")).toHaveLength(6);
+  expect(f.view.querySelectorAll(".document-toolbar button")).toHaveLength(6);
   expect(f.requests()).toBe(0);
 });
-
-for (const reader of [false, true])
-  for (const activation of ["pointer", "focus"])
-    test(`${reader ? "reader" : "writer"}: mirror count survives ${activation}, Refresh and a later prose transfer`, async () => {
-      const base = createMemoryStorage();
-      const f = await render({ storage: base, reader, path: "/doc/four" });
-      await act(async () => f.workspace.commands.splitRight());
-      await until(() => f.view.querySelector(".document-mirror") !== null);
-      const mirror = f.view.querySelector<HTMLElement>(".document-mirror");
-      const pane = mirror?.closest<HTMLElement>(".pane");
-      const details =
-        mirror?.querySelector<HTMLDetailsElement>(".writing-count");
-      const summary = details?.querySelector("summary");
-      assert(mirror && pane && details && summary);
-      const tabs = structuredClone(f.workspace.tabs.get());
-      const location = f.router.state.location.href;
-      const session = f.workspace.session("four");
-      const selection = structuredClone(session?.editor.selection);
-      await act(async () => {
-        if (activation === "pointer")
-          summary.dispatchEvent(
-            new MouseEvent("pointerdown", { bubbles: true }),
-          );
-        summary.focus();
-      });
-      expect(summary.isConnected).toBe(true);
-      expect(document.activeElement).toBe(summary);
-      await act(async () => summary.click());
-      expect(details.open).toBe(true);
-      const refresh = button(details, "Refresh");
-      const before = (await base.dump())._unsafeUnwrap();
-      await act(async () => {
-        refresh.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-        refresh.focus();
-        refresh.click();
-      });
-      await until(() => refresh.getAttribute("aria-disabled") === "false");
-      expect(details.isConnected).toBe(true);
-      expect(details.open).toBe(true);
-      expect(document.activeElement).toBe(refresh);
-      expect(f.workspace.tabs.get()).toEqual(tabs);
-      expect(f.router.state.location.href).toBe(location);
-      expect(session?.editor.selection).toEqual(selection);
-      expect((await base.dump())._unsafeUnwrap()).toEqual(before);
-      expect(f.requests()).toBe(0);
-      if (reader) expect(details.textContent).not.toContain("Retry saves");
-      const prose = mirror.querySelector(".mirror-prose");
-      assert(prose);
-      await act(async () =>
-        prose.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })),
-      );
-      await until(() => pane.querySelector(".prose") !== null);
-      expect(f.workspace.session("four")).toBe(session);
-      expect(f.view.querySelectorAll(".prose")).toHaveLength(1);
-      expect(pane.dataset.focused).toBe("true");
-    });
 
 test("scene records reset disclosure and Retry saves while another document is saving", async () => {
   const base = createMemoryStorage();
@@ -508,7 +437,11 @@ test("a plan becomes prose once and counts its first character while its first l
   await until(
     () => local(f, "scene").textContent?.includes("2 words") === true,
   );
-  expect(f.view.querySelectorAll(".document-toolbar > button")).toHaveLength(6);
+  expect(
+    [...f.view.querySelectorAll(".document-ways button")].map(
+      (b) => b.getAttribute("aria-label") ?? b.textContent,
+    ),
+  ).toEqual(["Check scene", "Links", "History", "Paragraph history"]);
   hold = false;
   gate.resolve();
   await act(async () => f.services.manuscript.refresh());
@@ -629,15 +562,12 @@ for (const target of ["book", "chapter", "scene", "world"] as const)
       target === "book" ? "first" : target === "chapter" ? "lamp" : undefined,
       target === "scene" ? "scene:four" : undefined,
     );
-    const node =
-      target === "world"
-        ? count(f.view, "Current manuscript")
-        : local(f, target);
+    const node = target === "world" ? local(f, "manuscript") : local(f, target);
     expect(node.textContent).toContain("Checking saved writing");
     expect(node.textContent).not.toContain("could not be read");
-    expect(node.textContent).not.toContain("Refresh to read it again");
+    expect(node.textContent).not.toContain("Count again");
     expect(
-      node.querySelector("summary, .home-word-total")?.textContent,
+      node.querySelector("summary, .manuscript-words")?.textContent,
     ).not.toMatch(/\d+ words/);
     await visit(f, "/book", "second");
     expect(local(f, "book").textContent).toContain("6 words");
@@ -721,18 +651,12 @@ for (const target of ["book", "chapter", "world"] as const)
         target === "book" ? "first" : target === "chapter" ? "lamp" : undefined,
       );
       const node =
-        target === "world"
-          ? count(f.view, "Current manuscript")
-          : local(f, target);
+        target === "world" ? local(f, "manuscript") : local(f, target);
       expect(
-        node.querySelector("summary, .home-word-total")?.textContent,
-      ).toContain(
-        target === "world" ? "Manuscript total incomplete" : "Count incomplete",
-      );
+        node.querySelector("summary, .manuscript-words")?.textContent,
+      ).toBe("Count incomplete");
       expect(node.textContent).toContain("Checking saved writing…");
-      expect(node.textContent).toContain("Validation alone will not resolve");
-      expect(node.textContent).toContain("Refresh to read it again");
-      expect(node.textContent).not.toContain("Affected counts will return");
+      expect(button(node, "Count again")).toBeDefined();
       expect(node.textContent).not.toContain("PRIVATE");
       expect(node.textContent).toContain(
         problem === "missing"
@@ -751,7 +675,7 @@ for (const target of ["book", "chapter", "world"] as const)
       expect(node.textContent).not.toContain("Checking saved writing");
     });
 
-test("reader Refresh is read-only, reports actual failures and retries without an obsolete number", async () => {
+test("a reader recounts on return without writing, reports actual failures and retries without an obsolete number", async () => {
   const base = createMemoryStorage();
   let fail = false;
   const f = await render({
@@ -764,17 +688,17 @@ test("reader Refresh is read-only, reports actual failures and retries without a
   expect(local(f, "book", true).textContent).toContain("17 words");
   const before = (await base.dump())._unsafeUnwrap();
   fail = true;
-  await act(async () => button(local(f, "book", true), "Refresh").click());
-  expect(local(f, "book", true).textContent).toContain("could not be read");
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  expect(local(f, "book", true).textContent).toContain("could not be counted");
   expect(local(f, "book", true).textContent).not.toContain("17 words");
   await until(
     () =>
-      button(local(f, "book", true), "Refresh").getAttribute(
+      button(local(f, "book", true), "Count again").getAttribute(
         "aria-disabled",
       ) === "false",
   );
   fail = false;
-  await act(async () => button(local(f, "book", true), "Refresh").click());
+  await act(async () => button(local(f, "book", true), "Count again").click());
   await until(
     () => local(f, "book", true).textContent?.includes("17 words") === true,
   );
@@ -847,7 +771,7 @@ test("failed scoped saves retain the live total and retire Retry saves after rec
   });
   const node = local(f, "scene");
   expect(node.querySelector("summary")?.textContent).toContain(
-    "5 wordsNot saved",
+    "5 words · Not saved",
   );
   const summary = node.querySelector("summary");
   assert(summary);

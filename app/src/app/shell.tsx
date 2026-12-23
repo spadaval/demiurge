@@ -2,80 +2,62 @@ import {
   defaultParseSearch,
   Link,
   useNavigate,
-  useParams,
   useRouterState,
 } from "@tanstack/react-router";
 import {
-  Columns2,
+  ArrowRightToLine,
+  ChevronsUpDown,
+  CircleX,
   Download,
   House,
   Layers,
+  MessageSquare,
   PanelLeftOpen,
+  Pin,
+  Search,
   TriangleAlert,
   X,
 } from "lucide-react";
 import {
-  createContext,
   type Dispatch,
-  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
-  type PointerEvent as ReactPointerEvent,
   type SetStateAction,
-  useContext,
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
 import { shortcutOf } from "~/generate/shortcuts";
-import { bibleScene } from "~/layers/bible";
 import {
   LAYER_LABELS,
   type LayerId,
   layersForScene,
   speakerTints,
 } from "~/layers/model";
-import { parseRef } from "~/story/refs";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import { articleOfDocument } from "~/story/store";
-import { resolveRef, type Story } from "~/story/story";
 import { treeName } from "~/trees/path";
-import {
-  activeTab,
-  dragDivider,
-  fitPaneWidths,
-  isSheetTab,
-  mergePanes,
-  openElsewhere,
-  type PaneGroup,
-  type PanesState,
-  panesFit,
-  SCRATCHPAD_TAB,
-  type TabsState,
-} from "~/workspace/tabs";
+import { activeTab, isSheetTab, SCRATCHPAD_TAB } from "~/workspace/tabs";
 import type { CommandError } from "~/workspace/workspace";
 import { TalkAction } from "./anchored-talk";
-import { editorKeyOf } from "./article";
-import type { ArticleSubject } from "./article-drafts";
-import { type Beside, BesideContext, PaneIdContext } from "./beside";
 import { ContainerPage } from "./container-page";
 import { DocumentHistoryPage } from "./document-history-page";
-import type { DraftKey } from "./draft-key";
-import { useRowDrag } from "./drag";
+import { dropIndex, useRowDrag } from "./drag";
 import { describeCommandError } from "./environment";
 import { FindButton, FindControl } from "./find-dialog";
+import { keepFocus } from "./focus-keeper";
 import { FolderPage } from "./folder-page";
+import { SheetTab } from "./form-drafts";
 import { useGenerateActions } from "./generation-ui";
 import { HistoryControl } from "./history-control";
 import { useEnvironment, useServices, useStore, useWorkspace } from "./hooks";
 import { articleKindLabel, WorldPage, worldTabTitle } from "./inspector";
 import { parseAt } from "./inspector-model";
-import { formatStoryTime } from "./manuscript";
 import { useMediaQuery } from "./media";
+import { keys, MenuButton, menuItems, SEPARATOR, useMenu } from "./menu";
 import { useDocumentName } from "./names";
+import { PageFrameContext } from "./page-frame";
 import { DocumentPage, HomePage } from "./pages";
 import { Rail } from "./rail";
 import { SceneCreationProblem } from "./scene-create";
@@ -99,8 +81,8 @@ import {
   useActiveTab,
   worldTabAt,
 } from "./tab-routes";
-import { NextTurnAction, TalkPage, TopicPage, talkPageTitle } from "./topics";
-import { TrashNotice, TrashPage } from "./trash-page";
+import { TalkPage, TopicPage, talkPageTitle } from "./topics";
+import { TrashPage } from "./trash-page";
 import { TabIcon } from "./view-icons";
 
 /** A message for the writer: an error, or a note about what isn't built yet. */
@@ -111,48 +93,38 @@ type Message =
 type SetMessage = Dispatch<SetStateAction<Message | null>>;
 
 /**
- * The workspace frame, to the Night Edition direction
- * (.impeccable/surfaces/writing-workspace.md) and DESIGN.md's Panes: a
- * 280px left rail beside the main area, which holds one or more panes side
- * by side. Each pane is a tab group: a tab strip, the
- * active sheet's controls and "Split right", the notices (in the focused
- * pane), and its page.
+ * The workspace frame (.impeccable/surfaces/writing-workspace.md): the
+ * sidebar beside the page. The page has its tab strip, the active sheet's
+ * controls, the notices, and the sheet itself.
  */
 export function Shell() {
   const [message, setMessage] = useState<Message | null>(null);
-  const { sidebar, appUpdate } = useServices();
+  const { sidebar, appUpdate, workspace } = useServices();
+  const { worldId } = workspace;
   const departing = useStore(appUpdate.state).reloading;
-  const { collapsed, folderAction, planTarget } = useStore(sidebar);
+  const { collapsed } = useStore(sidebar);
   // Narrow screens only: the rail opens over the page.
-  const [railOpen, setRailOpen] = useState(false);
+  const railOpen = useStore(sidebar.drawer) === true;
+  const setRailOpen = sidebar.drawer.set;
   const narrow = useMediaQuery(DRAWER_QUERY);
-  const active = useActiveDocumentId();
   // Any navigation (a document, an inspector view or record) closes it.
   const href = useRouterState({ select: (router) => router.location.href });
   // biome-ignore lint/correctness/useExhaustiveDependencies: following a link closes the rail
-  useEffect(() => setRailOpen(false), [href]);
   useEffect(() => {
-    if (!narrow) setRailOpen(false);
-    else if (folderAction || planTarget) setRailOpen(true);
-  }, [folderAction, planTarget, narrow]);
+    if (sidebar.drawer.get()) sidebar.drawer.set(false);
+  }, [href]);
+  useEffect(() => sidebar.drawer.set(narrow ? false : null), [narrow, sidebar]);
   useUrlSync();
-  useSplitShortcut();
+  useEffect(keepFocus, []);
   /** `⌘B` and the toggles: collapse on a wide screen, the drawer on a narrow. */
+  const toggled = useRef(false);
   const toggleSidebar = () => {
-    if (narrow) setRailOpen((open) => !open);
+    toggled.current = true;
+    if (narrow) setRailOpen(!railOpen);
     else sidebar.setCollapsed(!sidebar.get().collapsed);
   };
   useSidebarShortcut(toggleSidebar);
   const shown = narrow ? railOpen : !collapsed;
-  // A form mounted in a closed drawer cannot take keyboard focus until
-  // the drawer itself becomes visible. Also focus a resumed plan.
-  useEffect(() => {
-    if (shown && planTarget) {
-      document
-        .querySelector<HTMLInputElement>("#sidebar .manuscript-plan input")
-        ?.focus();
-    }
-  }, [shown, planTarget]);
   const railToggle = useRef<HTMLButtonElement>(null);
   const focusPage = useRef(false);
   const followRailLink = () => {
@@ -162,8 +134,18 @@ export function Shell() {
   useEffect(() => {
     if (railOpen || !focusPage.current) return;
     focusPage.current = false;
-    document.querySelector<HTMLElement>('.pane[data-focused="true"]')?.focus();
+    document.querySelector<HTMLElement>(".pane")?.focus();
   }, [railOpen]);
+  // The button that was pressed goes with what it hid: focus its other half.
+  useEffect(() => {
+    if (!toggled.current) return;
+    toggled.current = false;
+    const at = document.activeElement;
+    if (shown && at === railToggle.current)
+      document.querySelector<HTMLElement>("#sidebar .rail-hide")?.focus();
+    else if (!shown && (at === document.body || at?.closest("#sidebar")))
+      railToggle.current?.focus();
+  }, [shown]);
   useEffect(() => {
     if (!narrow || !railOpen) return;
     const onEscape = (e: KeyboardEvent) => {
@@ -180,7 +162,11 @@ export function Shell() {
     };
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
-  }, [railOpen, narrow]);
+  }, [railOpen, narrow, setRailOpen]);
+  const onLink = useNewTabClick();
+  const closeDrawer = () => {
+    if (sidebar.drawer.get()) setRailOpen(false);
+  };
   return (
     <HistoryControl>
       <div
@@ -188,6 +174,8 @@ export function Shell() {
         inert={departing || undefined}
         data-rail-open={narrow && railOpen ? "" : undefined}
         data-rail-collapsed={collapsed ? "" : undefined}
+        onClickCapture={onLink}
+        onAuxClickCapture={onLink}
       >
         {narrow && railOpen && (
           <button
@@ -197,30 +185,31 @@ export function Shell() {
             onClick={toggleSidebar}
           />
         )}
-        <Rail
-          active={active}
-          onCollapse={toggleSidebar}
-          onNavigate={narrow ? followRailLink : undefined}
-        />
-        <Panes
-          message={message}
-          setMessage={setMessage}
-          closeDrawer={() => setRailOpen(false)}
-          railToggle={
-            <button
-              type="button"
-              ref={railToggle}
-              className="rail-toggle"
-              aria-expanded={shown}
-              aria-controls="sidebar"
-              aria-label="Story and world"
-              title="Show the sidebar (⌘B)"
-              onClick={toggleSidebar}
-            >
-              <PanelLeftOpen size={18} aria-hidden="true" />
-            </button>
-          }
-        />
+        <FindControl key={worldId} closeDrawer={closeDrawer}>
+          <Rail
+            onCollapse={toggleSidebar}
+            onNavigate={narrow ? followRailLink : undefined}
+          />
+          <PageArea
+            message={message}
+            setMessage={setMessage}
+            railBeside={!narrow && !collapsed}
+            railToggle={
+              <button
+                type="button"
+                ref={railToggle}
+                className="icon-button rail-toggle"
+                aria-expanded={shown}
+                aria-controls="sidebar"
+                aria-label="Story and world"
+                title={`Show the sidebar (${keys("⌘B", "Ctrl+B")})`}
+                onClick={toggleSidebar}
+              >
+                <PanelLeftOpen size={16} aria-hidden="true" />
+              </button>
+            }
+          />
+        </FindControl>
         <SettingsControl />
       </div>
     </HistoryControl>
@@ -253,14 +242,10 @@ function useSidebarShortcut(toggle: () => void) {
   }, []);
 }
 
-const useActiveDocumentId = () =>
-  useParams({ strict: false }).documentId ?? null;
-
 /**
- * Keeps the URL and the focused pane's active tab in step. A new URL (a
- * link, Back, a deep link) opens its tab in the focused pane; a change of
- * focus or a closed tab moves the URL to what the focused pane now shows,
- * replacing the history entry rather than adding one.
+ * Keeps the URL and the active tab in step. A new URL (a link, Back, a deep
+ * link) opens its tab; a closed tab moves the URL to what the page now
+ * shows, replacing the history entry rather than adding one.
  */
 function useUrlSync() {
   const workspace = useWorkspace();
@@ -272,15 +257,8 @@ function useUrlSync() {
   useEffect(() => {
     if (urlTab !== last.current.url) {
       last.current.url = urlTab;
-      if (urlTab !== null && urlTab !== stateTab) {
-        // The shared Slate editor may move into another pane when this tab
-        // leaves. Release DOM focus before that handoff: restoring its saved
-        // selection must not refocus that pane and overwrite Back's URL.
-        const outgoing = document.activeElement;
-        if (outgoing instanceof HTMLElement && outgoing.isContentEditable)
-          outgoing.blur();
+      if (urlTab !== null && urlTab !== stateTab)
         workspace.commands.showTab(urlTab);
-      }
       last.current.state = urlTab ?? stateTab;
       return;
     }
@@ -295,120 +273,23 @@ function useUrlSync() {
   }, [urlTab, stateTab, workspace, navigate]);
 }
 
-/** `⌘\` or `Ctrl+\` splits the focused pane to the right. */
-function useSplitShortcut() {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (document.querySelector("dialog[open]")) return;
-      if (event.defaultPrevented || event.key !== "\\") return;
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-      const split = document.querySelector<HTMLButtonElement>(
-        '.pane[data-focused="true"] .split-right',
-      );
-      if (!split || split.disabled) return;
-      event.preventDefault();
-      split.click();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
-}
-
-/** An element's width, following resizes; 0 before layout or unsupported. */
-function useWidth(ref: { readonly current: HTMLElement | null }): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() =>
-      setWidth(element.getBoundingClientRect().width),
-    );
-    observer.observe(element);
-    setWidth(element.getBoundingClientRect().width);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-/** One pane, at or below 860px, whatever the saved panes (DESIGN.md). */
-const ONE_PANE_QUERY = "(max-width: 860px)";
-
 /**
- * The main area. It shows the saved panes side by side when they fit, each
- * at least 420px; when they don't (or at 860px and below) it shows them
- * merged into one tab group, keeping the saved arrangement for when they
- * fit again (DESIGN.md, "When the saved panes don't fit").
+ * `⌘`-click, `Ctrl`-click or middle click on a link to a page of this world
+ * opens it in a new tab and leaves the page as it is, as a browser would.
+ * Left to the browser, it would open a second copy of the app, which can only
+ * read. Settings is no tab, so its links open it as an ordinary click does.
  */
-type MovingTab = { id: string; from: string };
-const TabDrags = createContext<ReturnType<typeof useRowDrag<MovingTab>> | null>(
-  null,
-);
-
-function Panes({
-  message,
-  setMessage,
-  railToggle,
-  closeDrawer,
-}: {
-  closeDrawer: () => void;
-  message: Message | null;
-  setMessage: SetMessage;
-  railToggle: ReactNode;
-}) {
+function useNewTabClick() {
   const workspace = useWorkspace();
   const navigate = useNavigate();
-  const state = useStore(workspace.tabs);
-  const main = useRef<HTMLDivElement>(null);
-  const [moving, setMoving] = useState<MovingTab | null>(null);
-  const tabDrags = useRowDrag<MovingTab>(setMoving);
-  const width = useWidth(main);
-  const onePane = useMediaQuery(ONE_PANE_QUERY);
-  const merged =
-    state.panes.length > 1 && (onePane || !panesFit(state.panes.length, width));
-  const shown: readonly { pane: PaneGroup; group: TabsState }[] = merged
-    ? [{ pane: paneOfState(state), group: mergePanes(state) }]
-    : state.panes.map((pane) => ({ pane, group: pane }));
-  const canSplit = !onePane && panesFit(state.panes.length + 1, width);
-  // What each pane is shown at: its saved weight, held at 420px or more.
-  // The saved weights stay as they are, for when the window widens again.
-  const sizes = state.panes.map((pane) => pane.size);
-  const widths = width > 0 ? fitPaneWidths(sizes, width) : sizes;
-  /** Saves sizes that give every pane its minimum, after a new pane. */
-  const fit = () => {
-    if (width <= 0) return;
-    const next = workspace.tabs.get().panes.map((pane) => pane.size);
-    workspace.commands.resizePanes(fitPaneWidths(next, width));
-  };
-  const split = (paneId: string) => {
-    workspace.commands.splitRight(paneId);
-    fit();
-  };
-  const beside: Beside = {
-    open(tab, { paneId, same = false }) {
-      // One strip (merged, or a narrow window): a tab in that strip.
-      if (same || merged || paneId === undefined) {
-        if (paneId !== undefined && !merged) {
-          workspace.commands.focusPane(paneId);
-        }
-        workspace.commands.showTab(tab);
-        return;
-      }
-      const before = workspace.tabs.get().panes.length;
-      workspace.commands.openToSide(tab, { paneId, canSplit });
-      if (workspace.tabs.get().panes.length !== before) fit();
-    },
-  };
-  /**
-   * `⌘`-click or `Ctrl`-click on a reference in a pane opens it beside
-   * (DESIGN.md, "Following references"). Settings has no beside, so its
-   * links open it as an ordinary click does, instead of a second copy of the
-   * app in a new browser tab. The tab strips' own links are left alone.
-   */
-  const onClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-    if (!(event.target instanceof Element)) return;
-    const link = event.target.closest("a[href]");
-    if (link === null || link.closest(".tab-strip") !== null) return;
+  return (event: ReactMouseEvent) => {
+    const middle = event.type === "auxclick";
+    if (middle ? event.button !== 1 : !(event.metaKey || event.ctrlKey)) return;
+    if (event.altKey || !(event.target instanceof Element)) return;
+    const link = event.target.closest<HTMLAnchorElement>("a[href]");
+    // A middle click on a tab closes it.
+    if (!link || link.target === "_blank") return;
+    if (middle && link.closest(".tab-strip")) return;
     const { path, search } = routeOfHref(link.getAttribute("href") ?? "");
     const tab = path.startsWith("/") ? tabOfPath(path, search) : null;
     if (tab === null && path !== "/settings") return;
@@ -418,64 +299,15 @@ function Panes({
       void navigate({ to: "/settings", search });
       return;
     }
-    const pane = link.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId;
-    beside.open(tab, merged || pane === undefined ? {} : { paneId: pane });
+    const { showTab, keepTab } = workspace.commands;
+    if (activeTab(workspace.tabs.get()) === null) {
+      // The home page of a world with no tabs open: it needs one to stay on.
+      showTab(OVERVIEW_TAB);
+      keepTab(OVERVIEW_TAB);
+    }
+    showTab(tab, { background: true });
+    keepTab(tab);
   };
-  return (
-    <TabDrags value={tabDrags}>
-      <BesideContext value={beside}>
-        <FindControl key={workspace.worldId} closeDrawer={closeDrawer}>
-          <div
-            className="panes"
-            ref={main}
-            data-panes={shown.length}
-            data-merged={merged ? "" : undefined}
-            onClickCapture={onClickCapture}
-          >
-            {shown.map(({ pane, group }, index) => (
-              <PaneFrame
-                key={pane.id}
-                pane={pane}
-                group={group}
-                state={state}
-                index={index}
-                single={shown.length === 1}
-                merged={merged}
-                canSplit={canSplit}
-                message={message}
-                setMessage={setMessage}
-                railToggle={index === 0 ? railToggle : null}
-                width={width}
-                widths={widths}
-                onSplit={split}
-                edge={
-                  moving &&
-                  canSplit &&
-                  !merged &&
-                  (moving.from !== pane.id || group.open.length > 1) ? (
-                    <div
-                      className="tab-split-drop"
-                      {...tabDrags.drop("inside", (item) => {
-                        workspace.commands.transferTab({
-                          ...item,
-                          to: pane.id,
-                          slot: "split",
-                        });
-                        fit();
-                      })}
-                    >
-                      <Columns2 size={19} />
-                      Split right
-                    </div>
-                  ) : null
-                }
-              />
-            ))}
-          </div>
-        </FindControl>
-      </BesideContext>
-    </TabDrags>
-  );
 }
 
 /** The route a link's `href` names: a hash route (`#/doc/a`) or a plain path. */
@@ -490,196 +322,24 @@ function routeOfHref(href: string) {
   return { path, search };
 }
 
-const paneOfState = (state: PanesState): PaneGroup =>
-  state.panes.find((pane) => pane.id === state.activePaneId) ??
-  (state.panes[0] as PaneGroup);
-
-/**
- * What a tab edits in place, for the one-editor rule (`editorKeyOf`): a
- * document's tab its document, and a World tab on an article that
- * article's prose.
- */
-function tabEditorKey(
-  story: Story | null,
-  tab: string | null,
-  links: ReadonlyMap<string, ArticleSubject>,
-): DraftKey | typeof SCRATCHPAD_TAB | null {
-  if (tab === null) return null;
-  if (tab === SCRATCHPAD_TAB) return SCRATCHPAD_TAB;
-  const at = worldTabAt(tab);
-  if (at === null)
-    return isSheetTab(tab)
-      ? null
-      : editorKeyOf(story, { documentId: tab }, links);
-  const ref = parseRef(at);
-  if (ref.isErr()) return null;
-  const record = story === null ? ref.value : resolveRef(story, ref.value);
-  return editorKeyOf(story, { record }, links);
-}
-
-/**
- * The pane that edits prose shown in several (a document's, or an
- * article's, in either kind of tab): focused, else leftmost.
- */
-function livePane(
-  state: PanesState,
-  story: Story | null,
-  key: DraftKey | typeof SCRATCHPAD_TAB,
-  links: ReadonlyMap<string, ArticleSubject>,
-): string | undefined {
-  const showing = state.panes
-    .filter((pane) => tabEditorKey(story, pane.active, links) === key)
-    .map((pane) => pane.id);
-  return showing.includes(state.activePaneId) ? state.activePaneId : showing[0];
-}
-
-/** A pane and, before every pane but the first, the divider on its left. */
-function PaneFrame(props: {
-  pane: PaneGroup;
-  group: TabsState;
-  state: PanesState;
-  index: number;
-  single: boolean;
-  merged: boolean;
-  canSplit: boolean;
-  message: Message | null;
-  setMessage: SetMessage;
-  railToggle: ReactNode;
-  width: number;
-  widths: readonly number[];
-  edge: ReactNode;
-  onSplit: (paneId: string) => void;
-}) {
-  const { pane, index, single, width, widths } = props;
-  const weight = widths[index] ?? pane.size;
-  return (
-    <>
-      {index > 0 && <Divider index={index - 1} widths={widths} width={width} />}
-      <Pane {...props} flex={single ? "1 1 0px" : `${weight} 1 0px`} />
-    </>
-  );
-}
-
-/** How far one arrow key moves a divider. */
-const DIVIDER_STEP_PX = 24;
-
-/**
- * The hairline between two panes. Dragging it, or its arrow keys, resizes
- * the panes on either side; neither goes below 420px.
- */
-function Divider({
-  index,
-  widths,
-  width,
-}: {
-  index: number;
-  /** The panes' widths as shown, which a drag starts from. */
-  widths: readonly number[];
-  width: number;
-}) {
-  const workspace = useWorkspace();
-  const drag = useRef<{ x: number; sizes: number[] } | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const sizes = [...widths];
-  const total = sizes.reduce((sum, size) => sum + size, 0);
-  const left = sizes[index];
-  const share =
-    left !== undefined && total > 0 ? Math.round((left / total) * 100) : 50;
-  const move = (fromSizes: number[], deltaPx: number) =>
-    workspace.commands.resizePanes(
-      dragDivider(fromSizes, index, deltaPx, width),
-    );
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: a focusable separator is the ARIA pattern for a pane divider; <hr> can't take focus or keys
-    <div
-      className="pane-divider"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Resize panes"
-      aria-valuenow={share}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      tabIndex={0}
-      data-dragging={dragging ? "" : undefined}
-      onPointerDown={(event: ReactPointerEvent<HTMLDivElement>) => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        event.currentTarget.setPointerCapture?.(event.pointerId);
-        drag.current = { x: event.clientX, sizes };
-        setDragging(true);
-      }}
-      onPointerMove={(event) => {
-        if (!drag.current) return;
-        move(drag.current.sizes, event.clientX - drag.current.x);
-      }}
-      onPointerUp={() => {
-        drag.current = null;
-        setDragging(false);
-      }}
-      onPointerCancel={() => {
-        drag.current = null;
-        setDragging(false);
-      }}
-      onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
-        const step =
-          event.key === "ArrowLeft"
-            ? -DIVIDER_STEP_PX
-            : event.key === "ArrowRight"
-              ? DIVIDER_STEP_PX
-              : 0;
-        if (step === 0) return;
-        event.preventDefault();
-        move(sizes, step);
-      }}
-    />
-  );
-}
-
-/** One tab group: its head, the notices when focused, and its sheet. */
-function Pane({
-  pane,
-  group,
-  state,
-  single,
-  merged,
-  canSplit,
+/** The page: its head with the tabs, the notices, and the active tab's sheet. */
+function PageArea({
   message,
   setMessage,
   railToggle,
-  flex,
-  edge,
-  onSplit,
+  railBeside,
 }: {
-  pane: PaneGroup;
-  group: TabsState;
-  state: PanesState;
-  single: boolean;
-  merged: boolean;
-  canSplit: boolean;
   message: Message | null;
   setMessage: SetMessage;
   railToggle: ReactNode;
-  flex: string;
-  edge: ReactNode;
-  onSplit: (paneId: string) => void;
+  /** The sidebar stands beside the page, with a Find of its own. */
+  railBeside: boolean;
 }) {
   const workspace = useWorkspace();
-  const { articleDrafts, bible } = useServices();
-  const bibleState = useStore(bible.state);
-  const links = useStore(articleDrafts.links);
-  const story = bibleState.kind === "ready" ? bibleState.story : null;
-  const focused = merged || pane.id === state.activePaneId;
-  const tab = group.active;
+  const tab = activeTab(useStore(workspace.tabs));
   const documentId = tab !== null && !isSheetTab(tab) ? tab : null;
-  const topic = tab !== null ? topicOfTab(tab) : null;
-  const editorKey = tabEditorKey(story, tab, links);
-  const live =
-    editorKey === null ||
-    merged ||
-    livePane(state, story, editorKey, links) === pane.id;
   const keep = () => {
-    if (tab !== null && (merged || pane.preview === tab))
-      workspace.commands.keepTab(tab, merged ? undefined : pane.id);
+    if (tab !== null) workspace.commands.keepTab(tab);
   };
   // A link can be inside editable prose. Following it is still browsing,
   // as are Overview's buttons. Keyboard activation also dispatches a click.
@@ -693,7 +353,7 @@ function Pane({
       return;
     if (
       target.closest(
-        "input, textarea, select, [contenteditable=true], .prose, .mirror-prose",
+        "input, textarea, select, [contenteditable=true], .prose",
       ) ||
       (event.type === "click" &&
         target.closest("button, summary, [role=button]"))
@@ -701,145 +361,89 @@ function Pane({
       keep();
   };
   const info = (text: string) => setMessage({ kind: "info", text });
-  const focus = (event: { target: EventTarget }) => {
-    // Mirror inspection must stay mounted through pointerup and keyboard
-    // activation. Links focus their destination when followed; counts and
-    // their actions can be inspected without transferring the editor.
-    if (
-      event.target instanceof Element &&
-      event.target.closest(
-        ".document-mirror a[href], .document-mirror .writing-count",
-      )
-    )
-      return;
-    if (!merged) workspace.commands.focusPane(pane.id);
-  };
+  const [frame, setFrame] = useState<HTMLElement | null>(null);
   return (
-    <PaneIdContext value={merged ? undefined : pane.id}>
-      <section
-        className="pane"
-        tabIndex={-1}
-        aria-label={single ? "Sheets" : `Pane ${state.panes.indexOf(pane) + 1}`}
-        data-pane-id={pane.id}
-        data-focused={focused}
-        style={{ flex }}
-        onPointerDownCapture={focus}
-        onFocusCapture={focus}
-      >
-        {edge}
-        <header className="masthead">
-          {railToggle}
-          <TabStrip
-            paneId={merged ? undefined : pane.id}
-            group={group}
-            focused={focused}
-            onMessage={setMessage}
-          />
-          <FindButton />
-          {documentId && <StoryTimeStamp active={documentId} />}
-          <div className="masthead-controls" onClickCapture={keep}>
-            {topic && <NextTurnAction id={topic} className="button" />}
-            <TalkAction tab={tab} />
-            {documentId && live && <LayersControl documentId={documentId} />}
-            {documentId && live && focused && (
-              <GenerationShortcuts active={documentId} onInfo={info} />
-            )}
-            {!merged && (
-              <button
-                type="button"
-                className="split-right"
-                aria-keyshortcuts="Meta+\ Control+\"
-                title={
-                  tab === null
-                    ? "Open a sheet to split it"
-                    : canSplit
-                      ? "Open this sheet again in a new pane to the right (⌘\\)"
-                      : "There isn't room for another pane"
-                }
-                disabled={tab === null || !canSplit}
-                onClick={() => onSplit(pane.id)}
-              >
-                <Columns2 size={17} aria-hidden="true" />
-                <span className="visually-hidden">Split right</span>
-              </button>
-            )}
-          </div>
-        </header>
-        {focused && (
-          <div className="notices" aria-live="polite">
-            <SceneCreationProblem />
-            <UpdateNotice />
-            <TrashNotice />
-            <Notices />
-            {tab !== OVERVIEW_TAB && tab !== null && <BibleNotice />}
-            <GenerationNotice />
-            {message && (
-              <p
-                className={
-                  message.kind === "error" ? "notice notice-error" : "notice"
-                }
-                role={message.kind === "error" ? "alert" : "status"}
-              >
-                {message.kind === "error"
-                  ? describeCommandError(message.error)
-                  : message.text}{" "}
-                <button
-                  type="button"
-                  className="notice-dismiss"
-                  onClick={() => setMessage(null)}
-                >
-                  Dismiss
-                </button>
-              </p>
-            )}
-          </div>
-        )}
-        <div
-          className="page"
-          onPointerDownCapture={(event) => {
-            // A touch may turn into a scroll. Wait for a tap's click.
-            if (event.pointerType !== "touch") interact(event);
-          }}
-          onClickCapture={interact}
-          // A capture-phase tab update can re-render a controlled input
-          // before React reads its new value, dropping the first edit.
-          onInput={keep}
-          onChange={keep}
-        >
-          <SheetView
-            tab={tab}
-            paneId={merged ? undefined : pane.id}
-            live={live}
-          />
+    <section className="pane" tabIndex={-1} aria-label="Sheets">
+      <header className="masthead">
+        {railToggle}
+        <TabStrip onMessage={setMessage} />
+        <div className="masthead-controls" onClickCapture={keep}>
+          <TalkAction tab={tab} />
+          {documentId && <LayersControl documentId={documentId} />}
+          {documentId && (
+            <GenerationShortcuts active={documentId} onInfo={info} />
+          )}
+          {!railBeside && <FindButton />}
+          <PaneMenu />
         </div>
-      </section>
-    </PaneIdContext>
+      </header>
+      <div className="notices" aria-live="polite">
+        <SceneCreationProblem />
+        <UpdateNotice />
+        <Notices />
+        {tab !== OVERVIEW_TAB && tab !== null && <BibleNotice />}
+        <GenerationNotice />
+        {message && (
+          <p
+            className={
+              message.kind === "error" ? "notice notice-error" : "notice"
+            }
+            role={message.kind === "error" ? "alert" : "status"}
+          >
+            {message.kind === "error"
+              ? describeCommandError(message.error)
+              : message.text}{" "}
+            <button
+              type="button"
+              className="notice-dismiss"
+              onClick={() => setMessage(null)}
+            >
+              Dismiss
+            </button>
+          </p>
+        )}
+      </div>
+      {/* The page scrolls inside a frame that doesn't: the document tools
+            and the request sheet are placed on the frame, so opening one
+            can't move the prose. */}
+      <div className="page-frame" ref={setFrame}>
+        <PageFrameContext value={frame}>
+          <div
+            className="page"
+            onPointerDownCapture={(event) => {
+              // A touch may turn into a scroll. Wait for a tap's click.
+              if (event.pointerType !== "touch") interact(event);
+            }}
+            onClickCapture={interact}
+            // A capture-phase tab update can re-render a controlled input
+            // before React reads its new value, dropping the first edit.
+            onInput={keep}
+            onChange={keep}
+          >
+            <SheetTab value={tab}>
+              <SheetView tab={tab} />
+            </SheetTab>
+          </div>
+        </PageFrameContext>
+      </div>
+    </section>
   );
 }
 
-/** The sheet a tab holds, as a pane shows it. */
-function SheetView({
-  tab,
-  paneId,
-  live,
-}: {
-  tab: string | null;
-  paneId: string | undefined;
-  live: boolean;
-}) {
+/** The sheet a tab holds. */
+function SheetView({ tab }: { tab: string | null }) {
   if (tab === null) return <HomePage />;
-  if (tab === SCRATCHPAD_TAB) return <ScratchpadPage live={live} />;
+  if (tab === SCRATCHPAD_TAB) return <ScratchpadPage />;
   const container = containerOfTab(tab);
   if (container) return <ContainerPage key={tab} {...container} />;
   const folderId = folderOfTab(tab);
-  if (folderId !== null)
-    return <FolderPage key={folderId} id={folderId} paneId={paneId} />;
+  if (folderId !== null) return <FolderPage key={folderId} id={folderId} />;
   const tree = treeOfTab(tab);
   if (tree !== null) return <StoryTreePage key={tree} id={tree} />;
   const topic = topicOfTab(tab);
   if (topic !== null) return <TopicPage key={topic} topicId={topic} />;
   const at = worldTabAt(tab);
-  if (at !== null) return <WorldPage at={at} live={live} />;
+  if (at !== null) return <WorldPage at={at} />;
   if (tab === INBOX_TAB || tab === CLOSED_TOPICS_TAB || tab === OPEN_TOPICS_TAB)
     return <TalkPage subject="world" />;
   const about = talkSubjectOfTab(tab);
@@ -848,14 +452,7 @@ function SheetView({
   const history = historyOfTab(tab);
   if (history !== null) return <DocumentHistoryPage key={tab} {...history} />;
   if (isSheetTab(tab)) return <HomePage />;
-  return (
-    <DocumentPage
-      key={tab}
-      documentId={tab}
-      {...(paneId !== undefined ? { paneId } : {})}
-      live={live}
-    />
-  );
+  return <DocumentPage key={tab} documentId={tab} />;
 }
 
 /** True for the error of a close of `id` that failed with unsaved changes. */
@@ -864,27 +461,14 @@ const isFailedClose = (message: Message | null, id: string) =>
   message.error.kind === "unsaved" &&
   message.error.documentId === id;
 
-/**
- * A pane's tab strip. `paneId` is the pane whose tabs these are; with none
- * (the merged strip), closing a tab closes it in every pane.
- */
-function TabStrip({
-  paneId,
-  group,
-  focused,
-  onMessage,
-}: {
-  paneId: string | undefined;
-  group: TabsState;
-  focused: boolean;
-  onMessage: SetMessage;
-}) {
+/** The open tabs. */
+function TabStrip({ onMessage }: { onMessage: SetMessage }) {
   const { workspace, manuscript, generation, talk, bible, home, trees } =
     useServices();
   const storyTrees = useStore(trees.state);
   const worldName = useStore(home.name) ?? "World home";
   const topics = useStore(talk.topics);
-  const panes = useStore(workspace.tabs).panes;
+  const tabs = useStore(workspace.tabs);
   const nameOf = useDocumentName();
   const state = useStore(manuscript.state);
   const story = useStore(bible.state);
@@ -919,7 +503,7 @@ function TabStrip({
     }
     const topic = topicOfTab(id);
     if (topic !== null) {
-      return topics.find((t) => t.id === topic)?.title ?? "New topic";
+      return topics.find((t) => t.id === topic)?.title ?? "New discussion";
     }
     const container = containerOfTab(id);
     if (container) {
@@ -948,36 +532,25 @@ function TabStrip({
   };
   const sceneOf = (id: string) =>
     state.kind === "ready" ? state.view.scenes.get(id) : undefined;
-  const scope = paneId !== undefined ? { paneId } : {};
 
   const closeSheet = async (id: string) => {
     const topic = topicOfTab(id);
-    const elsewhere =
-      paneId !== undefined && openElsewhere(workspace.tabs.get(), id, paneId);
-    if (topic !== null && !elsewhere) {
+    if (topic !== null) {
       // Only an explicit close discards a draft. After a preview is replaced,
       // Back and Talk about the same subject can still return to it.
       talk.stop(topic);
       talk.discardDraft(topic);
     }
-    await workspace.commands.closeTab(id, scope);
+    await workspace.commands.closeTab(id);
   };
 
   const close = async (id: string, retried = false): Promise<void> => {
     if (isSheetTab(id)) return closeSheet(id);
-    if (
-      paneId !== undefined &&
-      openElsewhere(workspace.tabs.get(), id, paneId)
-    ) {
-      // Still open in another pane: only this pane's tab goes.
-      await workspace.commands.closeTab(id, scope);
-      return;
-    }
     // A generation writes into the document until it ends: end it first,
     // keeping what arrived, so closing saves all of it.
     await generation.stop(id);
     if (generation.slip.get()?.documentId === id) generation.closeSlip();
-    const closed = await workspace.commands.closeTab(id, scope);
+    const closed = await workspace.commands.closeTab(id);
     if (closed.isErr() && closed.error.kind === "still_open") {
       // Saved, but an earlier failed close gave the tab its lease back: its
       // error is stale now, and this close can finish. Reopened by the
@@ -1000,11 +573,43 @@ function TabStrip({
     onMessage((current) => (isFailedClose(current, id) ? null : current));
   };
 
-  const dnd = useContext(TabDrags);
+  /** Closes tabs one at a time, stopping at the first that can't be saved. */
+  const closeAll = async (ids: readonly string[]) => {
+    for (const id of ids) {
+      await close(id);
+      if (failedCloses.current.has(id)) return;
+    }
+  };
+  const menu = useMenu();
+  /** What a tab's right-click offers; closing always goes through `close`. */
+  const tabMenu = (id: string, index: number, preview: boolean) =>
+    menuItems(
+      preview && {
+        label: "Keep open",
+        icon: Pin,
+        run: () => workspace.commands.keepTab(id),
+      },
+      SEPARATOR,
+      { label: "Close", icon: X, run: () => void close(id) },
+      {
+        label: "Close others",
+        icon: CircleX,
+        disabled: tabs.open.length < 2,
+        run: () => void closeAll(tabs.open.filter((other) => other !== id)),
+      },
+      {
+        label: "Close to the right",
+        icon: ArrowRightToLine,
+        disabled: index === tabs.open.length - 1,
+        run: () => void closeAll(tabs.open.slice(index + 1)),
+      },
+    );
+
+  const dnd = useRowDrag<string>();
   const strip = useRef<HTMLElement>(null);
   useEffect(() => {
     const bar = strip.current;
-    if (!group.active || !bar) return;
+    if (!tabs.active || !bar) return;
     const reveal = () =>
       bar
         .querySelector<HTMLElement>(".tab[data-active=true]")
@@ -1014,221 +619,198 @@ function TabStrip({
     const observer = new ResizeObserver(reveal);
     observer.observe(bar);
     return () => observer.disconnect();
-  }, [group.active]);
+  }, [tabs.active]);
   return (
-    <nav
-      className="tab-strip"
-      aria-label="Open tabs"
-      ref={strip}
-      {...(dnd && paneId
-        ? dnd.drop("inside", (item) =>
-            workspace.commands.transferTab({
-              ...item,
-              to: paneId,
-              slot: group.open.length,
-            }),
+    <>
+      <nav
+        className="tab-strip"
+        aria-label="Open tabs"
+        ref={strip}
+        {...dnd.drop("inside", (id) =>
+          workspace.commands.moveTab(id, tabs.open.length - 1),
+        )}
+        onWheel={(e) => {
+          const bar = e.currentTarget;
+          if (
+            !e.ctrlKey &&
+            !e.shiftKey &&
+            Math.abs(e.deltaY) > Math.abs(e.deltaX) &&
+            bar.scrollWidth > bar.clientWidth
           )
-        : {})}
-      onWheel={(e) => {
-        const bar = e.currentTarget;
-        if (
-          !e.ctrlKey &&
-          !e.shiftKey &&
-          Math.abs(e.deltaY) > Math.abs(e.deltaX) &&
-          bar.scrollWidth > bar.clientWidth
-        )
-          bar.scrollLeft += e.deltaY;
-      }}
-    >
-      {!group.open.length && (
-        <span className="overview-tab">
-          <House size={16} aria-hidden="true" />
-          <span className="tab-title" title={worldName}>
-            {worldName}
+            bar.scrollLeft += e.deltaY;
+        }}
+      >
+        {!tabs.open.length && (
+          <span className="overview-tab">
+            <House size={16} aria-hidden="true" />
+            <span className="tab-title" title={worldName}>
+              {worldName}
+            </span>
           </span>
-        </span>
-      )}
-      {group.open.map((id, index) => {
-        const scene = sceneOf(id);
-        const isActive = id === group.active;
-        const article =
-          story.kind === "ready"
-            ? articleOfDocument(story.story, id)
+        )}
+        {tabs.open.map((id, index) => {
+          const scene = sceneOf(id);
+          const isActive = id === tabs.active;
+          const article =
+            story.kind === "ready"
+              ? articleOfDocument(story.story, id)
+              : undefined;
+          const crumb = containerOfTab(id)
+            ? "Manuscript"
+            : treeOfTab(id) !== null
+              ? "Story trees"
+              : worldTabAt(id) !== null || folderOfTab(id) !== null
+                ? "World"
+                : id === TRASH_TAB ||
+                    historyOfTab(id) !== null ||
+                    id === OVERVIEW_TAB ||
+                    talkSubjectOfTab(id) !== null
+                  ? ""
+                  : isSheetTab(id)
+                    ? "Discussions"
+                    : scene
+                      ? scene.chapterTitle
+                      : article && story.kind === "ready"
+                        ? `World › ${articleKindLabel(story.story, article.ref)}`
+                        : "";
+          const preview = tabs.preview === id;
+          const keep = () => workspace.commands.keepTab(id);
+          const hint = preview
+            ? "Preview. Double-click or press Enter on the active tab to keep open."
             : undefined;
-        const crumb = containerOfTab(id)
-          ? "Manuscript"
-          : treeOfTab(id) !== null
-            ? "Story trees"
-            : worldTabAt(id) !== null || folderOfTab(id) !== null
-              ? "World"
-              : id === TRASH_TAB ||
-                  historyOfTab(id) !== null ||
-                  id === OVERVIEW_TAB ||
-                  talkSubjectOfTab(id) !== null
-                ? ""
-                : isSheetTab(id)
-                  ? "Talk"
-                  : scene
-                    ? scene.chapterTitle
-                    : article && story.kind === "ready"
-                      ? `World › ${articleKindLabel(story.story, article.ref)}`
-                      : "";
-        const current = isActive && focused;
-        const preview = panes.some(
-          (p) => p.preview === id && (paneId === undefined || p.id === paneId),
-        );
-        const keep = () => workspace.commands.keepTab(id, paneId);
-        const hint = preview
-          ? "Preview. Double-click or press Enter on the active tab to keep open."
-          : undefined;
-        return (
-          <div
-            key={id}
-            className="tab"
-            {...(dnd && paneId
-              ? dnd.drop("x", (item, after) =>
-                  workspace.commands.transferTab({
-                    ...item,
-                    to: paneId,
-                    slot: index + Number(after),
-                  }),
-                )
-              : {})}
-            data-active={isActive}
-            data-preview={preview ? "" : undefined}
-            data-current={current ? "" : undefined}
-          >
-            <Link
-              {...tabRoute(id)}
-              {...(!paneId || !dnd
-                ? { draggable: false }
-                : dnd.drag({ id, from: paneId }))}
-              onDoubleClick={preview ? keep : undefined}
-              aria-description={hint}
-              title={
-                [crumb, titleOf(id)].filter(Boolean).join(" › ") +
-                (hint ? ` · ${hint}` : "") +
-                (paneId
-                  ? " · Drag or use Alt + ← / → to reorder. Add Shift to move between panes."
-                  : "")
-              }
-              onKeyDown={(e) => {
-                if (preview && isActive && e.key === "Enter" && !e.repeat)
-                  keep();
-                if (
-                  !paneId ||
-                  !e.altKey ||
-                  (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
-                )
-                  return;
-                e.preventDefault();
-                if (e.shiftKey) {
-                  const panes = workspace.tabs.get().panes;
-                  const dest =
-                    panes[
-                      panes.findIndex((p) => p.id === paneId) +
-                        (e.key === "ArrowLeft" ? -1 : 1)
-                    ];
-                  if (!dest) return;
-                  // The source link (or its entire pane) unmounts. Focus the
-                  // new link once React has committed the move.
-                  const area = e.currentTarget.closest(".panes");
-                  flushSync(() => {
-                    workspace.commands.transferTab({
-                      from: paneId,
-                      id,
-                      to: dest.id,
-                      slot: dest.open.length,
-                    });
-                  });
-                  area
-                    ?.querySelector<HTMLElement>(".tab[data-current] > a")
-                    ?.focus();
-                  return;
-                }
-                workspace.commands.moveTab(
-                  paneId,
-                  id,
-                  index + (e.key === "ArrowLeft" ? -1 : 1),
-                );
-                const link = e.currentTarget;
-                requestAnimationFrame(() =>
-                  link.scrollIntoView?.({
-                    inline: "nearest",
-                    block: "nearest",
-                  }),
-                );
+          return (
+            <div
+              key={id}
+              className="tab"
+              {...menu.context(titleOf(id), () => tabMenu(id, index, preview))}
+              onAuxClick={(event) => {
+                if (event.button !== 1) return;
+                event.preventDefault();
+                void close(id);
               }}
-              aria-current={current ? "page" : undefined}
-              onClick={() => workspace.commands.selectTab(id)}
+              {...dnd.drop("x", (moved, after) =>
+                workspace.commands.moveTab(
+                  moved,
+                  dropIndex(tabs.open.indexOf(moved), index, after),
+                ),
+              )}
+              data-active={isActive}
+              data-preview={preview ? "" : undefined}
             >
-              <TabIcon tab={id} />
-              <span className="tab-title">
-                {scene && isActive ? `${scene.position} ` : ""}
-                {titleOf(id)}
-              </span>
-            </Link>
-            <button
-              type="button"
-              className="tab-close"
-              aria-label={`Close ${titleOf(id)}`}
-              onClick={() => void close(id)}
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          </div>
-        );
-      })}
-    </nav>
+              <Link
+                {...tabRoute(id)}
+                {...dnd.drag(id)}
+                onDoubleClick={preview ? keep : undefined}
+                aria-description={hint}
+                title={
+                  [crumb, titleOf(id)].filter(Boolean).join(" › ") +
+                  (hint ? ` · ${hint}` : "") +
+                  " · Drag or use Alt + ← / → to reorder."
+                }
+                onKeyDown={(e) => {
+                  if (preview && isActive && e.key === "Enter" && !e.repeat)
+                    keep();
+                  if (
+                    !e.altKey ||
+                    e.shiftKey ||
+                    (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
+                  )
+                    return;
+                  e.preventDefault();
+                  workspace.commands.moveTab(
+                    id,
+                    index + (e.key === "ArrowLeft" ? -1 : 1),
+                  );
+                  const link = e.currentTarget;
+                  requestAnimationFrame(() =>
+                    link.scrollIntoView?.({
+                      inline: "nearest",
+                      block: "nearest",
+                    }),
+                  );
+                }}
+                aria-current={isActive ? "page" : undefined}
+                onClick={() => workspace.commands.showTab(id)}
+              >
+                <TabIcon tab={id} />
+                <span className="tab-title">
+                  {scene ? `${scene.position} ` : ""}
+                  {titleOf(id)}
+                </span>
+              </Link>
+              <button
+                type="button"
+                className="tab-close"
+                aria-label={`Close ${titleOf(id)}`}
+                onClick={() => void close(id)}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          );
+        })}
+        {menu.node}
+      </nav>
+      {/* A narrow page's strip shows the active tab alone. */}
+      {tabs.open.length > 1 && (
+        <MenuButton
+          label={`Open tabs (${tabs.open.length})`}
+          className="button button-ghost button-small tabs-button"
+          icon={ChevronsUpDown}
+          items={() =>
+            tabs.open.map((id, i) => ({
+              label: titleOf(id),
+              checked: id === tabs.active,
+              // The tab's own link, so a choice here is that tab's click.
+              run: () =>
+                strip.current
+                  ?.querySelectorAll<HTMLElement>(".tab > a")
+                  [i]?.click(),
+            }))
+          }
+        >
+          <span className="count">{tabs.open.length}</span>
+        </MenuButton>
+      )}
+    </>
   );
 }
 
 /**
- * When the scene is: from the story bible when the document is a bible
- * scene's prose and the bible places it, else from the outline's timeline.
+ * The head's controls as one "⋯", where the page is too narrow to show them.
+ * Each item presses the control it stands for, which stays in the page:
+ * its state, its shortcut and what it may do are its own.
  */
-function StoryTimeStamp({ active }: { active: string | null }) {
-  const { manuscript, bible } = useServices();
-  const state = useStore(manuscript.state);
-  const bibleState = useStore(bible.state);
-  const fromBible = useMemo(
-    () =>
-      active !== null && bibleState.kind === "ready"
-        ? bibleScene(bibleState.story, active)
-        : null,
-    [bibleState, active],
-  );
-  if (!active) return null;
-  const scene =
-    state.kind === "ready" ? state.view.scenes.get(active) : undefined;
-  if (fromBible?.stamp) {
-    return (
-      <p className="stamp">
-        <span className="visually-hidden">Story time: </span>
-        {fromBible.stamp.text}
-        {fromBible.stamp.inferred && (
-          <span className="stamp-inferred">inferred</span>
-        )}
-      </p>
-    );
-  }
-  if (!fromBible && !scene) return null;
-  if (!scene?.time) {
-    return (
-      <p className="stamp stamp-undated">
-        <span className="visually-hidden">Story time: </span>Not yet placed in
-        time
-      </p>
-    );
-  }
+function PaneMenu() {
+  const wrap = useRef<HTMLSpanElement>(null);
+  const press = (selector: string) => {
+    const control = wrap.current
+      ?.closest(".masthead-controls")
+      ?.querySelector<HTMLButtonElement>(selector);
+    return control && !control.disabled ? () => control.click() : null;
+  };
+  const item = (
+    label: string,
+    icon: typeof Layers,
+    selector: string,
+    shortcut?: string,
+  ) => {
+    const run = press(selector);
+    return run && { label, icon, run, ...(shortcut ? { shortcut } : {}) };
+  };
   return (
-    <p className="stamp">
-      <span className="visually-hidden">Story time: </span>
-      {formatStoryTime(scene.time)}
-      {scene.time.authority.level === "inferred" && (
-        <span className="stamp-inferred">inferred</span>
-      )}
-    </p>
+    <span className="pane-menu" ref={wrap}>
+      <MenuButton
+        label="Page actions"
+        items={() =>
+          menuItems(
+            item("Discuss", MessageSquare, ".talk-action"),
+            item("Layers", Layers, ".layers-button", "L"),
+            item("Find", Search, "[aria-label=Find]", keys("⌘K", "Ctrl+K")),
+          )
+        }
+      />
+    </span>
   );
 }
 
@@ -1245,7 +827,7 @@ const LAYER_ORDER: readonly LayerId[] = [
  * The Layers control in a document's head row: a button that says which
  * layers are on and opens the layer legend as a popover, out of flow, so
  * neither opening it nor toggling a layer moves the prose. `L` opens it
- * from anywhere in the pane but the prose and its fields.
+ * from anywhere in the page but the prose and its fields.
  */
 function LayersControl({ documentId }: { documentId: string }) {
   const { layers, layerSource } = useServices();
@@ -1272,7 +854,14 @@ function LayersControl({ documentId }: { documentId: string }) {
   ];
   const close = (refocus: boolean) => {
     setOpen(false);
-    if (refocus) buttonRef.current?.focus();
+    if (!refocus) return;
+    buttonRef.current?.focus();
+    // On a narrow page the button is folded into the head's "⋯".
+    if (document.activeElement !== buttonRef.current)
+      wrapRef.current
+        ?.closest(".masthead-controls")
+        ?.querySelector<HTMLElement>(".pane-menu button")
+        ?.focus();
   };
 
   // Opened: focus goes to the first row.
@@ -1298,15 +887,14 @@ function LayersControl({ documentId }: { documentId: string }) {
     return () => document.removeEventListener("pointerdown", onDown);
   }, [open]);
 
-  // `L` in this pane, outside the prose and any field, opens it.
+  // `L` in the page, outside the prose and any field, opens it.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.key.toLowerCase() !== "l") return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target;
       if (!(target instanceof Element)) return;
-      const pane = wrapRef.current?.closest(".pane");
-      if (!pane || target.closest(".pane") !== pane) return;
+      if (!target.closest(".pane")) return;
       if (
         target.closest(".prose, input, textarea, select, [contenteditable]")
       ) {
@@ -1329,7 +917,7 @@ function LayersControl({ documentId }: { documentId: string }) {
       <button
         ref={buttonRef}
         type="button"
-        className="layers-button"
+        className="button button-ghost button-small layers-button"
         aria-haspopup="true"
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
@@ -1346,9 +934,6 @@ function LayersControl({ documentId }: { documentId: string }) {
             aria-hidden="true"
           />
         ))}
-        <span className="layers-caret" aria-hidden="true">
-          ▾
-        </span>
       </button>
       {open && (
         <fieldset
@@ -1438,7 +1023,7 @@ function GenerationShortcuts({
   active: string;
   onInfo: (text: string) => void;
 }) {
-  const { generation, workspace } = useServices();
+  const { generation, workspace, documentWork } = useServices();
   const { fire, unavailable } = useGenerateActions(active);
   // The listener stays; what it acts on is read when a key is pressed.
   const latest = useRef({ fire, unavailable, onInfo });
@@ -1447,8 +1032,11 @@ function GenerationShortcuts({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const shortcut = shortcutOf(event);
+      // The page, or a tool or request placed over it.
       const sheet =
-        event.target instanceof Element ? event.target.closest(".sheet") : null;
+        event.target instanceof Element
+          ? event.target.closest(".page-frame")
+          : null;
       if (!shortcut || !sheet) return;
       const { fire, unavailable, onInfo } = latest.current;
       const slip = generation.slip.get();
@@ -1456,6 +1044,13 @@ function GenerationShortcuts({
       switch (shortcut) {
         case "generate": {
           event.preventDefault();
+          if (slipShown && documentWork.panels.get().get(active) != null) {
+            // A tool covers the request. Show it: nothing is sent unseen.
+            documentWork.panels.set(
+              new Map(documentWork.panels.get()).set(active, null),
+            );
+            return;
+          }
           if (slipShown) {
             // Send it as shown, edits included, as Send would.
             if (!slip.sending) {
@@ -1468,7 +1063,7 @@ function GenerationShortcuts({
             return;
           }
           if (unavailable) return onInfo(unavailable);
-          workspace.commands.keepTab(active, workspace.tabs.get().activePaneId);
+          workspace.commands.keepTab(active);
           void fire();
           return;
         }
@@ -1492,7 +1087,7 @@ function GenerationShortcuts({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [generation, active, workspace]);
+  }, [generation, active, workspace, documentWork]);
   return null;
 }
 
@@ -1556,8 +1151,7 @@ function BibleNotice() {
   return (
     <p className="notice notice-error" role="alert">
       {error}
-      {state.kind === "ready" &&
-        " The World inspector shows the bible as last read."}{" "}
+      {state.kind === "ready" && " Showing the world as last read."}{" "}
       <button
         type="button"
         className="notice-dismiss"
@@ -1625,7 +1219,9 @@ function Notices() {
                 ? "The browser refused persistent storage."
                 : "This browser doesn't offer persistent storage."}{" "}
             </span>
-            Your browser may remove this world if disk space runs low.
+            <span className="storage-why">
+              Your browser may remove this world if disk space runs low.
+            </span>
           </span>
           <Link to="/settings" search={{ section: "file" }}>
             <Download size={15} aria-hidden="true" />

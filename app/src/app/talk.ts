@@ -123,7 +123,7 @@ export interface AppTalk {
   readonly topics: Store<readonly Topic[]>;
   /** The story bible as last read; null until read or when it can't be. */
   readonly story: Store<Story | null>;
-  /** Topics opened with "New topic" and not sent yet, by ID: their scope. */
+  /** Discussions opened with "New discussion" and not sent yet, by ID: their scope. */
   readonly drafts: Store<ReadonlyMap<string, TopicScope>>;
   /** One in-memory composer per durable subject route. */
   readonly composers: Store<ReadonlyMap<string, string>>;
@@ -132,11 +132,13 @@ export interface AppTalk {
   readonly readErrors: Store<ReadonlyMap<string, string>>;
   /**
    * Unsent messages and inline renames, kept for this world session across
-   * tabs and panes. Closing a subject tab preserves its draft; explicit
+   * tabs. Closing a subject tab preserves its draft; explicit
    * discard clears it. Never stored.
    */
   readonly unsent: Store<ReadonlyMap<string, Unsent>>;
   setUnsent(id: string, change: Partial<Unsent>): void;
+  /** The discussion whose reply takes focus as its page opens. */
+  readonly replyFocus: WritableStore<string | null>;
   /** Each opened topic as last loaded. */
   readonly views: Store<ReadonlyMap<string, TopicView>>;
   readonly running: Store<ReadonlyMap<string, RunningTurn>>;
@@ -173,7 +175,10 @@ export interface AppTalk {
   resume(id: string): Promise<void>;
   /** Stops the running turn. */
   stop(id: string): void;
-  rename(id: string, title: string): Promise<void>;
+  /** Resolves to why it was refused, or null. */
+  rename(id: string, title: string): Promise<string | null>;
+  /** Whether a new title for `id` has yet to be saved or refused. */
+  savingTitle(id: string): boolean;
   setStatus(id: string, status: TopicStatus): Promise<void>;
   dismissError(id: string): void;
   /**
@@ -492,7 +497,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     const failure = listed.isErr()
       ? describeTalkError(listed.error)
       : read.isErr()
-        ? `The story bible can't be read: ${describeTalkError(read.error)}`
+        ? `The world could not be read. ${describeTalkError(read.error)}`
         : null;
     problem.set(failure);
   }
@@ -635,8 +640,8 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
             errors,
             id,
             existing.kind === "passage" && scope.kind === "passage"
-              ? "Your unfinished discussion still uses the first selection. Send it or choose Discard discussion draft, then select the other passage again."
-              : "This page already has an unfinished discussion. Send it or choose Discard discussion draft before changing what it covers.",
+              ? "Your unfinished discussion still uses the first selection. Send it or choose Discard draft, then select the other passage again."
+              : "This page already has an unfinished discussion. Send it or choose Discard draft before changing what it covers.",
           );
           return id;
         }
@@ -657,6 +662,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     },
     unsent,
     setUnsent,
+    replyFocus: createStore<string | null>(null),
     async start(id, title, message, onStored) {
       if (running.get().has(id)) return false;
       const scope = drafts.get().get(id);
@@ -752,7 +758,9 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       const saving = saveTitle(id, title);
       savingTitles.set(id, saving);
       try {
-        await saving;
+        return (await saving)
+          ? null
+          : (editProblems.get(id) ?? "The title could not be saved.");
       } finally {
         if (savingTitles.get(id) === saving) savingTitles.delete(id);
       }
@@ -786,6 +794,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
         release();
       }
     },
+    savingTitle: (id) => savingTitles.has(id),
     dismissError: (id) => setIn(errors, id, undefined),
     slips,
     showSlip(id, slip) {

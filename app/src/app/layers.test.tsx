@@ -136,14 +136,13 @@ test("the demo scene renders its marks, cues and keyed notes", async () => {
   expect(view.querySelector(".stamp")?.textContent).toBe(
     "Story time: 12 November 1203, 23:00",
   );
-  // Speakers only by default: no notes showing, the hint instead.
+  // Speakers only by default: no notes showing.
   expect(
     view.querySelector(".sheet")?.hasAttribute("data-layer-speakers"),
   ).toBe(true);
   expect(view.querySelectorAll('.gloss-note[data-visible="true"]').length).toBe(
     0,
   );
-  expect(view.querySelector(".gloss-hint")).not.toBeNull();
 });
 
 /** Opens the Layers popover, if it isn't open. */
@@ -165,7 +164,7 @@ test("Layers ▾ says which layers are on and opens their toggles in a popover",
   const { view, services } = await renderDemo();
   const button = view.querySelector<HTMLButtonElement>(".layers-button");
   // The demo scene has speakers: Speakers is on by default, as a neutral dot.
-  expect(button?.textContent).toBe("Layers · 1▾");
+  expect(button?.textContent).toBe("Layers · 1");
   expect(button?.getAttribute("aria-haspopup")).toBe("true");
   expect(button?.getAttribute("aria-expanded")).toBe("false");
   expect(
@@ -205,7 +204,7 @@ test("Layers ▾ says which layers are on and opens their toggles in a popover",
   await act(async () => row("world")?.click());
   await act(async () => row("time")?.click());
   expect(view.querySelector(".layers-popover")).not.toBeNull();
-  expect(button?.textContent).toBe("Layers · 3▾");
+  expect(button?.textContent).toBe("Layers · 3");
   expect(
     [...view.querySelectorAll(".layers-button .layers-dot")].map((dot) =>
       dot.getAttribute("data-layer"),
@@ -217,7 +216,7 @@ test("Layers ▾ says which layers are on and opens their toggles in a popover",
     ...view.querySelectorAll<HTMLButtonElement>(".layers-foot button"),
   ];
   await act(async () => off[0]?.click());
-  expect(button?.textContent).toBe("Layers▾");
+  expect(button?.textContent).toBe("Layers");
   expect(services.layers.get().on).toEqual(new Set());
   expect(view.querySelector(".layers-foot")).toBeNull();
 

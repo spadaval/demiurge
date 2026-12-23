@@ -1,5 +1,6 @@
-import { Check, ChevronsUpDown, Layers, Power, Search, X } from "lucide-react";
+import { Check, ChevronsUpDown, Search } from "lucide-react";
 import {
+  type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
   useId,
   useLayoutEffect,
@@ -45,10 +46,11 @@ export function ModelPicker(props: PickerProps) {
       if (!inside(event.target)) setOpen(false);
     }
     document.addEventListener("click", dismiss, true);
-    document.addEventListener("keydown", onEscape);
+    // Before the dialog it is in, which closes on a key nobody took.
+    document.addEventListener("keydown", onEscape, true);
     return () => {
       document.removeEventListener("click", dismiss, true);
-      document.removeEventListener("keydown", onEscape);
+      document.removeEventListener("keydown", onEscape, true);
     };
   }, [open]);
   const title = current ? override || current.model || "Server default" : "Off";
@@ -72,7 +74,7 @@ export function ModelPicker(props: PickerProps) {
           <strong>{title}</strong>
           {current && <small>{subtitle}</small>}
         </span>
-        <ChevronsUpDown size={16} aria-hidden="true" />
+        <ChevronsUpDown size={14} aria-hidden="true" />
       </button>
       {open && (
         <ModelMenu
@@ -106,7 +108,7 @@ function ModelMenu({
   const search = useRef<HTMLInputElement>(null);
   const [source, setSource] = useState(current?.name ?? "");
   const [query, setQuery] = useState("");
-  // The rail starts with All providers, then one button per connection.
+  // They start with All providers, then one button per connection.
   const sourceIndex = providers.findIndex((p) => p.name === source) + 1;
   useLayoutEffect(() => {
     search.current?.focus({ preventScroll: true });
@@ -134,6 +136,21 @@ function ModelMenu({
     setSource(name);
     if (name === source) search.current?.focus();
   }
+  const options = () => [
+    ...(panel.current?.querySelectorAll<HTMLButtonElement>(
+      ".model-list button",
+    ) ?? []),
+  ];
+  function onArrow(e: ReactKeyboardEvent) {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const all = options();
+    const next =
+      all.indexOf(document.activeElement as HTMLButtonElement) +
+      (e.key === "ArrowUp" ? -1 : 1);
+    if (next < 0) search.current?.focus();
+    else all[next]?.focus();
+  }
   return (
     <section
       className="model-menu"
@@ -142,14 +159,38 @@ function ModelMenu({
       tabIndex={-1}
       aria-label={`${label} model`}
     >
-      <div className="model-browser">
+      <div className="model-search">
+        <Search size={16} aria-hidden="true" />
+        <input
+          ref={search}
+          type="text"
+          placeholder="Search models"
+          aria-label="Search models"
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              const first = visible[0];
+              if (first && first.ids[0] !== undefined)
+                choose(first.provider.name, first.ids[0]);
+            }
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              options()[0]?.focus();
+            }
+          }}
+        />
+      </div>
+      {providers.length > 1 && (
         <div className="model-sources">
           <button
             type="button"
             aria-pressed={!source}
             onClick={() => browse("")}
           >
-            <Layers size={15} aria-hidden="true" />
             All providers
           </button>
           {providers.map((p) => (
@@ -160,98 +201,54 @@ function ModelMenu({
               onClick={() => browse(p.name)}
             >
               <span>{labelOf(p)}</span>
-              <small>{modelIds(p).length}</small>
             </button>
           ))}
         </div>
-        <div className="model-options">
-          <div className="model-search">
-            <Search size={17} aria-hidden="true" />
-            <input
-              ref={search}
-              type="text"
-              placeholder="Search…"
-              aria-label="Search models"
-              autoComplete="off"
-              spellCheck={false}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  const first = visible[0];
-                  if (first && first.ids[0] !== undefined)
-                    choose(first.provider.name, first.ids[0]);
-                }
-                if (e.key === "ArrowDown") {
-                  e.preventDefault();
-                  panel.current
-                    ?.querySelector<HTMLButtonElement>(".model-results button")
-                    ?.focus();
-                }
-              }}
-            />
-            <button
-              type="button"
-              aria-pressed={!current}
-              onClick={() => choose("", "")}
-            >
-              <Power size={15} aria-hidden="true" />
-              Off{!current && <Check size={15} aria-hidden="true" />}
-            </button>
-
-            <button
-              type="button"
-              className="dialog-close"
-              aria-label="Close model picker"
-              onClick={close}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          </div>
-          <div className="model-results" key={source}>
-            {visible.length === 0 && <output>No matching models.</output>}
-            {visible.map(({ provider, ids }) => (
-              <div key={provider.name}>
-                <h4>{labelOf(provider)}</h4>
-                {ids.map((value) => {
-                  const checked =
-                    current?.name === provider.name &&
-                    value === (override || current.model || "");
-                  return (
-                    <button
-                      key={value}
-                      type="button"
-                      aria-pressed={checked}
-                      onClick={() => choose(provider.name, value)}
-                      onKeyDown={(e) => {
-                        if (e.key !== "ArrowDown" && e.key !== "ArrowUp")
-                          return;
-                        e.preventDefault();
-                        const buttons = [
-                          ...(panel.current?.querySelectorAll<HTMLButtonElement>(
-                            ".model-results button",
-                          ) ?? []),
-                        ];
-                        const next =
-                          buttons.indexOf(e.currentTarget) +
-                          (e.key === "ArrowUp" ? -1 : 1);
-                        if (next < 0) search.current?.focus();
-                        else buttons[next]?.focus();
-                      }}
-                    >
-                      <span>{value || "Server default"}</span>
-                      {value && value === provider.model && (
-                        <small>Default</small>
-                      )}
-                      {checked && <Check size={16} aria-hidden="true" />}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
+      )}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside it */}
+      <div className="model-list" onKeyDown={onArrow}>
+        <div className="model-results" key={source}>
+          {visible.length === 0 && <output>No matching models.</output>}
+          {visible.map(({ provider, ids }) => (
+            <div key={provider.name}>
+              {providers.length > 1 && (
+                <h4 className="menu-heading">{labelOf(provider)}</h4>
+              )}
+              {ids.map((value) => {
+                const checked =
+                  current?.name === provider.name &&
+                  value === (override || current.model || "");
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    className="menu-item"
+                    aria-pressed={checked}
+                    onClick={() => choose(provider.name, value)}
+                  >
+                    <span className="menu-label">
+                      {value || "Server default"}
+                    </span>
+                    {value && value === provider.model && (
+                      <small className="menu-shortcut">Default</small>
+                    )}
+                    {checked && <Check size={16} aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </div>
+        <div className="menu-separator" />
+        <button
+          type="button"
+          className="menu-item"
+          aria-pressed={!current}
+          onClick={() => choose("", "")}
+        >
+          <span className="menu-label">Off</span>
+          {!current && <Check size={16} aria-hidden="true" />}
+        </button>
       </div>
     </section>
   );

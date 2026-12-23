@@ -426,7 +426,7 @@ test("read-only inspection keeps reasons, matched aliases, exclusions and exact 
     "matched “the Red Queen”",
     "pinned or scene-linked (older request",
     "matched name not recorded",
-    "left out by section choice",
+    "Left out",
     "Excluded material",
     "Gone",
     "Mara (Person)",

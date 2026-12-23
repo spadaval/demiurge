@@ -120,7 +120,7 @@ for (const adapter of ["memory", "indexeddb"]) {
       handle.close();
       db.close();
     });
-    test(`${adapter}: concurrent opposite choices show the committed ${choice} in both panes`, async () => {
+    test(`${adapter}: concurrent opposite choices show the committed ${choice} in both lists`, async () => {
       const db = await storage();
       await seedReview(db);
       const service = reviews(db);

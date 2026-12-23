@@ -1,26 +1,30 @@
 # Return to unfinished document work
 
-Write & revise and Bookkeeping belong to the current world, checked-out version
+Write, a scene's beats and Check scene (`bookkeeping` in the code) belong to the current world, checked-out version
 and document, not the mounted toolbar. `createDocumentWork` lives in `AppServices`; each tool
 owns a separate typed slot. The registry stores data and operation counts. A
 request or mutation holds the workspace's existing session. Idle directions,
 previews and errors release that hold, so closing every view disposes the editor
-and reopening loads one session without sending again. The existing shell still
-chooses one live editor and mirrors any second view. First-article editor adoption
-and the reserved toolbar/save-status space are unchanged.
+and reopening loads one session without sending again. The shell shows
+one page, so a document has one live editor. First-article editor adoption is unchanged.
+
+A scene's beats have three slots, all shown in the margin: `beat` for what is
+being typed, `drafting` for the model's draft of one beat, which is Write's own
+state and checks (`writing-work.ts`), and `beat-suggestions`. A finished draft goes
+into the text at once; it stays in its slot only when it could not be placed.
 
 A slot declares pending work and active operations independently. World home lists
 pending slots with the current owner title and opens their tool directly, using
 the World Article route for owned articles. The collapsed toolbar marks pending
 work. Explicit discard resets only that slot, and refuses during its operations.
-Bookkeeping uses its own `bookkeeping` slot for the original review and immutable
+Bookkeeping (Check scene, in the app) uses its own `bookkeeping` slot for the original review and immutable
 approvals, suggestion states, progress, Stop and errors. It keeps Auto consent,
 usage count, last-run time and last-reviewed fingerprint in the same slot. Discard
 clears only that tool’s result, preserving the automatic allowance and cooldown.
 Applying or dismissing every suggestion releases pending guards while retaining
 the completed result until discard or reload.
 
-Selection is captured only while Write & revise is visible. The retained quote is
+Selection is captured only while Write is visible. The retained quote is
 the displayed and sent excerpt; selection alone does not create pending work.
 Clear excerpt and explicit discard suppress the current selection, so they cannot
 recreate work or leave an unsent quote on screen. Collapsed tools neither capture
@@ -96,7 +100,7 @@ removal, restoration and orphan discard. The earlier synthetic pending-review
 fixture remains as a registry test; actual Bookkeeping reviews now exercise the
 independent slots too.
 
-Rendered shell cases cover World home recovery, both split focus orders for each
+Rendered shell cases cover World home recovery, leaving and coming back for each
 source kind, one live editor, retained directions/actions/drafts, held responses,
 partial streaming, errors, Stop, and recovery guidance without revealing removed
 work. Guard cases cover world/version departure, and browser unload. Reader requests cannot send or mutate storage; equal
@@ -148,7 +152,7 @@ branch annotations disable Review and Apply, including re-review recovery button
 A loading branch list never counts as an empty list. Collection checks readiness
 before capturing its source and again in the held session. Apply checks it at the
 guarded write boundary and on reconnect. Loading has a wait message; failed or
-unreadable branches direct the writer to reopen or resolve Outline & versions.
+unreadable branches direct the writer to the notice above the beats.
 Neither is called a prose edit. The same review remains usable if the same
 alternatives become ready; changed alternatives still require another review.
 
@@ -177,7 +181,7 @@ IndexedDB scene/article recovery after last-tab closure and editor replacement,
 held collection and Stop, held Apply acknowledgements, request-time Trash
 refusal through writer and direct command paths, unrelated removal, idle removal
 and restoration, failed-removal rollback, superseded callbacks, independent
-Write & revise discard, Home routing and collapsed markers, page restoration
+Write discard, Home routing and collapsed markers, page restoration
 without a false prose-change claim, Auto limits across remount and discard,
 world isolation and read-only refusal. The 99 Bookkeeping tests include the
 original 21 cases, 32 recovery cases and 46 revision cases. The revision cases
@@ -185,7 +189,7 @@ cover loading, failed and unreadable replacement-session annotations, unchanged
 and equal-text changed alternatives, direct collection and Apply refusal,
 same-tick Dismiss/Apply, terminal states, old rendered buttons during publication,
 pending first article links on both Trash paths, and guarded preparation/reconnect
-rechecks with valid retries. The existing approval, Write & revise and Trash
+rechecks with valid retries. The existing approval, Write and Trash
 suites retain their original checks.
 
 These are local simulated tests. The lead owns Chromium integration trials and

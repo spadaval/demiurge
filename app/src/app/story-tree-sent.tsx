@@ -3,12 +3,12 @@
  * trees).
  */
 
-import { X } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { draftOf } from "~/generate/draft";
 import { SentPart } from "~/generate/slip-parts";
 import type { StoryTree, TreeNode } from "~/trees/records";
 import type { StoredTreeRequest, TreeRequest } from "~/trees/request";
+import { Dialog } from "./dialog";
 import { useServices, useStore } from "./hooks";
 import { type NodeRun, nodeNames } from "./story-trees";
 
@@ -22,45 +22,16 @@ export function StoryTreeSent({
   onClose: () => void;
 }) {
   const { trees } = useServices();
-  const dialog = useRef<HTMLDialogElement>(null);
   const run = useStore(trees.runs).get(node.id);
-  const id = useId();
-  // Closed before it leaves the page, so the focus goes back to its opener.
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, []);
   return (
-    <dialog
-      ref={dialog}
-      className="tree-dialog"
-      aria-labelledby={id}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      // A press on the backdrop lands on the dialog itself.
-      onClick={(event) => event.target === event.currentTarget && onClose()}
-      // The page's own keys (Escape, undo) don't reach through it.
-      onKeyDown={(event) => event.stopPropagation()}
-    >
-      <div className="tree-dialog-body">
-        <header>
-          <h2 id={id}>What was sent for this page</h2>
-          <button
-            type="button"
-            className="tree-icon"
-            aria-label="Close"
-            title="Close (Esc)"
-            onClick={onClose}
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
-        </header>
-        <SentRequest key={node.id} tree={tree} node={node} run={run} />
-      </div>
-    </dialog>
+    // biome-ignore lint/a11y/noStaticElementInteractions: keeps the page's own keys (Escape, undo) from reaching through the dialog
+    <div onKeyDown={(event) => event.stopPropagation()}>
+      <Dialog title="What was sent for this page" onClose={onClose} wide easy>
+        <div className="tree-sent">
+          <SentRequest key={node.id} tree={tree} node={node} run={run} />
+        </div>
+      </Dialog>
+    </div>
   );
 }
 
@@ -79,7 +50,7 @@ function LeftOut({
       .map((name) => `“${name}”`)
       .join(", ");
   return (
-    <p className="tree-hint" data-left-out="">
+    <p className="field-hint" data-left-out="">
       This story is longer than the model can read.{" "}
       {leftOut.length > 0 &&
         `The first page and the nearest ones are sent. Left out: ${quoted(leftOut)}. `}
@@ -134,7 +105,7 @@ function RequestParts({
         state={state}
         code
       />
-      <p className="tree-hint">
+      <p className="field-hint">
         {target} · {request.request.endpoint} · {request.request.url}
       </p>
     </div>
@@ -182,13 +153,13 @@ function SentRequest({
       return null;
     case "none":
       return (
-        <p className="tree-hint">
+        <p className="field-hint">
           No model wrote this, so there is no request to show.
         </p>
       );
     case "problem":
       return (
-        <p className="tree-hint" role="alert">
+        <p className="field-hint" role="alert">
           {found.text}
         </p>
       );

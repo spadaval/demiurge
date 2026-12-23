@@ -20,11 +20,7 @@ export function SceneWritingCount({ documentId }: { documentId: string }) {
   return <WritingCount scope={{ kind: "document", id: documentId }} />;
 }
 
-/** A failed/incomplete read cannot masquerade as a current manuscript total. */
-export function ManuscriptTotal() {
-  return <WritingCount scope={{ kind: "world" }} />;
-}
-
+/** A failed or incomplete read never passes for a current total. */
 export function WritingCount({ scope }: { scope: WritingScope }) {
   const { writing, workspace } = useServices();
   const source = useStore(writing.state);
@@ -38,6 +34,7 @@ export function WritingCount({ scope }: { scope: WritingScope }) {
   const label = `${workspace.readOnly ? "Saved" : "Current"} ${noun}`;
   const [busy, setBusy] = useState<"refresh" | "retry" | null>(null);
   const [retryOffered, setRetryOffered] = useState(false);
+  const [focused, setFocused] = useState(false);
   const running = useRef(false);
   const refreshButton = useRef<HTMLButtonElement>(null);
   const retryButton = useRef<HTMLButtonElement>(null);
@@ -53,7 +50,7 @@ export function WritingCount({ scope }: { scope: WritingScope }) {
         (id) => workspace.session(id)?.status.get().kind === "saving",
       )
     ) {
-      // Recovery can come from autosave, another pane or a later refresh.
+      // Recovery can come from autosave or a later refresh.
       // Keep the button mounted until focus can be handed to its local action.
       if (document.activeElement === retryButton.current)
         refreshButton.current?.focus();
@@ -92,9 +89,16 @@ export function WritingCount({ scope }: { scope: WritingScope }) {
         : state.kind === "unavailable"
           ? "Count unavailable"
           : "Count could not be read";
+  // It keeps itself up to date: these are for when that hasn't worked.
+  // A read-only tab hears of nothing: another tab does the writing.
+  const offered =
+    workspace.readOnly ||
+    retryOffered ||
+    state.kind === "error" ||
+    failedRead ||
+    (state.kind === "ready" && state.status === "failed");
   const content = (
     <>
-      {world && <h2>{label}</h2>}
       {state.kind === "loading" ? (
         <output>Reading {noun}…</output>
       ) : state.kind === "error" ? (
@@ -103,7 +107,6 @@ export function WritingCount({ scope }: { scope: WritingScope }) {
         <p>This page is not in the active manuscript.</p>
       ) : (
         <>
-          {world && <p className="home-word-total">{number}</p>}
           {!world && (
             <p>
               {scope.kind === "book" || scope.kind === "chapter"
@@ -139,9 +142,8 @@ export function WritingCount({ scope }: { scope: WritingScope }) {
                     return (
                       page.kind === "scene" && (
                         <li key={page.id}>
-                          {page.title || "Untitled scene"} (position{" "}
-                          {page.index + 1} in reading order):{" "}
-                          {countProblem(scene, workspace.readOnly)}
+                          {page.title || "Untitled scene"} (scene {page.number}
+                          ): {countProblem(scene, workspace.readOnly)}
                         </li>
                       )
                     );
@@ -177,7 +179,13 @@ export function WritingCount({ scope }: { scope: WritingScope }) {
           )}
         </>
       )}
-      <div className="home-manuscript-actions">
+      <fieldset
+        className="actions"
+        // Kept while it holds focus, so finishing can't drop it to the page.
+        hidden={!offered && !focused}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+      >
         {!workspace.readOnly &&
           ((state.kind === "ready" && state.status === "failed") ||
             retryOffered) && (
@@ -185,7 +193,7 @@ export function WritingCount({ scope }: { scope: WritingScope }) {
               key="retry"
               ref={retryButton}
               type="button"
-              className="button"
+              className="button button-small"
               aria-disabled={busy !== null || state.kind === "loading"}
               onClick={() => void run("retry")}
             >
@@ -196,30 +204,43 @@ export function WritingCount({ scope }: { scope: WritingScope }) {
           key="refresh"
           ref={refreshButton}
           type="button"
-          className="button"
+          className="button button-small"
           aria-disabled={busy !== null || state.kind === "loading"}
           onClick={() => void run("refresh")}
         >
           Refresh
         </button>
-      </div>
+      </fieldset>
     </>
   );
-  return world ? (
-    <section className="home-manuscript" aria-label={label}>
-      {content}
-    </section>
-  ) : (
-    <details className="writing-count" aria-label={`${label} word count`}>
+  const status =
+    state.kind === "ready" && state.status === "failed"
+      ? "Not saved"
+      : state.kind === "ready" && state.status === "unsaved" && !world
+        ? "Unsaved writing"
+        : "";
+  if (world)
+    return (
+      <section className="home-manuscript" aria-label={label}>
+        {state.kind === "ready" && <p className="home-word-total">{number}</p>}
+        {content}
+      </section>
+    );
+  return (
+    <details
+      className="writing-count"
+      aria-label={`${label} word count`}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !event.currentTarget.open) return;
+        event.preventDefault();
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
+      }}
+    >
       <summary>
-        {label} · <span>{number}</span>
-        <small>
-          {state.kind === "ready" && state.status === "failed"
-            ? "Not saved"
-            : state.kind === "ready" && state.status === "unsaved"
-              ? "Unsaved writing"
-              : ""}
-        </small>
+        <span className="visually-hidden">{label} · </span>
+        <span>{number}</span>
+        {status && <small> · {status}</small>}
       </summary>
       <div className="writing-count-details">{content}</div>
     </details>

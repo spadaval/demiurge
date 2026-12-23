@@ -1,10 +1,10 @@
 # History and versions
 
-Every save is kept, so a writer can look at the world as it was at any moment, go back to it, or try a different direction beside it. To try a new ending that changes a character's motives, start another version of the whole world. To compare two ways of writing one paragraph, use **Outline & versions** in the editor: those alternatives travel with the world.
+Every save is kept, so a writer can look at the world as it was at any moment, go back to it, or try a different direction beside it. To try a new ending that changes a character's motives, start another version of the whole world. To compare two ways of writing one paragraph, use **Outline** in the editor: those alternatives travel with the world.
 
 ## Working and recovering
 
-1. Open **Versions** in the sidebar, beside Settings. The check marks the version you are writing in. Choosing another one shows it, and your work stays open.
+1. Open **Versions**, the branch icon at the foot of the sidebar. The check marks the version you are writing in. Choosing another one shows it, and your work stays open.
 2. **Changes** lists what was done to that version, by day and by who did it. **Only the agent's** leaves the rest out. Open a change to see what it did and to undo it alone.
 3. **See the world then** shows everything as it was right after that change. From there you can name the moment, compare it with now, start another version from it, or **Restore this moment**.
 4. **New version** starts a version from the world as it is now. **Switch to this version** reopens the workspace on it. Finish generation and save unfinished fields first; the switch is refused until you have.

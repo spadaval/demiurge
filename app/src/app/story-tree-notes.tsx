@@ -9,8 +9,8 @@ import { parseGeneratedText } from "~/content/generated-text";
 import { nodeName } from "~/trees/path";
 import type { StoryTree, TreeNode, TreeProblem } from "~/trees/records";
 import type { RecordWriting } from "~/trees/store";
+import { FormattedInlines } from "./formatted-text";
 import { useServices } from "./hooks";
-import { FormattedInlines } from "./passages";
 
 const HEADING = /^#{1,6}\s+/;
 const LIST_ITEM = /^(?:[-*•]|\d+[.)])\s/;
@@ -161,11 +161,11 @@ export function Choice({
     <div className="story-tree-note tree-kept">
       {children}
       {!trees.readOnly && (
-        <div className="tree-buttons">
+        <div className="actions">
           {current && (
             <button
               type="button"
-              className="button"
+              className="button button-small"
               disabled={blocked}
               onClick={() => void settle(current)}
             >
@@ -174,7 +174,7 @@ export function Choice({
           )}
           <button
             type="button"
-            className="button"
+            className="button button-small"
             disabled={blocked}
             onClick={() => void settle(other)}
           >

@@ -1,57 +1,26 @@
 /**
- * Which documents and sheets are open as tabs in a world, in which panes,
- * and which was last active (DESIGN.md, Panes).
+ * Which documents and sheets are open as tabs in a world, and which one the
+ * page shows (DESIGN.md, Tabs).
  * This is workspace UI state: it lives outside the documents and outside the
  * world store, persisted per world in a key-value store (localStorage in the
- * browser). The main area holds one or more panes side by side; each is a
- * tab group with its own open tabs and active tab, and exactly one pane has
- * focus. The URL names the focused pane's active tab while the app runs;
- * `active` is where the app returns when it opens without one.
+ * browser). The URL names the active tab while the app runs; `active` is
+ * where the app returns when it opens without one.
  */
 
 import { isScratchpadId } from "~/story/scratchpad-id";
 
-/** One tab group: its open tabs, in strip order, and its active tab. */
+/** The open tabs, in strip order, and the one the page shows. */
 export interface TabsState {
   readonly open: readonly string[];
   readonly active: string | null;
-}
-
-/** A pane: a tab group with an ID and its share of the main area's width. */
-export interface PaneGroup extends TabsState {
-  readonly id: string;
-  /** The one tab the next new page may replace. Older saved tabs are kept. */
+  /** The one tab the next new page may replace. */
   readonly preview?: string | undefined;
-  /**
-   * The pane's width as a weight: panes share the main area in proportion
-   * to their sizes. Any positive number; only the ratios matter.
-   */
-  readonly size: number;
-}
-
-/** Every pane, left to right, and the one with focus. */
-export interface PanesState {
-  readonly panes: readonly PaneGroup[];
-  readonly activePaneId: string;
 }
 
 export const SCRATCHPAD_TAB = "sheet:scratchpad";
 const safeTab = (id: string) => (isScratchpadId(id) ? SCRATCHPAD_TAB : id);
 
 export const NO_TABS: TabsState = { open: [], active: null };
-
-const FIRST_PANE = "p1";
-
-/** One empty pane. */
-export const NO_PANES: PanesState = {
-  panes: [{ id: FIRST_PANE, open: [], active: null, size: 1 }],
-  activePaneId: FIRST_PANE,
-};
-
-/** The narrowest a pane may be while there are two or more (DESIGN.md). */
-export const PANE_MIN_WIDTH = 420;
-/** The hairline between two panes. */
-export const PANE_DIVIDER_WIDTH = 1;
 
 /**
  * A tab that holds a sheet rather than a document (a topic, the World
@@ -80,17 +49,47 @@ export const worldTab = (at: string) => `${WORLD_PREFIX}${at}`;
 export const worldTabAt = (id: string) =>
   id.startsWith(WORLD_PREFIX) ? id.slice(WORLD_PREFIX.length) : null;
 
-/** Insert after the active tab, or activate a tab already in the strip. */
-export function openTab(state: TabsState, id: string): TabsState {
-  if (state.open.includes(id)) {
-    return state.active === id ? state : { ...state, active: id };
+/** The active tab: what the URL names. */
+export const activeTab = (state: TabsState): string | null => state.active;
+
+/** `id` just right of the active tab, or at the end with none active. */
+function insertTab({ open, active }: TabsState, id: string): string[] {
+  const at = active === null ? open.length : open.indexOf(active) + 1;
+  return [...open.slice(0, at), id, ...open.slice(at)];
+}
+
+/**
+ * Opens `id` and shows it. A new page replaces the preview, and is one
+ * itself. With `background`, a missing tab is added, kept open, and the page
+ * stays as it is.
+ */
+export function openTab(
+  state: TabsState,
+  id: string,
+  { background = false }: { readonly background?: boolean } = {},
+): TabsState {
+  const { open, active, preview } = state;
+  if (background) {
+    if (open.includes(id)) return state;
+    return { ...state, open: insertTab(state, id), active: active ?? id };
   }
-  const at = state.active === null ? -1 : state.open.indexOf(state.active);
-  const open =
-    at === -1
-      ? [...state.open, id]
-      : [...state.open.slice(0, at + 1), id, ...state.open.slice(at + 1)];
-  return { open, active: id };
+  if (open.includes(id)) {
+    return active === id ? state : { ...state, active: id };
+  }
+  return {
+    // Reuse the slot even when the writer switched to a kept tab meanwhile.
+    open:
+      preview === undefined
+        ? insertTab(state, id)
+        : open.map((tab) => (tab === preview ? id : tab)),
+    active: id,
+    preview: id,
+  };
+}
+
+/** Keeps a preview open. */
+export function keepTab(state: TabsState, id: string): TabsState {
+  return state.preview === id ? { ...state, preview: undefined } : state;
 }
 
 /**
@@ -103,411 +102,76 @@ export function closeTab(state: TabsState, id: string): TabsState {
   const open = state.open.filter((tab) => tab !== id);
   const active =
     state.active === id ? (open[at] ?? open[at - 1] ?? null) : state.active;
-  return { open, active };
+  return { ...keepTab(state, id), open, active };
 }
 
-// ── Panes ────────────────────────────────────────────────────────────────
-
-/** The pane named `paneId`, or the focused pane when it is omitted. */
-export function paneOf(state: PanesState, paneId?: string): PaneGroup {
-  const id = paneId ?? state.activePaneId;
-  const pane =
-    state.panes.find((p) => p.id === id) ??
-    state.panes.find((p) => p.id === state.activePaneId) ??
-    state.panes[0];
-  // A PanesState always has a pane (`normalize` keeps one).
-  if (!pane) throw new Error("A pane state with no panes");
-  return pane;
-}
-
-/** The focused pane's active tab: what the URL shows. */
-export const activeTab = (state: PanesState): string | null =>
-  paneOf(state).active;
-
-/** Every open tab in any pane, once each, left pane first. */
-export const openTabs = (state: PanesState): readonly string[] => [
-  ...new Set(state.panes.flatMap((pane) => pane.open)),
-];
-
-/** The panes showing `id` as their active tab. */
-export const panesShowing = (state: PanesState, id: string) =>
-  state.panes.filter((pane) => pane.active === id).map((pane) => pane.id);
-
-/**
- * Every pane's tabs as one tab group, left pane's tabs first, with the
- * focused pane's active tab active: what a single strip shows when the
- * panes don't fit (DESIGN.md, Panes).
- */
-export const mergePanes = (state: PanesState): TabsState => ({
-  open: openTabs(state),
-  active: activeTab(state),
-});
-
-const replacePane = (
-  state: PanesState,
-  paneId: string,
-  update: (pane: PaneGroup) => PaneGroup,
-): PanesState => {
-  const pane = paneOf(state, paneId);
-  const next = update(pane);
-  if (next === pane) return state;
-  return {
-    ...state,
-    panes: state.panes.map((p) => (p === pane ? next : p)),
-  };
-};
-
-const clearPreview = (pane: PaneGroup, id: string): PaneGroup =>
-  pane.preview === id ? { ...pane, preview: undefined } : pane;
-
-/** Keep a preview in its pane, or in every pane for a shared document edit. */
-export function keepTab(
-  state: PanesState,
-  id: string,
-  paneId?: string,
-): PanesState {
-  let next = state;
-  for (const pane of state.panes) {
-    if (pane.preview === id && (paneId === undefined || paneId === pane.id)) {
-      next = replacePane(next, pane.id, (p) => clearPreview(p, id));
-    }
-  }
-  return next;
-}
-
-/** Reordering never closes a document, changes focus or mounts another editor. */
+/** Reordering never closes a document or changes what the page shows. */
 export function moveTab(
-  state: PanesState,
-  paneId: string,
+  state: TabsState,
   id: string,
   index: number,
-): PanesState {
-  const pane = state.panes.find((p) => p.id === paneId);
-  if (
-    !pane ||
-    !Number.isInteger(index) ||
-    index < 0 ||
-    index >= pane.open.length
-  )
+): TabsState {
+  if (!Number.isInteger(index) || index < 0 || index >= state.open.length)
     return state;
-  const from = pane.open.indexOf(id);
+  const from = state.open.indexOf(id);
   if (from < 0 || from === index) return state;
-  const open = [...pane.open];
+  const open = [...state.open];
   open.splice(from, 1);
   open.splice(index, 0, id);
-  return replacePane(state, paneId, (p) => ({
-    ...clearPreview(p, id),
-    open,
-  }));
+  return { ...keepTab(state, id), open };
 }
 
-/** Gives focus to `paneId`. */
-export function focusPane(state: PanesState, paneId: string): PanesState {
-  if (state.activePaneId === paneId) return state;
-  if (!state.panes.some((pane) => pane.id === paneId)) return state;
-  return { ...state, activePaneId: paneId };
-}
-
-/**
- * Opens `id` in a pane (the focused one by default) and makes it that
- * pane's active tab. A new page replaces its preview. With `background`,
- * leave an existing tab alone and add a missing one without selecting it.
- */
-export function openTabInPane(
-  state: PanesState,
-  id: string,
-  options: { readonly paneId?: string; readonly background?: boolean } = {},
-): PanesState {
-  return replacePane(state, paneOf(state, options.paneId).id, (pane) => {
-    if (pane.open.includes(id)) {
-      return options.background || pane.active === id
-        ? pane
-        : { ...pane, active: id };
-    }
-    if (options.background) {
-      return { ...pane, ...openTab(pane, id), active: pane.active ?? id };
-    }
-    // Reuse the slot even when the writer switched to a kept tab meanwhile.
-    const open =
-      pane.preview === undefined
-        ? openTab(pane, id).open
-        : pane.open.map((tab) => (tab === pane.preview ? id : tab));
-    return { ...pane, open, active: id, preview: id };
-  });
-}
-
-/**
- * Makes `id` the active tab of the pane that holds it (the focused pane if
- * it does, else the leftmost that does) and focuses that pane. A tab open
- * nowhere opens in the focused pane.
- */
-export function selectTab(state: PanesState, id: string): PanesState {
-  const holder = paneOf(state).open.includes(id)
-    ? paneOf(state)
-    : state.panes.find((pane) => pane.open.includes(id));
-  if (!holder) return openTabInPane(state, id);
-  return focusPane(openTabInPane(state, id, { paneId: holder.id }), holder.id);
-}
-
-/**
- * Removes a pane: its width goes to its left neighbour (its right, for the
- * leftmost), and focus moves there if it was the focused pane. The last pane
- * is never removed.
- */
-export function closePane(state: PanesState, paneId: string): PanesState {
-  const at = state.panes.findIndex((pane) => pane.id === paneId);
-  const closing = state.panes[at];
-  if (at === -1 || !closing || state.panes.length === 1) return state;
-  const heir = at > 0 ? at - 1 : 1;
-  const heirId = state.panes[heir]?.id ?? FIRST_PANE;
-  const panes = state.panes
-    .map((pane, i) =>
-      i === heir ? { ...pane, size: pane.size + closing.size } : pane,
-    )
-    .filter((pane) => pane.id !== paneId);
-  return {
-    panes,
-    activePaneId: state.activePaneId === paneId ? heirId : state.activePaneId,
-  };
-}
-
-/**
- * Closes `id` in one pane, or with no pane given, in every pane that has
- * it. A pane left with no tabs closes, unless it is the only one.
- */
-export function closeTabInPanes(
-  state: PanesState,
-  id: string,
-  paneId?: string,
-): PanesState {
-  let next = state;
-  for (const pane of state.panes) {
-    if (paneId !== undefined && pane.id !== paneId) continue;
-    if (!pane.open.includes(id)) continue;
-    next = replacePane(next, pane.id, (p) => ({
-      ...clearPreview(p, id),
-      ...closeTab(p, id),
-    }));
-    if (paneOf(next, pane.id).open.length === 0)
-      next = closePane(next, pane.id);
-  }
-  return next;
-}
-
-/** True if some pane other than `paneId` has `id` open. */
-export const openElsewhere = (state: PanesState, id: string, paneId: string) =>
-  state.panes.some((pane) => pane.id !== paneId && pane.open.includes(id));
-
-const newPaneId = (state: PanesState) => {
-  const taken = new Set(state.panes.map((pane) => pane.id));
-  let n = state.panes.length + 1;
-  while (taken.has(`p${n}`)) n++;
-  return `p${n}`;
-};
-
-/**
- * A new pane to the right of `paneId` holding `tab`, taking half that
- * pane's width and the focus.
- */
-function paneRightOf(
-  state: PanesState,
-  paneId: string,
-  tab: string,
-  preview = false,
-) {
-  const source = paneOf(state, paneId);
-  const id = newPaneId(state);
-  const half = source.size / 2;
-  const panes = state.panes.flatMap((pane) =>
-    pane.id === source.id
-      ? [
-          { ...pane, size: half },
-          {
-            id,
-            open: [tab],
-            active: tab,
-            size: half,
-            preview: preview ? tab : undefined,
-          },
-        ]
-      : [pane],
-  );
-  return { panes, activePaneId: id };
-}
-
-export interface TabTransfer {
+/** Where a tab stood, so that it can go back there. */
+export interface TabPlace {
   readonly id: string;
-  readonly from: string;
-  readonly to: string;
-  /** Insert before this slot, or open a new pane to the right. */
-  readonly slot: number | "split";
+  readonly index: number;
+  /** Whether it was what the page showed. */
+  readonly active: boolean;
 }
 
-/** Move the tab in a single state update. Never release its document,
- * discard a draft topic or leave a duplicate tab in the receiving pane. */
-export function transferTab(
-  state: PanesState,
-  { from, to, id, slot }: TabTransfer,
-): PanesState {
-  const source = state.panes.find((p) => p.id === from);
-  const dest = state.panes.find((p) => p.id === to);
-  if (!source?.open.includes(id) || !dest) return state;
-  if (slot === "split") {
-    if (from === to && source.open.length === 1) return state;
-    return closeTabInPanes(paneRightOf(state, to, id), id, from);
-  }
-  if (!Number.isInteger(slot) || slot < 0 || slot > dest.open.length)
-    return state;
-  const existing = dest.open.indexOf(id);
-  const index = existing !== -1 && existing < slot ? slot - 1 : slot;
-  if (from === to) return moveTab(state, from, id, index);
-  const open = dest.open.filter((t) => t !== id);
-  open.splice(index, 0, id);
-  const next = replacePane(state, to, (p) => ({
-    ...clearPreview(p, id),
-    open,
-    active: id,
-  }));
-  return focusPane(closeTabInPanes(next, id, from), to);
-}
+/** Which of these tabs have closed since, and where each one stood. */
+export const closedSince = (
+  before: TabsState,
+  after: TabsState,
+  tabs: Iterable<string>,
+): TabPlace[] =>
+  [...tabs].flatMap((id) => {
+    const index = before.open.indexOf(id);
+    return index < 0 || after.open.includes(id)
+      ? []
+      : [{ id, index, active: before.active === id }];
+  });
 
 /**
- * Opens a pane's active tab again in a new pane to its right, which takes
- * half the pane's width and the focus (DESIGN.md, "Split right"). A pane
- * with no active tab doesn't split.
+ * Puts a closed tab back where it stood. It shows again if it did then,
+ * unless `background` leaves what the writer is looking at alone. One opened
+ * again meanwhile stays where it is.
  */
-export function splitRight(state: PanesState, paneId?: string): PanesState {
-  const source = paneOf(state, paneId);
-  if (source.active === null) return state;
-  return paneRightOf(
-    keepTab(state, source.active, source.id),
-    source.id,
-    source.active,
-  );
+export function restoreTab(
+  state: TabsState,
+  { id, index, active }: TabPlace,
+  background = false,
+): TabsState {
+  const open = state.open.includes(id)
+    ? state.open
+    : [...state.open.slice(0, index), id, ...state.open.slice(index)];
+  const show = (active && !background) || state.active === null;
+  return { ...state, open, active: show ? id : state.active };
 }
 
-/**
- * The pane "Open to the side" opens into from `paneId` (DESIGN.md, Sheets,
- * "Following references"): the pane to its right, or, from the rightmost
- * pane, the pane to its left. Null when there is only one pane.
- */
-export function paneBeside(state: PanesState, paneId?: string): string | null {
-  const at = state.panes.indexOf(paneOf(state, paneId));
-  return (state.panes[at + 1] ?? state.panes[at - 1])?.id ?? null;
-}
-
-/**
- * Opens `tab` beside pane `paneId` (the focused pane by default) and
- * focuses it there: in the pane to the right, or from the rightmost pane
- * the pane to the left; with one pane, in a new pane to its right when
- * `canSplit` (there is room for two), and otherwise in the same pane. A
- * pane already holding `tab` brings it forward.
- */
-export function openToSide(
-  state: PanesState,
-  tab: string,
-  options: { readonly paneId?: string; readonly canSplit: boolean },
-): PanesState {
-  const source = paneOf(state, options.paneId).id;
-  const beside = paneBeside(state, source);
-  if (beside === null && options.canSplit) {
-    return paneRightOf(state, source, tab, true);
-  }
-  const target = beside ?? source;
-  return focusPane(openTabInPane(state, tab, { paneId: target }), target);
-}
-
-/**
- * Sets every pane's width weight, left to right. Refuses (returns `state`)
- * unless there is one positive, finite size per pane.
- */
-export function resizePanes(
-  state: PanesState,
-  sizes: readonly number[],
-): PanesState {
-  if (sizes.length !== state.panes.length) return state;
-  if (!sizes.every((size) => Number.isFinite(size) && size > 0)) return state;
+/** Turns one tab into another page, in the same place. */
+export function replaceTab(
+  state: TabsState,
+  from: string,
+  to: string,
+): TabsState {
+  if (from === to || !state.open.includes(from) || state.open.includes(to))
+    return keepTab(openTab(state, to), to);
   return {
-    ...state,
-    panes: state.panes.map((pane, i) => ({ ...pane, size: sizes[i] ?? 1 })),
+    ...keepTab(state, from),
+    open: state.open.map((tab) => (tab === from ? to : tab)),
+    active: state.active === from ? to : state.active,
   };
-}
-
-/**
- * The pixel widths of panes sized `sizes` in a main area `width` wide, after
- * the dividers between them.
- */
-export function paneWidths(sizes: readonly number[], width: number): number[] {
-  const total = sizes.reduce((sum, size) => sum + size, 0);
-  const free = Math.max(0, width - PANE_DIVIDER_WIDTH * (sizes.length - 1));
-  return sizes.map((size) => (total > 0 ? (free * size) / total : 0));
-}
-
-/**
- * The pixel widths panes sized `sizes` take in a main area `width` wide,
- * none narrower than `PANE_MIN_WIDTH`: a pane its weight would make
- * narrower is held at the minimum, and the others share what is left by
- * weight. When the panes can't all have the minimum (they show merged
- * then), or the width is unknown, the widths are by weight alone.
- */
-export function fitPaneWidths(
-  sizes: readonly number[],
-  width: number,
-): number[] {
-  const free = width - PANE_DIVIDER_WIDTH * (sizes.length - 1);
-  if (sizes.length <= 1 || width <= 0 || free < sizes.length * PANE_MIN_WIDTH) {
-    return paneWidths(sizes, width);
-  }
-  const held = new Set<number>();
-  for (;;) {
-    const rest = free - held.size * PANE_MIN_WIDTH;
-    const weight = sizes.reduce(
-      (sum, size, i) => (held.has(i) ? sum : sum + size),
-      0,
-    );
-    const widths = sizes.map((size, i) =>
-      held.has(i) ? PANE_MIN_WIDTH : (rest * size) / weight,
-    );
-    const under = widths
-      .map((w, i) => (!held.has(i) && w < PANE_MIN_WIDTH ? i : -1))
-      .filter((i) => i !== -1);
-    if (under.length === 0) return widths;
-    for (const i of under) held.add(i);
-  }
-}
-
-/**
- * The sizes after dragging the divider right of pane `index` by `deltaPx`
- * in a main area `width` wide: only the two panes beside it change, and
- * neither gets narrower than `PANE_MIN_WIDTH` (the drag stops there).
- * Sizes come back as pixel widths, which `resizePanes` takes as weights.
- */
-export function dragDivider(
-  sizes: readonly number[],
-  index: number,
-  deltaPx: number,
-  width: number,
-): number[] {
-  const widths = paneWidths(sizes, width);
-  const left = widths[index];
-  const right = widths[index + 1];
-  if (left === undefined || right === undefined) return widths;
-  const pair = left + right;
-  const min = Math.min(PANE_MIN_WIDTH, pair / 2);
-  const nextLeft = Math.min(pair - min, Math.max(min, left + deltaPx));
-  return widths.map((w, i) =>
-    i === index ? nextLeft : i === index + 1 ? pair - nextLeft : w,
-  );
-}
-
-/**
- * Whether `count` panes fit side by side in a main area `width` wide, each
- * at least `PANE_MIN_WIDTH`. One pane always fits. An unknown width (0, as
- * before layout) counts as fitting.
- */
-export function panesFit(count: number, width: number): boolean {
-  if (count <= 1 || width <= 0) return true;
-  return width >= count * PANE_MIN_WIDTH + (count - 1) * PANE_DIVIDER_WIDTH;
 }
 
 // ── Persistence ──────────────────────────────────────────────────────────
@@ -524,103 +188,93 @@ const keyFor = (worldId: string) => `worldcrafter:${worldId}:tabs`;
 /** Settings was a tab until it became a dialog over the page. */
 const RETIRED = sheetTab("settings");
 
-const strings = (value: unknown): string[] =>
-  Array.isArray(value)
-    ? [...new Set(value.filter((id): id is string => typeof id === "string"))]
-    : [];
+type Saved = Readonly<Record<string, unknown>>;
 
-/** A tab group read from storage: unknown values dropped, IDs once each. */
-function readGroup(value: Record<string, unknown>): TabsState {
-  const open = strings(value.open).filter((id) => id !== RETIRED);
-  const { active } = value;
+const isSaved = (value: unknown): value is Saved =>
+  typeof value === "object" && value !== null;
+
+/** Tabs read from storage: unknown values dropped, IDs once each. */
+function readGroup(value: Saved): TabsState {
+  const open = Array.isArray(value.open)
+    ? [
+        ...new Set(
+          value.open.filter(
+            (id): id is string => typeof id === "string" && id !== RETIRED,
+          ),
+        ),
+      ]
+    : [];
+  const known = (id: unknown) =>
+    typeof id === "string" && open.includes(id) ? id : undefined;
   return {
     open,
-    active: typeof active === "string" && open.includes(active) ? active : null,
+    active: known(value.active) ?? null,
+    preview: known(value.preview),
   };
-}
-
-/** Reads a world's panes. Anything unreadable counts as one empty pane. */
-export function loadTabs(store: KeyValueStore, worldId: string): PanesState {
-  return quarantineTabs(readTabs(store, worldId));
-}
-
-export function quarantineTabs(state: PanesState): PanesState {
-  return {
-    ...state,
-    panes: state.panes.map((pane) => ({
-      ...pane,
-      open: [...new Set(pane.open.map(safeTab))],
-      active: pane.active === null ? null : safeTab(pane.active),
-      ...(pane.preview === undefined ? {} : { preview: safeTab(pane.preview) }),
-    })),
-  };
-}
-
-function readTabs(store: KeyValueStore, worldId: string): PanesState {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(store.getItem(keyFor(worldId)) ?? "null");
-  } catch {
-    return NO_PANES;
-  }
-  if (typeof parsed !== "object" || parsed === null) return NO_PANES;
-  const record = parsed as Record<string, unknown>;
-  if (!Array.isArray(record.panes)) {
-    // Saved before panes: one tab group, which becomes the one pane.
-    const group = readGroup(record);
-    return { ...NO_PANES, panes: [{ id: FIRST_PANE, ...group, size: 1 }] };
-  }
-  const ids = new Set<string>();
-  const panes: PaneGroup[] = [];
-  for (const value of record.panes) {
-    if (typeof value !== "object" || value === null) continue;
-    const pane = value as Record<string, unknown>;
-    const group = readGroup(pane);
-    if (group.open.length === 0) continue;
-    const id =
-      typeof pane.id === "string" && pane.id && !ids.has(pane.id)
-        ? pane.id
-        : `p${panes.length + 1}-${ids.size}`;
-    ids.add(id);
-    const size =
-      typeof pane.size === "number" &&
-      Number.isFinite(pane.size) &&
-      pane.size > 0
-        ? pane.size
-        : 1;
-    panes.push({
-      id,
-      open: group.open,
-      ...(typeof pane.preview === "string" && group.open.includes(pane.preview)
-        ? { preview: pane.preview }
-        : {}),
-      active: group.active ?? group.open[0] ?? null,
-      size,
-    });
-  }
-  if (panes.length === 0) return NO_PANES;
-  const activePaneId =
-    typeof record.activePaneId === "string" && ids.has(record.activePaneId)
-      ? record.activePaneId
-      : (panes[0]?.id ?? FIRST_PANE);
-  return { panes, activePaneId };
 }
 
 /**
- * Losing tab state loses no writing, so a failed write is only logged. The
- * merged tab group is written too, as `open` and `active`, so a tab still
- * running a build from before panes reads the tabs it knows.
+ * The tabs of a layout saved when the app could show several panes side by
+ * side: every pane's, left to right, once each, with what the focused pane
+ * showed active. Only one tab can be the preview, so the focused pane's
+ * stays one if no other pane kept it, and the others' are kept open.
  */
+function joinPanes(
+  saved: readonly unknown[],
+  activePaneId: unknown,
+): TabsState | null {
+  const panes = saved
+    .filter(isSaved)
+    .map((pane) => ({ id: pane.id, ...readGroup(pane) }))
+    .filter((pane) => pane.open.length > 0);
+  const focused = panes.find((pane) => pane.id === activePaneId) ?? panes[0];
+  if (focused === undefined) return null;
+  const { preview } = focused;
+  const kept = panes.some(
+    (pane) =>
+      preview !== undefined &&
+      pane.open.includes(preview) &&
+      pane.preview !== preview,
+  );
+  return {
+    open: [...new Set(panes.flatMap((pane) => pane.open))],
+    active: focused.active ?? focused.open[0] ?? null,
+    preview: kept ? undefined : preview,
+  };
+}
+
+/** Reads a world's tabs. Anything unreadable counts as none. */
+export function loadTabs(store: KeyValueStore, worldId: string): TabsState {
+  let saved: unknown;
+  try {
+    saved = JSON.parse(store.getItem(keyFor(worldId)) ?? "null");
+  } catch {
+    return NO_TABS;
+  }
+  if (!isSaved(saved)) return NO_TABS;
+  const joined = Array.isArray(saved.panes)
+    ? joinPanes(saved.panes, saved.activePaneId)
+    : null;
+  return quarantineTabs(joined ?? readGroup(saved));
+}
+
+export function quarantineTabs(state: TabsState): TabsState {
+  const { open, active, preview } = state;
+  return {
+    open: [...new Set(open.map(safeTab))],
+    active: active === null ? null : safeTab(active),
+    preview: preview === undefined ? undefined : safeTab(preview),
+  };
+}
+
+/** Losing tab state loses no writing, so a failed write is only logged. */
 export function saveTabs(
   store: KeyValueStore,
   worldId: string,
-  state: PanesState,
+  state: TabsState,
 ): void {
   try {
-    store.setItem(
-      keyFor(worldId),
-      JSON.stringify({ ...state, ...mergePanes(state) }),
-    );
+    store.setItem(keyFor(worldId), JSON.stringify(state));
   } catch (cause) {
     console.warn(`Could not save open tabs for world ${worldId}`, cause);
   }

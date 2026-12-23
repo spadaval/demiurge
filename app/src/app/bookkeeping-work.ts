@@ -7,6 +7,7 @@ import {
   runBookkeeping,
 } from "~/agent/bookkeeping";
 import { applyBookkeepingApproval } from "~/agent/bookkeeping-approval";
+import { describeStorageError } from "~/storage/describe";
 import type { DocumentSession } from "~/workspace/document-session";
 import type { ArticleSubject } from "./article-drafts";
 import type { BookkeepingProps } from "./bookkeeping";
@@ -54,7 +55,7 @@ interface ReviewState {
 const registered = new WeakSet<object>();
 export function bookkeepingSlot(work: DocumentWork, documentId: string) {
   const slot = work.slot<ReviewState>(documentId, "bookkeeping", {
-    title: "Bookkeeping",
+    title: "Check scene",
     initial: (previous) => ({
       review: null,
       states: new Map(),
@@ -105,9 +106,9 @@ export const bookkeepingBranches = (state: PassagesState): string | null =>
     : null;
 export function bookkeepingPassageMessage(state: PassagesState): string | null {
   if (state.status === "loading")
-    return "Passage alternatives are loading. Wait before reviewing or applying.";
+    return "Earlier versions are loading. Wait before checking or applying.";
   if (bookkeepingBranches(state) === null)
-    return "Passage alternatives could not be read. Reopen the document or resolve the problem in Outline & versions before reviewing or applying.";
+    return "Earlier versions could not be read. Reopen the document or resolve the problem in Earlier versions before checking or applying.";
   return null;
 }
 const branches = (session: DocumentSession) =>
@@ -168,7 +169,7 @@ export async function collectBookkeeping(
   if (!snapshot.prose) {
     if (source === "manual")
       updateBookkeeping(slot, {
-        errorMessage: "Write some prose before running bookkeeping.",
+        errorMessage: "Write some prose before checking it.",
       });
     return;
   }
@@ -192,7 +193,7 @@ export async function collectBookkeeping(
     run,
     activeKey,
     errorMessage: null,
-    progress: { phase: "loading", detail: "Starting bookkeeping review…" },
+    progress: { phase: "loading", detail: "Reading…" },
     ...(source === "auto"
       ? { autoRunsUsed: state.autoRunsUsed + 1, lastAutoRunAt: now() }
       : {}),
@@ -205,7 +206,7 @@ export async function collectBookkeeping(
           errorMessage:
             bookkeepingPassageMessage(
               getPassagesController(session).state.get(),
-            ) ?? "Passage alternatives changed. Re-review before applying.",
+            ) ?? "Earlier versions changed. Check again before applying.",
         });
         return;
       }
@@ -322,7 +323,7 @@ export async function applyBookkeeping(
           return err({
             kind: "invalid_story" as const,
             message:
-              "This review has closed or changed. Re-review before applying.",
+              "This check has closed or changed. Check again before applying.",
           });
         const passageState = getPassagesController(session).state.get();
         const passageMessage = bookkeepingPassageMessage(passageState);
@@ -340,7 +341,7 @@ export async function applyBookkeeping(
           return err({
             kind: "invalid_story" as const,
             message:
-              "Prose changed since this review. Re-review before applying.",
+              "Prose changed since this check. Check again before applying.",
           });
         const command = approval.command;
         if (
@@ -350,7 +351,7 @@ export async function applyBookkeeping(
           return err({
             kind: "invalid_story" as const,
             message:
-              "Save or discard the unfinished article summary, then re-review before applying.",
+              "Save or discard the unfinished article summary, then check again before applying.",
           });
         return ok(undefined);
       };
@@ -373,9 +374,9 @@ export async function applyBookkeeping(
           kind: "error",
           message:
             applied.error.kind === "failure"
-              ? `Could not confirm the save. Check the saved story, then retry this suggestion. ${applied.error.message}`
+              ? `Could not confirm the save. Check the saved story, then retry this suggestion. ${describeStorageError(applied.error)}`
               : applied.error.kind === "not_found"
-                ? "The source document is unavailable. Restore it and re-review, or dismiss this suggestion."
+                ? "The source document is unavailable. Restore it and check again, or dismiss this suggestion."
                 : "message" in applied.error
                   ? applied.error.message
                   : "This world is read-only.",
@@ -402,7 +403,7 @@ export async function applyBookkeeping(
     if (slot.state.get().states.get(suggestion.id)?.kind === "applying")
       setState({
         kind: "error",
-        message: "The source is unavailable. Re-review before applying.",
+        message: "The source is unavailable. Check again before applying.",
       });
     release();
   }

@@ -1,0 +1,40 @@
+/* Earlier versions: each passage with every version of it, in full. */
+
+.earlier-versions:focus {
+  outline: none;
+}
+
+.earlier-passage + .earlier-passage {
+  margin-top: 24px;
+}
+
+.earlier-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.earlier-list > li {
+  padding: 4px 0 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.earlier-note {
+  font-size: var(--text-xs);
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+[data-active="true"] .earlier-note {
+  color: var(--accent);
+}
+
+/* The prose itself. */
+.earlier-text {
+  font: 400 var(--text-base) / 1.6 var(--font-prose);
+  color: var(--ink-2);
+}
+
+.earlier-text p + p {
+  margin-top: 8px;
+}

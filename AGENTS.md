@@ -38,16 +38,18 @@ The product is Demiurge (decision `worldcrafter-cogw`), and `worldcrafter` stays
 ## Commands
 The application is `app/`, and its commands run from there with bun, after a `bun install` in `app/`. The repository root has no `package.json`.
 - `bun run check` runs the type check (`tsc`), lint (Biome) and tests. Run it before you submit.
+- `bun run check:fast` runs the same three side by side and prints only what failed. Name parts of test paths (`bun run check:fast rail wiki`) to run only those tests. `bun run types` is the type check alone, and quick after the first run.
 - `bun test` runs the tests alone. `bun run format` formats, and `bun run lint` lints.
 - `bun run build` type-checks and writes the static web app to `app/dist/` for any static server.
 - `bun scripts/story.ts --help` runs the story CLI.
 - `bun run check:story-trees`, `bun run check:first-prose`, `bun run check:settings`, `bun run check:regenerate` (AI text in a scene and its versions), `bun run check:undo` (the line under an agent's turn, the marks on prose it wrote, and writing and undoing under an open editor), `bun run check:history` (a document's History, and how fast one with 5,000 changes opens) and `bun run check:versions` (Versions: seeing, naming and restoring moments, switching, and how fast a year of changes opens) try the built app in headless Chrome. Run `bun run build` first, and run the matching one after changing that page's layout or input handling.
+- `bun run shots <folder>` takes a screenshot of every main page of the built app, and fails if one scrolls sideways, if something covers a control, or if something opening moves the prose. Run `bun run build` first. `--only home,scene` picks pages, `--size 390x844` a window and `--touch` a finger. Look at the pictures after changing how a page looks.
 - `bun run measure:history` measures the change log's size and what it adds to a save, for the figures in `docs/rebuild/history.md`. Run it after changing the log's format or how it is written.
 
 The app is hosted on Cloudflare (`app/wrangler.jsonc`). The root `vercel.json` turns off Git deployments for a leftover Vercel project that is still connected to the GitHub repo: it built the old root app, and since that app was removed every push failed a Production deployment there.
 
 ## Architecture
-- **Stack**: React 19 and TypeScript, built with Vite, routed with TanStack Router (`app/src/app/router.tsx`). Styling is plain CSS in `app/src/app/styles.css`; the design system is in `DESIGN.md`.
+- **Stack**: React 19 and TypeScript, built with Vite, routed with TanStack Router (`app/src/app/router.tsx`). Styling is plain CSS in `app/src/app/`: the tokens and the frame in `styles.css`, the controls every page shares in `controls.css`, and one file for each area. `DESIGN.md` has the design rules; read it before adding a page or a control.
 - **Editor**: Plate (`platejs`, on Slate), configured in `app/src/editor/`. The content schema and its Markdown projection are in `app/src/content/`.
 - **Storage**: everything persistent goes through the `StorageAdapter` in `app/src/storage/` (IndexedDB in the browser, in-memory in tests). Biome refuses `indexedDB` anywhere else. Small per-world UI state uses a key-value store passed in (localStorage in the browser), as `app/src/workspace/tabs.ts` does.
 - **Change log**: storage records every write in the write's own transaction (`docs/rebuild/history.md`, "The change log"). Pass `recordedAs(storage, origin)` (`app/src/storage/origin.ts`) to say who writes and why. A write without it is recorded as the app's.
@@ -55,7 +57,7 @@ The app is hosted on Cloudflare (`app/wrangler.jsonc`). The root `vercel.json` t
 - **Tests**: `bun test`, with happy-dom and fake-indexeddb for browser APIs (`app/src/test/`). Tests sit next to the code as `*.test.ts(x)`.
 
 ## File Structure
-- `app/`: the application. `app/src/` is organised by area: `app/` (shell, routes, pages), `editor/`, `content/`, `storage/`, `world/` (entries, kinds, names, facts), `story/`, `time/`, `outline/`, `trees/` (story trees, `docs/rebuild/story-trees.md`), `layers/`, `context/` and `generate/` (model context and generation), `agent/` (the story agent runner, `docs/rebuild/story-agent.md`), `talk/` (talk pages and the World inbox, `docs/rebuild/talk-pages.md`), `undo/` (taking back one recorded change, and taking the whole world to a moment, `docs/rebuild/history.md`), `llm/`, `workspace/`, `sync/` (the sync client) and `worker/` (the Cloudflare Worker: sync API and static assets, `docs/rebuild/sync.md`). `app/scripts/` holds the story CLI and measurement scripts.
+- `app/`: the application. `app/src/` is organised by area: `app/` (shell, routes, pages), `editor/`, `content/`, `storage/`, `world/` (entries, kinds, names, facts), `story/`, `time/`, `outline/`, `trees/` (story trees, `docs/rebuild/story-trees.md`), `layers/`, `context/` and `generate/` (model context and generation), `agent/` (the story agent runner, `docs/rebuild/story-agent.md`), `talk/` (talk pages and the World inbox, `docs/rebuild/talk-pages.md`), `undo/` (taking back one recorded change, and taking the whole world to a moment, `docs/rebuild/history.md`), `llm/`, `workspace/`, `sync/` (the sync client) and `worker/` (the Cloudflare Worker: sync API and static assets, `docs/rebuild/sync.md`). `app/scripts/` holds the story CLI and the check, screenshot and measurement scripts.
 - `docs/`: `rebuild/` holds the design of the current app, `rounds/`, `strategies/` and `verdicts/` hold the story-model trial rounds and their results, and `philosophy.md` the product's principles.
 - `PRODUCT.md`, `DESIGN.md` and `README.md` describe the product and its design. `.atelier/` holds work tracking and `.impeccable/` design-system metadata.
 

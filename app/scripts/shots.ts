@@ -1,0 +1,820 @@
+/**
+ * Screenshots of the built app's demo world, for judging the design: every
+ * main page, plus the menus, dialogs and dark corners a page opens. It serves
+ * `app/dist/` itself, so run `bun run build` first.
+ *
+ *   bun scripts/shots.ts <folder> [--size 1440x900] [--only home,scene] [--touch]
+ *
+ * Each page is loaded fresh, so a shot never depends on the one before it.
+ * It exits non-zero when a page scrolls sideways, reaches below the window or
+ * throws, or when opening something beside the prose moves the prose (`still`).
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { type Chrome, openChrome, serveApp, sleep } from "./chrome";
+import { seedTree } from "./story-tree-seed";
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    size: { type: "string", default: "1440x900" },
+    only: { type: "string" },
+    touch: { type: "boolean", default: false },
+  },
+});
+const folder = positionals[0];
+if (!folder) {
+  console.error("Name a folder: bun scripts/shots.ts <folder>");
+  process.exit(2);
+}
+/** A backup for the import page to show. */
+const WORLD_FILE = await Bun.file(
+  new URL("../src/storage/fixtures/lighthouse-v3.json", import.meta.url),
+).text();
+const [width = 1440, height = 900] = values.size.split("x").map(Number);
+
+interface Shot {
+  readonly name: string;
+  /** The hash route, and any extra query beside `?demo`. */
+  readonly at: string;
+  readonly query?: string;
+  /** Opens a new, empty world of this browser's own instead of the demo. */
+  readonly empty?: true;
+  /** JavaScript that fills an empty world before its page is loaded again. */
+  readonly seed?: string;
+  /** Another page of the app, by its query: the import page. */
+  readonly bare?: string;
+  /** JavaScript run in the page before the shot; may be async. */
+  readonly act?: string;
+  /** The prose mustn't move by a pixel while `act` runs. */
+  readonly still?: boolean;
+}
+
+/** Clicks the first visible control whose text or label matches. */
+const press = (label: string, event = "click") =>
+  `await press(${JSON.stringify(label)}, ${JSON.stringify(event)});`;
+
+/** Types into the first field that matches. */
+const typeIn = (selector: string, text: string) =>
+  `await typeIn(${JSON.stringify(selector)}, ${JSON.stringify(text)});`;
+
+const PIECE = `The bells of Hallow ring at low water, when the ropes hang slack and nobody living is near enough to pull them.
+
+Mara counted nine. There had been seven bells in the tower when it went under, and her grandmother had known each by name. *Two more*, she wrote, and under it, because the ink was still wet and she did not trust herself to remember, the hour.
+
+“You heard it too,” said the ferryman. He had shipped his oars. The boat turned a little on the slack, the way a compass needle does before it settles.
+
+“I heard seven,” said Mara.
+
+He looked at the page in her lap for a long time. Then he began, quite gently, to row them away from the tower.`;
+/** One story with a long way on, a fork, and a second start. */
+const TREE = seedTree(
+  "t",
+  [
+    ["a", null, "A drowned bell tower, and who still rings it"],
+    ["b", "a", "Mara goes out at low water to count the bells"],
+    ["c", "b", "Continue."],
+    ["d", "c", "The ferryman knows more than he says"],
+    ["e", "d", "She goes down to the tower alone"],
+    ["f", "d", "He takes her there himself, at a price"],
+    ["g", "f", "What the price turns out to be"],
+    ["h", "f", "Told by the ferryman instead"],
+    ["i", "a", "The same night, from inside the tower"],
+    ["j", null, "Ten premises about a town that sold its bells"],
+  ].map(([id, parent, direction]) => ({
+    id: id as string,
+    parent: parent ?? null,
+    direction: direction as string,
+    text: PIECE,
+  })),
+  "The Bells of Hallow",
+);
+/** The story tree with this piece open. */
+const PIECES = { at: "/tree/t", empty: true, seed: TREE } as const;
+const inOutline = (id: string) =>
+  `document.querySelector('.story-tree [data-id="${id}"]')`;
+/** Shows the outline, where it takes turns with the piece. */
+const OUTLINE = `if (!document.querySelector(".tree-outline").checkVisibility()) ${press("Pages")}`;
+const openPiece = (id: string) =>
+  `while (!${inOutline(id)}) await new Promise((r) => setTimeout(r, 20)); ${inOutline(id)}.click(); await new Promise((r) => setTimeout(r, 200));`;
+const pieceMenu = (id: string) =>
+  `${OUTLINE} { const box = ${inOutline(id)}.getBoundingClientRect(); ${inOutline(id)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: box.left + 60, clientY: box.bottom })); await new Promise((r) => setTimeout(r, 200)); }`;
+const PIECE_MENU = press("Actions for this page");
+
+/** Opens a document tool from its bar. */
+const tool = (name: string) => press(name);
+
+/** Presses a page control, through the head's "⋯" where that holds it. */
+const open = (label: string) =>
+  `if ([...document.querySelectorAll(".masthead-controls button")].some((b) => visible(b) && b.textContent.trim().startsWith(${JSON.stringify(label)}))) await press(${JSON.stringify(label)}); else { await press("Page actions"); await press(${JSON.stringify(label)}); }`;
+
+/** Opens the drawer where the sidebar is one. */
+const SIDEBAR = `if (!visible(document.querySelector(".rail")) || getComputedStyle(document.querySelector(".rail")).visibility === "hidden") { document.querySelector(".rail-toggle").click(); await new Promise((r) => setTimeout(r, 300)); }`;
+
+/** Shows the sidebar's other half. */
+const WORLD_HALF = press("World");
+
+/** Opens the menu of the first sidebar row whose key starts this way. */
+const menuOn = (key: string) => `await menuOn(${JSON.stringify(key)});`;
+
+/** Presses a key where focus is. */
+const key = (name: string) =>
+  `document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(name)}, bubbles: true, cancelable: true }));`;
+const ENTER = `${key("Enter")} await wait(400);`;
+
+/** From here on the browser has no room for another write. */
+const REFUSE = `IDBObjectStore.prototype.put = () => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); };`;
+
+/** The demo's scene with beats, some written and some not. */
+const BEATS = "/doc/scene-4-2";
+/** Beats are in the margin, where opening one moves no text. */
+const BESIDE = width >= 1400;
+
+const SHOTS: readonly Shot[] = [
+  { name: "home", at: "/overview" },
+  { name: "scene", at: "/" },
+  { name: "scene-layers", at: "/", query: "&layers=all" },
+  {
+    name: "scene-layers-menu",
+    at: "/",
+    act: `${open("Layers")} for (const b of document.querySelectorAll(".layers-row > button[aria-pressed=false]")) b.click(); await wait(400);`,
+    still: true,
+  },
+  {
+    name: "scene-request",
+    at: "/",
+    query: "&generate=send",
+    act: `await press("Actions for Below them, the tide turns."); await press("What was sent");`,
+    still: BESIDE,
+  },
+  {
+    name: "scene-generate",
+    at: "/",
+    act: `await caret(0); await wait(900); await press("Prompt"); await wait(500);`,
+    still: true,
+  },
+  { name: "scene-ai", at: "/", query: "&generate=send" },
+  {
+    name: "scene-caret",
+    at: "/",
+    act: `await caret(1); for (let i = 0; i < 60 && !document.querySelector(".inline-generate[data-visible=true]"); i++) await wait(50); await wait(300);`,
+    still: true,
+  },
+  {
+    name: "scene-selection",
+    at: "/",
+    act: "await select(1, 4, 60);",
+    still: true,
+  },
+  {
+    name: "scene-menu",
+    at: "/",
+    act: `await press("Scene actions");`,
+    still: true,
+  },
+  {
+    name: "scene-count",
+    at: "/",
+    act: `document.querySelector(".writing-count summary").click();`,
+    still: true,
+  },
+  { name: "scene-beats", at: BEATS, act: press("Beats") },
+  { name: "scene-text", at: BEATS, act: press("Text") },
+  {
+    name: "beat",
+    at: BEATS,
+    act: `document.querySelector(".beat textarea").focus(); await wait(300);`,
+    still: BESIDE,
+  },
+  {
+    name: "reference",
+    at: BEATS,
+    act: `document.querySelector(".prose [data-entry]").click(); await wait(400);`,
+    still: true,
+  },
+  { name: "history", at: "/", act: press("History") },
+  {
+    name: "write-caret",
+    at: "/",
+    act: `await caret(1); await wait(900); await press("Write…"); await wait(300);`,
+    still: true,
+  },
+  {
+    name: "write-selection",
+    at: "/",
+    act: `await select(1, 4, 60); await press("Rewrite"); await wait(300);`,
+    still: true,
+  },
+  {
+    name: "write-draft",
+    at: "/",
+    act: `await select(1, 4, 60); await press("Rewrite"); await wait(300); document.querySelector(".writing-actions .button-primary").click(); await wait(2500);`,
+    still: true,
+  },
+  { name: "links-tool", at: "/", act: tool("Links"), still: true },
+  {
+    name: "links-cite",
+    at: "/",
+    act: `await select(1, 4, 60); await press("Cite"); await wait(300);`,
+    still: true,
+  },
+  { name: "check-scene", at: "/", act: tool("Check scene"), still: true },
+  {
+    name: "article-tool",
+    at: "/world?at=actor:ardelia",
+    act: tool("Links"),
+    still: true,
+  },
+  { name: "talk", at: "/talk" },
+  { name: "topics", at: "/topics" },
+  { name: "scratchpad", at: "/scratchpad" },
+  { name: "trash", at: "/trash" },
+  {
+    // Whichever way the page offers to move its scene to Trash.
+    name: "trash-items",
+    at: "/",
+    act: `
+      for (const name of ["Night Market", "Undertow"]) {
+        const row = [...document.querySelectorAll(".rail a")].find((a) => a.textContent.includes(name));
+        row.click();
+        await wait(500);
+        row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 140, clientY: 200 }));
+        await wait(100);
+        if (document.querySelector("[role=menu]")) await press("Move to Trash");
+        else { await press("Move scene to Trash"); await press("Move " + name + " to Trash"); }
+        await wait(300);
+      }
+      location.hash = "/trash";
+      await wait(500);
+      document.querySelector(".trash-restore")?.focus();`,
+  },
+  {
+    name: "scratchpad-written",
+    at: "/scratchpad",
+    act: `
+      const pad = document.querySelector("[aria-label='Scratchpad text']");
+      pad.focus();
+      document.execCommand("insertText", false, "What if the bell isn’t rung by the tide? Someone below is counting the keepers.");
+      await wait(300);
+      await press("Discuss");`,
+  },
+  { name: "settings", at: "/settings" },
+  { name: "cast", at: "/world?at=cast" },
+  { name: "timeline", at: "/world?at=timeline" },
+  { name: "questions", at: "/world?at=questions" },
+  { name: "contradictions", at: "/world?at=contradictions" },
+  { name: "scene-order", at: "/world?at=reader-order" },
+  { name: "article", at: "/world?at=actor:ardelia" },
+  { name: "scene-record", at: "/world?at=scene:scene-4-2" },
+  {
+    name: "scene-order-menu",
+    at: "/world?at=reader-order",
+    act: press("The Winter Seal", "contextmenu"),
+  },
+  {
+    name: "cast-add",
+    at: "/world?at=cast",
+    act: press("Add motivation for Kesh"),
+  },
+  { name: "event-add", at: "/world?at=timeline", act: press("Add event") },
+  {
+    name: "question-add",
+    at: "/world?at=questions",
+    act: press("Add question"),
+  },
+  { name: "article-place", at: "/world?at=entity:salt-gate" },
+  {
+    name: "article-fact",
+    at: "/world?at=actor:ardelia",
+    act: press("Add fact"),
+  },
+  {
+    name: "article-row-menu",
+    at: "/world?at=actor:ardelia",
+    act: press("More actions for Ardelia is Aldric's sister."),
+  },
+  { name: "event", at: "/world?at=event:sealing" },
+  { name: "drive", at: "/world?at=drive:keep-shut" },
+  { name: "fact", at: "/world?at=fact:ardelia-sister" },
+  { name: "quantity", at: "/world?at=count:lamps" },
+  { name: "question", at: "/world?at=open-question:who-lit-lamps" },
+  { name: "record-gone", at: "/world?at=drive:gone" },
+  {
+    name: "scene-record-menu",
+    at: "/world?at=scene:scene-4-2",
+    act: press("More actions for The Sealed Door"),
+  },
+  ...["cast", "timeline", "questions", "contradictions", "reader-order"].map(
+    (view): Shot => ({
+      name: `empty-${view}`,
+      at: `/world?at=${view}`,
+      empty: true,
+    }),
+  ),
+  { name: "book", at: "/book?id=ninefold%3Abook-one" },
+  { name: "chapter", at: "/chapter?id=ninefold%3Achapter-IV" },
+  {
+    name: "book-details",
+    at: "/book?id=ninefold%3Abook-one",
+    act: `${press("Details")} document.querySelector(".page-details")?.scrollIntoView();`,
+  },
+  {
+    name: "book-new",
+    at: "/book?id=ninefold%3Abook-one",
+    act: press("New in Book One"),
+  },
+  {
+    name: "chapter-row-menu",
+    at: "/chapter?id=ninefold%3Achapter-IV",
+    act: press("Actions for Night Market"),
+  },
+  {
+    name: "chapter-typing",
+    at: "/chapter?id=ninefold%3Achapter-IV",
+    act: `const f = document.querySelector(".collection-page [data-kind=passage] textarea"); f.focus(); document.execCommand("insertText", false, "Ardelia finds the door the keepers sealed, and the keeper who sealed it.");`,
+  },
+  { name: "folder", at: "/folder?id=starter-people" },
+  { name: "home-menu", at: "/overview", act: press("World actions") },
+  {
+    name: "download",
+    at: "/overview",
+    act: press("World actions") + press("Download manuscript…"),
+  },
+  { name: "empty-home", at: "/overview", empty: true },
+  { name: "versions", at: "/overview", empty: true, act: press("Versions") },
+  {
+    name: "versions-two",
+    at: "/overview",
+    empty: true,
+    act: `${press("Versions")} ${press("New version")}
+      document.querySelector(".versions-form input").value = "What if she stays";
+      document.querySelector(".versions-form [type=submit]").click();
+      await wait(900);`,
+  },
+  {
+    name: "versions-moment",
+    at: "/overview",
+    empty: true,
+    act: `${press("Versions")}
+      document.querySelector(".versions-row").click();
+      await wait(300);
+      ${press("See the world then")} ${press("Name this moment")}`,
+  },
+  {
+    name: "world-menu",
+    at: "/overview",
+    empty: true,
+    act: SIDEBAR + press("Switch worlds"),
+  },
+  {
+    name: "worlds",
+    at: "/overview",
+    empty: true,
+    act: SIDEBAR + press("Switch worlds") + press("Manage worlds…"),
+  },
+  {
+    name: "world-actions",
+    at: "/overview",
+    empty: true,
+    act:
+      SIDEBAR +
+      press("Switch worlds") +
+      press("Manage worlds…") +
+      press("Actions for"),
+  },
+  {
+    name: "tree-start",
+    at: "/overview",
+    empty: true,
+    act: SIDEBAR + press("New story tree"),
+  },
+  {
+    name: "tree-idea",
+    ...PIECES,
+    act:
+      openPiece("g") +
+      typeIn(".tree-next textarea", "The town buys its bells back"),
+  },
+  { name: "tree", ...PIECES, act: openPiece("g") },
+  { name: "tree-fork", ...PIECES, act: openPiece("d") },
+  { name: "tree-outline", ...PIECES, act: openPiece("g") + OUTLINE },
+  { name: "tree-row-menu", ...PIECES, act: pieceMenu("f") },
+  {
+    name: "tree-menu",
+    ...PIECES,
+    act: openPiece("f") + PIECE_MENU,
+  },
+  {
+    name: "tree-asking",
+    ...PIECES,
+    act: openPiece("f") + press("Change the idea and write it"),
+  },
+  { name: "tree-edit", ...PIECES, act: openPiece("g") + press("Edit") },
+  {
+    name: "tree-rename",
+    ...PIECES,
+    act: openPiece("f") + PIECE_MENU + press("RenameF2"),
+  },
+  {
+    name: "tree-folded",
+    ...PIECES,
+    act: openPiece("d") + pieceMenu("d") + press("Fold"),
+  },
+  { name: "tree-deleted", ...PIECES, act: openPiece("f") + press("Delete") },
+  {
+    name: "tree-deleted-list",
+    ...PIECES,
+    act: `${openPiece("f")} ${press("Delete")} ${OUTLINE} for (let i = 0; i < 100 && !document.querySelector(".tree-deleted summary"); i++) await wait(20); document.querySelector(".tree-deleted summary").click();`,
+  },
+  { name: "tree-failed", ...PIECES, act: openPiece("g") + press("Regenerate") },
+  {
+    name: "tree-new-start",
+    ...PIECES,
+    act: openPiece("g") + OUTLINE + press("New start"),
+  },
+  {
+    name: "tree-sent",
+    ...PIECES,
+    act: openPiece("f") + PIECE_MENU + press("What was sent"),
+  },
+  { name: "discussion", at: "/topic/demo-age" },
+  { name: "discussion-raised", at: "/topic/demo-undertow" },
+  {
+    name: "discussion-typed",
+    at: "/topic/demo-age",
+    act: typeIn(
+      ".composer textarea",
+      "Then the archive entry is wrong, and she was forty when the door closed. What else would have to change?",
+    ),
+  },
+  { name: "discussion-context", at: "/topic/demo-age", act: press("Context") },
+  {
+    name: "topics-typed",
+    at: "/topics",
+    act: typeIn(".composer textarea", "Who sealed the archive, and why?"),
+  },
+  {
+    name: "topics-menu",
+    at: "/topics",
+    act: `document.querySelector(".topic-row [aria-haspopup=menu]").click();`,
+  },
+  { name: "topics-empty", at: "/topics", empty: true },
+  {
+    name: "topics-scene",
+    at: "/talk?about=scene%3Ascene-4-2",
+  },
+  { name: "settings-file", at: "/settings?section=file" },
+  { name: "settings-role", at: "/settings?section=writing" },
+  {
+    // A llama.cpp server, with XTC and DRY open because one is in use.
+    name: "settings-samplers",
+    at: "/settings?section=writing",
+    empty: true,
+    seed: `localStorage.setItem("worldcrafter:" + new URLSearchParams(location.search).get("world") + ":backend-profile", ${JSON.stringify(JSON.stringify({ name: "Local", kind: "llamacpp", baseUrl: "http://localhost:8080/v1", model: "local", sampler: { temperature: 0.8, min_p: 0.05, dry_multiplier: 0.8 } }))})`,
+    act: `document.querySelector(".sampler-grid").scrollIntoView();`,
+  },
+  {
+    name: "settings-role-changed",
+    at: "/settings?section=defaults",
+    act: typeIn("[data-section=defaults] input[inputmode=decimal]", "0.8"),
+  },
+  {
+    name: "settings-role-problem",
+    at: "/settings?section=defaults",
+    act: `${typeIn("[data-section=defaults] input[inputmode=decimal]", "warm")} document.querySelector("[data-section=defaults] input[inputmode=decimal]").blur();`,
+  },
+  {
+    name: "settings-provider",
+    at: "/settings",
+    act: press("Edit Demo model"),
+  },
+  { name: "settings-add", at: "/settings", act: press("Add provider") },
+  {
+    name: "settings-picker",
+    at: "/settings",
+    act: `document.querySelector(".model-picker")?.click();`,
+  },
+  { name: "import", at: "", bare: "import" },
+  {
+    name: "import-preview",
+    at: "",
+    bare: "import",
+    act: `const input = document.querySelector("input[type=file]"); const files = new DataTransfer(); files.items.add(new File([${JSON.stringify(WORLD_FILE)}], "The Lighthouse.json")); input.files = files.files; input.dispatchEvent(new Event("change", { bubbles: true }));`,
+  },
+  { name: "find", at: "/overview", act: press("Find") },
+  // The sidebar: its menus, a name being edited, and its far end.
+  { name: "sidebar", at: "/overview", act: SIDEBAR },
+  { name: "scene-row-menu", at: "/", act: SIDEBAR + menuOn("scene:") },
+  { name: "sidebar-chapter-menu", at: "/", act: SIDEBAR + menuOn("chapter:") },
+  { name: "book-row-menu", at: "/", act: SIDEBAR + menuOn("book:") },
+  {
+    name: "folder-row-menu",
+    at: "/",
+    act: SIDEBAR + WORLD_HALF + menuOn("folder:"),
+  },
+  {
+    name: "find-results",
+    at: "/overview",
+    act: `${press("Find")}
+      type(document.querySelector(".find-dialog input"), "ardelia");`,
+  },
+  {
+    name: "move-to-chapter",
+    at: "/",
+    act: SIDEBAR + menuOn("scene:") + press("Move to chapter"),
+  },
+  {
+    name: "manuscript-add",
+    at: "/",
+    act: SIDEBAR + press("New scene or chapter"),
+  },
+  {
+    name: "world-add",
+    at: "/",
+    act: SIDEBAR + WORLD_HALF + press("New article or folder"),
+  },
+  {
+    name: "rename",
+    at: "/",
+    act: SIDEBAR + menuOn("chapter:") + press("Rename"),
+  },
+  {
+    name: "delete-chapter",
+    at: "/",
+    act: SIDEBAR + menuOn("chapter:") + press("Delete chapter…"),
+  },
+  {
+    name: "deleted-chapter",
+    at: "/",
+    act:
+      SIDEBAR +
+      menuOn("chapter:") +
+      press("Delete chapter…") +
+      press("Delete chapter"),
+  },
+  {
+    name: "moved",
+    at: "/",
+    act:
+      SIDEBAR +
+      menuOn("scene:") +
+      press("Move to chapter") +
+      `[...document.querySelectorAll("[role^=menuitem]")].find((i) => i.textContent.trim() === "Chapter IV").click(); await wait(500);`,
+  },
+  {
+    name: "rename-refused",
+    at: "/overview",
+    empty: true,
+    act: `${SIDEBAR} ${press("New scene or chapter")} ${press("New chapter")} await wait(500); ${REFUSE} await typeIn(".rail .inline-rename", "The Winter Seal"); ${ENTER} await wait(600);`,
+  },
+  {
+    name: "row-refused",
+    at: "/overview",
+    empty: true,
+    act: `${SIDEBAR} ${press("New scene or chapter")} ${press("New book")} await wait(500); ${ENTER} await wait(300); ${menuOn("book:")} ${press("New chapter")} await wait(500); ${ENTER} document.querySelector('[data-row^="book:"] a').click(); await wait(500); document.querySelector('.object-row a').focus(); ${key("F2")} await wait(200); ${REFUSE} await typeIn(".object-row .inline-rename", "The Winter Seal"); ${ENTER} await wait(600);`,
+  },
+  { name: "sidebar-scene", at: "/", act: SIDEBAR },
+  { name: "sidebar-world", at: "/world?at=actor:ardelia", act: SIDEBAR },
+  {
+    name: "sidebar-empty-folders",
+    at: "/world?at=contradictions",
+    act: `${SIDEBAR} document.querySelector('[data-row="container:empty-folders"] .rail-link')?.click(); await wait(200); const s = document.querySelector(".rail-scroll"); s.scrollTop = s.scrollHeight;`,
+  },
+  {
+    name: "sidebar-books",
+    at: "/world?at=questions",
+    act: `${SIDEBAR} ${press("New scene or chapter")} ${press("New book")} await wait(400); await typeIn(".rail .inline-rename", "The Second Archive, a title too long for its row"); ${ENTER} ${menuOn("book:")} ${key("Escape")}`,
+  },
+  {
+    name: "sidebar-folded",
+    at: "/overview",
+    act: `${SIDEBAR} for (const fold of [...document.querySelectorAll('[data-row^="chapter:"] .rail-fold')]) fold.click(); ${press("Story trees")}`,
+  },
+];
+
+const HELPERS = `
+const type = (field, text) => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, text);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const select = async (block, from, to) => {
+  const prose = document.querySelector(".prose");
+  prose.focus({ preventScroll: true });
+  const at = (offset) => {
+    const walk = document.createTreeWalker(prose.children[block], NodeFilter.SHOW_TEXT);
+    let node = walk.nextNode();
+    while (node && (offset > node.length || node.parentElement.closest("[contenteditable=false]"))) {
+      if (!node.parentElement.closest("[contenteditable=false]")) offset -= node.length;
+      node = walk.nextNode();
+    }
+    return [node, offset];
+  };
+  const range = document.createRange();
+  range.setStart(...at(from));
+  range.setEnd(...at(to));
+  const selection = getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  await wait(300);
+};
+const caret = (block) => select(block, 4, 4);
+const visible = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
+const typeIn = async (selector, text) => {
+  const field = document.querySelector(selector);
+  if (!field) throw new Error("No field: " + selector);
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, text);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  field.focus();
+};
+const press = async (label, kind) => {
+  for (let i = 0; i < 40; i++) {
+    const all = [...document.querySelectorAll("button,a,summary,.segmented label,[role=button],[role=treeitem],[role^=menuitem]")].filter((el) => visible(el) && !el.disabled);
+    const named = (test) => all.find((el) => test((el.getAttribute("aria-label") ?? "").trim()) || test((el.textContent ?? "").trim()));
+    // An exact name wins, so "Discuss" is never "Discussions".
+    const found = named((name) => name === label) ?? named((name) => name.startsWith(label));
+    if (found) {
+      found.scrollIntoView({ block: "nearest" });
+      // A list still scrolling closes the menu this opens.
+      await new Promise((r) => setTimeout(r, 50));
+      if (kind === "contextmenu") { const b = found.getBoundingClientRect(); found.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: b.left + 40, clientY: b.bottom })); }
+      else found.click();
+      await new Promise((r) => setTimeout(r, 350));
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error("No control: " + label);
+};
+const menuOn = async (key) => {
+  const row = [...document.querySelectorAll("[data-row]")].find((r) => r.dataset.row.startsWith(key));
+  row.scrollIntoView({ block: "center" });
+  await new Promise((r) => setTimeout(r, 100));
+  const b = row.getBoundingClientRect();
+  row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: b.left + 96, clientY: b.bottom }));
+  await new Promise((r) => setTimeout(r, 200));
+};`;
+
+mkdirSync(folder, { recursive: true });
+const only = values.only?.split(",");
+const wanted = SHOTS.filter((s) => !only || only.includes(s.name));
+const server = serveApp();
+let failed = false;
+
+/** Where every block of the prose is, and how it breaks. */
+const PROSE = `JSON.stringify([...document.querySelectorAll(".prose > *")].map((e) => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; }))`;
+
+/**
+ * What can be seen but not pressed, because something lies over its middle. A
+ * bar that stays put while the page scrolls under it may cover what it likes.
+ */
+const COVERED = `JSON.stringify([...document.querySelectorAll(".page :is(button, a[href], input, select, textarea, summary)")].flatMap((control) => {
+  if (!control.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || control.disabled) return [];
+  const b = control.getClientRects()[0];
+  if (!b || b.width < 8 || b.height < 8) return [];
+  const x = b.x + b.width / 2, y = b.y + b.height / 2;
+  for (let up = control.parentElement; up; up = up.parentElement) {
+    const box = up.getBoundingClientRect();
+    if (getComputedStyle(up).overflow !== "visible" && (x < box.left || x > box.right || y < box.top || y > box.bottom)) return [];
+  }
+  const hit = document.elementFromPoint(x, y);
+  if (!hit || hit.contains(control) && hit.matches("label") || control.contains(hit) || hit.closest("label")?.contains(control)) return [];
+  for (let up = hit; up && !up.contains(control); up = up.parentElement)
+    if (["sticky", "fixed"].includes(getComputedStyle(up).position)) return [];
+  return [(control.getAttribute("aria-label") || control.textContent || control.name || control.tagName).trim().slice(0, 40) + " under " + hit.tagName.toLowerCase() + "." + hit.className];
+}))`;
+
+async function take({ page }: Chrome, shot: Shot) {
+  const query = shot.bare ?? (shot.empty ? "" : `demo${shot.query ?? ""}`);
+  const url = `http://127.0.0.1:${server.port}/${query && `?${query}`}${shot.at && `#${shot.at}`}`;
+  await page.send("Page.navigate", { url: "about:blank" });
+  // What the last one folded, deleted or typed is no part of this one.
+  await page.send("Storage.clearDataForOrigin", {
+    origin: new URL(url).origin,
+    storageTypes: "indexeddb,local_storage",
+  });
+  await page.send("Page.navigate", { url });
+  const open = () =>
+    page.until(
+      `document.querySelector("${shot.bare ? "main h1" : ".workspace .pane"}") !== null`,
+      `${shot.name} to open`,
+    );
+  await open();
+  if (shot.seed) {
+    await page.until(
+      `new URLSearchParams(location.search).has("world")`,
+      "a world to fill",
+    );
+    await page.evaluate(shot.seed);
+    await page.evaluate("location.reload()");
+    await sleep(500);
+    await open();
+  }
+  await page.evaluate("document.fonts.ready.then(() => true)");
+  await sleep(shot.query?.includes("generate") ? 2500 : 500);
+  // Text still streaming in moves what is under it, and that is right.
+  if (shot.query?.includes("generate"))
+    await page.until(
+      `document.querySelector(".ai-segment[data-status=generating]") === null`,
+      "the text to be written",
+    );
+  const before = shot.still ? await page.evaluate(PROSE) : null;
+  if (shot.act)
+    await page.evaluate(`(async () => { ${HELPERS} ${shot.act} })()`);
+  await sleep(250);
+  // Before the checks, so a page that fails one can be looked at.
+  const { result } = (await page.send("Page.captureScreenshot", {
+    format: "png",
+  })) as { result: { data: string } };
+  writeFileSync(
+    join(folder as string, `${shot.name}.png`),
+    Buffer.from(result.data, "base64"),
+  );
+  // Nothing should reach below the window: a focused field would drag the
+  // whole app up with it.
+  const lifted = await page.evaluate("document.documentElement.scrollTop");
+  if (typeof lifted === "number" && lifted > 0 && !shot.bare)
+    throw new Error(`the whole app scrolled up ${lifted}px`);
+  const tall = await page.evaluate(
+    "document.documentElement.scrollHeight - innerHeight",
+  );
+  if (typeof tall === "number" && tall > 0 && !shot.bare)
+    throw new Error(`the document is ${tall}px taller than the window`);
+  const wide = await page.evaluate(
+    "document.documentElement.scrollWidth - document.documentElement.clientWidth",
+  );
+  if (typeof wide === "number" && wide > 0)
+    throw new Error(`the page scrolls ${wide}px sideways`);
+  // What was opened over the page is meant to cover it.
+  if (!shot.act) {
+    const covered = await page.evaluate(COVERED);
+    if (covered !== "[]") throw new Error(`can't be pressed: ${covered}`);
+  }
+  if (shot.still) {
+    if (before === "[]") throw new Error("there is no prose to watch");
+    const after = await page.evaluate(PROSE);
+    if (after !== before)
+      throw new Error(`the prose moved: ${before} to ${after}`);
+  }
+}
+
+const PATIENCE = 20_000;
+
+/** Chrome, set to the size asked for. */
+async function browser(): Promise<Chrome> {
+  const chrome = await openChrome("about:blank", `${width},${height}`);
+  await chrome.page.send("Emulation.setDeviceMetricsOverride", {
+    width,
+    height,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  // Three Chromes can't all have the window focus, and without it no focus
+  // event fires: what shows at the caret never would.
+  await chrome.page.send("Emulation.setFocusEmulationEnabled", {
+    enabled: true,
+  });
+  // A finger for a pointer, so the 44px targets show.
+  if (values.touch)
+    await chrome.page.send("Emulation.setTouchEmulationEnabled", {
+      enabled: true,
+    });
+  return chrome;
+}
+
+/** One Chrome working through its share; a stuck page gets a new one. */
+async function worker(queue: Shot[]) {
+  let chrome = await browser();
+  try {
+    for (let shot = queue.shift(); shot; shot = queue.shift()) {
+      let late: Timer | undefined;
+      const stuck = new Promise<"stuck">((resolve) => {
+        late = setTimeout(() => resolve("stuck"), PATIENCE);
+      });
+      try {
+        const work = take(chrome, shot);
+        work.catch(() => {});
+        if ((await Promise.race([work, stuck])) === "stuck") {
+          failed = true;
+          console.error(`${shot.name}: stuck for ${PATIENCE / 1000}s`);
+          await chrome.close();
+          chrome = await browser();
+        }
+      } catch (cause) {
+        failed = true;
+        console.error(`${shot.name}: ${String(cause).slice(0, 600)}`);
+      } finally {
+        clearTimeout(late);
+      }
+    }
+  } finally {
+    await chrome.close();
+  }
+}
+
+const queue = [...wanted];
+await Promise.all([worker(queue), worker(queue), worker(queue)]);
+server.stop(true);
+console.log(`${wanted.length} shots in ${folder}`);
+process.exit(failed ? 1 : 0);

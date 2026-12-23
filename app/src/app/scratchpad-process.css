@@ -1,39 +1,106 @@
-.scratchpad-process,
-.process-preview,
+/* The Scratchpad: its two tools in the title's line, and what they open
+   between the title and the writing. */
+
+/* Each tool's button joins the heading's line; its panels take the next. */
+.scratchpad-tool {
+  display: contents;
+}
+
+.scratchpad .page-head {
+  gap: 4px;
+}
+
+/* The buttons go under a title they don't fit beside. */
+.scratchpad .page-title {
+  flex: 1 0 auto;
+}
+
+.scratchpad .page-meta {
+  order: 1;
+}
+
+.scratchpad-panel {
+  order: 2;
+  flex-basis: 100%;
+  min-width: 0;
+  margin-top: 16px;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.scratchpad-running {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+/* What is about to be sent, here and before a discussion's first message. */
+.process-preview {
+  min-width: 0;
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  overflow-wrap: anywhere;
+}
+
+.process-preview > * + * {
+  margin-top: 12px;
+}
+
+.process-preview > h2 {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--ink);
+  outline: none;
+}
+
+.process-preview .button:not(.button-primary, .button-ghost) {
+  background: var(--hover);
+}
+
 .scratchpad-input-preview {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.scratchpad-process {
-  margin-block: 1rem;
+
+.scratchpad-input-preview > .excerpt {
+  max-height: 12lh;
+  margin: 0;
+  overflow-y: auto;
 }
-.process-preview {
-  border-block: 1px solid var(--rule);
-  padding-block: 1rem;
+
+.scratchpad-input-preview > p {
+  margin-top: 12px;
 }
-.process-preview blockquote,
-.scratchpad-input-preview blockquote {
-  margin-inline: 0;
-  padding-inline-start: 1rem;
-  border-inline-start: 1px solid var(--rule-strong);
-  white-space: pre-wrap;
+
+.process-request {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--ink-3);
 }
+
 .process-preview pre {
+  max-height: 24lh;
+  margin: 0;
+  overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 0.8rem;
-}
-.scratchpad-process button,
-.process-preview summary {
-  min-height: 44px;
-  max-width: 100%;
-  white-space: normal;
-}
-.scratchpad-process :focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  font: 400 var(--text-xs) / 1.5 var(--font-mono);
 }
 
 .composer-entry > .scratchpad-history {
   grid-column: 1;
+}
+
+/* On a phone the names alone fit beside the title. */
+@container pane (max-width: 540px) {
+  .scratchpad-tool > .button {
+    padding-inline: 8px;
+  }
+
+  .scratchpad-tool > .button > svg {
+    display: none;
+  }
 }

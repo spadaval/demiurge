@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import {
   type ComparedText,
   compareText,
@@ -12,6 +12,7 @@ export function TextComparison({
   beforeLabel = "Before",
   afterLabel = "After",
   stale = false,
+  children,
 }: {
   /** null means unavailable, never an inferred empty source. */
   before: string | null;
@@ -19,6 +20,8 @@ export function TextComparison({
   beforeLabel?: string;
   afterLabel?: string;
   stale?: boolean;
+  /** What to do about it, right under the text. */
+  children?: ReactNode;
 }) {
   const id = useId();
   const [whitespace, setWhitespace] = useState(false);
@@ -38,7 +41,7 @@ export function TextComparison({
   }
   return (
     <section className="text-comparison" aria-labelledby={id}>
-      <p id={id} className="comparison-key">
+      <p id={id} className="visually-hidden">
         Removed text is struck through. Added text is double underlined.
       </p>
       {stale && (
@@ -63,20 +66,6 @@ export function TextComparison({
       {before === after && (
         <p className="comparison-notice">No text changes.</p>
       )}
-      <label className="comparison-whitespace">
-        <input
-          type="checkbox"
-          checked={whitespace}
-          onChange={(e) => setWhitespace(e.target.checked)}
-        />
-        Show whitespace
-      </label>
-      {whitespace && (
-        <p className="comparison-key">
-          · = space; [TAB], [CR], [LF] and [U+…] name whitespace characters.
-          Line breaks remain visible.
-        </p>
-      )}
       <div className="comparison-versions">
         <div className="comparison-side">
           <p className="comparison-label">{beforeLabel}</p>
@@ -99,6 +88,21 @@ export function TextComparison({
           </section>
         </div>
       </div>
+      {children}
+      <label className="comparison-whitespace">
+        <input
+          type="checkbox"
+          checked={whitespace}
+          onChange={(e) => setWhitespace(e.target.checked)}
+        />
+        Show whitespace
+      </label>
+      {whitespace && (
+        <p className="comparison-key">
+          · = space; [TAB], [CR], [LF] and [U+…] name whitespace characters.
+          Line breaks remain visible.
+        </p>
+      )}
       {comparison && before !== after && (
         <details className="comparison-descriptions">
           <summary>Read additions and removals</summary>

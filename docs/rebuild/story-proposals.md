@@ -33,7 +33,7 @@ objects or changing Settings during a queued or multi-step attempt cannot
 change its source, system prompt, model, sampler, tool policy or offered tools.
 `spec.exclusive` checks for collecting or pending proposals inside the same
 short transaction that saves the initial collecting record. Concurrent producers,
-split panes and a reloaded workspace cannot bypass that check. Unsupported
+a second list and a reloaded workspace cannot bypass that check. Unsupported
 proposals also refuse a new Process attempt until opened in a compatible app.
 A final lifetime check immediately before publication prevents Stop or pause
 from publishing an acceptable set after the earlier queue-time check. The reusable
@@ -79,8 +79,8 @@ A successful read clears the Bible error. No provider is needed for these
 decisions.
 
 Awaiting either decision includes refreshing the saved list and releasing
-the operation guard. An open pane showing the same proposal in the same
-version displays the outcome too. The initiating pane focuses the outcome
+the operation guard. Another open list showing the same proposal in the same
+version displays the outcome too. The initiating list focuses the outcome
 after rendering it if the writer stayed there. If a switch or reconnect
 invalidates a mounted review, close and reopen it to check the saved state.
 

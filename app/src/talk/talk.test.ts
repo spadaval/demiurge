@@ -46,9 +46,10 @@ import {
 import {
   openTopicsOn,
   parseTarget,
-  recordTopicScope,
+  refTarget,
   sameScope,
   scopeLine,
+  targetScope,
   targetText,
   topicPrompt,
   topicScopeProblem,
@@ -827,12 +828,16 @@ describe("stored talk records", () => {
 
 describe("anchored scopes", () => {
   test("a scene record's topic is about the scene; any other record's, the record", () => {
-    expect(recordTopicScope({ kind: "scene", id: "storm-night" })).toEqual({
+    expect(
+      targetScope(refTarget({ kind: "scene", id: "storm-night" })),
+    ).toEqual({
       kind: "scene",
       scene: "storm-night",
     });
     expect(
-      recordTopicScope({ kind: "candidate", questionId: "why", id: "debt" }),
+      targetScope(
+        refTarget({ kind: "candidate", questionId: "why", id: "debt" }),
+      ),
     ).toEqual({ kind: "record", ref: "candidate:why/debt" });
   });
 

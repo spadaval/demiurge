@@ -1,8 +1,8 @@
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import { object } from "~/agent/proposal-plan";
 import { parseGeneratedText } from "~/content/generated-text";
 import type { Inline, TopBlock } from "~/content/schema";
-import { FormattedBlock, FormattedInlines } from "./passages";
+import { FormattedBlock, FormattedInlines } from "./formatted-text";
 import {
   inlinesText,
   parseTextToInlines,
@@ -83,9 +83,12 @@ export function writingComparisonSource(
 export function WritingComparison({
   draft,
   stale,
+  children,
 }: {
   draft: WritingDraft;
   stale: boolean;
+  /** What can be done with the draft, right under its text. */
+  children: ReactNode;
 }) {
   const source = useMemo(() => writingComparisonSource(draft), [draft]);
   const paragraphs = useMemo(
@@ -97,65 +100,56 @@ export function WritingComparison({
   const inserted = paragraphs.map((p) => inlinesText(p.children)).join("\n\n");
   const alternative =
     draft.target?.kind === "inline" ? inlinesText(inline) : inserted;
+  const passage = (below?: ReactNode) => (
+    <TextComparison
+      before=""
+      after={inserted}
+      beforeLabel="No text is replaced"
+      afterLabel="Inserted text"
+      stale={stale}
+    >
+      {below}
+    </TextComparison>
+  );
   return (
     <div className="writing-comparison">
       {draft.target ? (
-        <>
-          <TextComparison
-            before={before}
-            after={alternative}
-            beforeLabel="Original passage at request"
-            afterLabel="Keep as alternative"
-            stale={stale}
-          />
-          <p>
-            Keep as alternative stores another version; your current passage
-            stays unchanged.{" "}
-            {draft.target.kind === "inline"
-              ? "For a word selection, parsed paragraphs join with a space."
-              : "For a block or anchored beat, parsed paragraphs stay separate."}
-          </p>
-        </>
-      ) : (
-        <p>
-          This draft is new material. There is no passage to keep as an
-          alternative.
-        </p>
-      )}
-      <details open={!draft.target}>
-        <summary>Insert after passage · new material</summary>
         <TextComparison
-          before=""
-          after={inserted}
-          beforeLabel="No text is replaced"
-          afterLabel="Inserted text"
+          before={before}
+          after={alternative}
+          beforeLabel="Original"
+          afterLabel="Draft"
           stale={stale}
-        />
-        <p>
-          Insert adds separate parsed paragraphs after the passage, including
-          after an inline alternative was kept.
-        </p>
-      </details>
+        >
+          {children}
+        </TextComparison>
+      ) : (
+        <>
+          <p>New material: it replaces nothing.</p>
+          {passage(children)}
+        </>
+      )}
+      {draft.target && (
+        <details>
+          <summary>As a new passage</summary>
+          {passage()}
+        </details>
+      )}
       {!paragraphs.length && (
         <p>The output has no insertable text. Copy or discard it.</p>
       )}
-      <p>
-        Comparisons show wording. Each nonblank output line becomes a paragraph;
-        surrounding whitespace is trimmed, tabs become spaces and unsupported
-        control characters are removed. Emphasis and valid links are parsed.
-      </p>
       <details>
         <summary>Formatting and links</summary>
         {draft.target && (
           <>
-            <p>Original passage at request</p>
+            <p>Original</p>
             <div className="writing-formatted">
               {source?.map((block) => (
                 <FormattedBlock key={block.id} block={block} />
               )) ?? "Source unavailable"}
               {source && <LinkDestinations inlines={sourceInlines(source)} />}
             </div>
-            <p>Keep as alternative</p>
+            <p>Draft</p>
             <div className="writing-formatted">
               {draft.target.kind === "inline" ? (
                 <p>

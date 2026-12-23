@@ -1,8 +1,10 @@
-import type { StorageError } from "~/storage/types";
+import { describeRefusal, describeStorageError } from "~/storage/describe";
 import type { SaveStatus } from "~/workspace/document-session";
 import type { PersistenceResult } from "~/workspace/persistence";
 import type { CommandError } from "~/workspace/workspace";
 import type { WriterRole } from "~/workspace/writer-lock";
+
+export { describeRefusal, describeStorageError };
 
 /** Facts about this tab, settled at startup. */
 export interface Environment {
@@ -31,8 +33,7 @@ export function describeCommandError(error: CommandError): string {
 }
 
 /** Why a document can't be changed, as a sentence. */
-export const READ_ONLY =
-  "This tab is read-only because Demiurge is open in another tab.";
+export const READ_ONLY = describeStorageError({ kind: "read_only" });
 
 export function describeSaveStatus(status: SaveStatus): string {
   switch (status.kind) {
@@ -53,25 +54,6 @@ export function describeSaveStatus(status: SaveStatus): string {
     case "failed":
       return status.error.kind === "read_only"
         ? `Not saved: ${describeStorageError(status.error)}`
-        : `Not saved: ${describeStorageError(status.error)} Retrying.`;
-  }
-}
-
-/**
- * Storage errors, including `read_only`: a refusal in a read-only tab is
- * neither a failure nor a missing record, and is never retried.
- */
-export function describeStorageError(
-  error: StorageError | { readonly kind: "read_only" },
-): string {
-  switch (error.kind) {
-    case "ownership_conflict":
-      return error.message;
-    case "not_found":
-      return `That document no longer exists (${error.id}).`;
-    case "failure":
-      return error.message.endsWith(".") ? error.message : `${error.message}.`;
-    case "read_only":
-      return READ_ONLY;
+        : `Not saved: ${describeStorageError(status.error, null)} Retrying.`;
   }
 }

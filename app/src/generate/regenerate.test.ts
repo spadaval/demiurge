@@ -788,33 +788,6 @@ describe.each([
     expect(await requestOf()).toBe(first.requestId);
   });
 
-  test("editing AI text in Outline & versions keeps its request", async () => {
-    const first = await write("One.");
-    await again("Two.");
-    const [branch] = branches();
-    const second = branch?.versions[1];
-    (
-      await getPassagesController(session).updateAlternative(
-        branch?.id as string,
-        second?.id as string,
-        {
-          blocks: [
-            {
-              type: "ai_segment",
-              id: segment(),
-              status: "ready",
-              children: [
-                { type: "p", id: "x", children: [{ text: "Better." }] },
-              ],
-            },
-          ],
-        },
-      )
-    )._unsafeUnwrap();
-    expect(page()).toBe(`${BEFORE}|[Better.]`);
-    expect(await requestOf()).toBe(first.requestId);
-  });
-
   test("other versions are in no request", async () => {
     await write("Unwanted.");
     await again("Kept.");

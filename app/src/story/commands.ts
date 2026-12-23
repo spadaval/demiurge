@@ -30,11 +30,13 @@ import {
   type TimelineCommand,
 } from "../time/commands";
 import type { EventId } from "../time/timeline";
+import { type Arrangement, rearrange } from "./arrangement";
 import { stampAuthoredChange } from "./authoring";
 import {
   applyContainerCommand,
   type ContainerCommand,
   containerProblem,
+  passedMembership,
   preserveSiblingPlacement,
   sceneMembership,
   setLegacySceneChapter,
@@ -179,7 +181,11 @@ export type StoryCommand =
   | { type: "addScene"; id: string; title: string; summary: string }
   | { type: "updateScene"; id: string; title?: string; summary?: string }
   | { type: "removeScene"; id: string }
-  /** Moves the scene to `index` in the telling order. */
+  /**
+   * Moves the scene to `index` in the telling order. Without a book and
+   * chapter it stays in its own, unless it is all they hold: then it joins
+   * the scene it passed, and leaves them where they were.
+   */
   | {
       type: "moveScene";
       id: string;
@@ -187,6 +193,12 @@ export type StoryCommand =
       bookId?: string | null;
       chapterId?: string | null;
     }
+  /**
+   * The app's own moves (`app/manuscript-moves.ts`): puts every scene and
+   * heading where the move was planned to leave it, counting those in Trash.
+   * Refused when the manuscript is no longer the one it was planned on.
+   */
+  | { type: "arrangeManuscript"; from: Arrangement; to: Arrangement }
   | { type: "setSceneActors"; id: string; actors: string[] }
   /** The actor whose eyes the scene is told through; `null` clears it. */
   | { type: "setSceneViewpoint"; id: string; actor: string | null }
@@ -446,7 +458,14 @@ export type StoryCommand =
       { type: "setPosition" | "constrain" | "removeConstraint" }
     >;
 
-export type StoryCommandType = StoryCommand["type"];
+/**
+ * The commands that say one thing about the story, which the agent's tools
+ * offer. An arrangement is a whole manuscript, worked out by the app.
+ */
+export type StoryCommandType = Exclude<
+  StoryCommand["type"],
+  "arrangeManuscript"
+>;
 
 /** The story after the command, and the timeline problems the command added. */
 export type StoryChange = { story: Story; problems: TimelineProblem[] };
@@ -1200,15 +1219,13 @@ function applyCanonicalCommand(
             "invalid_command",
             "An explicit move requires both bookId and chapterId (null clears either).",
           );
-        const membership =
+        const to =
           command.bookId === undefined
-            ? ok(scene)
-            : sceneMembership(
-                story,
-                scene,
-                command.bookId,
-                command.chapterId ?? null,
-              );
+            ? passedMembership(story, scene, index)
+            : { bookId: command.bookId, chapterId: command.chapterId ?? null };
+        const membership = to
+          ? sceneMembership(story, scene, to.bookId, to.chapterId)
+          : ok(scene);
         return membership
           .mapErr(
             (message): StoryError => ({
@@ -1233,6 +1250,13 @@ function applyCanonicalCommand(
               : kept(preserveSiblingPlacement(story, next, [scene]));
           });
       });
+    }
+
+    case "arrangeManuscript": {
+      const arranged = rearrange(story, command);
+      return typeof arranged === "string"
+        ? refuse("invalid_command", arranged)
+        : kept(arranged);
     }
 
     case "setSceneActors":
@@ -1331,6 +1355,8 @@ function applyCanonicalCommand(
     case "updateChapter":
     case "moveBook":
     case "moveChapter":
+    case "removeBook":
+    case "removeChapter":
       return applyContainerCommand(story, command)
         .mapErr(
           (message): StoryError => ({

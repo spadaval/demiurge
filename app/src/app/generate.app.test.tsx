@@ -25,6 +25,7 @@ import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
 import { saveStory } from "~/story/store";
 import { parseStory } from "~/story/story";
+import { pickMenu } from "~/test/menu";
 import { createStorageConnection } from "~/workspace/connection";
 import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace, type Workspace } from "~/workspace/workspace";
@@ -328,8 +329,14 @@ test("generate next: see and edit the request, stream, accept", async () => {
   expect(prose.indexOf(plate as HTMLElement)).toBe(3);
 
   // Accept: plain paragraphs, no plate.
+  button("Accept", "section[data-ai-segment]")?.focus();
   await click(button("Accept", "section[data-ai-segment]"));
   await until(() => plates().length === 0, "the plate to go");
+  // Writing goes on from its last word.
+  expect(document.activeElement).toBe(query(".prose"));
+  const caret = services.workspace.session("doc1")?.editor.selection;
+  expect(caret?.anchor).toEqual({ path: [4, 0], offset: 31 });
+  expect(caret?.focus).toEqual(caret?.anchor);
   const paragraphs = [...(query(".prose")?.querySelectorAll("p") ?? [])].map(
     (p) => p.textContent,
   );
@@ -371,7 +378,7 @@ test("regenerate replaces the segment; its request can be seen again", async () 
     "the request put together again",
   );
   expect(query(".request-slip")?.textContent).toContain(
-    "continues the text after “Night fell. Wind.”",
+    "Continues after “Night fell. Wind.”",
   );
   scripts.push(stream("First try."));
   await click(button("Send", ".request-slip"));
@@ -447,7 +454,8 @@ test("each result stays one step away, by a switch in the caption that keeps foc
   scripts.push(stream("Second try.", { pauseMs: 15 }));
   await press(button("Regenerate", caption));
   await until(() => button("Stop", caption) !== null, "Stop");
-  await until(() => focused() === "Stop", "focus on Stop");
+  // Not on Stop: the next space would cancel the draft.
+  await until(() => focused() === "AI text", "focus on the caption");
   await ready("Second try.");
   expect(shown()).toBe("Version 2 of 2");
   await until(() => focused() === "Regenerate", "focus on Regenerate");
@@ -483,37 +491,73 @@ test("each result stays one step away, by a switch in the caption that keeps foc
   await click(button("Accept", caption));
   await until(() => plates().length === 0, "the plate to go");
   expect(container?.textContent).toContain(
-    "Accepted. The other 2 versions are under Alternatives in Outline & versions.",
+    "Accepted. The other 2 versions are under Earlier versions.",
   );
-  await click(button("Outline & versions"));
-  const toggle = [
-    ...(container?.querySelectorAll<HTMLElement>(".passages-toggle") ?? []),
-  ].find((b) => b.textContent?.includes("Alternatives"));
-  if (toggle?.getAttribute("aria-expanded") !== "true")
-    await click(toggle ?? null);
-  await until(() => query(".passages-branch") !== null, "the alternatives");
-  const branch = ".passages-branch";
-  expect(query(branch)?.getAttribute("aria-label")).toBe("AI text");
+  await click(button("Earlier versions", ".document-toolbar"));
+  const branch = ".earlier-passage";
+  await until(() => query(branch) !== null, "the versions");
+  const versions = [
+    ...(container?.querySelectorAll<HTMLElement>("[data-version-id]") ?? []),
+  ];
   // No version is the writer's original, so none is offered as one.
-  expect(button("Restore original", branch)).toBeNull();
   expect(
-    [...(container?.querySelectorAll(".passages-version-label") ?? [])].map(
-      (label) => label.textContent,
-    ),
-  ).toEqual(["Version 1", "Version 2", "Version 3"]);
-  await click(button("Switch", ".passages-version[data-active=false]"));
+    versions.map((v) => v.querySelector(".tool-row-main")?.textContent),
+  ).toEqual(["Version 1", "Version 2", "Version 3In the text"]);
+  await click(button("Put back", ".earlier-list [data-active=false]"));
   await ready("First try.");
   expect(shown()).toBe("Version 1 of 3");
-  await click(button("Keep active & close", branch));
+  await pickMenu(
+    container as HTMLElement,
+    "Actions for One paragraph",
+    "Keep the current version only",
+  );
+  await click(button("Let them go", branch));
   await until(() => query(".ai-segment-versions") === null, "one version");
   expect(plateText(plates()[0])).toBe("First try.");
+});
+
+test("removing one of two versions ends the choice, and Undo brings it back", async () => {
+  await render(withProfile());
+  await caretInP2();
+  const caption = "section[data-ai-segment]";
+  const ready = (text: string) =>
+    until(
+      () =>
+        plateText(plates()[0]) === text &&
+        plates()[0]?.dataset.status === "ready",
+      text,
+    );
+  scripts.push(stream("First try."));
+  await click(query(".inline-generate button"));
+  await ready("First try.");
+  scripts.push(stream("Second try."));
+  await click(button("Regenerate", caption));
+  await ready("Second try.");
+  const shown = () => query(".ai-segment-versions")?.textContent;
+  await click(button("Earlier versions", ".document-toolbar"));
+
+  // The one off the page, then the one on it, which the other replaces.
+  for (const [name, left] of [
+    ["Version 1", "Second try."],
+    ["Version 2", "First try."],
+  ] as const) {
+    await until(() => shown() === "Version 2 of 2", "both versions");
+    await pickMenu(container as HTMLElement, `Actions for ${name}`, "Remove");
+    await until(() => query(".earlier-passage") === null, "one version");
+    await ready(left);
+    await click(button("Undo", ".tool-undo"));
+    await until(() => query(".earlier-passage") !== null, "the choice");
+  }
+  // Undo gives the version back without putting it in the text.
+  expect(plateText(plates()[0])).toBe("First try.");
+  expect(shown()).toBe("Version 1 of 2");
 });
 
 test("when the text a request continues from is gone, the slip offers to put it together at the caret", async () => {
   await render(withProfile());
   await generateNext();
   expect(query(".request-slip")?.textContent).toContain(
-    "continues the text after “Night fell.”",
+    "Continues after “Night fell.”",
   );
   const editor = workspace.session("doc1")?.editor;
   if (!editor) throw new Error("expected the session");
@@ -538,7 +582,7 @@ test("when the text a request continues from is gone, the slip offers to put it 
   await until(
     () =>
       query(".request-slip")?.textContent?.includes(
-        "continues the text after “Mara crossed the flats.”",
+        "Continues after “Mara crossed the flats.”",
       ) ?? false,
     "the request put together at the caret",
   );
@@ -757,17 +801,17 @@ test("with no model set up, Generate next leads to the model settings, which sto
   await render(keyValue);
   await caretInP2();
   await click(query(".inline-generate-next"));
-  await until(() => query(".settings") !== null, "the model settings");
+  await until(() => query(".settings-sheet") !== null, "the model settings");
   expect(query(".notices")?.textContent).toContain(
     "Set up the model this world generates with first.",
   );
 
   const field = (label: string) =>
     [
-      ...(container?.querySelectorAll<HTMLLabelElement>(".settings-field") ??
+      ...(container?.querySelectorAll<HTMLElement>(".provider-dialog .field") ??
         []),
     ]
-      .find((f) => f.querySelector(".settings-label")?.textContent === label)
+      .find((f) => f.querySelector("label")?.textContent === label)
       ?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
         "input, textarea",
       );
@@ -776,7 +820,9 @@ test("with no model set up, Generate next leads to the model settings, which sto
   expect(key.type).toBe("password");
   await type(field("Base URL") as HTMLInputElement, "not a url");
   await click(button("Save", ".provider-dialog"));
-  expect(query(".settings [role=alert]")?.textContent).toContain("isn't a URL");
+  expect(query(".provider-dialog [role=alert]")?.textContent).toContain(
+    "isn't a URL",
+  );
 
   await type(field("Name") as HTMLInputElement, "Stub");
   await type(field("Base URL") as HTMLInputElement, `${PROFILE.baseUrl}/`);
@@ -811,14 +857,15 @@ test("with no model set up, Generate next leads to the model settings, which sto
   // Through the app's server, the key is the server's: none is kept here.
   await click(query(".provider-list button"));
   const through = [
-    ...(container?.querySelectorAll<HTMLLabelElement>(
-      ".settings-switch label",
-    ) ?? []),
+    ...(container?.querySelectorAll<HTMLLabelElement>(".segmented label") ??
+      []),
   ].find((label) => label.textContent === "Through this app's server");
   await click(through?.querySelector("input") ?? null);
   expect((field("API key") as HTMLInputElement).disabled).toBe(true);
   await click(button("Save", ".provider-dialog"));
-  expect(query(".settings [role=alert]")?.textContent).toContain("https://");
+  expect(query(".provider-dialog [role=alert]")?.textContent).toContain(
+    "https://",
+  );
   await type(field("Base URL") as HTMLInputElement, "https://llm.example/v1");
   await click(button("Save", ".provider-dialog"));
   expect(query(".settings-outcome")?.textContent).toBe("Saved for this world.");
@@ -885,9 +932,9 @@ test("after the model is renamed and moved, earlier AI text still regenerates th
   await click(
     [
       ...(container?.querySelectorAll<HTMLAnchorElement>(".rail-foot a") ?? []),
-    ].find((link) => link.textContent === "Settings") ?? null,
+    ].find((link) => link.getAttribute("aria-label") === "Settings") ?? null,
   );
-  await until(() => query(".settings") !== null, "the model settings");
+  await until(() => query(".settings-sheet") !== null, "the model settings");
   await click(query(".provider-list button"));
   // Each Settings sheet prefixes its own IDs.
   const input = (id: string) =>
@@ -1186,9 +1233,7 @@ test("the slip shows the scene's story bible sections, to pin or leave out", asy
         | HTMLTextAreaElement
         | undefined
     )?.value ?? "";
-  expect(query(".request-slip")?.textContent).toContain(
-    "Story bible for scene:arrival",
-  );
+  expect(query(".request-slip")?.textContent).toContain("Story bible");
   expect(sectionList().map(([text]) => (text ?? "").split(" · ")[0])).toEqual([
     "The scene",
     "What the reader has been told before it",
@@ -1203,7 +1248,7 @@ test("the slip shows the scene's story bible sections, to pin or leave out", asy
   );
   await until(() => !system().includes("## People in it"), "the reassembly");
   expect(sectionList()[3]?.[1]).toBe("false");
-  expect(sectionList()[3]?.[0]).toContain("left out");
+  expect(sectionList()[3]?.[0]).toContain("Left out");
   expect(services.generation.sections("doc1")).toEqual({
     pinned: [],
     excluded: ["People in it"],
@@ -1391,7 +1436,7 @@ test("a request put together at the caret during a section change is the one sho
   );
 });
 
-test("Writing tools keep a generated rewrite beside the active text, and save inserted prose with provenance", async () => {
+test("Writing tools put a generated rewrite over the words and keep the old ones, and save inserted prose with provenance", async () => {
   await render(withProfile());
   const editor = await caretInP2();
   await act(async () =>
@@ -1400,28 +1445,43 @@ test("Writing tools keep a generated rewrite beside the active text, and save in
       focus: { path: [2, 0], offset: 5 },
     }),
   );
-  await click(button("Write & revise"));
-  const job = query<HTMLSelectElement>(".writing-body select");
-  if (!job) throw new Error("missing action");
-  await act(async () => {
-    job.value = "Rewrite";
-    job.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await click(button("Rewrite", ".selection-toolbar"));
   scripts.push(stream("Dusk"));
-  await click(button("Rewrite"));
-  await until(() => !!button("Keep as alternative"), "a generated version");
+  await click(button("Rewrite", ".writing-actions"));
+  await until(() => !!button("Replace passage"), "a generated version");
   expect(JSON.stringify(received[0]?.body)).toContain("Rewrite the excerpt");
-  await click(button("Keep as alternative"));
+  await click(button("Replace passage"));
   await until(() => !!query(".writing-body output"));
-  expect(JSON.stringify(editor.children)).not.toContain("Dusk");
+  // It is the app's own change, not one to the words it is about.
+  expect(query(".writing-body .tool-problem")).toBeNull();
+  expect(JSON.stringify(editor.children[2])).toContain("Dusk fell.");
   const records = (
     await storage.annotations.listForDocument("doc1")
   )._unsafeUnwrap();
   expect(
     JSON.stringify(records.find((r) => r.kind === "passage_branches")),
-  ).toContain("Dusk");
+  ).toContain("Night");
+  // What is in the text can't go in again beside itself.
+  expect(button("Insert after passage")?.disabled).toBe(true);
+
+  await click(button("Discard writing work"));
+  await act(async () =>
+    editor.tf.select({
+      path: [1, 0],
+      offset: "Mara crossed the flats.".length,
+    }),
+  );
+  scripts.push(stream("The tide turned."));
+  await act(async () => {
+    const field = query<HTMLTextAreaElement>(".writing-body textarea");
+    if (field) await type(field, "What the water does");
+  });
+  await click(button("Write", ".writing-actions"));
+  await until(() => !!button("Insert after passage"), "new material");
+  expect(button("Replace passage")).toBeNull();
   await click(button("Insert after passage"));
-  expect(plateText(plates()[0])).toBe("Dusk");
+  await until(() => plates().length === 1, "the new passage");
+  expect(plateText(plates()[0])).toBe("The tide turned.");
   expect(
     (await storage.annotations.listForDocument("doc1"))
       ._unsafeUnwrap()

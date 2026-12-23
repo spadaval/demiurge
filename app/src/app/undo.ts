@@ -59,7 +59,8 @@ import {
 import type { Generation } from "./generation";
 import type { Manuscript } from "./manuscript";
 import { linkedName } from "./names";
-import type { SidebarStore } from "./sidebar";
+import { objectKey } from "./objects";
+import type { Renames } from "./renames";
 import type { AppTrees } from "./story-trees";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
@@ -153,7 +154,7 @@ export interface AppUndoInput {
   readonly articles: Articles;
   readonly articleDrafts: ArticleDrafts;
   readonly titleDrafts: TitleDrafts;
-  readonly sidebar: SidebarStore;
+  readonly renames: Renames;
   readonly trash: Trash;
 }
 
@@ -283,6 +284,10 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
       : null;
   };
 
+  /** Whether a name is typed over in the sidebar or a list, and not saved. */
+  const renaming = (key: string) =>
+    typeof input.renames.peek(key)?.state.get().to === "string";
+
   /** The writer's unsaved words about what would be gone. */
   const unsavedAbout = ({ closed, removedRecords }: Written) => {
     const state = bible.state.get();
@@ -301,6 +306,7 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
         dirty ||
         saving ||
         input.articleDrafts.unsaved(subject) ||
+        renaming(objectKey({ kind: "article", ref: subject })) ||
         input.titleDrafts.of(articleDraftKey(subject)).hasPending()
       )
         return `“${name}” has unsaved changes. Save or discard them first.`;
@@ -308,12 +314,13 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
     for (const id of closed)
       if (input.titleDrafts.of(documentDraftKey(id)).hasPending())
         return `Save or discard the edited title of “${titleOf(id)}” first.`;
-    const plan = input.sidebar.get().planTarget;
-    return plan?.kind === "scene" &&
-      plan.id !== undefined &&
-      gone.has(storyRecordId("scene", plan.id))
-      ? "Save or cancel the scene's plan in the sidebar first."
-      : null;
+    for (const { id } of story.scenes)
+      if (
+        gone.has(storyRecordId("scene", id)) &&
+        renaming(objectKey({ kind: "scene", id }))
+      )
+        return "Save or cancel the scene's new name first.";
+    return null;
   };
 
   const titleOf = (id: string) => {

@@ -295,7 +295,7 @@ for (const adapter of ["memory", "indexeddb"] as const) {
       kind: "ready",
       story: { actors: [] },
     });
-    expect(f.bible.error.get()).toContain("still down");
+    expect(f.bible.error.get()).toContain("couldn’t read it");
     expect(f.handle.state.get().message).toContain("Could not confirm");
     expect(f.attempts()).toBe(1);
     expect(f.commits()).toBe(1);

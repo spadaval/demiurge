@@ -19,8 +19,8 @@ interface RouterContext {
 }
 
 /**
- * The URL names the focused pane's active tab (`tab-routes.ts`). The shell
- * renders every pane from the pane state and keeps the two in step, so the
+ * The URL names the active tab (`tab-routes.ts`). The shell
+ * renders the page from the tabs and keeps the two in step, so the
  * routes below render nothing themselves: they are the addresses of tabs,
  * for links, deep links, Back and Forward.
  */
@@ -28,7 +28,7 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: Shell,
 });
 
-/** With no tab in the URL, return to the focused pane's active tab, if any. */
+/** With no tab in the URL, return to the active tab, if any. */
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
