@@ -76,3 +76,7 @@ The choices are in [decisions.md](decisions.md), and what was checked in the cod
 Sumeet decided on 2026-12-23: IndexedDB on devices, one shared D1 database, the log is what devices exchange, no database for each world, and implementation after review. The lead decides reversible engineering and layout within `DESIGN.md`.
 
 Ask Sumeet before creating or changing anything in the Cloudflare account, using credentials, spending, or widening the scope. Pushing master deploys the live site, so nothing may add a database binding or turn the API on before worldcrafter-zcsu. No dev servers, watches or skipped checks.
+
+## Plan responses
+
+- 1-21xm.1: fixed in 6e983961f52d2ea4b42b55d0725b0ff72ff3b259
