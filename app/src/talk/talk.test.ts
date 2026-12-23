@@ -5,7 +5,14 @@
  * tried again, and the World inbox.
  */
 
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { errAsync, type ResultAsync } from "neverthrow";
 import { createAgentDefaultsStore } from "../agent/defaults";
 import { readStep, sessionRecordId, stepRecordId } from "../agent/records";
@@ -23,7 +30,7 @@ import { storyContradictions } from "../story/contradictions";
 import documentsFile from "../story/fixtures/lighthouse.documents.json";
 import { executeStoryCommand, saveStory } from "../story/store";
 import { parseStory, type Story } from "../story/story";
-import { changesOf } from "../test/change-log";
+import { brokenLinks, changesOf } from "../test/change-log";
 import { worldInbox } from "./inbox";
 import {
   listTopics,
@@ -113,6 +120,11 @@ beforeEach(async () => {
       documents.map((record) => ({ kind: "saveDocument" as const, record })),
     ),
   );
+});
+
+afterEach(async () => {
+  // Every link the log records must lead to something stored.
+  expect(await brokenLinks(storage)).toEqual([]);
 });
 
 const messages = (body: JsonObject) => body.messages as ChatMessage[];
@@ -1015,6 +1027,16 @@ describe("the change log", () => {
   });
 
   test("a topic the agent raises is the agent's", async () => {
+    // The session it was raised from.
+    await value(
+      storage.agentRecords.save({
+        id: sessionRecordId("s1"),
+        sessionId: "s1",
+        kind: "session",
+        data: {},
+        updatedAt: 1,
+      }),
+    );
     await value(
       talk().raise({
         title: "A gap",

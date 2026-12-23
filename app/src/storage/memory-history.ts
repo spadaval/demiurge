@@ -122,7 +122,8 @@ export function createMemoryHistory() {
       collection: Name,
       key: string,
     ): CollectionRecords[Name] | null {
-      if (ref.device !== device) return null;
+      // An entry this log doesn't have, as IndexedDB answers.
+      if (ref.device !== device || !entries[ref.seq - 1]) return null;
       const start = startBefore(ref.seq);
       const touching = touches.get(recordSubject(collection, key));
       const held: readonly CollectionRecords[Name][] =

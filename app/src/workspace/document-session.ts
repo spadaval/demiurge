@@ -508,6 +508,9 @@ function createSession(
         origin: typing,
       });
       if (wrote.isErr()) return wrote;
+      // The generation added nothing since, and has nothing to go with it.
+      if (same(all, saved) && !all.annotations.length && !all.snapshot)
+        return wrote;
     }
     return write({
       ...all,

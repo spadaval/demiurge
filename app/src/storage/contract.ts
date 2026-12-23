@@ -1760,6 +1760,18 @@ export function describeStorageContract(
             ),
           ),
         ).toBeNull();
+        // Nor does an entry the log doesn't have.
+        await value(storage.documents.save(doc([text("a", "4")], 4)));
+        for (const seq of [0, gone.seq + 2])
+          expect(
+            await value(
+              storage.history.recordAt(
+                { device: gone.device, seq },
+                "documents",
+                "d1",
+              ),
+            ),
+          ).toBeNull();
       });
     });
   });

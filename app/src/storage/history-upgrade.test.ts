@@ -2,6 +2,7 @@
 import { expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { type Checkout, draft, Repository } from "~/history/repository";
+import { changesOf } from "~/test/change-log";
 import { stateOf } from "./change-log";
 import {
   DB_VERSION,
@@ -302,11 +303,17 @@ test("requests and agent sessions stay through a switch, an adoption, a restore 
   expect(restored).toMatchObject({ kind: "checkout", version: "main" });
   expect(restored.records.length).toBeGreaterThan(0);
   await checkout({ kind: "operation", id: before.version });
+  expect((await changesOf(storage)).at(-1)?.label).toBe("restoreActivity");
   await kept(["req-stays"]);
 });
 
 test("adopting a version is one entry, and sessions kept from another version don't refuse it", async () => {
   const { storage, checkout, repo, last } = await open(await oldWorld());
+  /** What each checkout into Main is called, oldest first. */
+  const labels = async () =>
+    (await changesOf(storage, { version: "main" })).flatMap(({ label }) =>
+      label?.endsWith("Version") ? [label] : [],
+    );
   // Goes back to where "She stays" began, so that it can be adopted.
   const start = (await repo.checkpoint())._unsafeUnwrap();
   const id = versionNamed(start.catalog, "She stays");
@@ -330,10 +337,50 @@ test("adopting a version is one entry, and sessions kept from another version do
     from: "main",
   });
   expect(entry.records.length).toBeGreaterThan(0);
+  expect(await labels()).toEqual([
+    "restoreVersion",
+    "switchVersion",
+    "adoptVersion",
+  ]);
   expect(stateOf(await dump(storage))).toEqual(theirs);
   expect((await storage.history.worldAt())._unsafeUnwrap()).toEqual(theirs);
   expect((await storage.requests.load("req-main")).isOk()).toBe(true);
   expect((await storage.requests.load("req-stays")).isOk()).toBe(true);
+});
+
+test("a restore that changes only annotations is in their documents' history", async () => {
+  const { storage, checkout, repo } = await open(await oldWorld());
+  const [document] = (await storage.documents.list())._unsafeUnwrap();
+  if (!document) throw new Error("the fixture has documents");
+  const annotation = (id: string, data: JsonValue) => ({
+    id,
+    documentId: document.id,
+    kind: "note",
+    data,
+    updatedAt: 5,
+  });
+  const save = async (id: string, data: JsonValue) =>
+    (await storage.annotations.save(annotation(id, data)))._unsafeUnwrap();
+  const head = async () =>
+    draft((await repo.checkpoint())._unsafeUnwrap().catalog).head;
+  const listed = async () =>
+    (await changesOf(storage, { document: document.id })).map(
+      ({ label }) => label,
+    );
+  // One changed, one removed by going back, and one brought back.
+  await save("changed", "One");
+  const first = await head();
+  await save("changed", "Two");
+  await save("added", "New");
+  const second = await head();
+  await checkout({ kind: "restore", oid: first });
+  expect((await listed()).at(-1)).toBe("restoreVersion");
+  (await storage.annotations.delete("changed"))._unsafeUnwrap();
+  await checkout({ kind: "restore", oid: second });
+  expect((await listed()).filter((label) => label !== null)).toEqual([
+    "restoreVersion",
+    "restoreVersion",
+  ]);
 });
 
 test("a checkout that fails changes neither the world nor the log", async () => {
@@ -355,7 +402,10 @@ test("a checkout that fails changes neither the world nor the log", async () => 
   };
   expect(
     (
-      await store.publish(state, state.catalog, new Map(), "broken", broken)
+      await store.publish(state, state.catalog, new Map(), "broken", {
+        kind: "restore",
+        records: broken,
+      })
     ).isErr(),
   ).toBe(true);
   expect(await dump(storage)).toEqual(records);

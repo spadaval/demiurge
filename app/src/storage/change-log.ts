@@ -39,7 +39,7 @@ export type ChangeWho =
 export interface ChangeWhy {
   /** A key of the `requests` collection. */
   readonly request?: string;
-  /** The `sessionId` of agent records. */
+  /** The `sessionId` of stored agent records: a session's, or a receipt's. */
   readonly session?: string;
   /** The `topicId` of talk records. */
   readonly topic?: string;

@@ -70,7 +70,7 @@ Wrap the storage: `recordedAs(storage, origin)` in `app/src/storage/origin.ts` g
 | `who` | What it covers | Links to |
 |---|---|---|
 | `writer` | Typing, and commands such as `renameActor` or `acceptGeneration`, named by `label` | The request, when accepting its text |
-| `agent` | A run of a session, an accepted proposal, applied bookkeeping | The session |
+| `agent` | A run of a session, an accepted proposal, applied bookkeeping | The session, or for bookkeeping the receipt saved with it |
 | `generation` | Text a model wrote into a scene or a story tree | The request |
 | `device` | What a sync brought from another device | |
 | `app` | Repairs, migrations and anything unnamed | |
@@ -94,9 +94,9 @@ Entries are in the order that device committed them. Nothing orders the entries 
 | Passage beats and alternatives | Each beat, assignment or alternative |
 | Anything else | The whole record |
 
-Two kinds of entry are not edits. A **start** holds a version's whole state, as it was when the log first met it: a new or imported world, an upgrade, or a switch to a version it hadn't recorded. It notes the Git checkpoint and the newest snapshot of that moment. A **checkout** records a switch, a restore or an adoption.
+Two kinds of entry are not edits. A **start** holds a version's whole state, as it was when the log first met it: a new or imported world, an upgrade, or a switch to a version it hadn't recorded. It notes the Git checkpoint and the newest snapshot of that moment. A **checkout** records what the writer did in Versions, and its label says which: `switchVersion`, `restoreVersion`, `adoptVersion`, or `restoreActivity` for an Activity entry.
 
-Stored requests and agent sessions are linked and never copied. Document snapshots are not recorded, and neither is a write that changes nothing.
+Stored requests and agent sessions are linked and never copied. A link must lead to a record the world stores, since entries are permanent; `brokenLinks` in `app/src/test/change-log.ts` checks it in tests. Document snapshots are not recorded, and neither is a write that changes nothing.
 
 ### Reading it
 

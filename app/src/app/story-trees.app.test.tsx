@@ -11,7 +11,7 @@ import { createRoot } from "react-dom/client";
 import type { BackendProfile } from "~/llm/types";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
-import { changesOf } from "~/test/change-log";
+import { brokenLinks, changesOf } from "~/test/change-log";
 import { nodeRecordId, type StoryTree, treeRecordId } from "~/trees/records";
 import { loadTree, runTreeCommand, type TreeCommand } from "~/trees/store";
 import { createStorageConnection } from "~/workspace/connection";
@@ -109,6 +109,8 @@ beforeEach(() => {
   ]);
 });
 afterEach(async () => {
+  // Every link the log records must lead to something stored.
+  expect(await brokenLinks(storage)).toEqual([]);
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 

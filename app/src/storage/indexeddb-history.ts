@@ -44,7 +44,7 @@ import {
   type WorldState,
 } from "./change-log";
 import { syncedKey } from "./internal";
-import type { RevisionState } from "./revisions";
+import type { CheckoutKind, RevisionState } from "./revisions";
 import type {
   CollectionRecords,
   Snapshot,
@@ -382,12 +382,20 @@ export function createHistory(
  * Records that the working copy is replaced by the checkpoint `next`, as
  * `install` then does. Runs before anything is replaced, to see what was.
  */
+const CHECKOUT_LABELS: Record<CheckoutKind, string> = {
+  switch: "switchVersion",
+  adopt: "adoptVersion",
+  restore: "restoreVersion",
+  operation: "restoreActivity",
+};
+
 export function recordCheckout(
   tx: IDBTransaction,
   abort: Abort,
   options: {
     readonly from: string;
     readonly refs: Pick<RevisionState, "captured" | "catalog">;
+    readonly kind: CheckoutKind;
     readonly next: WorldRecords;
     readonly install: () => void;
   },
@@ -423,12 +431,19 @@ export function recordCheckout(
       to,
     ]);
     options.install();
-    const label = from === to ? "restoreVersion" : "switchVersion";
+    // An annotation can be on either side only.
+    const documents = new Map(
+      [...before.annotations, ...next.annotations].map((annotation) => [
+        annotation.id,
+        annotation.documentId,
+      ]),
+    );
     add(tx, abort, {
       log: log.result,
       draft: entry,
-      origin: { who: "writer", label },
+      origin: { who: "writer", label: CHECKOUT_LABELS[options.kind] },
       state,
+      documentOf: (annotation) => documents.get(annotation),
     });
   });
 }

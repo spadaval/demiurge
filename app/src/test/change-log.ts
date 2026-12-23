@@ -53,3 +53,32 @@ export async function blockHistory(
       ),
   );
 }
+
+/**
+ * The links in `storage`'s log that lead to nothing. Entries are permanent, so
+ * a link must name something the same world stores.
+ */
+export async function brokenLinks(storage: StorageAdapter): Promise<string[]> {
+  const broken: string[] = [];
+  for (const { id, why } of await changesOf(storage)) {
+    if (
+      why.request !== undefined &&
+      (await storage.requests.load(why.request)).isErr()
+    )
+      broken.push(`${id}: request ${why.request}`);
+    if (
+      why.session !== undefined &&
+      !(await storage.agentRecords.listForSession(why.session))._unsafeUnwrap()
+        .length
+    )
+      broken.push(`${id}: session ${why.session}`);
+    if (
+      why.topic !== undefined &&
+      !(await storage.talkRecords.list())
+        ._unsafeUnwrap()
+        .some(({ topicId }) => topicId === why.topic)
+    )
+      broken.push(`${id}: topic ${why.topic}`);
+  }
+  return broken;
+}

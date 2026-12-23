@@ -13,7 +13,7 @@ import {
   loadStoryIdentities,
   updateStory,
 } from "../story/store";
-import { changesOf } from "../test/change-log";
+import { brokenLinks, changesOf } from "../test/change-log";
 import { createConnectedStorage } from "../workspace/connected-storage";
 import { createStorageConnection } from "../workspace/connection";
 import {
@@ -116,6 +116,17 @@ for (const adapter of ["memory", "indexeddb"] as const) {
         who: "agent",
         why: { session: fact.id },
       });
+      // The link leads to the receipt saved with it: the suggestion, and what
+      // it was applied to.
+      expect(await brokenLinks(storage)).toEqual([]);
+      expect(
+        (await storage.agentRecords.listForSession(fact.id))._unsafeUnwrap(),
+      ).toMatchObject([
+        {
+          kind: "bookkeeping-application",
+          data: { approval: { id: fact.id } },
+        },
+      ]);
       const story = (await loadStory(storage))._unsafeUnwrap();
       const records =
         kind === "scene"

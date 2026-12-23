@@ -1,4 +1,11 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import type { ResultAsync } from "neverthrow";
 import { checkRequest } from "../llm/client";
 import type {
@@ -13,7 +20,7 @@ import { recordedAs } from "../storage/origin";
 import type { StorageAdapter } from "../storage/types";
 import { executeStoryCommand, loadStory, saveStory } from "../story/store";
 import { parseStory, type Story } from "../story/story";
-import { changesOf } from "../test/change-log";
+import { brokenLinks, changesOf } from "../test/change-log";
 import { buildContextPacket, packetText } from "./context";
 import { sessionTurns, turnTrace } from "./inspect";
 import type { ProfileBindings } from "./profiles";
@@ -79,6 +86,11 @@ beforeEach(async () => {
   clock = 5000;
   storage = createMemoryStorage();
   await value(saveStory(storage, fixture, 1000));
+});
+
+afterEach(async () => {
+  // Every link the log records must lead to something stored.
+  expect(await brokenLinks(storage)).toEqual([]);
 });
 
 const world = { kind: "world" } as const;

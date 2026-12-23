@@ -1097,8 +1097,10 @@ export function openRevisionStorage(
                     recordCheckout(tx, abort, {
                       from: actual.catalog.active,
                       refs: state,
-                      next: checkout,
-                      install: () => installCheckout(tx, abort, checkout),
+                      kind: checkout.kind,
+                      next: checkout.records,
+                      install: () =>
+                        installCheckout(tx, abort, checkout.records),
                     });
                     tx.objectStore(REVISIONS).put(working, "working");
                   }

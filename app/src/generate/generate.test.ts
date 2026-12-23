@@ -29,7 +29,7 @@ import type { BackendProfile } from "~/llm/types";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
-import { blockHistory, changesOf } from "~/test/change-log";
+import { blockHistory, brokenLinks, changesOf } from "~/test/change-log";
 import { createTimelineStore } from "~/time/store";
 import { createStorageConnection } from "~/workspace/connection";
 import {
@@ -248,7 +248,9 @@ for (const [name, open] of [
       };
       ({ session, generator } = await openDocument("doc1"));
     });
-    afterEach(() => {
+    afterEach(async () => {
+      // Every link the log records must lead to something stored.
+      expect(await brokenLinks(storage)).toEqual([]);
       session.dispose();
       storage.close();
     });

@@ -9,6 +9,7 @@ import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter, StorageError } from "~/storage/types";
 import { addSceneWithDocument, executeStoryCommand } from "~/story/store";
+import { brokenLinks } from "~/test/change-log";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace } from "~/workspace/workspace";
 import { DocumentTools } from "./document-tools";
@@ -119,10 +120,10 @@ async function fixture(
     close() {},
     requests: {
       ...base.requests,
-      save: (request) =>
+      save: (request, origin) =>
         ResultAsync.fromSafePromise(
           prepareGate?.() ?? Promise.resolve(),
-        ).andThen(() => base.requests.save(request)),
+        ).andThen(() => base.requests.save(request, origin)),
     },
     annotations: {
       ...base.annotations,
@@ -131,9 +132,9 @@ async function fixture(
           annotationGate?.() ?? Promise.resolve(),
         ).andThen(() => base.annotations.listForDocument(id)),
     },
-    batch: (writes) => {
+    batch: (writes, origin) => {
       if (failing) return errAsync(failure);
-      const result = base.batch(writes);
+      const result = base.batch(writes, origin);
       if (
         loseAck &&
         writes.some(
@@ -212,6 +213,8 @@ async function fixture(
     failing = false;
     await workspace.flushAll();
     await workspace.commands.closeTab("doc");
+    // Every link the log records must lead to something stored.
+    expect(await brokenLinks(base)).toEqual([]);
   });
   return {
     base,

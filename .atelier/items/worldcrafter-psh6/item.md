@@ -89,3 +89,19 @@ Criterion 7 holds. The year is extrapolated and covers writing and story edits o
 - Not tried by hand in the app, and not tried on a real world of Sumeet's.
 
 Tests written for this found two wrong attributions, both fixed: an edit that stops a generation was recorded as the model's, and a passage alternative shown at once was recorded as a plain switch. I also fixed a test helper in `anchored-talk.app.test.tsx` that made `topics.app.test.tsx` fail when it ran afterwards; it failed the same way before this change.
+
+### After review round 1
+
+The recorded review set one condition. A second reviewer opened the same round and Atelier could not record its review, so its four findings are answered here. Four of the five points held.
+
+- **Adoption recorded as a restore (the condition, `1-woje.1`): held, fixed.** `publish` now carries what the writer did, and the labels are `switchVersion`, `restoreVersion`, `adoptVersion` and `restoreActivity`. The last is for restoring an Activity entry, which had also passed as a restore or a switch.
+- **Annotation changes missing from a document's history after a restore: held, fixed.** A test restores a checkpoint where only annotations differ, including one that exists on one side only.
+- **Bookkeeping links to a session that is never stored: did not hold.** Applying a suggestion saves a receipt, `<approval ID>/applied`, in `agentRecords` with the approval's ID as its `sessionId`, in the same transaction as the change (`bookkeeping-approval.ts`). The receipt holds the suggestion and what it was applied to, so the link stays, and a test follows it. The model conversation that led to the suggestion is not stored, as before.
+- **Memory `recordAt` answers for an entry past the end of the log: held, fixed.** The shared contract covers it.
+- **A second transaction when a generation has nothing new to save: held, fixed.** A test counts the saves.
+
+`brokenLinks` in `app/src/test/change-log.ts` lists links that lead to nothing. It runs after every test of generation, writing drafts, agent runs, Talk and story trees, and in the proposal and bookkeeping tests. It found no broken link in the app. The one it found was a made-up session ID in a Talk test.
+
+Each new test except the bookkeeping one fails on the code before its fix. `cd app && bun run check` passes: 4,677 tests.
+
+The recorded review also deferred two findings, which I left: a switch can bring back a request or session deleted here, and a retried split save writes the writer's part again.

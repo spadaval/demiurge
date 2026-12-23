@@ -25,7 +25,7 @@ import {
   updateStory,
 } from "../story/store";
 import { MAX_KEY_LENGTH, MAX_RECORD_BYTES } from "../sync/protocol";
-import { changesOf } from "../test/change-log";
+import { brokenLinks, changesOf } from "../test/change-log";
 import {
   createProposalService,
   loadProposal,
@@ -1770,4 +1770,5 @@ test("an accepted proposal is one change of the agent's, linked to its session",
     id: "proposal/staged",
     why: { session: "staged" },
   });
+  expect(await brokenLinks(storage)).toEqual([]);
 });

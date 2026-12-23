@@ -617,6 +617,26 @@ describe("who an open document's saves name", () => {
     expect(generated[0]).toMatchObject({ why: { request: "r1" }, entries: 2 });
   });
 
+  test("typing while a generation has nothing new to save is one write", async () => {
+    const storage = createMemoryStorage();
+    (await storage.documents.save(document()))._unsafeUnwrap();
+    let saves = 0;
+    const session = await open({
+      ...sessionOptions(storage),
+      onSaved: () => saves++,
+    });
+    const end = session.generating({
+      segmentId: "seg",
+      replaces: null,
+      origin: GENERATION,
+    });
+    type(session, [1], " Typed.");
+    await session.flush();
+    end();
+    expect(saves).toBe(1);
+    expect(await since(storage)).toEqual(["writer"]);
+  });
+
   test("what loading repaired is the app's, and typing over it isn't", async () => {
     const { storage, session } = await setup([
       { type: "p", id: "a", children: [{ text: "one" }] },
