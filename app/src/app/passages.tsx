@@ -50,6 +50,8 @@ import {
   type BeatPatch,
   type BlockBranchVersion,
   type BranchVersion,
+  describePassageError,
+  hasOriginal,
   type InlineBranchVersion,
   isInlineLink,
   isTextTopBlock,
@@ -75,25 +77,6 @@ export {
   type PassagesState,
   type RewriteTarget,
 };
-
-function describePassageError(error: PassageError): string {
-  switch (error.kind) {
-    case "read_only":
-      return "This document is read-only.";
-    case "unreadable_data":
-      return `Stored passage data could not be read: ${error.reason}`;
-    case "invalid_beat":
-    case "invalid_order":
-    case "empty_target":
-    case "anchor_not_found":
-    case "original_protected":
-      return error.reason;
-    case "not_found":
-      return `Could not find ${error.entity} "${error.id}".`;
-    case "storage":
-      return `Could not save passage data: ${error.message}`;
-  }
-}
 
 function useControllerState(controller: PassagesController): PassagesState {
   return useSyncExternalStore(controller.state.subscribe, controller.state.get);
@@ -643,7 +626,7 @@ export function Passages({ session }: { readonly session: DocumentSession }) {
                           >
                             + Alternative
                           </button>
-                          {!onOriginal && (
+                          {!onOriginal && hasOriginal(branch) && (
                             <button
                               type="button"
                               className="passages-action passages-action-strong"
@@ -822,6 +805,7 @@ function describeBranchScope(
     const beatName = beatNamesById.get(branch.scope.beatId);
     if (beatName !== undefined) return `Beat · ${beatName}`;
   }
+  if (!hasOriginal(branch)) return "AI text";
   const count = branch.scope.blockIds.length;
   return count === 1 ? "Passage · 1 block" : `Passage · ${count} blocks`;
 }

@@ -76,6 +76,8 @@ Wrap the storage: `recordedAs(storage, origin)` in `app/src/storage/origin.ts` g
 
 An open document's save can hold several people's work. `document-session.ts` splits it: while a generation streams, its segment is recorded as the generation's and the rest as the writer's. Code that changes an open document for a command calls `mark()` first, so typing not yet saved stays separate.
 
+A regeneration is one change, `generation:<new segment ID>`. It holds the new segment, its provenance and the alternative that keeps the earlier text. Its first save is made as it starts, before any text arrives, so the earlier text is never only in memory. Undoing that change puts all of it back.
+
 ### Entries and changes
 
 An **entry** is one storage transaction. It is never removed, and once another device could have it, it never changes. `device` and `seq` name it. Only an entry that sync hasn't sent yet can get a new name, when a copied browser profile turns out to use the same one ([sync](sync.md)). An entry also holds the time, the version of the world, the parts of each record that changed, and the keys of any requests or session records written with it.
