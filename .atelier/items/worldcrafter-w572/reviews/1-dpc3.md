@@ -42,5 +42,6 @@ Reproduced with `samplerText(JSON.stringify({ repeat_penalty: 1.1, repetition_pe
 
 ## Finding 2: Useful: DRY range uses `inputMode="decimal"`, which omits the minus sign on iOS virtual keyboards
 Recommendation: defer
+Dropped by dfb4ff46-665c-48b4-90b6-a58dcbe4805c: Fixed before the merge, in e79f5bde: 'Settle a repetition penalty saved under both names, and allow a minus on phones'.
 
 `DRY range` (`dry_penalty_last_n`) explicitly allows `-1` (`min: -1, whole: true`, llama.cpp's value for scanning the full context), and `NumberFields` (`app/src/app/sampler-fields.tsx:157`) sets `inputMode="decimal"` on every sampler field. On iOS virtual keyboards, `inputMode="decimal"` has no `-` key, so a mobile writer cannot type `-1` directly (and non-negative whole-number fields such as Top K and DRY allowed length also show a decimal key). Clearing the field already falls back to the server default, so this is fine to defer; omitting `inputMode` when `min < 0` (and using `"numeric"` when `whole && min >= 0`) would match the accepted ranges on touch keyboards.
