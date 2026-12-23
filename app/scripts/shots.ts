@@ -48,7 +48,7 @@ interface Shot {
   /** JavaScript run in the page before the shot; may be async. */
   readonly act?: string;
   /** The prose mustn't move by a pixel while `act` runs. */
-  readonly still?: true;
+  readonly still?: boolean;
 }
 
 /** Clicks the first visible control whose text or label matches. */
@@ -128,6 +128,8 @@ const REFUSE = `IDBObjectStore.prototype.put = () => { throw new DOMException("T
 
 /** The demo's scene with beats, some written and some not. */
 const BEATS = "/doc/scene-4-2";
+/** Beats are in the margin, where opening one moves no text. */
+const BESIDE = width >= 1400;
 
 const SHOTS: readonly Shot[] = [
   { name: "home", at: "/overview" },
@@ -143,8 +145,8 @@ const SHOTS: readonly Shot[] = [
     name: "scene-request",
     at: "/",
     query: "&generate=send",
-    act: `await press("Request");`,
-    still: true,
+    act: `await press("Actions for Below them, the tide turns."); await press("What was sent");`,
+    still: BESIDE,
   },
   {
     name: "scene-generate",
@@ -183,7 +185,7 @@ const SHOTS: readonly Shot[] = [
     name: "beat",
     at: BEATS,
     act: `document.querySelector(".beat textarea").focus(); await wait(300);`,
-    still: true,
+    still: BESIDE,
   },
   {
     name: "reference",

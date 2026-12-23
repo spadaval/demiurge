@@ -17,7 +17,7 @@ A slot declares pending work and active operations independently. World home lis
 pending slots with the current owner title and opens their tool directly, using
 the World Article route for owned articles. The collapsed toolbar marks pending
 work. Explicit discard resets only that slot, and refuses during its operations.
-Bookkeeping uses its own `bookkeeping` slot for the original review and immutable
+Bookkeeping (Check scene, in the app) uses its own `bookkeeping` slot for the original review and immutable
 approvals, suggestion states, progress, Stop and errors. It keeps Auto consent,
 usage count, last-run time and last-reviewed fingerprint in the same slot. Discard
 clears only that tool’s result, preserving the automatic allowance and cooldown.

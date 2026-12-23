@@ -64,6 +64,10 @@
   color: var(--warn);
 }
 
+.beat[data-near] > .beat-name {
+  color: var(--warn);
+}
+
 .beat-field {
   display: flex;
   gap: 6px;

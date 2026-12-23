@@ -117,14 +117,18 @@ export function Beats({
   } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const [placed, setPlaced] = useState(NOWHERE);
+  /** Whether the page has a margin for them. */
+  const [beside, setBeside] = useState(true);
 
   const caretBlock = useEditorSelector((current) => {
     const top = current.children[current.selection?.focus.path[0] ?? -1];
     return typeof top?.id === "string" ? top.id : null;
   }, []);
-  const active =
-    focused ??
-    (caretBlock === null ? null : (state.anchors[caretBlock] ?? null));
+  const caretBeat =
+    caretBlock === null ? null : (state.anchors[caretBlock] ?? null);
+  // Above its text a beat opens only when pressed: opened by the caret, it
+  // would push the line just tapped away from the finger.
+  const active = focused ?? (beside ? caretBeat : null);
 
   const items: Item[] = state.beats.map((beat) => ({
     kind: "beat",
@@ -182,6 +186,7 @@ export function Beats({
     const base = box.getBoundingClientRect().top;
     const beside =
       getComputedStyle(box).getPropertyValue("--beats-beside").trim() === "1";
+    setBeside(beside);
     const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
     const elementOf = (id: string) => {
       const node = editor.children.find((block) => block.id === id);
@@ -613,6 +618,7 @@ export function Beats({
         className="beat"
         data-beat={item.id}
         data-on={on || undefined}
+        data-near={caretBeat === item.id || undefined}
         data-written={written || undefined}
         data-work={
           [open && "beat", work.beatId === item.id && "drafting"]
