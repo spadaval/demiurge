@@ -28,3 +28,15 @@ The planner asked for the three-device property test early, because the rebase r
 - Its deferred findings `1-cxvd.3` to `.5` were fixed in round 2 and are dropped. `2-4ut6.3` and the undo race are lines of worldcrafter-avfl.
 - `DB_VERSION` is 12 on master and on the live site.
 
+
+## 2026-12-23: mission worldcrafter-cele finished while worldcrafter-dpeh was in review
+
+- Its last items are on master at `0bfca293`: worldcrafter-0e3x took `DB_VERSION` 13, and worldcrafter-mnhn removed Git, snapshots and the `sync_conflict` reason without raising it. worldcrafter-tpzx takes 14.
+- Versions now live in the log's own records (`app/src/storage/versions.ts`, `indexeddb-versions.ts`). A version keeps the ID it had in Git, except that a world whose Main the log never met has its open version renamed to `main`, with the old ID on `was`. worldcrafter-9xrl builds on that.
+- worldcrafter-m1ro changed live undo: `planUndo` and `undoChange` keep a paragraph the writer has made passage versions of since the undone change (`app/src/undo/passages.ts`). worldcrafter-avfl meets it in `app/undo.ts`.
+- worldcrafter-g3nh, filed by that lead, is about a version switch bringing back a deleted request or agent session. Read it before worldcrafter-qzzq starts.
+- No lead is left to agree shared files with. Before worldcrafter-avfl and worldcrafter-m2op start, check `atelier status` for other threads holding `workspace.ts`, `document-session.ts` or the history readers.
+
+## 2026-12-23: reviewers
+
+Gemini 4 Neon ran out of quota opening worldcrafter-dpeh's round 1 and is out until about 2026-12-26 22:00. Codex is out of usage too: a GPT-6.1 Sol review never started, and five hours passed before the notice came. Sumeet said to use an Opus 5.6 reviewer for now. That is the implementers' lab, so until Gemini or Codex is back, Grok 4.6 is the only other lab and stays second reviewer on every item.

@@ -37,6 +37,15 @@ Two devices that both changed a world while apart end up with one world that hol
 - [ ] A device on a build that doesn't know a kind of record keeps it unchanged and pushes nothing it can't load.
 - [ ] `cd app && bun run check` passes.
 - [ ] Two devices that undo the same change while apart end with it undone once (decision 11): worldcrafter-cphx derives an undo's ID from the change it undoes, so both write the same change ID, and the rebase leaves the second device's undo entries empty. A named test covers it, and one where the two undos could take back different parts because the devices' worlds differed.
+- [ ] The stores this item adds come with `DB_VERSION` 14, in an upgrade step that creates only its own stores and is tested on a fixture world made by a build at 13. Step 13's `carryCatalog` gate is unchanged, so it never runs again on a world already at 13.
+- [ ] Two devices that each opened the same old world have each recorded `clearOldHistory`'s change (`app/src/app/old-history.ts`, label `clearReplacedText`, to annotations). A named test combines them: the result holds the clean-up once and lists no conflict.
+- [ ] In `indexeddb.ts`, `indexeddb-history.ts`, `memory.ts` and `memory-history.ts` this item only adds. It changes no existing function's behaviour there.
+- [ ] The device stores `outlived` (decision 12), written in the transaction that moves the agreed revision, on memory and IndexedDB storage. A test with that store's write left out fails the property test.
+- [ ] `rebase` is given the entries that arrived, in order. Nothing outside `app/src/sync/combine/` calls the three-state `merge` without the memory: it either takes the memory or is no longer exported.
+- [ ] A device that undoes a deletion it has already synced, after another device edited the document: decide whether the other device's edits stay in place, as they do when the deletion wasn't sent yet, and say so in the mission's `decisions.md` (review finding `1-lkfs.3` of worldcrafter-dpeh). A named test shows the rule chosen.
+- [ ] When both devices replied in a discussion the topic has no agent session (`session: null, answered: 0`) and a waiting question has `run: 1`. `take` in `app/src/talk` handles that, and an answer already on its way that no longer matches is not written into the topic.
+- [ ] A restore leaves conflict records alone.
+- [ ] After any change to the rule in `app/src/sync/combine/`, `bun scripts/combine-trial.ts` is run again, and the report gives its seeds and steps.
 
 ## Scope
 
