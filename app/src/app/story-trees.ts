@@ -965,7 +965,8 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     async addIdea(id) {
       const tree = treeOf(id);
       const typed = drafts.get().get(id) ?? "";
-      if (readOnly || !tree || !typed.trim()) return;
+      // While Write is saving this same idea, Save would add it again.
+      if (readOnly || !tree || !typed.trim() || asking.has(id)) return;
       tell(id, null);
       // Emptied at once, so the next idea can be typed while this one saves.
       put(drafts, id, null);
@@ -1001,6 +1002,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
         return ask(id, shown.place, idea, () =>
           addAndGo(tree, shown.place, idea),
         );
+      if (asking.has(id)) return;
       const setIdeas = (change: (ideas: readonly string[]) => string[]) => {
         const now = suggestions.get().get(id);
         if (now) put(suggestions, id, { ...now, ideas: change(now.ideas) });

@@ -1281,7 +1281,12 @@ test("two presses of Write send once", async () => {
   await type(box(app), "A city.");
   const { trees } = app.services;
   await act(async () => {
-    await Promise.all([trees.writeDraft(tree), trees.writeDraft(tree)]);
+    await Promise.all([
+      trees.writeDraft(tree),
+      trees.writeDraft(tree),
+      // Save, pressed before the idea is stored, doesn't add it again.
+      trees.addIdea(tree),
+    ]);
   });
   await idle(app);
   expect(received).toHaveLength(1);
