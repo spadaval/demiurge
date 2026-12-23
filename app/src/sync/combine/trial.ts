@@ -8,10 +8,13 @@
  *
  * Every text written is unlike any other (`‹12›`), so whether a text is still
  * somewhere is a search, and the check knows nothing of how merging works.
+ * A field such as a number or a choice has no such text, so what each side
+ * made of it is followed at every combination instead (`checkFields`).
  */
+
+import { canonicalJson } from "../../storage/canonical";
 import type { HistoryEntry, RecordChange } from "../../storage/change-log";
 import type { JsonValue } from "../../storage/types";
-import { canonicalJson } from "../state";
 import {
   type Conflict,
   conflictName,
@@ -40,7 +43,9 @@ import {
   type Held,
   isObject,
   isTime,
+  meaning,
   nameOf,
+  type RecordName,
   recordOf,
   replay,
   same,
@@ -98,7 +103,12 @@ interface Own {
   readonly device: ModelDevice;
   /** Earlier states it could restore. */
   readonly past: World[];
+  /** Every value this device put in a part itself (`written`). */
+  readonly wrote: Set<string>;
 }
+
+const written = (name: string, part: string, value: JsonValue | undefined) =>
+  JSON.stringify([name, part, value === undefined ? null : meaning(value)]);
 
 const choose = <T>(items: readonly T[], pick: number): T | undefined =>
   items.length === 0 ? undefined : items[pick % items.length];
@@ -762,7 +772,11 @@ function run(steps: readonly Step[]): RunStats {
   const server = new ModelServer(start);
   const states: World[] = [start];
   const owns = DEVICES.map(
-    (id): Own => ({ device: new ModelDevice(id, start), past: [start] }),
+    (id): Own => ({
+      device: new ModelDevice(id, start),
+      past: [start],
+      wrote: new Set(),
+    }),
   );
   let network: InFlight[] = [];
   let replaced: Replaced[] = [];
@@ -781,6 +795,9 @@ function run(steps: readonly Step[]): RunStats {
     if (problem) fail(`the trial itself wrote an unreadable world: ${problem}`);
     const entry = device.save(next, at);
     if (entry === null) return;
+    for (const { collection, key, parts } of entry.records)
+      for (const { part, after } of parts)
+        own.wrote.add(written(nameOf(collection, key), part, after));
     const old = textsIn(before);
     const now = textsIn(next);
     const known = new Set(
@@ -854,6 +871,8 @@ function run(steps: readonly Step[]): RunStats {
     if (device.unsent.length > waiting.length) stats.conflicts += 1;
     checkRebase(from, device, waiting);
     checkDeletions(from, device.agreed.world, before, device.world);
+    checkFields(from, device.agreed.world, before, device.world);
+    checkPlaces(own, device.agreed.world, before);
   };
 
   const send = (own: Own): InFlight | null => {
@@ -1045,6 +1064,198 @@ function checkDeletions(
         fail(`${part} of ${name} outlived its deletion, unlisted`);
     }
   }
+}
+
+/** The conflicts of a world that are about parts, by the record's name. */
+function conflictsIn(world: World): Map<RecordName, Conflict[]> {
+  const found = new Map<RecordName, Conflict[]>();
+  for (const held of world.values()) {
+    const conflict = readConflict(held);
+    if (conflict === null || conflict.unit === null) continue;
+    const name = nameOf(conflict.collection, conflict.key);
+    found.set(name, [...(found.get(name) ?? []), conflict]);
+  }
+  return found;
+}
+
+/** What a conflict's text says of one part of its unit. */
+function valueIn(text: Text, unit: string, part: string) {
+  if ("gone" in text) return undefined;
+  if (!unit.includes("+")) return text.value;
+  return isObject(text.value) ? text.value[part] : undefined;
+}
+
+/** Content or data taken as one piece, as the merge does when shapes differ. */
+const wholeOf = (held: Held, unit: string) =>
+  Reflect.get(jsonOf(held), unit) as JsonValue | undefined;
+
+/**
+ * Whatever a device made of a part, be it a text, a number or a choice, is in
+ * place after combining or listed for that part. A text in a conflict stays
+ * there unless the other device, which had it in view, did away with it.
+ */
+function checkFields(
+  agreed: World,
+  server: World,
+  local: World,
+  combined: World,
+): void {
+  const was = conflictsIn(agreed);
+  const theirs = conflictsIn(server);
+  const ours = conflictsIn(local);
+  const listed = conflictsIn(combined);
+  for (const [name, now] of combined) {
+    const old = agreed.get(name);
+    const there = server.get(name);
+    const here = local.get(name);
+    // `checkDeletions` has the records one of them lacks.
+    if (!old || !there || !here || now.collection === "agentRecords") continue;
+    if (there === old && here === old) continue;
+    if (readConflict(now) || now.key === "sceneOrder") continue;
+    const open = listed.get(name) ?? [];
+    const sides: [string, Held][] = [
+      ["the server", there],
+      ["this device", here],
+    ];
+    const kept = (side: Held, part: string) => {
+      const value = side.parts.get(part);
+      if (same(now.parts.get(part), value)) return true;
+      return open.some(({ unit, texts }) => {
+        if (unit === null) return false;
+        if (unit === "content" || unit === "data") {
+          const whole = wholeOf(side, unit);
+          return (
+            same(whole, wholeOf(now, unit)) ||
+            texts.some((text) => same(valueIn(text, unit, unit), whole))
+          );
+        }
+        return (
+          unit.split("+").includes(part) &&
+          texts.some((text) => same(valueIn(text, unit, part), value))
+        );
+      });
+    };
+    for (const part of new Set(
+      [old, there, here].flatMap(({ parts }) => [...parts.keys()]),
+    )) {
+      if (isComposed(part) || isFrame([old, there, here], part)) continue;
+      const holders = [old, there, here].filter(({ parts }) => parts.has(part));
+      // `checkDeletions` has the items one of them lacks.
+      if (ITEM.test(part) && holders.length < 3) continue;
+      for (const [who, side] of sides)
+        if (
+          !same(side.parts.get(part), old.parts.get(part)) &&
+          !kept(side, part)
+        )
+          fail(
+            `${part} of ${name}, which ${who} made ${canonicalJson(side.parts.get(part) ?? null)}, is neither in place nor listed`,
+          );
+    }
+    checkListed(name, now, open, [
+      { held: old, conflicts: was.get(name) ?? [] },
+      { held: there, conflicts: theirs.get(name) ?? [] },
+      { held: here, conflicts: ours.get(name) ?? [] },
+    ]);
+  }
+}
+const isFrame = (sides: readonly Held[], part: string) =>
+  part.startsWith("block:") &&
+  sides.some(({ parts }) => parts.has(part.replace("block:", "children:")));
+
+/** What a part or a coupled few say in a record, as a conflict would put it. */
+function textAt(held: Held, unit: string): Text {
+  const names = unit.split("+");
+  const value =
+    names.length > 1
+      ? Object.fromEntries(
+          names.flatMap((part) => {
+            const one = held.parts.get(part);
+            return one === undefined ? [] : [[part, one]];
+          }),
+        )
+      : unit === "content" || unit === "data"
+        ? wholeOf(held, unit)
+        : held.parts.get(unit);
+  return value === undefined ? { gone: true } : { value };
+}
+
+const hasOwner = ({ parts }: Held, unit: string) =>
+  !unit.startsWith("version:") ||
+  parts.has(unit.replace(/^version:(.*?)\/.*$/, "branch:$1"));
+
+interface View {
+  readonly held: Held;
+  readonly conflicts: readonly Conflict[];
+}
+
+function checkListed(
+  name: string,
+  now: Held,
+  open: readonly Conflict[],
+  [was, theirs, ours]: readonly [View, View, View],
+): void {
+  const says = (a: Text, b: Text) =>
+    "gone" in a || "gone" in b
+      ? "gone" in a && "gone" in b
+      : same(a.value, b.value);
+  const inView = (view: View, unit: string, text: Text) =>
+    // An alternative that went with its passage was not itself deleted.
+    (hasOwner(view.held, unit) && says(textAt(view.held, unit), text)) ||
+    view.conflicts.some(
+      (other) => other.unit === unit && other.texts.some((t) => says(t, text)),
+    );
+  for (const [side, other] of [
+    [theirs, ours],
+    [ours, theirs],
+  ] as const)
+    for (const { unit, texts } of side.conflicts)
+      for (const text of texts) {
+        if (unit === null) continue;
+        if (inView({ held: now, conflicts: open }, unit, text)) continue;
+        if (inView(was, unit, text) && !inView(other, unit, text)) continue;
+        fail(`${canonicalJson(text)} was listed for ${unit} of ${name}`);
+      }
+}
+
+/**
+ * When a clash is found, what stands is something this device put there.
+ * Otherwise a text it never touched is in place of the other device's edit,
+ * which is then only listed.
+ */
+function checkPlaces(
+  { device, wrote }: Own,
+  server: World,
+  before: World,
+): void {
+  const [theirs, ours] = [conflictsIn(server), conflictsIn(before)];
+  for (const [name, conflicts] of conflictsIn(device.world))
+    for (const { unit, texts } of conflicts) {
+      const held = device.world.get(name);
+      if (unit === null || held === undefined) continue;
+      const known = [...(theirs.get(name) ?? []), ...(ours.get(name) ?? [])]
+        .filter((other) => other.unit === unit)
+        .flatMap((other) => other.texts.map(canonicalJson));
+      const found = texts.filter(
+        (text) => !("gone" in text) && !known.includes(canonicalJson(text)),
+      );
+      if (found.length === 0) continue;
+      const parts = unit.split("+");
+      // The other device's edit stands, and what is listed is this one's.
+      const there = server.get(name);
+      if (
+        there &&
+        canonicalJson(textAt(there, unit)) === canonicalJson(textAt(held, unit))
+      )
+        continue;
+      if (
+        !parts.some((part) =>
+          wrote.has(written(name, part, held.parts.get(part))),
+        )
+      )
+        fail(
+          `${device.id} never wrote ${canonicalJson(textAt(held, unit))}, which stands over ${canonicalJson(found[0])} in ${unit} of ${name}`,
+        );
+    }
 }
 
 /** Each `before` is what stood there. */

@@ -3,6 +3,8 @@
  * taken apart by `splitRecord`. Records are never changed in place, so two
  * states share the ones they have in common and compare them by identity.
  */
+
+import { canonicalJson } from "../../storage/canonical";
 import {
   type HistoryEntry,
   joinRecord,
@@ -14,7 +16,6 @@ import {
   type WorldState,
 } from "../../storage/change-log";
 import { type JsonValue, SYNC_FIELDS } from "../../storage/types";
-import { canonicalJson } from "../state";
 
 export type Parts = ReadonlyMap<string, JsonValue>;
 

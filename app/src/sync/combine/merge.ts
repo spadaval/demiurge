@@ -102,22 +102,13 @@ const branchOfVersion = (part: string) =>
 type Side = Pick<ReadonlyMap<RecordName, Held | undefined>, "get">;
 
 /** What a unit says on one device; null when it went with something larger. */
-function placeOf(
-  { key, collection, unit }: Unit,
-  side: Side,
-  agreed: World,
-): Text | null {
+function placeOf({ key, collection, unit }: Unit, side: Side): Text | null {
   const name = nameOf(collection, key);
   const held = side.get(name);
   if (unit === null) return held === undefined ? GONE : THERE;
   if (held === undefined) return null;
   const owner = branchOfVersion(unit);
-  if (
-    owner !== null &&
-    !held.parts.has(owner) &&
-    agreed.get(name)?.parts.has(owner)
-  )
-    return null;
+  if (owner !== null && !held.parts.has(owner)) return null;
   return textIn(held, unit.split("+"));
 }
 
@@ -824,7 +815,7 @@ export function mergeCluster(
   const conflicts: Conflict[] = [];
   for (const [name, unit] of units) {
     const sideOf = (world: World): Texts => ({
-      place: placeOf(unit, world, agreed),
+      place: placeOf(unit, world),
       listed: readConflict(world.get(name))?.texts ?? [],
     });
     const theirs = sideOf(server);
@@ -834,7 +825,7 @@ export function mergeCluster(
       sideOf(isWhole(unit) ? agreedOn : agreed),
       theirs,
       ours,
-      placeOf(unit, records, agreed),
+      placeOf(unit, records),
       clashed.has(name) &&
         [theirs, ours].some(({ place }) => place && "gone" in place),
     );

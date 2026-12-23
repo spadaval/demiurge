@@ -4,13 +4,15 @@ import { trials } from "./trials";
 
 // `bun scripts/combine-trial.ts` makes longer runs.
 test("three devices agree after any run, and nothing written is lost", () => {
-  const stats = trials({ from: 1, count: 150, length: 80 });
+  // Seed 679 is the first to need `outlived` (`stillHeld`), and 766 the first
+  // to dismiss a conflict about an alternative whose passage is gone.
+  const stats = trials({ from: 1, count: 1000, length: 80 });
   // A change to the steps could leave the hard cases out unnoticed.
-  expect(stats.rebases).toBeGreaterThan(300);
-  expect(stats.retries).toBeGreaterThan(50);
-  expect(stats.conflicts).toBeGreaterThan(100);
-  expect(stats.refused).toBeGreaterThan(50);
-  expect(stats.found).toBeGreaterThan(50);
+  expect(stats.rebases).toBeGreaterThan(4000);
+  expect(stats.retries).toBeGreaterThan(350);
+  expect(stats.conflicts).toBeGreaterThan(1000);
+  expect(stats.refused).toBeGreaterThan(900);
+  expect(stats.found).toBeGreaterThan(1300);
 }, 60_000);
 
 test("a seed always gives the same steps", () => {

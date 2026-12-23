@@ -80,6 +80,12 @@ const read = (world: World, block: string) => {
 const open = (world: World) =>
   [...world.values()].flatMap((held) => readConflict(held) ?? []);
 const p = (id: string, text: string): Text => ({ value: paragraph(id, text) });
+const jsonOfPassages = () =>
+  recordOf(
+    baseWorld().get("annotations/passage-branches:d1") as Parameters<
+      typeof recordOf
+    >[0],
+  ).data as Json;
 const settle = (device: ModelDevice, text?: Text) => {
   const [conflict] = open(device.world);
   if (!conflict) throw new Error("no conflict");
@@ -399,6 +405,61 @@ describe("a conflict", () => {
     agree(server, a, b);
     expect(read(b.world, "b1")).toBe("B");
     expect(open(b.world)).toEqual([]);
+  });
+
+  test("dismissed when the listed text had been typed in place, it ends everywhere", () => {
+    const { server, a, b } = clash();
+    write(b, "b1", "A");
+    agree(server, b, a);
+    expect(open(a.world).map(({ texts }) => texts)).toEqual([[p("b1", "A")]]);
+    settle(a);
+    sync(a, server);
+    write(b, "b2", "elsewhere");
+    agree(server, b, a);
+    expect(open(server.records)).toEqual([]);
+  });
+
+  test("dismissed after its passage was deleted, it doesn't come back", () => {
+    const { server, a, b } = setUp();
+    const passages = (device: ModelDevice, change: (data: Json) => void) =>
+      device.save(
+        edited(
+          device.world,
+          "annotations",
+          "passage-branches:d1",
+          tick(),
+          (record) => {
+            change(record.data as Json);
+            return record;
+          },
+        ),
+        clock,
+      );
+    const first = (data: Json) => (data.branches as Json[])[0] as Json;
+    // A deletes the alternative that B edits: it stays, and is listed.
+    passages(a, (data) => {
+      first(data).versions = (first(data).versions as Json[]).slice(0, 1);
+    });
+    sync(a, server);
+    passages(b, (data) => {
+      const version = (first(data).versions as Json[])[1] as Json;
+      version.blocks = [paragraph("v2-text", "B")];
+    });
+    agree(server, b, a);
+    expect(open(a.world).map(({ texts }) => texts)).toEqual([[GONE]]);
+    passages(a, (data) => {
+      data.branches = [];
+    });
+    agree(server, a, b);
+    settle(a);
+    sync(a, server);
+    // B is in the same record, unsent, when it hears of it.
+    passages(b, (data) => {
+      const added = structuredClone(first(jsonOfPassages())) as Json;
+      data.branches = [{ ...added, id: "r2" }];
+    });
+    agree(server, b, a);
+    expect(open(server.records)).toEqual([]);
   });
 
   test("taking the other text beats a dismissal made apart, whoever syncs first", () => {

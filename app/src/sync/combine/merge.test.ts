@@ -513,6 +513,17 @@ describe("alternatives", () => {
       expect(listed(conflicts)).toEqual([[key, "version:r1/v2", [GONE]]]);
     }
   });
+  test("each chose another: this device's choice stays and the other is listed", () => {
+    const three = add("v3")(base);
+    const choose = (id: string) =>
+      branch((branch) => ({ ...branch, activeVersionId: id }))(three);
+    const { world, conflicts } = merge(three, choose("v2"), choose("v3"));
+    expect(inBranch(world)?.activeVersionId).toBe("v3");
+    expect(conflicts.map(({ unit }) => unit)).toEqual(["branch:r1"]);
+    expect(conflicts[0]?.texts).toMatchObject([
+      { value: { activeVersionId: "v2" } },
+    ]);
+  });
   test("the passage deleted by one, an alternative edited by the other", () => {
     const none = inData(key, (data) => ({ ...data, branches: [] }));
     const { world, conflicts } = combine(none, write("B"));
@@ -668,16 +679,58 @@ describe("fields that only make sense together", () => {
       ["count/n1", "data:total+data:of", [value({ "data:total": 5 })]],
     ]);
   });
+  const others: [string, LoggedCollectionName, string, Json, Json, string][] = [
+    [
+      "a position's start moved on one device and its end on the other",
+      "storyRecords",
+      "position/e1/world",
+      { start: 2 },
+      { end: 30 },
+      "data:start+data:end+data:precision",
+    ],
+    [
+      "a topic resolved on one device and archived on the other",
+      "talkRecords",
+      "talk1/topic",
+      { status: "resolved", closedAt: 5 },
+      { status: "archived", closedAt: 6 },
+      "data:status+data:closedAt",
+    ],
+  ];
+  for (const [what, collection, key, theirs, ours, unit] of others)
+    test(`${what}: this device's stays and the other is listed`, () => {
+      const set = (change: Json) =>
+        on(collection, key, (record) => ({
+          ...record,
+          data: { ...(record.data as Json), ...change },
+        }));
+      const { world, conflicts } = combine(set(theirs), set(ours));
+      const { start } = dataIn(world, collection, key);
+      expect(dataIn(world, collection, key)).toMatchObject(ours);
+      if (start !== undefined) expect(start).not.toBe(theirs.start);
+      expect(conflicts.map((conflict) => conflict.unit)).toEqual([unit]);
+      const fields = Object.entries(theirs).map(([k, v]) => [`data:${k}`, v]);
+      expect(conflicts[0]?.texts).toMatchObject([
+        { value: Object.fromEntries(fields) },
+      ]);
+    });
   test("a scene put in another book on one device and chapter on the other", () => {
     const place = (change: Json): Edit =>
       on("storyRecords", "scene/s1", (record) => ({
         ...record,
         data: { ...(record.data as Json), ...change },
       }));
-    const { world } = combine(
+    const { world, conflicts } = combine(
       place({ bookId: "k2", chapterId: "h9" }),
       place({ chapterId: "h2" }),
     );
+    expect(listed(conflicts)).toEqual([
+      [
+        "scene/s1",
+        "data:bookId+data:chapterId",
+        [value({ "data:bookId": "k2", "data:chapterId": "h9" })],
+      ],
+    ]);
     expect(dataIn(world, "storyRecords", "scene/s1")).toMatchObject({
       bookId: "k1",
       chapterId: "h2",

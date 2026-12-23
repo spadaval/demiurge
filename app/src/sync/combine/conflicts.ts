@@ -135,12 +135,15 @@ export function combineTexts(
     a.size === b.size && [...a].every((key) => b.has(key));
   const keyOf = (text: Text | null) => text && textKey(text);
   const moved = (side: Texts) => keyOf(side.place) !== keyOf(agreed.place);
-  const unmoved = (side: Texts, keys: ReadonlySet<string>) =>
-    !moved(side) && equal(keys, was);
+  const listedIn = ({ listed }: Texts) => new Set(listed.map(textKey));
+  // Compared apart from the text in place: a dismissal of a text that says the
+  // same as the one in place is one too.
+  const unmoved = (side: Texts) =>
+    !moved(side) && equal(listedIn(side), listedIn(agreed));
   // What arrived was about something else, or nothing was done here.
   if (!outlived) {
-    if (unmoved(server, theirs)) return [...local.listed];
-    if (unmoved(local, ours)) return [...server.listed];
+    if (unmoved(server)) return [...local.listed];
+    if (unmoved(local)) return [...server.listed];
   }
   const added = (side: Texts, key: string, keys: ReadonlySet<string>) =>
     keys.has(key) &&
