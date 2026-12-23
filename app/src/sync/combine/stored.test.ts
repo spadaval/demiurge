@@ -785,6 +785,57 @@ describe.each([
       await agree(a, b, c);
       expect((await a.listed()).map(([at]) => at)).not.toContain(B1);
     });
+    test("a text dismissed once its document was gone stays dismissed when a third keeps it", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      await b.save(block("b1", "B"));
+      await b.save(withoutDocument);
+      await b.sync();
+      const edit = await c.save(block("b1", "C"));
+      await c.sync();
+      await c.undo(edit);
+      expect(await c.listed()).toContainEqual([B1, "B"]);
+      await dismiss(c, "block:b1");
+      await c.sync();
+      await a.save(block("b1", "A"));
+      await a.sync();
+      await agree(a, b, c);
+      has(await a.says(), "A");
+      expect((await a.listed()).map(([at]) => at)).not.toContain(B1);
+    });
+    test("an edit and a deletion both undone leave what another device said last", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      await b.save(block("b1", "B"));
+      await b.save(withoutDocument);
+      await b.sync();
+      const typed = await a.save(block("b1", "A"));
+      const deletion = await a.save(withoutDocument);
+      await a.undo(deletion);
+      await a.undo(typed);
+      await a.sync();
+      await c.save(block("b1", "C"));
+      await c.sync();
+      await agree(a, b, c);
+      has(await a.says(), "C");
+      expect(await a.listed()).toContainEqual([B1, "B"]);
+    });
+    test("a deletion undone and then done again takes what was typed before it", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      await b.save(block("b1", "B"));
+      await b.save(withoutDocument);
+      await b.sync();
+      await a.save(block("b1", "A"));
+      const deletion = await a.save(withoutDocument);
+      expect((await a.undo(deletion)).outcome).toBe("undone");
+      expect((await a.undo(`undo/1/${deletion}`)).outcome).toBe("undone");
+      await a.sync();
+      await c.save(block("b1", "C"));
+      await c.sync();
+      await agree(a, b, c);
+      expect(await a.listed()).toContainEqual([B1, "B", "A"]);
+    });
     test("an alternative deleted and put back: a text this device never saw is listed", async () => {
       const { a, b, join, agree } = await setUp(open);
       const c = await join();

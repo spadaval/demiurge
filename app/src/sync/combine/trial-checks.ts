@@ -22,11 +22,13 @@ import { jsonOf } from "./loads";
 import { clusterOf, clustersChanged, placeOf } from "./merge";
 import { loadProblem } from "./trial-world";
 import {
+  applyChange,
   type Held,
   isObject,
   isTime,
   meaning,
   nameOf,
+  namesIn,
   type RecordName,
   recordOf,
   replay,
@@ -92,10 +94,21 @@ interface Wrote {
 /** A conflict ended on a device, by a dismissal or by taking a text. */
 interface Ended {
   readonly conflict: Conflict;
+  readonly entry: string;
   /** Every entry its device had then. */
   readonly known: ReadonlySet<string>;
   /** What stood in place there from then on. */
   readonly place: Text | null;
+}
+
+/** Texts a combination listed that its device had not listed before. */
+interface Listed {
+  /** The conflict's name. */
+  readonly name: RecordName;
+  readonly texts: readonly Text[];
+  readonly entry: string;
+  /** Every entry its device had then. */
+  readonly known: ReadonlySet<string>;
 }
 
 // ------------------------------------------------------------------ Watching
@@ -138,6 +151,7 @@ export class Witness {
   private readonly authors: Map<string, Set<string>>;
   private readonly writes = new Map<RecordName, Wrote[]>();
   private readonly ended: Ended[] = [];
+  private readonly listed: Listed[] = [];
   /** Entries that have been rebased, by name. */
   private readonly moved = new Set<string>();
   /** Every value each device put in a part itself (`written`). */
@@ -212,6 +226,7 @@ export class Witness {
           (conflict.unit === null ? undefined : went?.before);
         this.ended.push({
           conflict,
+          entry: nameOfEntry(entry),
           place: placeOf(conflict, new Map(held ? [[about, held]] : [])),
           known: earlier,
         });
@@ -299,6 +314,20 @@ export class Witness {
       for (const entry of waiting) this.moved.add(nameOfEntry(entry));
     }
     if (device.unsent.length > waiting.length) stats.conflicts += 1;
+    const known = new Set(
+      [...device.landed, ...device.unsent.slice(0, waiting.length)].map(
+        nameOfEntry,
+      ),
+    );
+    for (const entry of device.unsent.slice(waiting.length))
+      for (const { collection, key } of entry.records) {
+        const name = nameOf(collection, key);
+        const old = readConflict(before.get(name))?.texts ?? [];
+        const texts = (
+          readConflict(device.world.get(name))?.texts ?? []
+        ).filter((text) => !old.some((other) => sameText(other, text)));
+        this.listed.push({ name, texts, entry: nameOfEntry(entry), known });
+      }
     const heard = this.heard.get(device.id) ?? 0;
     this.heard.set(device.id, device.landed.length);
     checkRebase(from, device, waiting, device.landed.slice(heard));
@@ -325,20 +354,24 @@ export class Witness {
     }
     checkLog(this.first, this.states, final, log);
     checkTexts(final, this.replaced, this.authors, this.writes);
-    checkEnded(final, this.ended, this.writes);
+    checkEnded(final, this.ended, this.writes, this.listed, log);
   }
 }
 
 /**
  * A text that somebody settled is listed again only if it was written again,
- * or by someone the settling device hadn't heard from.
+ * or by someone the settling device hadn't heard from. Nor does a dismissal
+ * reach a listing its device didn't know of, by one that didn't know of the
+ * dismissal either: neither came first, and listing it twice loses nothing.
  */
 function checkEnded(
   final: World,
   ended: readonly Ended[],
   wrote: ReadonlyMap<RecordName, readonly Wrote[]>,
+  listed: readonly Listed[],
+  log: readonly { readonly entry: HistoryEntry }[],
 ): void {
-  for (const { conflict, known, place } of ended) {
+  for (const { conflict, entry: end, known, place } of ended) {
     const open = readConflict(final.get(conflictName(conflict)));
     const name = nameOf(conflict.collection, conflict.key);
     const says = (held: Held | undefined) =>
@@ -377,7 +410,25 @@ function checkEnded(
           );
         },
       );
-      if (!again)
+      const apart = listed.some(
+        (other) =>
+          other.name === conflictName(conflict) &&
+          !known.has(other.entry) &&
+          !other.known.has(end) &&
+          other.texts.some((one) => sameText(one, text)),
+      );
+      // A deleted record that an edit elsewhere in it kept says again all it
+      // said, which only the entry as it landed shows.
+      const kept = log.some(
+        ({ entry }) =>
+          !known.has(nameOfEntry(entry)) &&
+          entry.records.some((change) => {
+            if (nameOf(change.collection, change.key) !== name) return false;
+            const is = says(applyChange(undefined, change));
+            return change.before === null && is !== null && sameText(is, text);
+          }),
+      );
+      if (!again && !apart && !kept)
         fail(`${canonicalJson(text)} of ${name} was settled, and is back`);
     }
   }
@@ -780,6 +831,17 @@ function checkMeaning(
       const there = server.get(name)?.parts;
       const passage = /^version:([^/]+)/.exec(part)?.[1];
       if (!there || (passage && !there.has(`branch:${passage}`))) continue;
+      // The frame of an AI segment goes once the two devices emptied it.
+      const inFrame = change.parts.find(
+        (other) => other.part === `children:${part.slice("block:".length)}`,
+      );
+      const left = next.get(name)?.parts;
+      if (
+        kept.after === undefined &&
+        inFrame &&
+        (namesIn(inFrame.after) ?? []).every((id) => !left?.has(`block:${id}`))
+      )
+        continue;
       if (!same(kept.after, after) && !same(kept.after, there.get(part)))
         fail(
           `${nameOfEntry(entry)} left ${part} of ${key} as ${canonicalJson(kept.after)}, not ${canonicalJson(after)}`,

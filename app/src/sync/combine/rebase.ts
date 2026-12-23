@@ -85,17 +85,31 @@ export function rebase(
     ended: Map<RecordName, readonly Text[]>,
   ) => {
     /** What was last said of records before they were made anew. */
-    const earlier = new Map<RecordName, Held>();
+    const earlier = new Map<RecordName, Held | undefined>();
+    /** The same, as it was when a change deleted one: its undo goes back. */
+    const deletions = new Map<string, Held | undefined>();
     return (made: string, change: RecordChange) => {
       const name = nameOf(change.collection, change.key);
       const before = side.get(name);
       const after = applyChange(before, change);
       const old = earlier.get(name);
-      const said = last.get(name) ?? outlived.get(name);
-      if (before === undefined && said) earlier.set(name, said);
-      // An undo that takes a record away takes back what made it, texts and all.
-      if (after === undefined && old && isUndo(made)) last.set(name, old);
-      else noteDeleted(last, name, before, after);
+      const deletion = JSON.stringify([name, undoneBy(made) ?? made]);
+      const undoes = isUndo(made) && deletions.has(deletion);
+      if (before === undefined)
+        earlier.set(
+          name,
+          undoes
+            ? deletions.get(deletion)
+            : (last.get(name) ?? outlived.get(name)),
+        );
+      // An undo that takes a record away takes back what made it, texts and
+      // all. Not if it only does again a deletion that had been undone.
+      if (after === undefined && old && isUndo(made) && !undoes)
+        last.set(name, old);
+      else {
+        noteDeleted(last, name, before, after);
+        if (before && after === undefined) deletions.set(deletion, old);
+      }
       put(side, name, after);
       const about = unitOfConflict(change.collection, change.key);
       if (about && after) ended.delete(name);
@@ -185,6 +199,8 @@ export function rebase(
 }
 
 const isUndo = (change: string) => change.startsWith("undo/");
+/** The change an undo is about, also when it undoes another undo of it. */
+const undoneBy = (change: string) => /^(?:undo\/\d+\/)+(.+)$/.exec(change)?.[1];
 
 /**
  * Edits to records the server has deleted that this device then took back
