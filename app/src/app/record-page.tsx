@@ -23,6 +23,7 @@ import { RecordTalk } from "./anchored-talk";
 import { ArticleSummary, isArticleSubject } from "./article";
 import { useBibleEdits } from "./bible-edit";
 import { describeCommandError } from "./environment";
+import { useForms } from "./form-drafts";
 import { useServices, useStore } from "./hooks";
 import { CountValueForm, Gaps, RecordText, TextForm } from "./inspector-edits";
 import {
@@ -81,8 +82,8 @@ export function RecordPage({ subject }: { subject: Ref }) {
   const { workspace } = useServices();
   const documents = useStore(workspace.documents);
   const menu = useRecordMenu();
-  const [renaming, setRenaming] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const forms = useForms(`record:${formatRef(subject)}`);
+  const renaming = forms.open("rename");
   if (
     (subject.kind === "scene" || isArticleSubject(subject)) &&
     inTrash(story, subject)
@@ -162,7 +163,7 @@ export function RecordPage({ subject }: { subject: Ref }) {
             initial={name}
             command={rewrite}
             done={(text) => `Saved “${text}”.`}
-            onClose={() => setRenaming(false)}
+            form={renaming}
           />
         ) : (
           <>
@@ -181,12 +182,14 @@ export function RecordPage({ subject }: { subject: Ref }) {
                     question && {
                       label: "Add an answer",
                       icon: Plus,
-                      run: () => setAdding(true),
+                      run: () => forms.show("answer"),
                     },
                     SEPARATOR,
                     ...menu(subject, {
                       at: "page",
-                      ...(rewrite ? { rename: () => setRenaming(true) } : {}),
+                      ...(rewrite
+                        ? { rename: () => forms.show("rename") }
+                        : {}),
                     }),
                   )
                 }
@@ -240,15 +243,17 @@ export function RecordPage({ subject }: { subject: Ref }) {
         )}
         {question && (
           <>
-            <Candidates
-              question={question}
-              adding={adding}
-              onAdded={() => setAdding(false)}
-            />
+            <Candidates question={question} adding={forms.open("answer")} />
             <Superseded question={question} />
           </>
         )}
-        {writable && count && <CountValueForm key={count.id} count={count} />}
+        {writable && count && (
+          <CountValueForm
+            key={count.id}
+            count={count}
+            form={forms.standing("count")}
+          />
+        )}
       </div>
       {touches && (
         <>

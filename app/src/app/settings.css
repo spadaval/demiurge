@@ -667,6 +667,10 @@ textarea.settings-code {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .settings-line > .field-problem {
+    grid-column: 1;
+  }
+
   .settings-card > .settings-line {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;

@@ -806,10 +806,10 @@ describe("Edits outside the manuscript autosave", () => {
     const name =
       container?.querySelector<HTMLInputElement>("#beat-name-create") ?? null;
     await typeField(name, "The bells ring");
-    await click("Outline");
-    await blocked("beat");
+    await click("Outline · Pending");
+    await blocked("document work");
     expect(name?.value).toBe("The bells ring");
-    await click("Outline");
+    await click("Outline · Pending");
     await click("Add beat", ".passages-form");
     await until(
       () => !container?.querySelector("#beat-name-create"),
@@ -869,7 +869,7 @@ describe("Edits outside the manuscript autosave", () => {
       container?.querySelector<HTMLInputElement>('input[name="title"]') ?? null,
       "A reference",
     );
-    await blocked("citation");
+    await blocked("document work");
     await click("Cancel", ".sources");
     await allowed();
   });

@@ -1325,6 +1325,8 @@ test("Writing tools keep a generated rewrite beside the active text, and save in
   expect(JSON.stringify(received[0]?.body)).toContain("Rewrite the excerpt");
   await click(button("Keep as alternative"));
   await until(() => !!query(".writing-body output"));
+  // Keeping it is the app's own change, not one to the words it is about.
+  expect(query(".writing-body .tool-problem")).toBeNull();
   expect(JSON.stringify(editor.children)).not.toContain("Dusk");
   const records = (
     await storage.annotations.listForDocument("doc1")

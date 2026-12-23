@@ -3,6 +3,7 @@
  * summary, its prose and the scenes it appears in, and beside them what the
  * story holds about it.
  */
+
 import { PenLine, Plus, Trash2 } from "lucide-react";
 import { nanoid } from "platejs";
 import { type ReactNode, useId, useState } from "react";
@@ -22,6 +23,7 @@ import {
 } from "./article";
 import { articleRecord } from "./articles";
 import { useBibleEdits } from "./bible-edit";
+import { type Forms, type OpenForm, useForms } from "./form-drafts";
 import { CountValueForm, Gaps, RecordText, TextForm } from "./inspector-edits";
 import {
   ActionRow,
@@ -120,9 +122,9 @@ function Part({
 function Infobox({ subject }: { subject: ArticleSubject }) {
   const { story } = useInspector();
   const { writable } = useBibleEdits();
-  /** The one form open here: a part's `+`, or a row by its ref. */
-  const [open, setOpen] = useState<string | null>(null);
-  const close = () => setOpen(null);
+  /** The forms open here: a part's `+`, or a row by its ref. */
+  const forms = useForms(`article:${formatRef(subject)}`);
+  const newFact = forms.open("fact");
   const same = (ref: Ref) => sameRef(ref, subject);
   const record = articleRecord(story, subject);
   const person =
@@ -146,16 +148,15 @@ function Infobox({ subject }: { subject: ArticleSubject }) {
   const name = quoted(story, subject);
   const notes = record?.notes ?? "";
   const plus = (part: string, label: string) =>
-    writable ? { label, run: () => setOpen(part) } : undefined;
+    writable ? { label, run: () => forms.show(part) } : undefined;
   const list = (rows: ReactNode) => <ul className="record-rows">{rows}</ul>;
   return (
     <aside className="infobox" aria-label="About this article">
       {person && (
         <Motivations
           actor={person}
-          adding={open === "drive"}
+          adding={forms.open("drive")}
           add={plus("drive", "Add motivation")}
-          onClose={close}
         />
       )}
       {memberOf.length > 0 && (
@@ -183,8 +184,9 @@ function Infobox({ subject }: { subject: ArticleSubject }) {
       {(facts.length > 0 || writable) && (
         <Part title="Facts" add={plus("fact", "Add fact")}>
           {list(
-            facts.map((f) =>
-              open === `fact:${f.id}` ? (
+            facts.map((f) => {
+              const form = forms.open(`fact:${f.id}`);
+              return form ? (
                 <li key={f.id}>
                   <TextForm
                     label={`Rewrite the fact ${quoted(story, { kind: "fact", id: f.id })}`}
@@ -193,7 +195,7 @@ function Infobox({ subject }: { subject: ArticleSubject }) {
                     initial={f.text}
                     command={(text) => ({ type: "updateFact", id: f.id, text })}
                     done={(text) => `Rewrote the fact: ${text}`}
-                    onClose={close}
+                    form={form}
                   />
                 </li>
               ) : (
@@ -204,14 +206,14 @@ function Infobox({ subject }: { subject: ArticleSubject }) {
                     {
                       label: "Edit",
                       icon: PenLine,
-                      run: () => setOpen(`fact:${f.id}`),
+                      run: () => forms.show(`fact:${f.id}`),
                     },
                   ]}
                 />
-              ),
-            ),
+              );
+            }),
           )}
-          {open === "fact" && (
+          {newFact && (
             <TextForm
               label={`A new fact about ${name}`}
               placeholder="What is true"
@@ -223,7 +225,7 @@ function Infobox({ subject }: { subject: ArticleSubject }) {
                 about: [subject],
               })}
               done={(text) => `Added a fact about ${name}: ${text}`}
-              onClose={close}
+              form={newFact}
             />
           )}
         </Part>
@@ -278,10 +280,11 @@ function Infobox({ subject }: { subject: ArticleSubject }) {
       {counts.length > 0 && (
         <Part title="Quantities">
           {list(
-            counts.map((c) =>
-              open === `count:${c.id}` ? (
+            counts.map((c) => {
+              const form = forms.open(`count:${c.id}`);
+              return form ? (
                 <li key={c.id}>
-                  <CountValueForm count={c} onClose={close} />
+                  <CountValueForm count={c} form={form} opened />
                 </li>
               ) : (
                 <Row
@@ -291,14 +294,14 @@ function Infobox({ subject }: { subject: ArticleSubject }) {
                     {
                       label: "Set a value",
                       icon: PenLine,
-                      run: () => setOpen(`count:${c.id}`),
+                      run: () => forms.show(`count:${c.id}`),
                     },
                   ]}
                 >
                   <LatestValue count={c} />
                 </Row>
-              ),
-            ),
+              );
+            }),
           )}
         </Part>
       )}
@@ -311,7 +314,7 @@ function Infobox({ subject }: { subject: ArticleSubject }) {
           )}
         </Part>
       )}
-      <Aliases subject={subject} open={open} setOpen={setOpen} />
+      <Aliases subject={subject} forms={forms} />
       {(notes.trim() !== "" || writable) && (
         <Part title="Notes">
           <RecordText
@@ -392,12 +395,10 @@ function Motivations({
   actor: a,
   adding,
   add,
-  onClose,
 }: {
   actor: Actor;
-  adding: boolean;
+  adding: OpenForm | null;
   add: Parameters<typeof Part>[0]["add"];
-  onClose: () => void;
 }) {
   const { story } = useInspector();
   const drives = story.drives.filter((d) => d.actorId === a.id);
@@ -409,7 +410,7 @@ function Motivations({
           <Row key={d.id} subject={drive(d.id)} />
         ))}
       </ul>
-      {adding && <AddMotivation actor={a} onClose={onClose} />}
+      {adding && <AddMotivation actor={a} form={adding} />}
     </Part>
   );
 }
@@ -417,12 +418,10 @@ function Motivations({
 /** The article's other names, as the writer lists them. */
 function Aliases({
   subject,
-  open,
-  setOpen,
+  forms,
 }: {
   subject: ArticleSubject;
-  open: string | null;
-  setOpen: (form: string | null) => void;
+  forms: Forms;
 }) {
   const { story } = useInspector();
   const { writable, edit } = useBibleEdits();
@@ -434,13 +433,11 @@ function Aliases({
     aliases: next.length > 0 ? [...next] : null,
   });
   // The list can change under an open form, so a name is found by its text.
-  const editing = open?.startsWith("alias:") ? open.slice(6) : null;
+  const edited = forms.named("alias:");
   // One taken away meanwhile keeps its form, and what is typed in it.
-  const listed =
-    editing === null || aliases.includes(editing)
-      ? aliases
-      : [...aliases, editing];
-  const form = (was: string) => (
+  const listed = [...aliases, ...edited.filter((a) => !aliases.includes(a))];
+  const another = forms.open("alias");
+  const editing = (was: string, form: OpenForm) => (
     <li key={was}>
       <TextForm
         label={`Edit the name “${was}”`}
@@ -455,7 +452,7 @@ function Aliases({
           )
         }
         done={(text) => `Saved the name “${text}”.`}
-        onClose={() => setOpen(null)}
+        form={form}
       />
     </li>
   );
@@ -464,14 +461,15 @@ function Aliases({
       title="Also called"
       add={
         writable
-          ? { label: "Add another name", run: () => setOpen("alias") }
+          ? { label: "Add another name", run: () => forms.show("alias") }
           : undefined
       }
     >
       <ul className="record-rows">
-        {listed.map((alias) =>
-          alias === editing ? (
-            form(alias)
+        {listed.map((alias) => {
+          const form = forms.open(`alias:${alias}`);
+          return form ? (
+            editing(alias, form)
           ) : writable ? (
             <ActionRow
               key={alias}
@@ -480,7 +478,7 @@ function Aliases({
                 {
                   label: "Edit",
                   icon: PenLine,
-                  run: () => setOpen(`alias:${alias}`),
+                  run: () => forms.show(`alias:${alias}`),
                 },
                 {
                   label: "Remove",
@@ -499,17 +497,17 @@ function Aliases({
             <li key={alias} className="record-row">
               {alias}
             </li>
-          ),
-        )}
+          );
+        })}
       </ul>
-      {open === "alias" && (
+      {another && (
         <TextForm
           label={`Another name for ${quoted(story, subject)}`}
           placeholder="Another name"
           submit="Add"
           command={(text) => set([...aliases, text])}
           done={(text) => `Added the name “${text}”.`}
-          onClose={() => setOpen(null)}
+          form={another}
         />
       )}
     </Part>

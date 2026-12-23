@@ -1009,6 +1009,19 @@ test("a tree is renamed, removed and restored from the sidebar", async () => {
   expect((await stored("t")).removed).toBe(false);
 });
 
+test("adding or asking leaves the caret in the box, not on a button that changed under it", async () => {
+  const app = await open();
+  await newTree(app);
+  await press(page(app), "Write it myself");
+  await type(box(app), "The bells rang.");
+  await press(page(app), "Add");
+  await until(
+    () => reads(app)?.includes("The bells rang.") === true,
+    "the piece",
+  );
+  expect(document.activeElement === box(app)).toBe(true);
+});
+
 test("a tree the app made, which has no name yet, is named from the sidebar", async () => {
   const app = await open();
   const id = await newTree(app);

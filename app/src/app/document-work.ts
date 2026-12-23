@@ -7,6 +7,8 @@ export interface DocumentWorkSlot<T> {
   readonly state: WritableStore<T>;
   readonly documentId: string;
   readonly tool: string;
+  /** The tool whose panel shows it, when that has more than one. */
+  readonly panel: string;
   readonly title: string;
   readonly availability: WritableStore<WorkAvailability>;
   /** Unsettled work predates removal. Clearing this notice cannot reset revision. */
@@ -23,6 +25,8 @@ export interface DocumentWorkSlot<T> {
 interface WorkEntry {
   readonly documentId: string;
   readonly tool: string;
+  /** The tool whose panel shows it, when that has more than one. */
+  readonly panel: string;
   readonly title: string;
   readonly availability: WritableStore<WorkAvailability>;
   readonly invalidated: WritableStore<boolean>;
@@ -43,6 +47,8 @@ export function createDocumentWork(workspace: Workspace, version: string) {
     tool: string;
     /** What to start once the tool is open; the tool itself clears it. */
     action?: string;
+    /** The work to put the caret back in, by its slot's tool. */
+    resume?: string;
   } | null>(null);
   let blocked = (_documentId: string) => false;
   let departed = false;
@@ -70,11 +76,16 @@ export function createDocumentWork(workspace: Workspace, version: string) {
     open(documentId: string, tool: string, action?: string) {
       requested.set({ documentId, tool, ...(action ? { action } : {}) });
     },
+    /** Opens work left unfinished, with the caret in it. */
+    resume({ documentId, tool, panel }: WorkEntry) {
+      requested.set({ documentId, tool: panel, resume: tool });
+    },
     slot<T>(
       documentId: string,
       tool: string,
       options: {
         title: string;
+        panel?: string;
         initial: (previous?: T) => T;
         pending: (state: T) => boolean;
         busy?: (state: T) => boolean;
@@ -89,6 +100,7 @@ export function createDocumentWork(workspace: Workspace, version: string) {
       const slot: DocumentWorkSlot<T> = {
         documentId,
         tool,
+        panel: options.panel ?? tool,
         title: options.title,
         state,
         availability: createStore<WorkAvailability>("available"),

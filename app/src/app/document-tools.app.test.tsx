@@ -643,3 +643,62 @@ test("an alternative the storage refused is saved once by the next try, new or n
   expect(alternatives()).toHaveLength(1);
   expect(query(".prose")?.textContent).toContain("very slowly wadedcrossed");
 });
+
+const leaveAndReturn = async (work: string) => {
+  await act(async () => void workspace.commands.showTab(OVERVIEW_TAB));
+  await until(() => query(".prose") === null, "the page to go");
+  expect(query('section[aria-label="Unfinished"]')?.textContent).toContain(
+    work,
+  );
+  await click(`Return to ${work}`);
+  await until(() => query(".prose") !== null, "the page again");
+};
+
+test("a citation and a beat being written outlast their page, and Return puts the caret in them", async () => {
+  await selectWord();
+  await click("Cite", ".selection-toolbar");
+  const title = () => query<HTMLInputElement>('[data-work="links"] input');
+  await until(() => title() !== null, "the citation");
+  await typeIn('[data-work="links"] input[name="title"]', "Tide tables");
+  await leaveAndReturn("Citation");
+  await until(() => document.activeElement === title(), "the caret in it");
+  expect(title()?.value).toBe("Tide tables");
+  expect(query('[data-work="links"] blockquote')?.textContent).toContain(
+    "crossed",
+  );
+  await click("Cancel", '[data-work="links"]');
+
+  await click("Outline", ".document-toolbar");
+  await click("Add beat");
+  await typeIn("#beat-name-create", "The bells ring");
+  await leaveAndReturn("Beat");
+  await until(
+    () => document.activeElement === query("#beat-name-create"),
+    "the caret in the beat",
+  );
+  await click("Add beat", '[data-work="beat"]');
+  await until(() => query("#beat-name-create") === null, "the beat");
+  expect(services.documentWork.pending()).toBe(false);
+
+  // A second beat can't be opened over one with changes.
+  await pickMenu(container, "Actions for The bells ring", "Edit");
+  await typeIn("#beat-name-edit", "The bells stop");
+  await leaveAndReturn("Beat");
+  await until(() => query("#beat-name-edit") !== null, "the changed beat");
+  expect(query<HTMLInputElement>("#beat-name-edit")?.value).toBe(
+    "The bells stop",
+  );
+});
+
+test("Escape from a tool the selected words opened goes back to the prose, after them", async () => {
+  await selectWord();
+  await click("Rewrite", ".selection-toolbar");
+  await until(() => openTool() !== null, "the tool");
+  const direction = query<HTMLElement>("[data-resume]");
+  await until(() => document.activeElement === direction, "the caret");
+  await press(direction, { key: "Escape" });
+  expect(openTool()).toBeNull();
+  const { selection } = session().editor;
+  expect(selection?.anchor).toEqual({ path: [0, 0], offset: 12 });
+  expect(selection?.focus).toEqual({ path: [0, 0], offset: 12 });
+});

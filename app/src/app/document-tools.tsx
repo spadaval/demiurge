@@ -2,6 +2,7 @@ import { BookMarked, ClipboardCheck, ListTree, PenLine, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { DocumentSession } from "~/workspace/document-session";
 import { alternativeSlot } from "./alternative-work";
+import { beatSlot } from "./beat-work";
 import { Bookkeeping } from "./bookkeeping";
 import { useServices, useStore } from "./hooks";
 import { OnPageFrame } from "./page-frame";
@@ -39,6 +40,34 @@ export function DocumentTools({
   const slip = useStore(generation.slip);
   const active = session ? (panels.get(session.documentId) ?? null) : null;
   const bar = useRef<HTMLDivElement>(null);
+  /** The selected words opened it, so leaving it goes back to them. */
+  const fromProse = useRef(false);
+  /**
+   * Puts the caret in work left unfinished. Its page may still be opening, so
+   * it waits for the field, until focus is somewhere the writer put it.
+   */
+  const resume = useRef((work: string) => {
+    let tries = 40;
+    const look = () => {
+      const field = bar.current
+        ?.closest(".document-tools")
+        ?.querySelector<HTMLElement>(
+          `[data-work="${work}"] :is([data-resume], [contenteditable="true"], textarea, input)`,
+        );
+      const at = document.activeElement;
+      // Prose that opens with words selected takes focus unasked.
+      if (at && at !== document.body && !at.matches(".pane, .prose")) return;
+      field?.focus();
+      // One still hidden takes no focus.
+      if (field && document.activeElement === field) return;
+      if (tries-- > 0) setTimeout(look, 50);
+      else
+        bar.current
+          ?.querySelector<HTMLElement>('[aria-expanded="true"]')
+          ?.focus();
+    };
+    setTimeout(look, 0);
+  });
   const setActive = useCallback(
     (value: number | null) => {
       if (session)
@@ -51,7 +80,11 @@ export function DocumentTools({
   useEffect(() => {
     if (session && requested?.documentId === session.documentId) {
       const tool = TOOLS.findIndex(({ work }) => work === requested.tool);
-      if (tool >= 0) setActive(tool);
+      if (tool >= 0) {
+        setActive(tool);
+        fromProse.current = requested.action !== undefined;
+        if (requested.resume !== undefined) resume.current(requested.resume);
+      }
       // One that asks for more is cleared by the tool that does it.
       if (!requested.action) documentWork.requested.set(null);
     }
@@ -71,7 +104,12 @@ export function DocumentTools({
     const at = document.activeElement;
     setActive(null);
     // Someone writing beside the open tool stays in the prose.
-    if (at === document.body || at?.closest(".document-tools")) button?.focus();
+    if (at !== document.body && !at?.closest(".document-tools")) return;
+    const editor = session?.editor;
+    if (!fromProse.current || !editor?.selection) return button?.focus();
+    // After the words, not over them: the next ones typed would replace them.
+    editor.tf.collapse({ edge: "end" });
+    editor.tf.focus();
   };
   // Escape closes them from anywhere in the pane, once nothing nearer has
   // taken it: a menu, a name being typed, a request, a generation.
@@ -113,7 +151,7 @@ export function DocumentTools({
         <div className="document-toolbar" ref={bar}>
           {TOOLS.map(({ title, icon: Icon, work }, i) => {
             const waiting = pending.some(
-              (p) => p.documentId === session?.documentId && p.tool === work,
+              (p) => p.documentId === session?.documentId && p.panel === work,
             );
             return (
               <button
@@ -125,7 +163,10 @@ export function DocumentTools({
                 aria-controls={session ? id + i : undefined}
                 // The words selected in the prose stay the ones it works on.
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => setActive(i === active ? null : i)}
+                onClick={() => {
+                  fromProse.current = false;
+                  setActive(i === active ? null : i);
+                }}
               >
                 <Icon size={16} aria-hidden="true" />
                 <span className="document-tool-name">{title}</span>
@@ -153,6 +194,7 @@ export function DocumentTools({
               key="outline"
               session={session}
               work={alternativeSlot(documentWork, session.documentId).state}
+              beats={beatSlot(documentWork, session.documentId).state}
               branching={
                 requested?.documentId === session.documentId &&
                 requested.tool === "outline" &&

@@ -23,9 +23,9 @@ import {
   type TextBlock,
 } from "~/talk/passage";
 import type { DocumentSession } from "~/workspace/document-session";
-import { useReloadGuard } from "~/workspace/reload-guard";
 import { selectedPassage } from "./anchored-talk";
 import { useOpenBeside } from "./beside";
+import type { DocumentWork } from "./document-work";
 import { describeRefusal, describeStorageError } from "./environment";
 import { useServices, useStore } from "./hooks";
 import {
@@ -128,6 +128,19 @@ interface CitationDraft {
   readonly locator: string;
   readonly stance: CitationStance;
 }
+
+/** The citation being written, kept while its page is away. */
+const citationSlot = (work: DocumentWork, documentId: string) =>
+  work.slot<{
+    readonly opened: CitationDraft;
+    readonly draft: CitationDraft;
+  } | null>(documentId, "links", {
+    title: "Citation",
+    initial: () => null,
+    pending: (open) =>
+      open !== null &&
+      JSON.stringify(open.draft) !== JSON.stringify(open.opened),
+  });
 
 /**
  * Compact apparatus for a document sheet (scene or World Wiki
@@ -343,20 +356,19 @@ export function Sources({ session }: { session: DocumentSession }) {
   };
 
   // ── Citation composer ──
-  const [draft, setDraft] = useState<CitationDraft | null>(null);
+  const { documentWork } = useServices();
+  const kept = citationSlot(documentWork, documentId).state;
+  const draft = useStore(kept)?.draft ?? null;
+  const setDraft = (next: CitationDraft | null) => {
+    const now = kept.get();
+    kept.set(next && { opened: now?.opened ?? next, draft: next });
+  };
   const [draftError, setDraftError] = useState<string | null>(null);
 
-  const [original, setOriginal] = useState<CitationDraft | null>(null);
   function startCitation(input: CitationDraft) {
-    setOriginal(input);
-    setDraft(input);
+    kept.set({ opened: input, draft: input });
     setDraftError(null);
   }
-  useReloadGuard(() =>
-    draft && JSON.stringify(draft) !== JSON.stringify(original)
-      ? "Save or cancel the citation in Links before reloading."
-      : null,
-  );
 
   const openNewCitation = () => {
     const passage = snapshot.selection;
@@ -449,7 +461,17 @@ export function Sources({ session }: { session: DocumentSession }) {
         );
         return;
       }
-      setDraft(null);
+      // Typed in while it saved, it stays, as a change to what is stored.
+      if (kept.get()?.draft === draft) setDraft(null);
+      else {
+        const now = kept.get();
+        if (now)
+          setDraft({
+            ...now.draft,
+            id: record.id,
+            createdAt: record.createdAt,
+          });
+      }
       await loadCitations();
     } finally {
       setBusy(false);
@@ -457,7 +479,6 @@ export function Sources({ session }: { session: DocumentSession }) {
   };
 
   // The selection toolbar's Cite opens this panel and asks for it.
-  const { documentWork } = useServices();
   const requested = useStore(documentWork.requested);
   const form = useRef<HTMLFormElement>(null);
   const citeNow = useRef(openNewCitation);
@@ -470,12 +491,12 @@ export function Sources({ session }: { session: DocumentSession }) {
     if (!asked) return;
     documentWork.requested.set(null);
     // An unsaved citation is never replaced by a new one.
-    if (draft === null) citeNow.current();
+    if (!citationSlot(documentWork, documentId).pending()) citeNow.current();
     // Left in the prose, the next words typed would replace the passage.
     requestAnimationFrame(() =>
       form.current?.querySelector<HTMLElement>('input[name="title"]')?.focus(),
     );
-  }, [asked, documentWork, draft]);
+  }, [asked, documentWork, documentId]);
 
   const [removed, setRemoved] = useState<Citation | null>(null);
   const restoreCitation = async (citation: Citation) => {
@@ -895,6 +916,7 @@ export function Sources({ session }: { session: DocumentSession }) {
           <form
             ref={form}
             className="tool-form"
+            data-work="links"
             aria-label={draft.id === null ? "Add citation" : "Edit citation"}
             onSubmit={(event) => {
               event.preventDefault();

@@ -16,7 +16,7 @@ import { objectOfKey } from "./objects";
 import { PageFieldEditor } from "./page-field-editor";
 import { type Rename, worldOfKey } from "./renames";
 import { SavedStoryReviews } from "./story-review";
-import { folderTab, tabRoute, worldTab } from "./tab-routes";
+import { folderTab, OVERVIEW_TAB, tabRoute, worldTab } from "./tab-routes";
 import { TabIcon } from "./view-icons";
 import { when } from "./when";
 import { ARTICLE_KINDS } from "./wiki-model";
@@ -36,6 +36,7 @@ export function HomePage() {
     articles,
     articleDrafts,
     records,
+    forms,
   } = useServices();
   const name = useStore(home.name) ?? "Untitled world";
   const profile = useStore(generation.profile);
@@ -43,6 +44,9 @@ export function HomePage() {
   const unfinishedFolders = useStore(folders.pendingNames);
   const unfinishedArticles = useStore(articles.pendingNames);
   const unfinishedRecords = useStore(records.pending);
+  const unfinishedForms = [...useStore(forms.all)].filter(
+    ([, { dirty }]) => dirty,
+  );
   const reading = useStore(bible.state);
   const readProblem = useStore(bible.error);
   const state = useStore(manuscript.state);
@@ -191,6 +195,13 @@ export function HomePage() {
               key,
               tab,
               name,
+            })),
+            ...unfinishedForms.map(([key, { tab, name, text }]) => ({
+              key,
+              tab: tab ?? OVERVIEW_TAB,
+              name,
+              text,
+              discard: () => forms.drop(key),
             })),
           ]}
         />
@@ -429,6 +440,9 @@ function Unfinished({
     readonly key?: string;
     readonly tab: string;
     readonly name: string;
+    /** What a form holds, and the way to let it go: its record may have. */
+    readonly text?: string;
+    readonly discard?: () => void;
   }[];
 }) {
   const { documentWork, objects, workspace } = useServices();
@@ -453,11 +467,25 @@ function Unfinished({
             <UnfinishedName id={key} rename={rename} />
           </li>
         ))}
-        {edits.map(({ key, tab, name }) =>
+        {edits.map(({ key, tab, name, text, discard }) =>
           row(
             key ?? tab,
-            <Link {...tabRoute(tab)}>{name}</Link>,
-            <span className="object-detail">Unsaved edits</span>,
+            <>
+              <Link {...tabRoute(tab)}>{name}</Link>
+              {text && <p>{text}</p>}
+            </>,
+            discard ? (
+              <button
+                type="button"
+                className="button button-ghost button-small"
+                aria-label={`Discard ${name}`}
+                onClick={discard}
+              >
+                Discard
+              </button>
+            ) : (
+              <span className="object-detail">Unsaved edits</span>
+            ),
           ),
         )}
         {work.map((entry) => {
@@ -482,7 +510,7 @@ function Unfinished({
                   className="button button-small"
                   aria-label={`Return to ${entry.title}${entry.busy() ? ", running" : ""}`}
                   onClick={() => {
-                    documentWork.open(entry.documentId, entry.tool);
+                    documentWork.resume(entry);
                     void navigate(
                       tabRoute(
                         source?.article

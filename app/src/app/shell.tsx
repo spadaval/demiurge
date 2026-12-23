@@ -76,6 +76,7 @@ import { describeCommandError } from "./environment";
 import { FindButton, FindControl } from "./find-dialog";
 import { keepFocus } from "./focus-keeper";
 import { FolderPage } from "./folder-page";
+import { SheetTab } from "./form-drafts";
 import { useGenerateActions } from "./generation-ui";
 import { HistoryControl } from "./history-control";
 import { useEnvironment, useServices, useStore, useWorkspace } from "./hooks";
@@ -823,11 +824,13 @@ function Pane({
               onInput={keep}
               onChange={keep}
             >
-              <SheetView
-                tab={tab}
-                paneId={merged ? undefined : pane.id}
-                live={live}
-              />
+              <SheetTab value={tab}>
+                <SheetView
+                  tab={tab}
+                  paneId={merged ? undefined : pane.id}
+                  live={live}
+                />
+              </SheetTab>
             </div>
           </PageFrameContext>
         </div>

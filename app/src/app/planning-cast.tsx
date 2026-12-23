@@ -1,9 +1,10 @@
 /** Cast & motivations: everyone who acts, and under each what they want. */
+
 import { Plus } from "lucide-react";
 import { nanoid } from "platejs";
-import { useState } from "react";
 import { type Actor, type Drive, refExists } from "~/story/story";
 import { useBibleEdits } from "./bible-edit";
+import { type OpenForm, useForms } from "./form-drafts";
 import { TextForm } from "./inspector-edits";
 import {
   ActionRow,
@@ -93,7 +94,8 @@ function Person({ actor: a }: { actor: Actor }) {
   const { story } = useInspector();
   const { writable, pending } = useBibleEdits();
   const menu = useRecordMenu();
-  const [adding, setAdding] = useState(false);
+  const forms = useForms(`person:${a.id}`);
+  const adding = forms.open("drive");
   const drives = story.drives.filter((d) => d.actorId === a.id);
   return (
     <li className="person">
@@ -110,7 +112,7 @@ function Person({ actor: a }: { actor: Actor }) {
                 aria-label={`Add motivation for ${a.name}`}
                 title="Add motivation"
                 disabled={pending}
-                onClick={() => setAdding(true)}
+                onClick={() => forms.show("drive")}
               >
                 <Plus size={16} aria-hidden="true" />
               </button>
@@ -128,7 +130,7 @@ function Person({ actor: a }: { actor: Actor }) {
           ))}
           {adding && (
             <li className="motivation-row">
-              <AddMotivation actor={a} onClose={() => setAdding(false)} />
+              <AddMotivation actor={a} form={adding} />
             </li>
           )}
         </ul>
@@ -139,10 +141,10 @@ function Person({ actor: a }: { actor: Actor }) {
 
 export function AddMotivation({
   actor: a,
-  onClose,
+  form,
 }: {
   actor: Actor;
-  onClose: () => void;
+  form: OpenForm;
 }) {
   return (
     <TextForm
@@ -158,7 +160,7 @@ export function AddMotivation({
         stakes: "",
       })}
       done={() => `Added a motivation for ${a.name}.`}
-      onClose={onClose}
+      form={form}
     />
   );
 }

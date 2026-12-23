@@ -19,6 +19,7 @@ import { createDocumentWork } from "./document-work";
 import { documentDraftKey } from "./draft-key";
 import type { Environment } from "./environment";
 import { createFolders } from "./folders";
+import { createFormDrafts } from "./form-drafts";
 import { createGeneration } from "./generation";
 import type { HistorySession } from "./history-session";
 import type { AppServices } from "./hooks";
@@ -325,6 +326,7 @@ export async function createAppServices(
     trash,
     objects,
     records,
+    forms: createFormDrafts(),
     appUpdate,
   };
   appUpdate.addGuard(() => preventDeparture(services, "leaving this world"));

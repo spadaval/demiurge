@@ -3,19 +3,20 @@
  * in place, and the report of what the last one did. Every one runs a story
  * command through `BibleEdits.edit` (`./bible-edit.tsx`).
  */
+
 import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { err, ok } from "neverthrow";
 import { useEffect, useId, useRef, useState } from "react";
 import type { StoryCommand } from "~/story/commands";
 import { deliberateGaps, type Gap, storyGaps } from "~/story/gaps";
-import { parseRef } from "~/story/refs";
+import { formatRef, parseRef } from "~/story/refs";
 import type { ProseNotRead } from "~/story/stored-prose";
 import type { Count, Ref } from "~/story/story";
 import type { EditWarnings, SuspectData } from "~/story/tools";
 import { refLabel } from "~/story/touches";
-import { useReloadGuard } from "~/workspace/reload-guard";
 import { useBibleEdits } from "./bible-edit";
+import { type OpenForm, useFormDraft, useForms } from "./form-drafts";
 import { useServices, useStore } from "./hooks";
 import { eventRows } from "./inspector-model";
 import {
@@ -248,7 +249,8 @@ export function TextForm({
   submit,
   command,
   done,
-  onClose,
+  form,
+  name = label,
   initial = "",
 }: {
   label: string;
@@ -256,17 +258,19 @@ export function TextForm({
   submit: string;
   command: (text: string) => StoryCommand;
   done: (text: string) => string;
-  onClose: () => void;
+  form: OpenForm;
+  /** What Home calls it while it is unfinished. */
+  name?: string;
   /** What the field starts with: the text an edit rewrites. */
   initial?: string;
 }) {
   const { pending, edit } = useBibleEdits();
-  const [text, setText] = useState(initial);
-  useReloadGuard(
-    text !== initial
-      ? "Save or cancel the record edit before reloading."
-      : null,
-  );
+  const [text, setText] = useFormDraft(form, initial, {
+    name,
+    text: (typed) => typed,
+    dirty: (typed) => typed !== initial,
+  });
+  const [saving, setSaving] = useState(false);
   const trimmed = text.trim();
   return (
     <form
@@ -274,15 +278,17 @@ export function TextForm({
       onSubmit={(e) => {
         e.preventDefault();
         if (trimmed === "" || pending) return;
-        void edit(command(trimmed), done(trimmed)).then(
-          (saved) => saved && onClose(),
-        );
+        setSaving(true);
+        void edit(command(trimmed), done(trimmed)).then((saved) => {
+          setSaving(false);
+          if (saved) form.close();
+        });
       }}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        form.close();
       }}
     >
       <input
@@ -292,6 +298,8 @@ export function TextForm({
         value={text}
         // biome-ignore lint/a11y/noAutofocus: the form opens on the action that asks for it
         autoFocus
+        // What is typed now would go with the form once it saves.
+        readOnly={saving}
         onChange={(e) => setText(e.target.value)}
       />
       <button
@@ -301,7 +309,11 @@ export function TextForm({
       >
         {submit}
       </button>
-      <button type="button" className="button button-ghost" onClick={onClose}>
+      <button
+        type="button"
+        className="button button-ghost"
+        onClick={form.close}
+      >
         Cancel
       </button>
     </form>
@@ -407,27 +419,33 @@ export function RecordText({
  */
 export function CountValueForm({
   count: c,
-  onClose,
+  form,
+  opened = false,
 }: {
   count: Count;
-  /** Given where the form was opened from a row. */
-  onClose?: () => void;
+  form: OpenForm;
+  /** Opened from a row, and so to be closed again. */
+  opened?: boolean;
 }) {
   const { story, contradictions } = useInspector();
   const { pending, edit } = useBibleEdits();
   const { placed, unplaced } = eventRows(story, contradictions);
   const events = [...placed, ...unplaced].map((r) => r.event);
-  const [value, setValue] = useState("");
-  const [at, setAt] = useState(c.values.at(-1)?.at ?? events[0]?.id ?? "");
-  const [note, setNote] = useState("");
-  useReloadGuard(
-    value || note ? "Save or clear the count edit before reloading." : null,
+  const name = quoted(story, { kind: "count", id: c.id });
+  const [typed, setTyped] = useFormDraft(
+    form,
+    { value: "", at: c.values.at(-1)?.at ?? events[0]?.id ?? "", note: "" },
+    {
+      name: `Value of ${name}`,
+      text: ({ value, note }) => [value, note].filter(Boolean).join(", "),
+      dirty: ({ value, note }) => value !== "" || note !== "",
+    },
   );
+  const { value, at, note } = typed;
   if (events.length === 0)
     return <p className="empty">Add an event to set a value at.</p>;
   const number = value.trim() === "" ? Number.NaN : Number(value);
   const ready = Number.isFinite(number) && events.some((e) => e.id === at);
-  const name = quoted(story, { kind: "count", id: c.id });
   return (
     <form
       className="count-form"
@@ -446,16 +464,13 @@ export function CountValueForm({
           },
           `Set ${name} to ${number} at ${quoted(story, event(at))}.`,
         ).then((saved) => {
-          if (!saved) return;
-          setValue("");
-          setNote("");
-          onClose?.();
+          if (saved) form.close();
         });
       }}
       onKeyDown={(e) => {
-        if (e.key !== "Escape" || !onClose) return;
+        if (e.key !== "Escape" || !opened) return;
         e.preventDefault();
-        onClose();
+        form.close();
       }}
     >
       <label className="field count-form-value">
@@ -466,8 +481,8 @@ export function CountValueForm({
           aria-label="Value"
           value={value}
           // biome-ignore lint/a11y/noAutofocus: opened from the row's own action
-          autoFocus={onClose !== undefined}
-          onChange={(e) => setValue(e.target.value)}
+          autoFocus={opened}
+          onChange={(e) => setTyped({ ...typed, value: e.target.value })}
         />
       </label>
       <label className="field">
@@ -475,7 +490,7 @@ export function CountValueForm({
         <select
           aria-label="At event"
           value={at}
-          onChange={(e) => setAt(e.target.value)}
+          onChange={(e) => setTyped({ ...typed, at: e.target.value })}
         >
           {events.map((e) => (
             <option key={e.id} value={e.id}>
@@ -491,18 +506,18 @@ export function CountValueForm({
           aria-label="Note"
           placeholder="Optional"
           value={note}
-          onChange={(e) => setNote(e.target.value)}
+          onChange={(e) => setTyped({ ...typed, note: e.target.value })}
         />
       </label>
       <div className="actions">
         <button type="submit" className="button" disabled={pending || !ready}>
           Set
         </button>
-        {onClose && (
+        {opened && (
           <button
             type="button"
             className="button button-ghost"
-            onClick={onClose}
+            onClick={form.close}
           >
             Cancel
           </button>
@@ -519,7 +534,7 @@ export function CountValueForm({
 export function Gaps({ subject }: { subject: Ref }) {
   const { story } = useInspector();
   const { writable, edit } = useBibleEdits();
-  const [marking, setMarking] = useState<string | null>(null);
+  const forms = useForms(`gaps:${formatRef(subject)}`);
   const about = (gap: Gap) => gap.ref !== null && sameRef(gap.ref, subject);
   const open = storyGaps(story).filter(about);
   const kept = deliberateGaps(story).filter(({ gap }) => about(gap));
@@ -550,8 +565,9 @@ export function Gaps({ subject }: { subject: Ref }) {
         Gaps
       </h2>
       <ul className="record-rows">
-        {open.map((gap) =>
-          marking === gap.kind ? (
+        {open.map((gap) => {
+          const form = forms.open(gap.kind);
+          return form ? (
             <li key={gap.kind}>
               <TextForm
                 label={`${gapWords(gap)} Why is that fine?`}
@@ -564,7 +580,7 @@ export function Gaps({ subject }: { subject: Ref }) {
                   reason,
                 })}
                 done={(reason) => `Left on purpose: ${reason}`}
-                onClose={() => setMarking(null)}
+                form={form}
               />
             </li>
           ) : (
@@ -573,12 +589,12 @@ export function Gaps({ subject }: { subject: Ref }) {
               gapWords(gap),
               {
                 label: "Leave it on purpose…",
-                run: () => setMarking(gap.kind),
+                run: () => forms.show(gap.kind),
               },
               "",
             )
-          ),
-        )}
+          );
+        })}
         {kept.map(({ gap, reason }) =>
           row(
             gap.kind,

@@ -22,6 +22,7 @@ import type { Bible } from "./bible";
 import type { DocumentWork } from "./document-work";
 import type { Environment } from "./environment";
 import type { Folders } from "./folders";
+import type { FormDrafts } from "./form-drafts";
 import type { Generation } from "./generation";
 import type { HistorySession } from "./history-session";
 import type { LayerSource } from "./layers";
@@ -59,6 +60,8 @@ export interface AppServices {
   readonly articles: Articles;
   /** Words on records' pages that are not saved yet. */
   readonly records: RecordDrafts;
+  /** What is typed in forms that were not sent. */
+  readonly forms: FormDrafts;
   /** The world-facts store, wired to the workspace (see `createAppWorldStore`). */
   readonly world: WorldStore;
   /** Legacy entries' aliases, read once at open (`loadLegacyAliases`). */

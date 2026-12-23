@@ -187,7 +187,7 @@ export function WritingTools({
       </p>
     );
   return (
-    <div className="writing-body tool tool-form">
+    <div className="writing-body tool tool-form" data-work="writing">
       <ToolTitle
         actions={
           <MenuButton
@@ -287,6 +287,7 @@ export function WritingTools({
         Direction
         <textarea
           ref={directionField}
+          data-resume=""
           rows={2}
           value={direction}
           disabled={pending !== null}

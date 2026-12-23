@@ -112,12 +112,20 @@ export function pendingPageFields({
   manuscriptPages,
   objects,
   records,
+  forms,
 }: Pick<
   AppServices,
-  "folders" | "home" | "articles" | "manuscriptPages" | "objects" | "records"
+  | "folders"
+  | "home"
+  | "articles"
+  | "manuscriptPages"
+  | "objects"
+  | "records"
+  | "forms"
 >) {
   if (objects.renames.hasPending()) return "names";
   if (records.hasPending()) return "record fields";
+  if (forms.hasPending()) return "forms";
   if (manuscriptPages.hasPending()) return "manuscript fields";
   if (articles.hasPending()) return "article fields";
   if (folders.hasPending()) return "folder fields";

@@ -583,6 +583,8 @@ export async function applyWriting(
         }
         // The controller mutates the retained apparatus before saveWith. Mark
         // this attempt once, so a failed save can only flush those sidecars.
+        const asked = slot.state.get().selection;
+        const selectedBefore = asked && fingerprint(session, asked, null);
         const result = await offerRewriteAlternative(session, {
           target: draft.target,
           origin: { ...origin, change: `${origin.change}/alternative` },
@@ -598,6 +600,17 @@ export async function applyWriting(
               state,
             );
             if (current) draft.fingerprint = current;
+            // The words it was asked about are the same ones, too.
+            const { selection, selectionStamp } = slot.state.get();
+            const words =
+              selection &&
+              selectionStamp?.revision === slot.revision.get() &&
+              selectionStamp.fingerprint === selectedBefore &&
+              fingerprint(session, selection, null, undefined, state);
+            if (words)
+              updateWriting(slot, {
+                selectionStamp: { ...selectionStamp, fingerprint: words },
+              });
           },
           valid: () =>
             slot.revision.get() === draft.sourceRevision &&

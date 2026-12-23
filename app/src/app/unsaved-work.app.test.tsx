@@ -581,3 +581,67 @@ test("editing another name changes that name, even when the list has changed und
     "Light-keeper",
   ]);
 });
+
+const field = (label: string) =>
+  view.querySelector<HTMLInputElement>(`.page input[aria-label="${label}"]`);
+
+const labelled = (name: string) =>
+  must(page().querySelector<HTMLElement>(`button[aria-label="${name}"]`));
+
+test("a form half filled in is there again after its page was left, listed on Home and guarded", async () => {
+  const f = await render("/world?at=actor:mara", [
+    { type: "addActor", id: "mara", name: "Mara", kind: "person", notes: "" },
+  ]);
+  await until(() => page().textContent?.includes("Facts") ?? false);
+  await click(labelled("Add fact"));
+  const fact = "A new fact about “Mara”";
+  await type(field(fact), "She counts the bells");
+  // Another form beside it puts nothing away.
+  await click(labelled("Add motivation"));
+  const drive = "What does Mara want?";
+  expect(field(fact)?.value).toBe("She counts the bells");
+
+  await f.go("/world?at=timeline");
+  await until(() => field(fact) === null);
+  await click(button(page(), "Add event"));
+  await type(field("Event name"), "The tide");
+  await f.go("/overview");
+  await until(() => unfinished().includes("She counts the bells"));
+  expect(unfinished()).toContain(fact);
+  expect(unfinished()).toContain("The tide");
+  expect(preventSwitch(f.services)).toContain("forms");
+
+  await f.go("/world?at=actor:mara");
+  await until(() => field(fact) !== null);
+  expect(field(fact)?.value).toBe("She counts the bells");
+  // The other had nothing in it to keep.
+  expect(field(drive)).toBeNull();
+  await click(button(page(), "Add"));
+  await until(() => field(fact) === null);
+  expect((await f.stored()).facts[0]?.text).toBe("She counts the bells");
+
+  await f.go("/overview");
+  await until(() => unfinished().includes("The tide"));
+  expect(unfinished()).not.toContain("She counts the bells");
+  await click(labelled("Discard Add event"));
+  expect(unfinished()).toBe("");
+  expect(preventSwitch(f.services)).toBeNull();
+});
+
+test("a record form refused by the storage keeps its words, and one saving takes no more", async () => {
+  const f = await render("/world?at=timeline");
+  await until(() => page().textContent?.includes("The wreck") ?? false);
+  await click(button(page(), "Add event"));
+  await type(field("Event name"), "The tide");
+  f.refuse(true);
+  await click(button(page(), "Add"));
+  await until(() => field("Event name")?.readOnly === false);
+  expect(field("Event name")?.value).toBe("The tide");
+  f.refuse(false);
+  const release = f.hold();
+  await click(button(page(), "Add"));
+  expect(field("Event name")?.readOnly).toBe(true);
+  release();
+  await until(() => field("Event name") === null);
+  expect(JSON.stringify(await f.stored())).toContain("The tide");
+});

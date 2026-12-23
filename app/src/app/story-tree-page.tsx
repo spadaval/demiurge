@@ -468,6 +468,7 @@ function Toolbar({
             <button
               type="button"
               className="button button-ghost button-small"
+              data-tool="edit"
               aria-label={editing ? "Done" : "Edit"}
               title={
                 editing
@@ -841,7 +842,12 @@ function PieceEditor({
             event.key === "Enter" && (event.ctrlKey || event.metaKey);
           if (!enter && event.key !== "Escape") return;
           event.preventDefault();
-          save();
+          // Leaving the text saves it, and this button stays as it closes.
+          const done = event.currentTarget
+            .closest(".story-tree")
+            ?.querySelector<HTMLElement>('[data-tool="edit"]');
+          if (done?.checkVisibility()) done.focus();
+          else save();
         }}
       />
       {edit.problem && (

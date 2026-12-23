@@ -59,7 +59,12 @@ export function StoryTreeComposer({
   const ready = !writing && (typed || (goesOn && !asking));
   const forks = node !== undefined && branchesFrom(tree, node.id).length > 0;
   const submit = () => {
-    if (ready) void (own ? trees.addOwn(tree.id) : trees.send(tree.id));
+    if (!ready) return;
+    void (own ? trees.addOwn(tree.id) : trees.send(tree.id));
+    // The button pressed is another one now, and a space there would press
+    // it. A phone's keyboard stays down.
+    if (!window.matchMedia("(pointer: coarse)").matches)
+      document.getElementById(fieldId)?.focus({ preventScroll: true });
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;

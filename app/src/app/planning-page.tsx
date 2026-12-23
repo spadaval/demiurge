@@ -3,12 +3,14 @@
  * questions, Contradictions): a title, one line of counts, one action, and a
  * drawing with a prompt while there is nothing to list.
  */
+
 import { Plus } from "lucide-react";
 import { nanoid } from "platejs";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import type { StoryCommand } from "~/story/commands";
 import { ArticleCreationProblem } from "./article-create";
 import { useBibleEdits } from "./bible-edit";
+import { useForms } from "./form-drafts";
 import { useServices, useStore } from "./hooks";
 import { TextForm } from "./inspector-edits";
 import { type InspectorView, viewTitle } from "./inspector-model";
@@ -28,7 +30,7 @@ const pages = {
   },
 } satisfies Record<InspectorView, { empty: string; action: string }>;
 
-const forms = {
+const fields = {
   timeline: { label: "Event name", placeholder: "What happens" },
   questions: { label: "Question", placeholder: "What is undecided" },
   contradictions: {
@@ -53,7 +55,8 @@ export function PlanningPage({
   const { articles, manuscript } = useServices();
   const creating = useStore(articles.creation);
   const creatingScene = useStore(manuscript.creation);
-  const [adding, setAdding] = useState(false);
+  const forms = useForms(`plan:${view}`);
+  const adding = forms.open("add");
   const page = pages[view];
   const waiting =
     (view === "cast" && creating.pending) ||
@@ -70,7 +73,7 @@ export function PlanningPage({
         if (view === "cast") void articles.create({ kind: "person" });
         else if (view === "reader-order")
           void manuscript.createScene(undefined, event.currentTarget);
-        else setAdding(true);
+        else forms.show("add");
       }}
     >
       <Plus size={16} aria-hidden="true" />
@@ -79,7 +82,8 @@ export function PlanningPage({
   );
   const form = adding && view !== "cast" && view !== "reader-order" && (
     <TextForm
-      {...forms[view]}
+      {...fields[view]}
+      name={page.action}
       submit="Add"
       command={(text): StoryCommand =>
         view === "timeline"
@@ -93,7 +97,7 @@ export function PlanningPage({
             }
       }
       done={(text) => `Added “${text}”.`}
-      onClose={() => setAdding(false)}
+      form={adding}
     />
   );
   return (

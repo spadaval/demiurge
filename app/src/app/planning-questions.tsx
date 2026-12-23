@@ -1,7 +1,7 @@
 /** Open questions, with the answers in the running, and Contradictions. */
+
 import { Check, Circle, Plus, RotateCcw, X } from "lucide-react";
 import { nanoid } from "platejs";
-import { useState } from "react";
 import type { StoryCommand } from "~/story/commands";
 import {
   type Candidate,
@@ -10,6 +10,7 @@ import {
   type Ref,
 } from "~/story/story";
 import { useBibleEdits } from "./bible-edit";
+import { type OpenForm, useForms } from "./form-drafts";
 import { TextForm } from "./inspector-edits";
 import {
   contradictionKind,
@@ -73,7 +74,7 @@ function Question({ question: q }: { question: OpenQuestion }) {
   const { story } = useInspector();
   const { writable, pending } = useBibleEdits();
   const menu = useRecordMenu();
-  const [adding, setAdding] = useState(false);
+  const forms = useForms(`question:${q.id}`);
   const subject: Ref = { kind: "openQuestion", id: q.id };
   return (
     <li className="question">
@@ -89,7 +90,7 @@ function Question({ question: q }: { question: OpenQuestion }) {
                 aria-label={`Add an answer to ${quoted(story, subject)}`}
                 title="Add an answer"
                 disabled={pending}
-                onClick={() => setAdding(true)}
+                onClick={() => forms.show("answer")}
               >
                 <Plus size={16} aria-hidden="true" />
               </button>
@@ -105,11 +106,7 @@ function Question({ question: q }: { question: OpenQuestion }) {
           <span className="row-note row-end">{questionStatus(story, q)}</span>
         </ActionRow>
       </ul>
-      <Candidates
-        question={q}
-        adding={adding}
-        onAdded={() => setAdding(false)}
-      />
+      <Candidates question={q} adding={forms.open("answer")} />
       <Superseded question={q} />
     </li>
   );
@@ -119,11 +116,10 @@ function Question({ question: q }: { question: OpenQuestion }) {
 export function Candidates({
   question: q,
   adding,
-  onAdded,
 }: {
   question: OpenQuestion;
-  adding: boolean;
-  onAdded: () => void;
+  /** The form for another, while it is open. */
+  adding: OpenForm | null;
 }) {
   if (q.candidates.length === 0 && !adding) return null;
   return (
@@ -145,7 +141,7 @@ export function Candidates({
               touches: [],
             })}
             done={(answer) => `Added “${answer}”.`}
-            onClose={onAdded}
+            form={adding}
           />
         </li>
       )}
@@ -198,7 +194,8 @@ const standing = (q: OpenQuestion, c: Candidate) =>
 export function useCandidate(q: OpenQuestion, c: Candidate) {
   const { story } = useInspector();
   const { writable, pending, edit } = useBibleEdits();
-  const [rejecting, setRejecting] = useState(false);
+  const forms = useForms(`candidate:${q.id}/${c.id}`);
+  const rejecting = forms.open("reject");
   const name = quoted(story, { kind: "candidate", questionId: q.id, id: c.id });
   const state = standing(q, c);
   const run = (command: StoryCommand, done: string) => () => {
@@ -235,7 +232,7 @@ export function useCandidate(q: OpenQuestion, c: Candidate) {
           state === "live" && {
             label: "Rule out…",
             icon: X,
-            run: () => setRejecting(true),
+            run: () => forms.show("reject"),
           },
         writable &&
           state !== "live" && {
@@ -256,7 +253,7 @@ export function useCandidate(q: OpenQuestion, c: Candidate) {
           reason,
         })}
         done={(reason) => `Ruled out ${name}: ${reason}`}
-        onClose={() => setRejecting(false)}
+        form={rejecting}
       />
     ),
   };

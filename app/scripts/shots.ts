@@ -674,6 +674,11 @@ async function take({ page }: Chrome, shot: Shot) {
   const query = shot.bare ?? (shot.empty ? "" : `demo${shot.query ?? ""}`);
   const url = `http://127.0.0.1:${server.port}/${query && `?${query}`}${shot.at && `#${shot.at}`}`;
   await page.send("Page.navigate", { url: "about:blank" });
+  // What the last one folded, deleted or typed is no part of this one.
+  await page.send("Storage.clearDataForOrigin", {
+    origin: new URL(url).origin,
+    storageTypes: "indexeddb,local_storage",
+  });
   await page.send("Page.navigate", { url });
   const open = () =>
     page.until(

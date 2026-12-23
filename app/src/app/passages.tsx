@@ -52,6 +52,13 @@ import {
   type OpenAlternative,
   openAlternative,
 } from "./alternative-work";
+import {
+  type BeatDraft,
+  type BeatWork,
+  beatDraft,
+  beatEditDirty,
+  NO_BEATS,
+} from "./beat-work";
 import { Chevron } from "./chevron";
 import { dropIndex, useRowDrag } from "./drag";
 import { useStore } from "./hooks";
@@ -135,12 +142,15 @@ function useControllerState(controller: PassagesController): PassagesState {
 export function Passages({
   session,
   work,
+  beats,
   branching = false,
   onBranch,
 }: {
   readonly session: DocumentSession;
   /** Where the alternative being written is kept; here, if nowhere else. */
   readonly work?: WritableStore<OpenAlternative | null>;
+  /** The same for the beat forms. */
+  readonly beats?: WritableStore<BeatWork>;
   /** Asked for by the selection toolbar's Branch: branch what is selected. */
   readonly branching?: boolean;
   /** `branching` was taken up. */
@@ -148,11 +158,16 @@ export function Passages({
 }) {
   const controller = useMemo(() => getPassagesController(session), [session]);
   const state = useControllerState(controller);
-  const [addingBeat, setAddingBeat] = useState(false);
+  const [ownBeats] = useState(() => createStore(NO_BEATS));
+  const beatForms = beats ?? ownBeats;
+  const { adding: newBeat, editing: editedBeat } = useStore(beatForms);
   const [expandedBeats, setExpandedBeats] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const [editingBeatId, setEditingBeatId] = useState<string | null>(null);
+  const setNewBeat = (adding: BeatDraft | null) =>
+    beatForms.set({ ...beatForms.get(), adding });
+  const setEditedBeat = (editing: BeatWork["editing"]) =>
+    beatForms.set({ ...beatForms.get(), editing });
   const [ownWork] = useState(() => createStore<OpenAlternative | null>(null));
   const kept = work ?? ownWork;
   const open = useStore(kept);
@@ -348,7 +363,7 @@ export function Passages({
 
   const removeBeat = async (beat: Beat, index: number) => {
     const blockIds = beatAnchoredBlocks(state, beat.id).map((b) => b.id);
-    if (editingBeatId === beat.id) setEditingBeatId(null);
+    if (editedBeat?.id === beat.id) setEditedBeat(null);
     if (await runAction(() => controller.deleteBeat(beat.id)))
       setUndo({
         text: `Removed “${beat.name}”.`,
@@ -379,8 +394,14 @@ export function Passages({
         label: "Edit",
         icon: Pencil,
         run: () => {
+          if (editedBeat?.id === beat.id) return;
+          if (beatEditDirty(beatForms.get())) {
+            setNotice("Save or cancel the beat you’re changing first.");
+            return;
+          }
+          const from = beatDraft(beat);
           setExpandedBeats((prev) => new Set([...prev, beat.id]));
-          setEditingBeatId(beat.id);
+          setEditedBeat({ id: beat.id, from, draft: from });
         },
       },
       {
@@ -527,7 +548,8 @@ export function Passages({
               title="Add beat"
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
-                setAddingBeat(true);
+                if (!newBeat)
+                  setNewBeat(beatDraft(undefined, state.selection !== null));
                 setNotice(null);
               }}
             >
@@ -551,15 +573,17 @@ export function Passages({
           </output>
         )}
 
-        {addingBeat && !readOnly && (
+        {newBeat && !readOnly && (
           <BeatForm
             mode="create"
+            draft={newBeat}
+            onChange={setNewBeat}
             selectionLabel={selectionLabel}
             hasSelection={state.selection !== null}
-            onCancel={() => setAddingBeat(false)}
-            onSubmit={async (input, anchorCurrent) => {
+            onCancel={() => setNewBeat(null)}
+            onSubmit={async ({ anchor, ...input }) => {
               const blockIds =
-                anchorCurrent && state.selection
+                anchor && state.selection
                   ? state.selection.kind === "inline"
                     ? [state.selection.blockId]
                     : state.selection.blockIds
@@ -569,20 +593,20 @@ export function Passages({
                 setNotice(describePassageError(res.error));
                 return;
               }
-              setAddingBeat(false);
+              setNewBeat(null);
               setExpandedBeats((prev) => new Set([...prev, res.value.id]));
             }}
           />
         )}
 
-        {beatsCount === 0 && !addingBeat ? (
+        {beatsCount === 0 && !newBeat ? (
           <p className="tool-empty">No beats yet.</p>
         ) : (
           <ol className="tool-list">
             {state.beats.map((beat, index) => {
-              const expanded = expandedBeats.has(beat.id);
+              const editing = editedBeat?.id === beat.id ? editedBeat : null;
+              const expanded = editing !== null || expandedBeats.has(beat.id);
               const anchoredBlocks = beatAnchoredBlocks(state, beat.id);
-              const editing = editingBeatId === beat.id;
               return (
                 <li key={beat.id} data-beat-id={beat.id}>
                   <div
@@ -622,15 +646,18 @@ export function Passages({
                       {editing && !readOnly ? (
                         <BeatForm
                           mode="edit"
-                          initial={beat}
+                          draft={editing.draft}
+                          onChange={(draft) =>
+                            setEditedBeat({ ...editing, draft })
+                          }
                           selectionLabel=""
                           hasSelection={false}
-                          onCancel={() => setEditingBeatId(null)}
-                          onSubmit={async (patch) => {
+                          onCancel={() => setEditedBeat(null)}
+                          onSubmit={async ({ anchor: _, ...patch }) => {
                             const ok = await runAction(() =>
                               controller.updateBeat(beat.id, patch),
                             );
-                            if (ok) setEditingBeatId(null);
+                            if (ok) setEditedBeat(null);
                           }}
                         />
                       ) : (
@@ -946,54 +973,46 @@ function BeatDetails({ beat }: { readonly beat: Beat }) {
 
 function BeatForm({
   mode,
-  initial,
+  draft,
+  onChange,
   selectionLabel,
   hasSelection,
   onSubmit,
   onCancel,
 }: {
   readonly mode: "create" | "edit";
-  readonly initial?: Beat;
+  readonly draft: BeatDraft;
+  readonly onChange: (draft: BeatDraft) => void;
   readonly selectionLabel: string;
   readonly hasSelection: boolean;
-  readonly onSubmit: (
-    input: BeatInput,
-    anchorCurrent: boolean,
-  ) => Promise<void>;
+  readonly onSubmit: (draft: BeatDraft) => Promise<void>;
   readonly onCancel: () => void;
 }) {
-  const [name, setName] = useState(initial?.name ?? "");
-  const [summary, setSummary] = useState(initial?.summary ?? "");
-  const [purpose, setPurpose] = useState(initial?.purpose ?? "");
-  const [learns, setLearns] = useState(initial?.learns ?? "");
-  const [holdsBack, setHoldsBack] = useState(initial?.holdsBack ?? "");
-  const [anchorCurrent, setAnchorCurrent] = useState(hasSelection);
-  useReloadGuard(
-    name !== (initial?.name ?? "") ||
-      summary !== (initial?.summary ?? "") ||
-      purpose !== (initial?.purpose ?? "") ||
-      learns !== (initial?.learns ?? "") ||
-      holdsBack !== (initial?.holdsBack ?? "")
-      ? "Save or cancel the beat in Outline before reloading."
-      : null,
-  );
-
+  const { name, summary, purpose, learns, holdsBack, anchor } = draft;
+  const [saving, setSaving] = useState(false);
+  /** What is typed as it saves would go with the form. */
+  const set = (change: Partial<BeatDraft>) => {
+    if (!saving) onChange({ ...draft, ...change });
+  };
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    void onSubmit(
-      { name, summary, purpose, learns, holdsBack },
-      mode === "create" && anchorCurrent,
-    );
+    if (saving) return;
+    setSaving(true);
+    void onSubmit(draft).finally(() => setSaving(false));
   };
 
   return (
-    <form className="passages-form tool-form" onSubmit={handleSubmit}>
+    <form
+      className="passages-form tool-form"
+      data-work="beat"
+      onSubmit={handleSubmit}
+    >
       <label className="field" htmlFor={`beat-name-${mode}`}>
         Name
         <input
           id={`beat-name-${mode}`}
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => set({ name: event.target.value })}
           required
           // biome-ignore lint/a11y/noAutofocus: the writer just asked for this form
           autoFocus
@@ -1004,7 +1023,7 @@ function BeatForm({
         <textarea
           id={`beat-summary-${mode}`}
           value={summary}
-          onChange={(event) => setSummary(event.target.value)}
+          onChange={(event) => set({ summary: event.target.value })}
         />
       </label>
       <details open={Boolean(purpose || learns || holdsBack) || undefined}>
@@ -1014,7 +1033,7 @@ function BeatForm({
           <input
             id={`beat-purpose-${mode}`}
             value={purpose}
-            onChange={(event) => setPurpose(event.target.value)}
+            onChange={(event) => set({ purpose: event.target.value })}
           />
         </label>
         <label className="field" htmlFor={`beat-learns-${mode}`}>
@@ -1022,7 +1041,7 @@ function BeatForm({
           <textarea
             id={`beat-learns-${mode}`}
             value={learns}
-            onChange={(event) => setLearns(event.target.value)}
+            onChange={(event) => set({ learns: event.target.value })}
           />
         </label>
         <label className="field" htmlFor={`beat-holds-${mode}`}>
@@ -1030,7 +1049,7 @@ function BeatForm({
           <textarea
             id={`beat-holds-${mode}`}
             value={holdsBack}
-            onChange={(event) => setHoldsBack(event.target.value)}
+            onChange={(event) => set({ holdsBack: event.target.value })}
           />
         </label>
       </details>
@@ -1039,8 +1058,8 @@ function BeatForm({
         <label className="passages-checkbox">
           <input
             type="checkbox"
-            checked={anchorCurrent}
-            onChange={(event) => setAnchorCurrent(event.target.checked)}
+            checked={anchor}
+            onChange={(event) => set({ anchor: event.target.checked })}
           />
           <span>Anchor {selectionLabel || "the selected prose"}</span>
         </label>
@@ -1144,7 +1163,7 @@ function AlternativeEditor({
   };
 
   return (
-    <div className="passages-alt-editor tool-form">
+    <div className="passages-alt-editor tool-form" data-work="outline">
       <input
         aria-label="Alternative label"
         value={label}
