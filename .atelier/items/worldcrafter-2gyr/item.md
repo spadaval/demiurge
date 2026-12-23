@@ -36,3 +36,25 @@ Sumeet found the app amateur: muddy greens, heavy buttons and boxes, tools in an
 In: how `app/` looks and is laid out, `DESIGN.md`, `PRODUCT.md`, `README.md` and `docs/rebuild/`.
 Out: a calendar for a scene's date, and a list of what the AI invented in a draft. Both were in the mockup or the discussion and need features the app doesn't have.
 Out: storage formats and sync.
+
+## Report
+
+The writing page is one page at a time: a scene's beats in the left margin beside the text written for them, the prose in the middle, and Links, an article or a check on the right. The sidebar shows the manuscript or the world, not both. Everything about the whole document is in one bar along the bottom. `DESIGN.md` has the rules (Layout, Beats, The bar and the right column, Sidebar).
+
+The branch holds everything since `master`: the first overhaul (colours, type, controls, menus, collection and record pages), and then the approved layout. The layout is where a review pays most:
+
+- `app/src/app/beats.tsx` measures the text and places each beat; `beat-drafting.ts` puts a draft in the text through Write's own state (`writing-work.ts`); `beat-suggestions.ts` reads a scene into beats.
+- `earlier-versions.tsx` replaces Alternatives. Nothing is made as an alternative by hand any more. Saved ones stay readable and can be put back.
+- `app/src/workspace/tabs.ts` reads a layout saved with split panes into one strip. The key is unchanged.
+- `rail.tsx`, `rail-place.ts` and `sidebar.ts` are the two halves of the sidebar.
+- `document-tools.tsx` is the bar and the right column. Bookkeeping is called Check scene on screen; the code and stored keys keep the old name.
+
+Decisions worth knowing:
+
+- Below 1080px of page width a beat stands above its text, and there it opens only when pressed. Opened by the caret, it would move the line just tapped.
+- The sidebar stays beside the page down to 1181px. On a 1280px laptop the margin appears when the sidebar is hidden.
+- Leaving a page saves a half-typed title, because its field closes.
+
+Not done: a calendar for a scene's date, and a list of what the AI invented in a draft. Whether text drafted beat by beat reads better than text from one plain request is untested; the blind comparisons in `docs/strategies/structure-first.md` favoured plain notes.
+
+Review was by Claude Opus 5.6 only, as Sumeet asked for this work, so no reviewer from another lab has read it.
