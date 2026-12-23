@@ -7,7 +7,6 @@ import {
   json,
   readWorld,
 } from "../history/git";
-import { checkRecordKey } from "../sync/protocol";
 import { createMemoryStorage } from "./memory";
 import type { JsonValue, WorldRecords } from "./types";
 import {
@@ -71,9 +70,6 @@ for (const scope of [chapterScope, excerptScope])
       const check = (data: JsonValue, valid: boolean) => {
         const row = { ...record, data };
         expect(checkStoredRecord(collection, row).isOk()).toBe(valid);
-        expect(checkRecordKey(collection, row.id, row, "record").isOk()).toBe(
-          valid,
-        );
         const file = {
           format: "demiurge-world",
           version: 3,
@@ -95,7 +91,7 @@ for (const scope of [chapterScope, excerptScope])
       }
     });
 
-    test(`${scope.kind} ${collection} refuses v2 chapter records hidden inside v3–5 files and accepts v6 on device and Worker`, async () => {
+    test(`${scope.kind} ${collection} refuses v2 chapter records hidden inside v3–5 files and accepts v6`, async () => {
       const records = await emptyRecords();
       if (collection === "talkRecords")
         records.talkRecords.push({ ...topic, data: record.data });
@@ -117,9 +113,6 @@ for (const scope of [chapterScope, excerptScope])
       }
       expect(parseWorldFile(serializeWorldFile(records)).isOk()).toBe(true);
       expect(checkStoredRecord(collection, record).isOk()).toBe(true);
-      expect(
-        checkRecordKey(collection, record.id, record, "record").isOk(),
-      ).toBe(true);
       for (const data of [
         { ...record.data, version: 1 },
         { ...record.data, version: 3 },
@@ -128,9 +121,6 @@ for (const scope of [chapterScope, excerptScope])
       ]) {
         const malformed = { ...record, data };
         expect(checkStoredRecord(collection, malformed).isErr()).toBe(true);
-        expect(
-          checkRecordKey(collection, record.id, malformed, "record").isErr(),
-        ).toBe(true);
       }
     });
   }
@@ -221,9 +211,6 @@ for (const kind of ["topic", "session"] as const) {
       const row = { ...base, data: { version: 2, scope } };
       const collection = kind === "topic" ? "talkRecords" : "agentRecords";
       expect(checkStoredRecord(collection, row).isErr()).toBe(true);
-      expect(checkRecordKey(collection, row.id, row, "record").isErr()).toBe(
-        true,
-      );
     }
     for (const wrong of [
       chapterScope,
@@ -239,9 +226,6 @@ for (const kind of ["topic", "session"] as const) {
       const collection = kind === "topic" ? "talkRecords" : "agentRecords";
       const row = { ...base, data };
       expect(checkStoredRecord(collection, row).isErr()).toBe(true);
-      expect(checkRecordKey(collection, row.id, row, "record").isErr()).toBe(
-        true,
-      );
     }
   });
 }

@@ -19,6 +19,7 @@ import type {
 } from "../llm/types";
 import type { ChangeOrigin } from "../storage/change-log";
 import { failure } from "../storage/internal";
+import { MAX_KEY_LENGTH, MAX_RECORD_BYTES } from "../storage/limits";
 import { createMemoryStorage } from "../storage/memory";
 import { recordedAs } from "../storage/origin";
 import type {
@@ -53,7 +54,6 @@ import {
   storyToolDefinitions,
 } from "../story/tools";
 import { activeStory, trashedDocuments } from "../story/trash";
-import { MAX_KEY_LENGTH, MAX_RECORD_BYTES } from "../sync/protocol";
 import { type ModelBinding, toolAccess } from "./profiles";
 import {
   checkGuards,

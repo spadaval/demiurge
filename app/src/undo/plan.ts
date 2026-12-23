@@ -7,6 +7,8 @@
  * This works on records alone and does no I/O. What one record needs of
  * another is `undo.ts`'s to decide: it holds records back with `keep`.
  */
+
+import { canonicalJson } from "../storage/canonical";
 import {
   type HistoryEntry,
   joinRecord,
@@ -16,7 +18,6 @@ import {
   splitRecord,
 } from "../storage/change-log";
 import type { JsonValue } from "../storage/types";
-import { canonicalJson } from "../sync/state";
 import { emptyTimeline } from "../time/timeline";
 
 /** Why something a change did is still there after an undo. */

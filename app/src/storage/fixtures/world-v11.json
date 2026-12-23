@@ -1,0 +1,7690 @@
+{
+ "build": "3c653cbf",
+ "dbVersion": 11,
+ "stores": {
+  "agentRecords": [
+   [
+    "s-main/session",
+    {
+     "id": "s-main/session",
+     "sessionId": "s-main",
+     "kind": "session",
+     "data": {
+      "role": "plan",
+      "runs": 1
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "s-main/step/000001",
+    {
+     "id": "s-main/step/000001",
+     "sessionId": "s-main",
+     "kind": "step",
+     "data": {
+      "text": "Read the outline."
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "s-stays/session",
+    {
+     "id": "s-stays/session",
+     "sessionId": "s-stays",
+     "kind": "session",
+     "data": {
+      "role": "plan",
+      "runs": 1
+     },
+     "updatedAt": 1763800270002
+    }
+   ],
+   [
+    "s/session",
+    {
+     "id": "s/session",
+     "sessionId": "s",
+     "kind": "session",
+     "data": {
+      "runs": 1
+     },
+     "updatedAt": 6
+    }
+   ],
+   [
+    "story-identities/book%2Fdemiurge%253Alegacy-book%253Aarrival",
+    {
+     "id": "story-identities/book%2Fdemiurge%253Alegacy-book%253Aarrival",
+     "sessionId": "story-identities",
+     "kind": "story-identity",
+     "data": {
+      "recordId": "book/demiurge%3Alegacy-book%3Aarrival",
+      "token": "e2843d96-9238-43e9-8d1e-fbd278f7a7ab"
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "story-identities/book%2Fdemiurge%253Alegacy-book%253Astorm-night",
+    {
+     "id": "story-identities/book%2Fdemiurge%253Alegacy-book%253Astorm-night",
+     "sessionId": "story-identities",
+     "kind": "story-identity",
+     "data": {
+      "recordId": "book/demiurge%3Alegacy-book%3Astorm-night",
+      "token": "93c3a9ff-f186-44a0-893a-0fb313b3d750"
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Aarrival",
+    {
+     "id": "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Aarrival",
+     "sessionId": "story-identities",
+     "kind": "story-identity",
+     "data": {
+      "recordId": "chapter/demiurge%3Alegacy-chapter%3Aarrival",
+      "token": "4b9844c0-5b19-4f95-9f3f-a45244e0c286"
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Aconfession",
+    {
+     "id": "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Aconfession",
+     "sessionId": "story-identities",
+     "kind": "story-identity",
+     "data": {
+      "recordId": "chapter/demiurge%3Alegacy-chapter%3Aconfession",
+      "token": "e2326951-f7d3-4814-84a3-7831421df570"
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Astorm-night",
+    {
+     "id": "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Astorm-night",
+     "sessionId": "story-identities",
+     "kind": "story-identity",
+     "data": {
+      "recordId": "chapter/demiurge%3Alegacy-chapter%3Astorm-night",
+      "token": "8991aabb-e452-4668-836f-b79245284f61"
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "story-identities/entity%2Ffog-horn",
+    {
+     "id": "story-identities/entity%2Ffog-horn",
+     "sessionId": "story-identities",
+     "kind": "story-identity",
+     "data": {
+      "recordId": "entity/fog-horn",
+      "token": "749abc2f-b2f3-448c-8692-5c3259c8310d"
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "story-identities/trash%2Fentity%2Ffog-horn",
+    {
+     "id": "story-identities/trash%2Fentity%2Ffog-horn",
+     "sessionId": "story-identities",
+     "kind": "story-identity",
+     "data": {
+      "recordId": "trash/entity/fog-horn",
+      "token": "a36f5af2-d20e-41ee-bd0a-f4a9f07bad64"
+     },
+     "updatedAt": 1763800180003
+    }
+   ]
+  ],
+  "annotations": [
+   [
+    "note-1",
+    {
+     "id": "note-1",
+     "documentId": "doc-arrival",
+     "kind": "note",
+     "data": {
+      "text": "because"
+     },
+     "updatedAt": 6
+    }
+   ],
+   [
+    "seg-main",
+    {
+     "id": "seg-main",
+     "documentId": "doc-arrival",
+     "kind": "ai_provenance",
+     "data": {
+      "requestId": "req-main",
+      "model": "local"
+     },
+     "updatedAt": 1763800090002
+    }
+   ]
+  ],
+  "documents": [
+   [
+    "doc-arrival",
+    {
+     "id": "doc-arrival",
+     "title": "The lamp goes out",
+     "content": [
+      {
+       "type": "h2",
+       "id": "b_arr0",
+       "children": [
+        {
+         "text": "Arrival"
+        }
+       ]
+      },
+      {
+       "type": "p",
+       "id": "b_arr1",
+       "children": [
+        {
+         "text": "Ivo rowed in at dusk, past the "
+        },
+        {
+         "text": "Salt Light",
+         "bold": true
+        },
+        {
+         "text": ", and asked for the "
+        },
+        {
+         "type": "a",
+         "url": "kestrel-guild",
+         "children": [
+          {
+           "text": "guild"
+          }
+         ]
+        },
+        {
+         "text": "'s keeper."
+        }
+       ]
+      },
+      {
+       "type": "p",
+       "id": "b_arr2",
+       "listStyleType": "disc",
+       "indent": 1,
+       "children": [
+        {
+         "text": "One barrel left.",
+         "italic": true
+        }
+       ]
+      },
+      {
+       "type": "placeholder",
+       "id": "b_arr3",
+       "children": [
+        {
+         "text": "Mara answers the door."
+        }
+       ]
+      },
+      {
+       "type": "p",
+       "id": "add1",
+       "children": [
+        {
+         "text": "The lamp turned three times."
+        }
+       ]
+      },
+      {
+       "type": "ai_segment",
+       "id": "seg-main",
+       "status": "complete",
+       "children": [
+        {
+         "type": "p",
+         "id": "gen1",
+         "children": [
+          {
+           "text": "Below, the keeper counted the seconds."
+          }
+         ]
+        },
+        {
+         "type": "p",
+         "id": "gen2",
+         "children": [
+          {
+           "text": "He reached nine."
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "p",
+       "id": "late",
+       "children": [
+        {
+         "text": "Then the light went out."
+        }
+       ]
+      }
+     ],
+     "updatedAt": 1798007452229
+    }
+   ],
+   [
+    "doc-confession",
+    {
+     "id": "doc-confession",
+     "title": "Confession",
+     "content": [
+      {
+       "type": "p",
+       "id": "b_conf1",
+       "children": [
+        {
+         "text": "\"I owe them a ship,\" Ivo said.",
+         "strikethrough": true
+        }
+       ]
+      }
+     ],
+     "updatedAt": 1763800000002
+    }
+   ]
+  ],
+  "gitObjects": [
+   [
+    "/repo/objects/03/3a49be1761e7f846e2d7ab84d3f05d660d3de8",
+    {
+     "base64": "eJwrKUpNVbAwYTA0MDAzMVEo0s3LL0nVNdTLKs7PY3ghMvvQUSl3jy0NQQcurDyx4mVc1Fm4wuLUdN3cxMw8iFKthzorp1SZxYvZ2gooreXZaP//SRAA+38ilQ=="
+    }
+   ],
+   [
+    "/repo/objects/03/489b74ae2175839cc44159a5c42aafbb6ec555",
+    {
+     "base64": "eJytkzFv2zAQhTPrVxy0dJED2UaTIls6tUCLDslWGMGJd5EIU6RAnuIGgf97Icm1KcdNbTcLJb4jHz8+koVxBUyvP04vXhKAVFN6Ayk5NUHv9ROaNOtk0WK4q9zGqnJW2Ep6Az8TAICXvu2GPzf96GqWZn+0wbl4QO/znaoqbciz3XrEPoMX/5J45W1tvflb9N91dhihOUgwPYfg65MD71ZMoC2gALVhmUGDQUAqhogse9voDo3AN11WkmZxvXCmQxTf8tFeGaAlwLBkgkfnjyXZpINjgNabTl1yEM9mUrba0HjEwbT27UeAg8mouo56i3+zbow+BFgyN+wv3+cORHfT6CB38mz4fjODdFDRJEvDNZ9myVs5HMT+YRkK9J4NGH6Uy63tYC1otHp16Mdty6Diyhlif3CD8/QM3O/oEdCGFfvQXyZy7h0SR6Kz3tx9xWCwbkBab5lAKs8MomsOJ0Ohfghc1t1R7tEFLic1arvTg6C0oaspVzeGhU+ifxVDtFjJdhfF3w33TUexfGbjVll/PsObAOVaK0y9FFg5S3FAcUi7oKKwTt7C7H+38IXBM6qKCay2fBxsEitdb9FRpG1DKEy3/Ru9vpp/yvP5VZ7ns2Sd/AZEqYYq"
+    }
+   ],
+   [
+    "/repo/objects/05/32badcdba6c2b6e20be279c43e48b16e32e242",
+    {
+     "base64": "eJxLyslPUjA0NGGo5lJQUMpMUbJSUCrWL04tLs7Mz1PSAQlCOZ4QOYhYdmYehIusMCWxJFHJSqGaS0FBQUGpqDSvWMlKwZBLQaEWLF1akJJYkpriWKJkpWDGVcsFAARCIHY="
+    }
+   ],
+   [
+    "/repo/objects/07/c8d4b1f4bd6a58b0d111f7db3ef54f7465e14d",
+    {
+     "base64": "eJxtjsFqwzAQRHPWVywLvkVYlmTH9i2XQD9DltapiGsFSSmYkn9vXJdASa/zdmbfMIUBlGh2XwwAvcMeMOUQF+4dzdlnT6m07+aaKRby5OjD3+KZClmr40RnYxf+pI/IxOg/zYT7dS1RSj7Mb/+ObicXP7/SZWPOZIM9rGIAGMmG6Lat34/l0+bF5a/Jo57Dhea1q4eu1doKXg9Vx/XY1bwb1ciNrqXWJKxsG2QA9x+H29WZTO6YsYfq0KhWiKoVQkh2Z9+aIl6I"
+    }
+   ],
+   [
+    "/repo/objects/0b/0ed3d8cbe5005bcecb771eba7d9bf235cfc3eb",
+    {
+     "base64": "eJwrKUpNVbAwZzA0MDAzMVEo0i1KLdTNTczM08sqzs9jKLl2saRax+3WrCqWar0m4x+TphrWoCgtLkmsLIaobUn0bz8586NynlTT7ral/513/dqzEwBBZiXT"
+    }
+   ],
+   [
+    "/repo/objects/0d/17cc60272330bfc8973732d7dd34ddf954a2d3",
+    {
+     "base64": "eJxtyzEOwjAQBdHUe4qvX7uxixTucogcwNG6WMXYKBgQQrk7MrS0bzRbaRt8CNNbAJoygt0uuVjNdMN2q39UU0+MGBfARz5u1iojvPvJsx1F12p9rJpeFOD8nverpp51GcXPcsoHGh4jCg=="
+    }
+   ],
+   [
+    "/repo/objects/0f/06c25c09e8786f30a353739bb03c5ceb3377a7",
+    {
+     "base64": "eJxdjrEOwjAMRDvnKyzPldIyMHTjU5zGiECaRKmBAfXfUZKqQqz3nu7O+GjgNA7dRwGgszgBJsriZpcoiF4l5kVHc+dZtKclYV/Ehwv/agOWhHCC0gaA/OIgxas12Lf0fYuH8tPVRnbpOFM3a7Q1gjl6LuRKzq+odoDPZEnYXsreeFab+gKndzrW"
+    }
+   ],
+   [
+    "/repo/objects/11/134e48a721db4d6f9a6fba62e65dd67e2256c1",
+    {
+     "base64": "eJxNjLEOwjAMBTvnK548F+EWQatsjHyGq2SIiJIKpwNC/XcUwtDx3Z29xLxguM7dxwAUHFmQnrTIW8/qVUNO1Ff1H49j0cwzpAaPuZMiZFG/AvTK0ddkjdJ8ZVtSshgMsP9OttVJ8e5eKp1ul5l5nJh5NLv5AmGcLJM="
+    }
+   ],
+   [
+    "/repo/objects/11/6c248f4893c9e185be801a3cb7af388e73f04e",
+    {
+     "base64": "eJxtjbGOwyAQBVPzFauV0gUZA7axuzSR8hkAOEGOIAJSWKf8+53j6nTXPWlmd8wjGeCyP3wRAAwOJ8BSU15pcD7WUIMvzWesR36Z043eU4542uziSwkpXv892pUlxL903ZnTVeMEWxgAs7cpu/3XbjW/aj9KTYuPGx/kqI3lMzV8FlRKZanqR047K3g3WiVa5pAAvD+d19Pp6t254gTt0AvFWKsYY5y8yTcbB0mX"
+    }
+   ],
+   [
+    "/repo/objects/11/d77c50cf72fe1c636df9a484bb4a2575d542b2",
+    {
+     "base64": "eJytVEFu2zAQzFmvWOjSixxY9sF1bu2pAVr0kNwKI1iRY4swTQrkKq5R+O8FJTeWk7Rx0ugi7ezucHZIqrK+ovLjuLz4lRHl2qt2AyfXOr/qohGHYO7Z5kVKB3D0LqUaBOO1UT2uAligP0l+ReVsPpvPZ+NyPJ1Nu6xJZJO+0DuBS2U/MiKitGh6ctk16Hjz4g/UteW+gTtiqjZWB7gHgiFJT4SfkvpualAU3kGTdyQ1yETLTl/mD9X7w9eie++LMxVVdxxC+RZN1/eegt9Ck3HEQrqN64IajtIJHCgrXhiOrdBXs6olL4b5ytskUUKLs7kKYqeJ4xqalj6cq+TgDp8KaINN6BpRAuxo1RqrTyuedesx/YnAnuQkux9Ei5e1Hog+RFoDDcI7nYHJEbUmyo3sLG4PHdpENWhyuj/1ZZH9y4dnZX93oIpDgCWLpVw+0PbUwtaoJ5t+3liWFWpvNcKzA07zN8j9xoGJXdwixO4wae/fwXHW+k137rYGWd40JG1w0CRbo0AVlj6A2O28A8XGr/FqiWzuIlbpb/lYa8RqtGHjjngUljamnPKbxkLwqlmemDJYbAV3NObvhI9JT0z6DOu3Rbdb/Q0h5Vsn0B0UobzTcWDQ0KSjUQOzXj3C5H9H+AIKYFVDkzMO54nNhkiKFtk++w2RNpcb"
+    }
+   ],
+   [
+    "/repo/objects/12/7ccd3119cb2829ba14387f46f56297f63c9fd3",
+    {
+     "base64": "eJx1jsEKwjAQBT3nK5Y9W6QeFHrzU7bNoqExkc1GEem/21hSUPA6s2/Y3sce9sd28zIA6Cx2gEMMSYVc0N1DeBgbm8WFc5M0yhW3BgBHF35OF25JCTsosTX3pzF7WnUlwp7UxVDEsqimL+hrPft6G7L3tZn1EsXpc31jhp7v7EuAUmJRtvgxkwGYyg7zzZKyPSl20B7MZN6v1k7U"
+    }
+   ],
+   [
+    "/repo/objects/12/88e9b04d88c1c52a93fb491b57a8442e218a27",
+    {
+     "base64": "eJxVjkEOwjAMBHvOKyyfK1UU1ENuPCUlRkSkSZW4RRXq38FpAXHc3fGuex97aE9t9VQA6CxqwDFmxy6GJnNMQ/OIyVusJb+78EdsrjVsUIM0ACDNFFigco315l6TGUjcXxsIYpKwx11Tqe92NSa6uCwzWkaWz5WZ+BaT4+U7+jY9zeQFNDlTYrJYklUBrOXLabSGyZ4ZNRw6taoXJNZDiw=="
+    }
+   ],
+   [
+    "/repo/objects/16/c8230f1785515d6755f308f4df45775ccdb8f0",
+    {
+     "base64": "eJxVjcEOgjAQRD33K5o9Q4weSOTmpyx0kcbSknbBEMO/a7VFvL43M9MY18jzpTo8hZSgFdQSPM2E5ui0KUPvHhaK6O7a7uyXKWSEWsbu1v6vvXFoyVI0gZ0fSqtvPWdHlv0SncFhzLDDlrfV3XOnySgoMrY4UDqED1vzobbt7xASxYl75zUv+2lDM5kYxRDIM6m0JNIaTKNCJnVlqOWpEqt4AZbuT+s="
+    }
+   ],
+   [
+    "/repo/objects/1c/96f0c2b69b1a6151870605ce65d4c327fc4e50",
+    {
+     "base64": "eJy1VsFu2zAM7dlfQfCySzIkWbcBvm233bfTUAyMRCdCZMmj5ARBkX9fZyeObDtdh3W+OBEpPvLxifLa+jWsPi4Xd48ZABqNOeDBi9U4ywAwmpKtcYw5PGYAALhnCcY7zGE5a1eUdyEKGRcD5vA9g+Z5PL+7qCF6KedrLrzwPBrNOLu6UOfRW63j1ouJxw7+bLC8Z4s5IIXAElljZz0l+9eYAw6hdC0U2wp6Man0tYuYw3IxS9cLoZL7tHS26C0LOcWYw3IyBWF7QcO2dswGXiOmDsJqN9e1GLeZj0npXF6dqhFWwpWrrb1RV5vpJe6peT904hDhUHmn2Sl+ViDWN9VW4TXr6rr3FB17676cJFIoMuawSJai73Q0WSPv+SXaT1Esrdvsv24ZRtZQlyXJsbULM2g6BvAFbMjy2y6J2S24oeT7aJUYt4GhTw+TQVEd+EBH8BW78ALMEZE90JE1gZsmtfDW+sMNVtnFVhJYkhDe6vd0YKHyj0K8WciOuWJ5E2DgdJbNh94RKVjYqcnhgbUzsTFQVNvpTCtLisvb2vrXszE9uPsgwzHQt6Rjc3WNPOxFW3zPnORxPUMT2h0NGyoiSxrr1P1+6NcWjaubRkepOZWe4uZC++1TcGhus2n+fTDRePef6GenB4rpSBhNhAGViaUSViZcJjEdU1uIJBFzeJcN0P+qCuMKFuEUtcH1e3bnuy/d+GQrvW63Wq/Ijrv5s+YQv2jMmz/z5dAj+FoUf7Ze7Vqv9Y+GkRUmfqdnSL1fTLE6GkIdq9ZvbnE6uPculN4vJiUjvGeyz04Xb+w8bP3B4ew1tRTl2FRCZdUrkVQcxtwZ12RSGLaDrjoq+ZzkNFB3eNrPOWc224ip3Th1teMkSY2GvzkTL5LNzhhYV5oi60/NZ9j77JT9AqV5etI="
+    }
+   ],
+   [
+    "/repo/objects/1c/d4d968be00cb529067c67e2ef85f793ca54056",
+    {
+     "base64": "eJwrKUpNVTAxsGAwMTAwMFBITE/NKwlKTc4vSilm+HOqqLbXxIkl8GS/f0V8qgS/Ur0HVFleXn5JYklmfl4xA7OV5z7xxOc/3B5dX91y+UNsGq/tC4iqlPzk0tzUvJJihph2CZHFmkon5VXVkua1Kfq+/5vwAaImv7QkJzMvtZjhpem615HnK3J/K03qVLWK/ugq8i8GoqQotbA0tbikmOHixFmZLE/dCub9CDHt/bdINfCitQNESXFeYkFxRn5JMcOFt7rhXxM2B33Yxvlp6lSWY1/uZCdB1ZTkF1XCvBb9dseJG4wp7Lp/Tpj4es6et0FH3RGirCQxJxum6mZvQ/KZo88r3/5OT+O8WrInymevIlRVZm4qxN1vmlra0l655hlvvv6W033XqbkFIeehaoBBCzOpP0G6IzTH4Obsxw+ZO1weLyuIOO9kaGBgZmKiUJ5flJOil1Wcn8dg+UwlcEeyavixSR/07ylJyT76qT8DAFoxqxM="
+    }
+   ],
+   [
+    "/repo/objects/1e/a0f787d5bb18a5a69ed34af82f5b5b59e7985b",
+    {
+     "base64": "eJxLyslPUjA0NmKo5lJQUMpMUbJSUCox1C/JL8hMVtIBiYGZnlAJiFB2Zh6Ej1CVkliSqGSlADIFpCezJCcVpCIkI1UhJzG3QIlLQaEWrLC0ICWxJDXFsUTJSsHQ3MzYwsDA0MLAwMCIq5YLABl0I+E="
+    }
+   ],
+   [
+    "/repo/objects/1f/355103db229debc9fac89a9336d35cb2a8293f",
+    {
+     "base64": "eJxtzDEOwjAMRuHOPsUvz+1QCSGRjRNwAMTg1gYsSgJJyoK4OwIEE+P7hjdMaUC/WDV3AtiVA7iMFm2T1TK3Lz15/OsqVThgSwDAkrPfZOL2k9fZrX6j1JTPXfTD8UdjinsrxVNkAnbv4XxRqabrygH9kh70BFdLKsQ="
+    }
+   ],
+   [
+    "/repo/objects/1f/f6d7d6d8c69aedb8fcf2cf5736f179fea70d7a",
+    {
+     "base64": "eJxdjLGOwjAQBan9FauV0hHhJAIid+np4AccvEqsOHZkb4oI8e+cdQJx1857M70LPdRHuXsIALQGFWAfwnQwNNs1DlQ0naNB37cy46LpEoc4l94OI+M+S5P1H+2XGM0aFeTkJ/ruqa+a+t/6ebNlR1m4jQRX7Rgu33PafFiSTfnxZj4w/QEhGoqooBYAz8xwXYxmMh2jgup8alopq1ZKWYuneAGjikhS"
+    }
+   ],
+   [
+    "/repo/objects/23/11dbdfe1470e958ba4ec013048991dd8a31fbc",
+    {
+     "base64": "eJxVjcEKwjAQBXvOVzz2XCpF6CE3/8Ef2LCrFpNGklQo0n/XWLB4nWEY56NDPxyblwFoFLIgfepUDrnEFKit+D5Ou9iQcGGyqNWv24sP8uzUV3q+Kf5MnkPgtGwuqUJ4yYgXXNlrRwZYv4v5IVxUToUs+sGs5g21LC7T"
+    }
+   ],
+   [
+    "/repo/objects/2a/e12ca9947a365f163d3d1022ad0cb13fffe452",
+    {
+     "base64": "eJxFzcEOgjAQBFDO/YrJniUpmghy8+hXmIVuTGNpsRQuhH8XkMTjzMvONi40KMoqmxVA1lANGuSVd2w9nbbOhHbsxKfHbmvKOUY7sfvx2/od2D77GCbx7Fs5Ljkx1ZgVAFCUzyjDMbOG/4sVu2DEbeBCy44UsOwTY284ibknqlGU10ultb5prc9qUV+JKTOq"
+    }
+   ],
+   [
+    "/repo/objects/2b/50d1b9df0901c9d34ec8677cfa1dcf613d829e",
+    {
+     "base64": "eJxFykEKwjAUhsGu3yk+/nWhqgshO8/gCRISMChJsc+FlN5digu3w6RnTxwP52E1UM0KaH71VKaTxp0etf3xRzl6VGA1ALXuZQ+1cbsXFo+fRQbbaKD3nKOXfHUFLrbZF19cHUw="
+    }
+   ],
+   [
+    "/repo/objects/2e/868c374a9ce05142d4759832e9279ad20eb91c",
+    {
+     "base64": "eJwrKUpNVbA0ZTA0MDAzMVEo0k3JT9ZNLCrKLEvM0csqzs9jYPaYXbJOsbR5zhHHyKVHtNbvzjsaiqI6OT8vLbW4ODM/D6KhLv2j3N7dLMzz3thWrwm2bU/uulcDAFDAJzg="
+    }
+   ],
+   [
+    "/repo/objects/30/198867e9b10133281c4e6737357be10678bf25",
+    {
+     "base64": "eJxLyslPUjA0Mmao5lJQUMpMUbJSUErLz8nJL9fPTSxKVNIBCWdn5iFJQMRSEksSlawUQNoUFJRS80oySypBauC6gKJpRYm5qSDBnPx0JS4FhVqwztKClMSS1BTHEiUrBUMzrlouADZlIuU="
+    }
+   ],
+   [
+    "/repo/objects/36/e9e86911394f2936e79122dca196729e54d7d2",
+    {
+     "base64": "eJxdjrEOwjAMRJnzFZFnKgQDiG6MfIZTWzRqSKB1iRDqv0MaWhXWe+d3Ni4YvTscVy+lNViCUkPjQ3RMF95cscWi8SF2sE68sf63kWNCQSh1UsySv9NPjpWEdkJTWIc4CedirFFm3WK1Qk+WUPLqiO49d2KDP4+FWD8Lx/hYFPIzxEZgjIZMoPdiXUJiiUF9AfS35KdT2t/u1aDeYKZMdA=="
+    }
+   ],
+   [
+    "/repo/objects/39/e62451b8632557c692f02fde221a1de2f92f98",
+    {
+     "base64": "eJxLyslPUjCxZKjmUlBQSssvyk0sUbJSUEpJzc0sLUpP1S3PL8pJUdIByZalFhVn5ucpWSmYc9VyAQDwBBDm"
+    }
+   ],
+   [
+    "/repo/objects/3c/f4984f504a93359c56bcac3d716f4979aa35a9",
+    {
+     "base64": "eJyFUkFuwyAQzNmvQJzj1mmlJvItx5yqnqse1rCJqQEQrG1ZUf7e2HFSO23VE5qZnd1hodCuYOtsszgmjHElec54FGjxEUJQDWi+7IVK2W/pQkkg4DnrfTfn1HMmSZHGnt/O+VgbA6HrlV3jWHBtZMoyICbrWD1cy0CQC5Hn7H3A/ZTG8eUVGAjAB/Bx4XijsPVOWeL5KI+CdKI2aGk3pDyj9C6pRK8EzWZFcsHM+/uAMdYBZ3UVok+1OpQ0Lw7YIOih9Eop47XCGdUqKkun5bTlcTwne3ce7VuNkZSzY+bJ2tuySzVCg3xUTvPYGiz9N6D4REE/W2sw/o+u0MXX/X56mcK5alwxGlWHA+YaDyC6tFfyu52LEjxh+N0wijfPOcJp+Ha1l0Aot/0br9Yvz5ssW22yLHtKTskXY3a7fQ=="
+    }
+   ],
+   [
+    "/repo/objects/3d/3b0816d1e29e745f73fe9162855369633250da",
+    {
+     "base64": "eJydzkFqwzAQQNGsdYrZB8JYkiQPhJBALjIejWPR2g5i3F6/i/YE3T748GVf12bgQzlZV4VBaqyUx0kRZUqeMBfJRb3OY5oLBeEUMWX35q6bARNHIvaTUJhZsNAsKBUxec4heqlIWVJ2fNiyd3jq2o7+Urh+92ba7/UPLm374s9WbzAUGhFLTB7OiIju99H0f7V7HLavbE1AFpWP9942cz+prE0I"
+    }
+   ],
+   [
+    "/repo/objects/3d/8864eecf570c3f29887631020efcb941ce2a69",
+    {
+     "base64": "eJxLyslPUjA0MmSo5lJQUMpMUbJSUMrNTC9KLElNcc0rKarUT8lP1i3OTi0qqtQtyM/MK1HSAanMzszDVAuRSkksSQRJYddYWpACUu9YomSlYGjGVcsFAFbDKAE="
+    }
+   ],
+   [
+    "/repo/objects/3e/29832d6c031d5534991e0bb34e26b69dc10c0f",
+    {
+     "base64": "eJx9jMEOgjAQBT33KzZ7hlhqooSbF6N3f6DQBYjYkrIejOHftSgEE+N15s3LW5eDStXqIQCwMZgBkuWG7+vSVXHtvMUoqEtjF/LNjGaNGYR0jr+qF7X6SoGfa4KDq+C4cNNn1+qC5sAx9YFOoHStIX8alz1rz+TjseinReFJM5k9YwbJbrtJpUxSKaX6+FtnfnsBMETi72IQTyaBSyo="
+    }
+   ],
+   [
+    "/repo/objects/3f/0ac64cca8be9dc5057eaf0f6b21645b6f0baf0",
+    {
+     "base64": "eJx1kbFOAzEQRFPfV6xcExBCoUhHieiADlHsxXvxyj6vZW8SIZR/B/uSkESi9My88a7dB+lhsXiYfXcAhq1ZgrGZt3TnidI88Nqpuame5/jnTpJFRbOEip7gK+xXx5VKfm7miBmP8g6jVu2FKIE6goBjgsAnrih6KjXy5jgVGGQTLWWQ2OKZaDhGR1In7YZXVJZYWkI4HAOSec2xln00odVLHk07fR5SmcKEn+Wm5ZqtUm8oFMLFgpP3lai6kpIUKubg7C/6dZP/63ayq/gQOCWy583YXmmXaeXPZY7TOIFwS3MuAeMFFkXbQO+OoMHQZ0JfwFGGAVkd8PSQbZfbq4k7gH37402yqGSf6hT3j92++wGzU5Li"
+    }
+   ],
+   [
+    "/repo/objects/3f/73549b1a4bf78346548d041460dbe7b48c4668",
+    {
+     "base64": "eJxtjUFuwzAMBHPWKwSebSSGAR98y1Moi0aEyGJA0y2KIn9vWdVGUPQ6wx2GzMH3/XD6dN5DijB6mLisKpiKnldlWdpAMwu1miJBY3f3VP5cVh5REUZvraP2f+Jb42F3IpRRExcTdbCbYOh1HDfZT+s3Cy68FYXRd5dmZ7PgQjZ+Z8kRDq6cSbBM5rof+KwOcNMbS9KP13SmN8qWwXUlUYpQN+53B9sjolK8qvUG93RfGVJc4w=="
+    }
+   ],
+   [
+    "/repo/objects/3f/ec797ed66d7690e1028d90880331be410d6fb4",
+    {
+     "base64": "eJxdzkGKwzAMheGufYqH1qE4KbTBuxzFqURsmtjBVhqGoXcf0uxm+T5+gcY5j+hsf/k1AEUmB6qayw81B7xi+k/s1ZPD0QP0llJjTuTQNaesRZZY5bgaMMcpaMhbFbxEVilYtqp4hpyrYBTdRRI0yFnCJ/6uxZ86bXFm7D5pBZe8J+ErGeDzfWVb2avwoOTQPu633tq2t9Z25mP+APweQJo="
+    }
+   ],
+   [
+    "/repo/objects/40/cb585e56d1a14c1dc0a4b5e87ce784cea8981f",
+    {
+     "base64": "eJxLyslPUjA0MWGo5lJQUMpMUbJSUEotS80r0S8vSk3OVtIBCWdn5iEkIEIpiSWJSlYKIF1wfQgdQKGcxKTUHJBoSEaqAopMcWlubmJRJUhOiUtBoRZsXmlBSmJJaopjiZKVgqEZVy0XACYIJ+I="
+    }
+   ],
+   [
+    "/repo/objects/40/efcf19f7b69738fcac46487ade261230f3b458",
+    {
+     "base64": "eJytU8Fu2zAM7dlfQfjSi1M4KdYWvXWnDdiwQ3sbgoIWGVuwIhkS3Swo8u+D7SxR0qxLsl5k65F6enykCuMKGN/efLp4TQBSTek9pOTUCL3XL2jSrINFi+Eu8hCjyllhK+k9/EwAAF77tUtfNn12NUmzP9jAXDyj9/kWVZU25NluOGKegYt/SXzzJrZa/0377yo7LKE5qGB8joKvLw68WzCBtoAC1IY6gwaDgFQMkbLsfaJHNALfdFlJmsXxwplOoviWj+bKAC0BhpoJZs4fq2TtDu4KaL3p0JqDeDajstWGdjMOurVPvyNwINmJrqLd9N9a10SXAWrmhv3Vx8xANJtGB3mUpeGn9QnSQUWHLA1jPs6S93w4KPuHZSjQezZgeCZXG9qBWtBo9abpx5VlUHHlDLE/WOB1eobc7+gR0IYF+9APEzn3AY4j0Vlv7qliMDhvQFpvmUAWWjEUPHOeAe3SWYbQuJpPloj6OXA57xq7pzVwOZqjtls8CEobuphy88aw8Em1vDEluqxkuzXm74T7pDsmfWbjFlnfreGFgHKtFaYeCqycpRAZFJu0NSoy6+QSJv9bwhcGz6gqJrDa8nFikxjpdtNORdo2hML00L/Y25vruzwf3+V5PklWyW/GxItw"
+    }
+   ],
+   [
+    "/repo/objects/41/0e85cf5e5502a9fa643720c6224604269120b9",
+    {
+     "base64": "eJwrKUpNVTA3YjA0MDAzMVEo0jXUyyrOz2OYe/Xqr5P9699KOxydU8M7kf1i60tluBojiBrB6zUB54v+ySTn/lzSsttLtfSq0yYAq/kgJQ=="
+    }
+   ],
+   [
+    "/repo/objects/41/7e5adf9c61c5b2e9e0c3b1c85fabbec012399a",
+    {
+     "base64": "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"
+    }
+   ],
+   [
+    "/repo/objects/46/ec9808d75755d039826481a031c498761e6fc8",
+    {
+     "base64": "eJxNzUEKwjAQheGuc4rHrEulmwrZeQcvMDGDBtM0NIlSpHfXKFa335ufMX4y6Id981AAOUsaJDcJeZedFWqrXl34+YcsZyaNGm3ZFrzEsxFf8XgRpDi7cMb/nso48rx8L05cktx5wRQlpI4UsL7/lGg5iz1k0ugHtaonXoAwTg=="
+    }
+   ],
+   [
+    "/repo/objects/49/2892f10ed4da00ebcb4ebc58ec72374e9af9b9",
+    {
+     "base64": "eJxtjLEKwkAQBVPfVzy2jkiaCNeIn2BlfWGXZPHIatyrJP9uElEQbN/Mmy5bh6Y9VM8AkDJF0CSJZToXebjauM/aD76z4lSvzlXHP9abcfJEEWvrW/u9L/P9c1ngRXOGD4LNQm+w4kcKwLwFy42TC5+cIpo2zOEFHxozjg=="
+    }
+   ],
+   [
+    "/repo/objects/49/a6de2dd5bf15e2060b996e01b7af1be7b69741",
+    {
+     "base64": "eJxLyslPUjA0MWWo5lJQUMpMUbJSUCopSizO0E/NK8ksqdRPy0/XzcgvylPSASnIzsxDKIEIpSSWJCpZKYD0IymA6AargJsLN4pLQaEWrLe0ICWxJDXFsUTJSsHQ3MzYwsDA0MLAwMCYq5YLAPwnKSU="
+    }
+   ],
+   [
+    "/repo/objects/4b/e618f44b6e427a1040d63b3a7e2379a85985d2",
+    {
+     "base64": "eJxNi8EKwjAQBXvOVzz2rHajVEtvHr36BylZMFiTQrYglP67xlx8x5l545RG2K5rVgNQ8DSA8v7lQmyzytxymaVdsVlyDine/qIqniFW9n1U4p06GrAaACCVtxZ/F+ehD0FadApRDmSA7XdYZu9U/LV09nI+9cy2Z+aj2cwHMSMreA=="
+    }
+   ],
+   [
+    "/repo/objects/4c/6dd8ec25a4abc34e4b32c01225a01e2da96ae5",
+    {
+     "base64": "eJwrKUpNVTAxsGAwMTAwMFBITE/NKwlKTc4vSilmCGfzOl1QKvX/wo1OtrOruealnFXcBFWWl5dfkliSmZ9XzPCjWfTd/aYjEQfPPIycJzujLT91TxpEVUp+cmlual5JMUPpfslbqboT0rdJ1CxsiDawjheY5A1Rk19akpOZl1rM8NJ03evI8xW5v5UmdapaRX90FfkXA1FSlFpYmlpcUszAzXf5xumnDNHnTpfL7aqd/cn0/OHXECXFeYkFxRn5JcUMjnyt5+NCmVb+SjFXOKbkxqI2UWEnVE1JflElzGuOdVH35yQe3fTyweGNJ+JX7zsgZDkLoqwkMScbpupmb0PymaPPK9/+Tk/jvFqyJ8pnryJUVWZuKsTdb5pa2tJeueYZb77+ltN916m5BSHnoWqAQQszqT9BuiM0x+Dm7McPmTtcHi8riDjvZGhgYGZiolCeX5STopdVnJ/HYPlMJXBHsmr4sUkf9O8pSck++qk/AwCwpq1h"
+    }
+   ],
+   [
+    "/repo/objects/57/064acb70751affd0d88906cdab0a9e64cd21b2",
+    {
+     "base64": "eJwrKUpNVbA0MWIwNDAwMzFRKNIt1s1NzMyLN0orTi0uzszP08sqzs9jOHesU2BJkNFiVi+f1qjdK2avOcC8G4uWktSCeKM0AxAwhGj0fibxxTvPqUrA4Zq1VZ1y5YrI1ktIGotLEiuL0S0TFPbzWK542zd/Vv6upGex1+qUwg4i9KCrZjXadef2skPbHnE/qjxi57Exz+iRE0J1SX5RpW5mSmpeSWZJZipIc1J+fna8kalRvIlZSmpuZmlReiqIa2ocb2KYk5qemFypC1MCFkssKsosS8yBWFbwlCtjwf+757mnCuo9Vc1SyFV5Y0FNy0BG5OrmZaZnlEAsbLNXtzh+7uTvGzyVoQF3Z4scYytPx2dhckZiQUlqEQE7kVRh+pH9xJWNX/ZmRWy4KPj9tt1X/5LUh77UtzI5Py8NORrv3Xt6fnPi5gsJ2x4vqUnJtOTgmtpBfVsxwnfhkuyoO3M+1cx8+CRKfEbLDov/r+fjsxbMrITampafrpuRXwRLtjkq/R6TTz5s3dcgZbN9vUVf8Qc/fEaVFCUWZ0BNwmNsgaJWzJTH/VL6/nPkD4kp1Z67lLMUADtPYxk="
+    }
+   ],
+   [
+    "/repo/objects/5b/d5aff2d6630eb48567dc27c200089f2cc14535",
+    {
+     "base64": "eJxdjMEOgjAQBT33KzabcNNYaFTSWz+l0BUasSVtORDDv2ujGPE67800g2+gOlW7BwNAa1ACtr0eE4WjobudQkeFUAN1up0Pn6UQqvXuSjFa73CfzZt1v+4bGp00Ssjpb3yNym1S/gVf/2TTQFlRsfeBVhxn58doY15W5nyiDfDBUEAJggEsmeE0Gp3IqIQSystZ1JyXNee8Ygt7AjX7SjA="
+    }
+   ],
+   [
+    "/repo/objects/5b/edb8c8d80164072dfcc8344d499b9eb02c2741",
+    {
+     "base64": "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"
+    }
+   ],
+   [
+    "/repo/objects/5c/871814a32922c91f2526629e86214deffd60f0",
+    {
+     "base64": "eJwrKUpNVbA0ZTA0MDAzMVEo0k3JT9ZNLCrKLEvM0csqzs9jOPYzv2m/nvCz5lNcoT3nX9QJJ5zsRVGdnJ+XllpcnJmfB9FQl/5Rbu9uFuZ5b2yr1wTbtid33asBAKMlKGQ="
+    }
+   ],
+   [
+    "/repo/objects/5d/4e43634abdd65317bcb3df78bebcd06d4c9092",
+    {
+     "base64": "eJwrKUpNVTAxsGAwMTAwMFBITE/NKwlKTc4vSilmKC7s0/BfYFq/50dfyYWfRxN2/1PzhSrLy8svSSzJzM8rZvjRLPruftORiINnHkbOk53Rlp+6Jw2iKiU/uTQ3Na+kmKF0v+StVN0J6dskahY2RBtYxwtM8oaoyS8tycnMSy1meGm67nXk+Yrc30qTOlWtoj+6ivyLgSgpSi0sTS0uKWbg5rt84/RThuhzp8vldtXO/mR6/vBriJLivMSC4oz8kmIGR77W83GhTCt/pZgrHFNyY1GbqLATqqYkv6gS5rVXE7qd3rXNeP7N7cy8uvlM570tksUgykoSc7Jhqm72NiSfOfq88u3v9DTOqyV7onz2KkJVZeamQtz9pqmlLe2Va57x5utvOd13nZpbEHIeqgYYtDCT+hOkO0JzDG7OfvyQucPl8bKCiPNOhgYGZiYmCuX5RTkpelnF+XkMls9UAnckq4Yfm/RB/56SlOyjn/ozAO0drY8="
+    }
+   ],
+   [
+    "/repo/objects/5d/4f54abdd2b8d9bae8852bada2331a809a8222d",
+    {
+     "base64": "eJxLyslPUrAwYajmUlBQykxRslJQKs/MzgxOTU1JTVHSAYlmZ+ZhFU9JLElUslIoKSpNBfNLC1ISS1JTHEuUrBQMzbhquQCtcRmw"
+    }
+   ],
+   [
+    "/repo/objects/5f/69caf280848f2a9437c61adf5ca1cd0a9e2b35",
+    {
+     "base64": "eJxtjsGOwjAMRDnnKyyfCwUOCPXGiR/gXrmySSyipErdrVYr/n1Viiqk3avnzfN0MXdwPO83Pw4AlbEBZInaSSGTK/U1F/2SdlILebQ2F/WalmM9SIzbqD4YVnP9oemvYImYjLCB+QsAeupf3D9qrBakyH3lP9Vz5c2sgz92vILn6qAhp5m4BQE/amQINADFib4HmCiZMKjt0L1LOPZMJnwxbOBwck/3CxW3VUg="
+    }
+   ],
+   [
+    "/repo/objects/61/6d74f37f0ac8c911ff2f9bc968744aaed61405",
+    {
+     "base64": "eJxdjrEKwzAMRDP7K4TmgNsOhXrrpyi2oSLBMq7iDCX/XpyEULree9zdMMkAt8uj+xgA5IAOMFNR9pwpqV1K9KMlr1IsV8G+aSOnf3EHgZTQQesCwFhj0uZtJdjv6fKSU/np2iYO53zSFrdk3QEWmWID77lUrlLQHAznHEhjeCo6uN7Nar42lzq5"
+    }
+   ],
+   [
+    "/repo/objects/61/9f7e38d50f138225ad60939a41982eb361e08f",
+    {
+     "base64": "eJxNzTEOgzAQBEBqv2J1DQ0SoUEKXf6QD5zxESwcGzlGKSL+npgIknZ29067oNGcT8VLAWQNdaAh8l1qF25UKYAm63/8JcOJqUPeHKu9/wHHWly26yiYRGaJ5QN/hcXblPMnp37cMcogUXwvWxKiM0fCKWOrgHX7v8yGk5hLPtK0alVvPFIzyw=="
+    }
+   ],
+   [
+    "/repo/objects/6d/3d6ef5f2ce426f0023dc3c4129da5ce2bcc059",
+    {
+     "base64": "eJytUkFugzAQzJlXrHxuUrWVKpVL1Vt7rFSph4iDYZfg1vJS2wZFEX9vIIRAEtRLTza7szMza1LNKTzdPyx2EYBQKGIQXJJ5D+S8YnNbF9ulJlmRuGkR38pcYA4dlF6KGFqegWk6vC//HEf2zc9iC6gQ3iqGDgS+INgEpfH5iJcpBy9iWHefALv+HDmRmWfb40fSqmLR15ruTA4QkUmDCqUnd533MI6U+jGpNK4m23ZeCbgmdzILElyhytUY7jlkxURhqjJJgFYNGzqz4UjrpVabwotRuxnuSX9rjtO76IxhYxXlM0mUg9SyL8gCWq4NIbDpglmifC5QMipb+qLMU6f0wQyGpF+JP03V0iBZHdz8jmtpPCFIrMj4YGnWzdVHPlGNHlJkbHKtMi9iyKV21JddKMk6wi7G+tLz8Mf8h/V0O7iaOo/6hYlQtlr40tq8e4ya6Bf4FOju"
+    }
+   ],
+   [
+    "/repo/objects/6d/72bc5594a01b38b224a5eb5b10ddbc8805f07c",
+    {
+     "base64": "eJxNjrEKwkAQBVPfVyxbi5Im4HVWFhZ+w8ZbksVzL+Q2CEr+XU8xsZ1hHq+NqYV631RPB4AS0APSxdK46yaJATcFX0VX8UWBjNBDqZZuLd5I6cYFnjjbyBGO//I3mMaOVB5kknQJk3Eu8nzXDNYz5F6GQbSDSMpbdADz58M0BDIOB0MPdeNm9wJroTji"
+    }
+   ],
+   [
+    "/repo/objects/6d/d2e55a12f9137ef03fcd02bc16633725f1692e",
+    {
+     "base64": "eJxNkDGOwjAQRal9ipFrBCIIinR0dBwAoWiMHSbCsZE9oUG5++6YZLOV5fffH49sfDSwrw6rjwLQndU16HscAm8Jg816LfjZhSX4IouMugZp/fWWxi/yaJwXehYKyMDkwHcP4lkJkV0W5TIwxLYIxiWmvJmV2Er+hTNjSi5T9OXNPibXMGFoCH07K2/0Qxl9LXeY9iwZsvQyx9RP+lLRNVT/mCwosp7QWM6bAhjLJwwvi+zsSSbujmpUPzW5VR0="
+    }
+   ],
+   [
+    "/repo/objects/70/212a5c94e38f1a2f4f9c1fc216227dced26ca5",
+    {
+     "base64": "eJxtjrFuwzAMRDPrKwgC3iKYlh0n9dYlQD+DLqlGSCEVkjoYRf69tT0V7Xr3jo/ze5rBjXT4MgAYBCfAUlNebBCNNdSgpa2Zy61x1y1YGnf16c3eUo54XFdFSwkpvvw73pF7iH/bZe+EK+ME6wMAmPU1Zdlvbd52Z9tfzh+wprvGleJ+9Cf2zoojtUOnamchtn7gJ0/nmWUc0AA8Ntvnh3BVea44QXce+wtRdyGi3jzMNzkiT9w="
+    }
+   ],
+   [
+    "/repo/objects/70/e50a68a0ffddcf0b95112ee5256a206d24ec38",
+    {
+     "base64": "eJxtjsFqwzAQRHPWVywC3yIsS04s+5ZLoJ8hZTdB2PUWSSmYkn9vXEMhtMfh7cy+MHEA07e7LwEgI8oBZC6cFhWR5hJLpFwH5rEyZ6T3eE83qszBnia6+cuiNvTMPqX46Se5X3cy5Rx5fvt3bjsZ4/yXLhtDX7wcYFUCkIkunHDbCsxj/evxavHq8CwWHmleW2Rca7E/qt5Yp1pLvXLYkLoGNJ27dr7zQQqAx8/3+wf6QngqcoCmO1qndeO01kY8xDdJKVo6"
+    }
+   ],
+   [
+    "/repo/objects/73/718e284fa0357fbcf88e74d0f9c560bbfe264d",
+    {
+     "base64": "eJwrKUpNVbCwNGMwNDAwMzFRKNIt1s1NzMyLN0orTi0uzszP08sqzs9jOHesU2BJkNFiVi+f1qjdK2avOcC8G4uWktSCeKM0AxAwhGj0fibxxTvPqUrA4Zq1VZ1y5YrI1ktIGotLEiuL0S0TFPbzWK542zd/Vv6upGex1+qUwg4i9JTkF1XqZqak5pVklmSmgjQn5ednxxuZGsWbmKWk5maWFqWngrimxvEmhjmp6YnJlbowJWCxxKKizLLEHIhlBU+5Mhb8v3uee6qg3lPVLIVclTcW1LQMZESubl5mekYJxMI2e3WL4+dO/r7BUxkacHe2yDG28nR8FiZnJBaUpBYRsBNJFaYf2U9c2fhlb1bEhouC32/bffUvSX3oS30rk/Pz0pCj8d69p+c3J26+kLDt8ZKalExLDq6pHdS3FSN8Fy7Jjroz51PNzIdPosRntOyw+P96Pj5rwcxKqK1p+em6GflFsISYo9LvMfnkw9Z9DVI229db9BV/8MNnVElRYnEG1CQ8xhYoasVMedwvpe8/R/6QmFLtuUs5SwH36lAQ"
+    }
+   ],
+   [
+    "/repo/objects/74/d6d1747b2c46da9a7a047b2e8233f89295317c",
+    {
+     "base64": "eJxFzcEOgjAMBmDOe4qmZzAFE9XdPBmfwXgYUJVk23QbXgjvLpskntr+X9O22rXQ1FRMAgCHHiWg53dl1GCxTFnvutGwjZdsy1Qp74eP0j/uPKvI/SmihHq/2x6I6EhETdbl1Mgh2SQAANBwCOrBASVccwKrZPVOc/oyBvZY/vPO2cg2Jjo7cBbu3hmITwatzGuD6+ac602kbhZfG+o4XA=="
+    }
+   ],
+   [
+    "/repo/objects/75/bf19da652d9067b6187ca1805b303b5f10924b",
+    {
+     "base64": "eJwrKUpNVTA0MWUwNDAwMzFRKNJNyU/WTSwqyixLzNHLKs7PY3jMoj2hPsvs7ISMWZfCzHu2/73/qRRFdXJ+XlpqcXFmfh5EQ136R7m9u1mY572xrV4TbNue3HWvBkVDcUl+Ua5uXmZ6RglEx4TfH7r4t2S821hywO1F3IVHddszdgIAe5Y/FQ=="
+    }
+   ],
+   [
+    "/repo/objects/76/644a1c55126cd4eae0720ecfea990f629aae66",
+    {
+     "base64": "eJwrKUpNVTAxsGAwMTAwMFBITE/NKwlKTc4vSilmaLT9qrD0CwfnBMtpm7ZX8i9TtG3cDlWWl5dfkliSmZ9XzPCjWfTd/aYjEQfPPIycJzujLT91TxpEVUp+cmlual5JMYNeW4+515wHgU5XSmcYvVSfdYlvpwxETX5pSU5mXmoxw0vTda8jz1fk/laa1KlqFf3RVeRfDERJUWphaWpxSTHDxYmzMlmeuhXM+xFi2vtvkWrgRWsHiJLivMSC4oz8kmKGC291w78mbA76sI3z09SpLMe+3MlOgqopyS+qhHnt1YRup3dtM55/czszr24+03lvi2QxiLKSxJxsmKqbvQ3JZ44+r3z7Oz2N82rJniifvYpQVZm5qRB3v2lqaUt75ZpnvPn6W073XafmFoSch6oBBi3MpP4E6Y7QHIObsx8/ZO5webysIOK8k6GBgZmJiUJ5flFOil5WcX4eg+UzlcAdyarhxyZ90L+nJCX76Kf+DABnJa+U"
+    }
+   ],
+   [
+    "/repo/objects/7a/74b620d73c5c7f2fae3190089db80e05cf2214",
+    {
+     "base64": "eJxVjrEOgkAQRKnvKyZbo4bG6HXa2fsDC7sJKNwRWGJh+Hc9jETLeTNvs2UbSxTHQ/Z0ADVCHhTLm1a2a7nrKU/43oSf4sOEjckjaau4Gm8SuNPErrXij0fTMRXngccxR2xFB1jNAVYrLD502H7HEqup02AXIb+kzXLKAfPyxNQLm8rJyKPYu9m9AKeyOLQ="
+    }
+   ],
+   [
+    "/repo/objects/7e/67f11ebdbb04039eec3d7bac533d87638ade7c",
+    {
+     "base64": "eJxdj8FuwkAMRDnvV4x8XhAJEkBuiFO+ARBKsm531XQ3yjptK8S/V5sUiuqDZc9onuW6DTXyXT67KoCcoQJkQjNvgn/hGF3wpJMjTlpO5uGf0QQv7IUKHBUAXMeeEt/dGOhI36UJX18SPPuTG+ta07N/MJ45E4u/JEVPVCJ8MsTyOypE6zp9IpQfAbFyZkH6ORWld28stg/Dq6UC0g/88G+/01ndt/P4z9CZStjs071ss15tl1Pl6qZ+AMA+Sv8="
+    }
+   ],
+   [
+    "/repo/objects/7f/a048dafe1adbd418c9abcfd7f48a10aaf527d5",
+    {
+     "base64": "eJxVjMEOgjAQBT33KzabcNNYwCjpjbs3/YFiN9BQKSmLCTH8uzYGgtd586ZyvoLslO3eAgCtQQVYed8eDT3tGGpK8tJRrR/TIeIkL3UI9qUd7uOhtd16+RGjWaOCmFuDS0ttSmrb+Zps2VGU7w3BTTuGq60bXuZh6nw/2CEaC+s80x/wwVBABVIAzJHh2BvNZEpGBenlnBdSpoWUMhOz+ADIckU7"
+    }
+   ],
+   [
+    "/repo/objects/81/3df520a5f40809903996b2b7790fa6213d81b7",
+    {
+     "base64": "eJwrKUpNVbAwMWEwNDAwMzFRKNIt1s1NzMyLN0orTi0uzszP08sqzs9jOHesU2BJkNFiVi+f1qjdK2avOcC8G4uWktSCeKM0AxAwhGj0fibxxTvPqUrA4Zq1VZ1y5YrI1ksIjSX5RZW6mSmpeSWZJZmpxfFGaUn5+dnxRqZG8SZmKam5maVF6akgrqlxvIlhTmp6YnKlLkwJWCyxqCizLDEHYlnBU66MBf/vnueeKqj3VDVLIVfljQU1LQMZkaubl5meUQKxsM1e3eL4uZO/b/BUhgbcnS1yjK08HZ+FyRmJBSWpRQTsRFKF6Uf2E1c2ftmbFbHhouD323Zf/UtSH/pS38rk/Lw05Pi/d+/p+c2Jmy8kbHu8pCYl05KDa2oH9W3FCN+FS7Kj7sz5VDPz4ZMo8RktOyz+v56Pz1owsxJqa1p+um5GfhHUB4I5Kv0ek08+bN3XIGWzfb1FX/EHP3xGlRQlFmdATcJjbIGiVsyUx/1S+v5z5A+JKdWeu5SzFADzADxW"
+    }
+   ],
+   [
+    "/repo/objects/84/614f87c999f1236e1a82bb86a5ff43bafabcb9",
+    {
+     "base64": "eJxFjjEPgkAMRp35FU1nMAdGMSzG0dnBwTiUowESuIvXw8QY/rvcSeLU9r2mX+vB1lDk+80nAcC+wQrQ8TMTT2/BNMDG6mlk4y9RLlNGzvUvGn5aOybPzdljBXl52B2VKkqlVBHtcmtiCS4EAODIItSyYAX3SGA10To7cEiZhB2mf66t8Wx8UNeOIX63hVtHHnRHpmU54bo9x/pIQjcnX5R7Op4="
+    }
+   ],
+   [
+    "/repo/objects/86/26109bfa04fd50b640d0e8bf9d61c76aa26135",
+    {
+     "base64": "eJxlj8GKAjEQRD3nK5qcVVFEYS7iF4ggeBAPmeke0xjTMdPDHhb/fY07LrvsrXlVr0LqIDUs1svRpwGwjLYCK4nivqdOWeLsw8sksNpxya8c/zW+E3TqbAVl5Wfnt/qE97fwjI5eIFNgBfUEwd0SSBzuTiHyxevmLbpaerUVnM4DaFxERqfU/aES28BNaWruaaCBWt0ler168ASZHFIGpIaRuqk1AI/XD/pUFnFb/PnKPMwX6DNSEA=="
+    }
+   ],
+   [
+    "/repo/objects/86/3f2738c7cec9fbd80c795550dd9b14c6067767",
+    {
+     "base64": "eJxtjsFqwzAQRHPWVywLuUVk7U0S27dcCv0MyVq7wolULOVgSv69UQ2Fkh6HtzP77DVaYKo3XwoAvcMOMOU4L9o7CdlnL2lvY5y29ZuTm7/Po2zrI1+uMpp+0St65lK66eDHj4y7spUkJR/D+7+T68nkwytdVuZMNthB0QLAWfo4u3WrvNz/uvw1efV4lnOcJJRmyz2bdhj0UDUnfTgY0k3LRtNguWLL7nwkVACPH4P7pzNZ3CVjB9X5xA1R1RBRrR7qG6cWXPo="
+    }
+   ],
+   [
+    "/repo/objects/88/d38022827d69f5259d06c9026248bc8742f02c",
+    {
+     "base64": "eJxdjzEOgzAMRTvnFJZnFhBTNoaeosqQJJaIGpKomKFC3L0iKil0sez37SfZhGSg67vbKgDQO5SAaeHgI2GzI5PSc0YJDwEAsJZaN3WYdNQWmwOz50B7MvwndtSZ6fVTnXUnpR3benRV3qfM72s2W4pUlKri7dspcUyqPLJkp5ncwCih7cUmPv3+OOY="
+    }
+   ],
+   [
+    "/repo/objects/8f/601b88556c30d99be3e1038844e3a67058cf42",
+    {
+     "base64": "eJwrKUpNVTA1YjA0MDAzMVEo0gUJGMYbpeXlp6SCKEO9rOL8PIYH9oZN2zY0fF9X56L+dvGM833XRF8BAFZyF8I="
+    }
+   ],
+   [
+    "/repo/objects/90/fbf08a0fb468eeb174c046e85ed0e27eb768b9",
+    {
+     "base64": "eJylk8Fu6jAQRbvOV4y8DqiUClp27Qd01V2FkBMPiYWxU3siiiIkPqJLuu2H5UtKHCAh0Kf39LJInBn7zj03SqRMBI/j0U0RADAp2ASYMHHPkbHLnpZJSiysWiRJYdV9TRF8HShFUH4151KhqDfGRhNqYhN4CwAACn+vFNaZF8hYeCzV86KZnzZo6nEqlbCoTyJtoVoMP+joZiW1ADJm4R25NCdC62AuraM+O53aHFZT/9yE191xOXOYLCuCjk2HSW20aTjilLuqaZGL9T8BXKRxmcjdee+qaFf4LJ3ndR0JxkYLWHGK0/qr8WUGic8JBZTbTyi3u1zL2Agst1/AtQCuVB/K3XcTYDvEJshWmL9CRsrEi/fcEP6Bdvi/tC8GjEYgywU6cFwRzI0FI1Wfhd1DFereGtkc/wYwaFcOuEXQwUztac452n1Tv4pVBFdw2G/T929T/6vlmeCE4qnaPhiPhg+39TUINsEPICjrKA=="
+    }
+   ],
+   [
+    "/repo/objects/9c/19397cb429fd12b7ea924c0e750c1ccf6a25ac",
+    {
+     "base64": "eJxtjDEOg0AMBKn9ipVrEEKKKK7LUwwm0imAo4tTRBF/TwxFUqSdGc0w24CuP1UvAjgrJ7DMWe6tjG6lnVYvz0ZtbBYpwnVU17x+uwOpuHBCTH6DWHB9wEuxJeCf48e6hdsJAds+fdxUfNKzc0LX00Zvg9wvSQ=="
+    }
+   ],
+   [
+    "/repo/objects/9d/2fc106fd0ad8e6c757cc8f5ab4e072a636ee7b",
+    {
+     "base64": "eJxLyslPUjA0NmSo5lJQUMpMUbJSUEpOLC1O1S8uyS/K1S8vSk3OVtIBSWZn5iGkIUIpiSWJSlYKIL0KMAmgCrBWJR2IaGpaWmpyCUgYYhaXgkItWHNpQUpiSWqKI0jO0IyrlgsAptUmAw=="
+    }
+   ],
+   [
+    "/repo/objects/9d/d5d5fac98fafed1b40c59c7c0d9107d185e923",
+    {
+     "base64": "eJytk0Fv2zAMhXv2ryB06cUp4vaQprceC2zYob0NxUCbTC1YlQyKbhYM+e+DbC9zNq8LgupiiY98/kTTpQslFNfr24sfGYChUHWv7PWBzF1/WqCIfUNn8iQLYww+SS2LDWSrIV4JozLdq7mDYrVerderZbG8KW571VIKD4nBK/uU9jUDAEgvTcvoruXkW1+b/FesrzPlNxRZ/o5WtXUk7A8eU5/Bi79rqrwf0Q/aftw99899Po/QzhIU5xA8vAWQsGUC6wEVqItNDi1GBa0ZJmT5+0aP6BQ+2ZdaTT7Vy+ASokrHJ3vlgJ4AY8MEmyCnkozdwWOATlyKNhxV2C1eOuvoOGO2W3/aHwEOJkfqfnJ6/j/raHQZoWFuWa4+ZgYms+ls1EfdOX4aK8jGalLkaRjzIs/e68Ms9hfPUKIIO3C80auD7WCt6Gz110c/7VoOK66DI5bZC96YM3A/oyCgj1uW2A8ThfABHUeis/65p5rB4WsL2olnAt3aiqHkTRAG9LvgGWIbGv43YpZ2++wne4soyQ=="
+    }
+   ],
+   [
+    "/repo/objects/9f/49ae72bf710933d59ea4778ce1a3b2756b56f0",
+    {
+     "base64": "eJx1zLGOwjAQBFBqf8VoawCgQMgdFQUfEW3kBawY29gbRQjl38E66ZrTtTNvpg+px357XLwNQN6RBTkJvpfCKmfOm5i6IuykdM9RqvoUadns4ONf/VM5ViaLdgnQjXNz//x8QZErWcQxhN+Aa4ptdJGs0IR6TxMYVVN5rSbvBA8uw5oMMLcRjdmxijspWewOZjYfM8BBKg=="
+    }
+   ],
+   [
+    "/repo/objects/a1/2fd31fc0d79d288b1a0d6452c7aebb8b6d20fd",
+    {
+     "base64": "eJxLyslPUjA0NGCo5lJQUMpMUbJSUCooyk9K1TdU0gEJZWfmIQQhQimJJYlKVgrVXAoKCgpKefklqSAFh1cqfJjfv06JS0GhFqystCAlsSQ1xbFEyUrB0NzSwsDA3MTUyMjYkKuWCwBk2B+g"
+    }
+   ],
+   [
+    "/repo/objects/a1/a46b5adc9cf27c99e1e45a179884b838ffeb9f",
+    {
+     "base64": "eJxtjsFuwyAQRHPmK1ZIvhUFMCbYt1wq9TPAbByUBCIgB6vKvzeuq1zc68zO2+euyUEr1O6bANDg6QC01JRnFjzGGmrAsh/P9l4xN/LT4y088oSN7NrjFSc7zuzdvqJlemMxTOdKPxZiwVJCil//gteTS4jbdl47b6ulAyxyADTjmLJfWX9f92+jjc/W5oWo6YJx2Zu+F9Y6x1B1kimtDTOtPjF36KXqpFEnLSgBeP56PO7eVvTHSgcQB90azoXhnEvyJD8pQmF2"
+    }
+   ],
+   [
+    "/repo/objects/a9/a499a2bc93fac079fc0cd0052a6342cd096c56",
+    {
+     "base64": "eJydzkFqAzEMQNGsfQrtA0G2bSmGUFroRVRZ05h2ZoLRtNfvoj1Btw8+fN3XdTikzCefZsBEpUjUWmMi7cXEkBOaLiat4UKpiRhReMi0zaH3zkmvRLgUSosWlbesklFqYmau3CuT5iCH3/cJr7aOY74b3L7ncJvP/Q8uY/uSz9GfIHLj1hgjwhkRMfw+uv2vDi+H76v4UNC76cdjH5uHH86aTUU="
+    }
+   ],
+   [
+    "/repo/objects/b2/00ea6ef4c5007ad0e7fbc54d129adad74d7c5d",
+    {
+     "base64": "eJxtjrEOwjAMBTvnK6zMIEQGhi6IkZGJ2UmMGrXEJUlbVaj/TkMpYmD13TtZN6xBKVU8BYB0VpYgA6GlcOkoJsd+N1Tj1vUsN9monf/jLMxiQllCLn1bv+P5+FgHM7pWI1imCOeewfCdQKOpj6vKLfl4StnEEFyPzUrQx4EC2QUa9jeKMUcFwPT+pGstpo+wP4hJvADHn0NZ"
+    }
+   ],
+   [
+    "/repo/objects/b2/db13d097ae1a02ea53a49cda794077190b35ed",
+    {
+     "base64": "eJxdj7FuwzAMRDPrKwgtWRIEToAO3jp2TreiA2OxFmHWDGg6GYr8eys1btGOfPfuBJ1ET3Bo9quPABA5xRZiMr7QbiKRrXCfPW5KNvD4m36jhI6xhVL9Kf+rfXHsXO2phv3MkhZ+xdELPJIIeCaoLXCtR2d6HRd1chxoKvJzJqgr6wm6jOZki/ROnrU+c3S0C9WZgehMBvoGyrKYatzzWPZeXu/ISNBZ/0Kf7Q4CwK1+eT4ndEqPHltoHsItfAIC6lqt"
+    }
+   ],
+   [
+    "/repo/objects/b8/c51f181e60811c8f2cf0f4d61bb4c0cefd2a71",
+    {
+     "base64": "eJxLyslPUjA0NWao5lJQUMpMUbJSUEpMLskv0s8sy1fSAQlmZ+YhhCFCKYkliUpWCiA9cF0w9UCBvMTcVJCQJ0IIZkhBalFxfh5cYX5JajFIWIlLQaEWbHRpQUpiSWqKY4mSlYKhGVctFwAWdSiW"
+    }
+   ],
+   [
+    "/repo/objects/b9/cc9cc7084147ecf5a75dd6d6c50983731920d0",
+    {
+     "base64": "eJwrKUpNVTAxsGAwMTAwMFBITE/NKwlKTc4vSilmaLT9qrD0CwfnBMtpm7ZX8i9TtG3cDlWWl5dfkliSmZ9XzPCjWfTd/aYjEQfPPIycJzujLT91TxpEVUp+cmlual5JMcM5g2/dZROWXWk3NQzpVNEtZpj77xJETX5pSU5mXmoxw0vTda8jz1fk/laa1KlqFf3RVeRfDERJUWphaWpxSTHDxYmzMlmeuhXM+xFi2vtvkWrgRWsHiJLivMSC4oz8kmKGC291w78mbA76sI3z09SpLMe+3MlOgqopyS+qhHnt1YRup3dtM55/czszr24+03lvi2QxiLKSxJxsmKqbvQ3JZ44+r3z7Oz2N82rJniifvYpQVZm5qRB3v2lqaUt75ZpnvPn6W073XafmFoSch6oBBi3MpP4E6Y7QHIObsx8/ZO5webysIOK8k6GBgZmJiUJ5flFOil5WcX4eg+UzlcAdyarhxyZ90L+nJCX76Kf+DABHn7BM"
+    }
+   ],
+   [
+    "/repo/objects/bc/402a8c4146e09309a68f8809ef8d996d21ffb3",
+    {
+     "base64": "eJxlzsEOwiAQBNCe+YrNnm20Hjxw81OgS+qmAARAD6b/blAxUa9vZyarbdBwnA7DXQAgE0pAZ5w2KV847vkaRvbjUtkS7lpkZf8TejmpolBCm/kM/bWh997XjksKNTb7imb2s2maS0iua/WFbdNbMvOKAmB7PlAjqWLoXFDCdBKbeACEsDw8"
+    }
+   ],
+   [
+    "/repo/objects/c2/9e7a6858be3afee43b7bb98e469caf90949a6e",
+    {
+     "base64": "eJydzkFqAzEMQNGsfQrtA0Fj29YYQkigF7ElTWPamQlG016/i/YE3T748Hlf127gA51sqEKSqDHkEGsTySlM1LgFWWhu2lgwS+SCxbtXHboZiAh5nnPGJWa/cOTaAteANXkiokSSKHNw9bDnPuBN136Md4Xr9+im4y5/cOnbV/3scoOJCpVCOCGcERHd76Pp/2r3OGxfq3UGfip/vPa+mfsBIwpNog=="
+    }
+   ],
+   [
+    "/repo/objects/c6/f96f82bf2e13e683ca0a558ccfe87e1360c98d",
+    {
+     "base64": "eJytlUFv2zAMhXf2ryB82cUJEm9bl9660wZs2KG9DUFBS6wtRJYMiW5WBPnvm2zPsdOkS7JebIs0nz490XKmbQbzxezjm00EECsZX0MsrZigc+oRdZyEMCvWFDJ3BYHGsoLckgdbc5sX1jAZjq/hZwQAsGmuofCpauqKNE7+xto5snt0braLikJp6cj0GkOdVot+cai86cj63LZ7Wjb3bXIYoTpIML+E4OujBWfXJEEZQAZZ+1UCFXoGLggGZMnLQreoGb6pvGh97POZ1QGRXU0nayWARgL6FUl4sO5Uks4dHAPUTofoijw70pO8VlqO3zjo1r78CLAVGWW3g9Hy36yd0FsPK6KK3PR1emDQm1p5vuUnTXddhVReDIqMbNt8nkQv+XAQ+4chyNA50qDpgae9bCvNqJV4tumnLUujoMJqSe7gAt/FF+B+R4eAxq/J+aaZpLWv4DhKedE31588XDtDErhwRMCqJH82FKp7T3kZtnKPzlM+KVGZXdwzcu1DTtiy0sR0Fv0zGwaT5WR2VhwX3Bcd2fKZtF0nzf603wQIWxsm2YQ8CWvk0KChSTujBmadvYT0f5fwhcARioIkGGXoNNhoGOnQN9FR5A5XI9OFzWcaQ3U4q2FNhsPPbxofA/ozWoZ54rqSyCRvmkPjavFpNrt6/yFN00W0jX4DQIGqCQ=="
+    }
+   ],
+   [
+    "/repo/objects/ca/55a89053d9b4f4e5d4b8d2285060a8609c885a",
+    {
+     "base64": "eJydzkFqAzEQBVGvdQrtDaZHkiQJjEkgF2m1vmORzIwRPcn1s0hOkO2DgpJ9XYda5/NJJ2CDpN4LxEUO3MQHhOad0OJcZFrgOtfEiObJE5tacRWZU4mlwfMdCL7l1mpBSFX4XqmGygmGD33s075hHcd8h71+z6GYL/0PLmP74s/Rb3bJtRDlEJ09ExGZ30fF/2rzeui+sg6x8oB8PPexqfkBdJFOJA=="
+    }
+   ],
+   [
+    "/repo/objects/ca/610b982975f31eaeb6bb8bca52ca10043234a0",
+    {
+     "base64": "eJxlj8GKwkAQRD3PVxRzNooeIuTm0ZugP9CxKySYnRkmvYgs/vvuRBRhr+91VXe3Y2yxrXeLHwf4QX0Dz2CD3dfTlTnfqxSHYH5Z9HUIHwNPpmLiG5T4u+Bf8s8E+WJxp9nh+OlevWmUC9+BaJwKPfdEJjvEroP1RE/RUYLi1jNzRhZvyDERSbJRV6+SLo7KfHheZcXlat4yeQc85g++k4pR9+YbbGr3cL9KQlD1"
+    }
+   ],
+   [
+    "/repo/objects/cd/2af647a94d2d899cda6082342cedb4d9d21a73",
+    {
+     "base64": "eJxdz0GOwjAMBVDWOYWVNQJVSCyygwsg1oiF27iqRdKExAFViLvPlJkZJrN9/t+WWxda2DTN4qEANFttQOeORlpfC5Po5cwXHt+DL7IoqA3Mrd/eu/FJwuJo1uNfzcV7TNPse+pDIpCBIEtIfvWTwU5CytrA6fwtliJ3UlFMlHNJVGGiG6GriH10XKfuLMMQnK33ORz/XcApH/r+RQrg+Xq7RItCdifaQLNVT/UB5eVVuw=="
+    }
+   ],
+   [
+    "/repo/objects/cd/b04efa4e0743d534eb883bd897ee6b6463ff17",
+    {
+     "base64": "eJxNzjEOwjAQBEBqv2J1NQKgQMgdJQIqXnDBF2LFiSPnqFD+Dg5KoB3trrYIscBuc1i8DEDekQXxXWNaN5yYlllr3/78S46VySKX5tpc+EjLjWS7/tk000nqYzsno0qf+SzSSUIsoZXgxkFx8Y9KV1OyjMFJOo0b9RjuyQDDeOjZOVZxRyWL7d4M5g01qDns"
+    }
+   ],
+   [
+    "/repo/objects/ce/30f68b7690a6d48735315489242d73009dfed2",
+    {
+     "base64": "eJwrKUpNVTA0MWUwNDAwMzFRKNJNyU/WTSwqyixLzNHLKs7PY3B4f17y+7bpFn/WuHlU3VMTMvi8JQJFdXJ+XlpqcXFmfh5EQ136R7m9u1mY572xrV4TbNue3HWvBkVDcUl+Ua5uXmZ6RglEx4TfH7r4t2S821hywO1F3IVHddszdgIAWaM+mA=="
+    }
+   ],
+   [
+    "/repo/objects/ce/c68910a45232a3054a4c855abba89bacc003bb",
+    {
+     "base64": "eJxNizEOwjAQBKnvFaurQZxBhMgdJc+4yC4sjB1hp4ryd2RMkXJnZqeYJ5jbcFgJ4ODYgsvprSGdiy8l5MTHZv7juQu6eIXU2b52WpUtVgIA/uToWzJH7b6xJRW2MARsv8syO63ePWqj9+E6iphRRC600Re8xStz"
+    }
+   ],
+   [
+    "/repo/objects/d0/ed2d57f560b352f0b609f2959504c6f4dc6b62",
+    {
+     "base64": "eJwrKUpNVTA2YzA0MDAzMVEo0jXUyyrOz2OYe/Xqr5P9699KOxydU8M7kf1i60tlAFJcEbU="
+    }
+   ],
+   [
+    "/repo/objects/d1/919a6904e546709ef854358dfea22551d13b40",
+    {
+     "base64": "eJwrKUpNVTAxZjA0MDAzMVEo0i1KLdTNTczM08sqzs9jKLl2saRax+3WrCqWar0m4x+TphrWAACr9BLA"
+    }
+   ],
+   [
+    "/repo/objects/d2/1a922593777e7931bdb1ed9ea0b45e74ce9f4e",
+    {
+     "base64": "eJx1jsFOAzEMRHvOV1g5r4BFgMTe4Bc4Ig7ejctGNXGVeOGA+u/gsGl7KKcob2ZmPLKMcHdzv/l2AD4GP4CfZEl6LZF9Z3AX0wn/oYCKfgDLHFPN/wsYR2Jjz5gzcQHZwpmcRKmY3ICKovn72wbmTGUWtuLGQsw0aZRkyS0ylxb/RF5q4Wv9w3pX1VDNXlTyx2o/RfwAj2fMzqpXrejQ/Vf3lWnaXarrL9S97CkpxASSCFJ8n/XquFDfN7du+WUfUCk82Uj/4A7uB1y+Yqs="
+    }
+   ],
+   [
+    "/repo/objects/d7/89f42fa345536236c7cadc7c33d9ca57e35cd0",
+    {
+     "base64": "eJxtjkEOgkAMRVnPKZquNYqJLth5lMJUnTBQMlM0xnB3GQSMicu+1//b0ksJh2OevQwAOosFYCUhcOyktdxWvPNy3UaVLuLGAGDt2j9bH2dJCQtIXWvbb3zEl0ANz+bLpEnoEbiqF6iSkDrLCwmkKbmfR+r1JsHpc705Qs939ilIMXJQtjiZwQAM05N9Z0nZnhULyE9mMG9A70ZK"
+    }
+   ],
+   [
+    "/repo/objects/d9/8d8063ccc5e779edfb676609d574bc5a4cbd21",
+    {
+     "base64": "eJwrKUpNVTAxZTA0MDAzMVEo0i0xjDdKK8kvyEzWyyrOz2OQW/C9/epuiaXL5l32+qEfHR35fEY0ANeqFMU="
+    }
+   ],
+   [
+    "/repo/objects/d9/e1ca7822366bf785fc34d609f27653a468ce1b",
+    {
+     "base64": "eJxljbEOwjAMRJnzFZHnVgBDh258ipNYrZUoRm3aDKj/DimlApgs3Xu+M0GMvjSnw11pDeyg1eCj5ECuoyPPUhsKTDONUBXDc/x2XrHDhNDqUrLX/D0/CdokwwbfWS+5JL9q7jHtlR/LMw0jS9y0fa2bOLgarZUpJljZUq0HRo6WipMHsh7URmC6OUzkrmXm3KhFPQBJyEiO"
+    }
+   ],
+   [
+    "/repo/objects/dc/2a8d8d890024d9017481beb13ff8cc28468c30",
+    {
+     "base64": "eJxVzjEOwjAMBVDmnMLyjIQoiCEbXAMxOCQSFSFBjcOCcnewKbRMVp79v+JidtBtu8XTAGDv0QKec028cmHgS8Gl+LVP0+ZDnpjQgsR+wVnkbZFciMKHP06ZQxH+woNiVTnqG8ZO3RHLZeE83MbzKYIWNjOTXq0dqek8GYCmH653Txz8XhrXO9PMC+H0O4c="
+    }
+   ],
+   [
+    "/repo/objects/dc/f2227a57a370161f3a20b0682fe42e40acfecc",
+    {
+     "base64": "eJx9ksFOwzAQRHvuV1g+N5CCKCU3xKknPgBx2NjbZsGxg71JFVX9d+okhaRFnKLd2fU8j5Mbl4vV08PsMBdCkpaZkEGhxVvl7BZDIGflImqfZH/VvqWBQWYirv4sX6yd+kxsMEovV1KoyxJ8G8VN4wSjMUEU6AXkrmbBBQqNOd+c50Gx80Fm4q2ro2nj5OJclOBBdsV735MN4b5yZFlm41mpnapLtLzpmE9Vcs2tsSLFndv5uMpjCLXHCYJBaDChYMDqqbvHBsGMhw/Dd5SnAqtJA/eZDuJXjYHJ2Z5vX7RJ5zIe6eOO8ciheZyYU1kZwgn+nrgonNHTOxmwF7eENrxut/9ju/wDFV8DGSirv4FUARWj3wzcJdV+h5nBHag2GcRs9AynQ47db1ZXMR79HB9x+bi6X6fpcp2m6d38OP8Gp425Vg=="
+    }
+   ],
+   [
+    "/repo/objects/dd/d72c8660f462fc4cab3ca30a52777757d576c3",
+    {
+     "base64": "eJydzUEKwkAMQFHXc4rsBcnYTtOAiIgXqZnUDjgOxFSv70JP4PbB50urtTjEMW3cVOHKIixCOPaxJ5U5TZRyHvIgCXnsqIu8x4xhWn1pBhetZbWbwuFtxdVO+Qe78nhN95KPEImJmTAibBERw/fp+l8dzjo3U/BF4enNavgAkZM9YQ=="
+    }
+   ],
+   [
+    "/repo/objects/de/dee5cfb361b3d060b6e3a47c646939080a9588",
+    {
+     "base64": "eJxtjjFuwzAMRTPrFASBbBEiSXasestSoMdQTDoVkkqBpAxGkbs3ross7vj5ycd3uqYTWG023wIAA2EPWGrKkwzEsYYauOyHT3+rnLfmnfgr3POZt6a1xyuf/TDJV/scDSmOXEpIEXczsCzh41/usnIJcd1OS0e+euxhdgPAzEPKtLD+nu5fQiudlcyTUNOF43zOxprDW6vl2JGVjdONdI23snNWN0bT2HYKBcDjV+N+I1+ZjhV70N3BOqW0U0oZ8RA/R1pgeA=="
+    }
+   ],
+   [
+    "/repo/objects/e0/3f3182b6b080f7ae7e4427eda398cf8ed615ea",
+    {
+     "base64": "eJxFzEEKwjAQheGuc4rHrIUmFbVkIy49gespmdJgTIuOIEjvLmkWbr9/3gxpHuAOXfM1AMVAHqRPEdfmOUibHe0MKl3/seI95o3KZZXAyuRRfpWRfLT028SKOEInQeLHgpFjep3JAOs2ey+BVcJFycOdjvveWtdbazuzmh+Xoiqc"
+    }
+   ],
+   [
+    "/repo/objects/e0/f1218f13cc8c098d598a207b77e6f3e460d5c6",
+    {
+     "base64": "eJxlTkGOwjAQ45xXWHMGECCBlBt/4IY4pM2ojRKSKp0WKsTf2WaX1Up7s23bM1VIFXb74+KpAHKWNGjk3LsUN83ggl2Zuk5DFFrOAe/i38i3aI0Y0pgXfjf+d78sHjnK7N4z1/6jCj+KeG4ZpYbeTD2kZXjmjjMCS6HB3Do0CdZkv/7Uq4k0LgXj5y4VdlXAqzw4dNYI25OQxvagXuoNGGxEqA=="
+    }
+   ],
+   [
+    "/repo/objects/e1/b7760c881631f8a4543b312145855b23ce526d",
+    {
+     "base64": "eJxVkMFOwzAQRHv2V6z2nCptQT3kBje+Ajn2Fqw43rC2gxDKvxMnKYSLpX0zM2u79dzCw/Vy+FYA6Cw2gANHlxyH+lPIdLXnN6wUAHYu/NNXanXS2EDJAyCNFFIxLVmsVnoT3VOh966ZxaSlOB9PG6Bg9+MgZFwsaxoI2fsN65zeWVz6+t05Q08j+dLvwo1EyG5LlhoeKehgaBeYec92jXg22mP1pwh9ZIrppdymDMfzXo2cxdCzZ9OtjvY1Jpb+gptnUvdzWv4nD1Ynsk/lreermtQPVa5hiA=="
+    }
+   ],
+   [
+    "/repo/objects/e3/042b907f6a36cd90689ad256378cb7fddff275",
+    {
+     "base64": "eJytU0Fu2zAQzFmvWPCSixzIDlAHuaWnFmjRQ3IrjGDFXVuEaVIgV3GNwH8vJLk27biN7eYiibO7o5khWVpfwnB8V1y9ZgDKkLoHRV4PMATzglblLSxGLLeVhxTV3gk7UffwMwMAeO2ebfuq7rprlf+BemJfs9thujKWArstQUrSE/EvaeceK4YouGIC70AqBhMtOrpR2+715mvSvdf5iYrKZwxheImmry8egl8ygXGAAtTEeQ41RukEJsryd8yhFfhmZpWoPK2X3rYSJTR8MlcO6Agwzplg6sOpSjbp4L6AJtgWnXOUwHYwa4yl/Y6jaR3S7wnsSfaq62Q1eV/rhug6wpy55vBBZ2C0Q62J8igry0+bCTJRJ0OO+lM/zLN/5XBU9g/HUGIIbMHyVG62tD21oDX6zaafZsui5spb4nDU4K26QO53DAjo4pJD7A4Tef8BiSPRRXfuqWKwuKhBmuCYQJZGM5Q89YEB3co7hlj7OZ8tEc1z5Nmi3dgDrZFngwUat8OjoDSxrWm/qC0Ln+XlTSjJz2bsdsH8nfCQdC+kz2z9Mu92q78hoH3jhKmDImvvKCYBpSHtgkrCOtvC6H8tfGEIjLpiAmccnyY2S5F2NWlVqKYmFKaH7saOP93eFcVoXBTFKFtnvwFuzJDf"
+    }
+   ],
+   [
+    "/repo/objects/e8/149bc2c51a4748b48052c0d0a9c8a8e95e5acd",
+    {
+     "base64": "eJxLyslPUjA0Mmeo5lJQUMpMUbJSUMrLL0nVNVTSAYmk5CeX5qbmlXiCZYA83cSiosyyxByIdHZmHlwLVENiSaKSlQLIOAUFpZLUihKQfFJqcmJpcaoSl4JCLVhZaUFKYklqiiNI1oyrlgsA3yEkvg=="
+    }
+   ],
+   [
+    "/repo/objects/e8/e623ef6dcc392ae98173af555eb6fe3edd359b",
+    {
+     "base64": "eJxtjUGKwzAQBHPWK4YB3xIi2yFxdPMxkGM+MLYGW1i2hCwvhCV/3xUbhwT2OF3dNY11DRTnw+ZbAKDRqADbnnzksNc8miV0nJW15Y7a++5JsrKmEMwXWdym2WCm9+FfqCkSKkjel3k1qk+ferf9lqOJllP/1jNcafQrmO+T87OZE1uzyUX+CFzQHFCBfN6Nc8Pl3/eJvH4LgEda4OI1RdZ1RAX56VhWUuaVlLIQD/EDPJtXBA=="
+    }
+   ],
+   [
+    "/repo/objects/e9/35aeeb59cf786dfb229289253a5bf14514fe5c",
+    {
+     "base64": "eJwrKUpNVTAxYjA0MDAzMVEo0s0vLcnJzEvVyyrOz2PouNyg1FSb+VV1LttJpiSPPe1OH3QAneESRQ=="
+    }
+   ],
+   [
+    "/repo/objects/ea/908b42ee8698e7f646cc9e7e9f02cf4b386316",
+    {
+     "base64": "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"
+    }
+   ],
+   [
+    "/repo/objects/ec/82848666ea456e33b3d7ed0947baca9d7054cf",
+    {
+     "base64": "eJwrKUpNVTAxYDA0MDAzMVEo0i3PL8pJ0csqzs9jkJn24dC22VKJge1srOdSrxxW/+MXAAB8GhHR"
+    }
+   ],
+   [
+    "/repo/objects/f0/8486a31fd08deac08b2ca816f886d58b7d7c42",
+    {
+     "base64": "eJxtjbEOwjAMRDvnKyzPrVAZQGRjZOMXXGykCpNErjuh/jsEEAKJ9b27u0HzAP1219wCAI6MEfCclcVWk5O5WFeUTjJhWwOXMX1FXozJCSPUgc/En+7DJbpKtccfWsgk+aH20qz6ptnqQYR1AFieP3NhcuG9Y4R+E5ZwB5GhM5g="
+    }
+   ],
+   [
+    "/repo/objects/f2/a8482a6b8ac0b0fa1532c53522c6663dd1bc3a",
+    {
+     "base64": "eJxtjbEKAkEMRK/erwipFb1GcTtLO38hRyIcxt0l5iq5f9eoiILtezMzg9YB+u2uuyUAHBkz4Kkqi62uTuZiyya1qeAiAuexfEVejMkJM8TAZ+JP9+EKXSTs8Yc2Mil+iF6ZVN+0WhxkWCeA+fkzNSYX3jtm6DdpTnehTjO9"
+    }
+   ],
+   [
+    "/repo/objects/f5/34532aac8dc3ab93f3ba1b57f79bcb01bb9012",
+    {
+     "base64": "eJxVjbEOwjAMBTvnKyzPraALoGyMiK9wZSNVDYnlmgn13yFFoLLevdMbUhmgP56aZwDAkTEC3kpisd0komIzttVMY964D2Nywgi1/LXb6A0z3aXi6z9WMsl+WYvZyVysUyma5LsoVm8i7APAsr49lMmFz44R+kNYwgvKOTLW"
+    }
+   ],
+   [
+    "/repo/objects/f7/64cf444852bb1e860d597a51628718bc165194",
+    {
+     "base64": "eJyFkjFPwzAQhTvnV1iesUgB0SobIxMLG2K42pfEysWO7HOrqup/pwlpm0ARk33vu/d8umRDfiNWy6fFIRNCWiMLIaNGh/eRfWiVs1XN8q6HjXVX/C0ZYJCF6L1X9w/fCbBlwp691ygGIrhGQcOtBEtozq0xtS2Efd98lkCzD1EW4mOohZAtBJBD8Tn2GK9Ti45fhxFOlboxhsHOap4l7QLqZh7VBYwxBZz1NYidoklYPyoSjdosIOAWgab2w3hOlrjFEK13l7TL+qpkySjQ2ifHcqTH2QO27cjiPw+UoPl3urekQnJR+fRH+M5yXXsyQ/xlJwSO5wrs41tZTqWN9824f2xtChUWhBXovepJceOD6Bo6xnDbNMKZ7zTxcfjxUmeA0bywLMRy9fy4zvPlOs/zh+yYfQHGf8AT"
+    }
+   ],
+   [
+    "/repo/objects/f8/8315eedf82c458c1cce1599e1d98866f65bc66",
+    {
+     "base64": "eJwrKUpNVTAxZjA0MDAzMVEo0i1OTdfNTczM08sqzs9j0Hqos3JKlVm8mK2tgNJano32/58EAQCSIxFC"
+    }
+   ],
+   [
+    "/repo/objects/f9/fb6e61c448aaa625673f6e53a6d42898395656",
+    {
+     "base64": "eJxdkMFqwzAQRHPWVyx7NoQkJAHd+h2lh421pqKyFFarlFL877VUt3Z7EryZmR10C+kGp+t592kA0Du0gPdAPY8cdd+nOHDOPkXsqv7m41/HN3akhBZqBQDmniNX1780NJJVyEfNaOG5QVhyzSAcSGtgjtOgLNitIj/qxVlR73gruCI/qbVr5jSm0hLHbosHobENfE8SHP5Kk9m+L+tm9bFwXaxSeMFU9DWJ14/NUQz84FCbKWcW5aW8Fk7tp8rdkbJ7UrRwuJjJfAHnx2NH"
+    }
+   ],
+   [
+    "/repo/objects/fb/20954cdfc7ab9adadf8adece03056885b9e0f8",
+    {
+     "base64": "eJxtjsFugzAQBXP2V6xW4hYUgyWCfOMYKcf8gMErsAAbmeUQVfn31mqoStXjvtGM3U6hBSWr04cAQGdRA3aDWZjixdLstthTppqJetM98zfJVLNyiHPuXT8wnpM6Ov9b/h6tYYMaUvunvlf1san/Fr8EdjxRch4Dwd3Myw7Wpw/L6tbE9s0HpsMQoqWIGsr33YYw3v79QiKH9wXAK1m4LdYw2YZRQ3GtVC1lUUspS/ESnzhEW6E="
+    }
+   ],
+   [
+    "/repo/objects/fc/21b27c06c9b914ffa5589552420c08b0a22a3c",
+    {
+     "base64": "eJx1kMFOw0AMRHvOV1g+tyogxCE3jkj8AeLgdk1jxexWu04rhPLv4G2ABMTR82aeVrvTtIPbm6vVewOAErAFDFlOvFWmE2+kKMWAa6e9xB9+iQIZYQs+/p7/GX4S2lvKD47joDqFZ4rmg0cfgHUMy1Ex6rl44yt5ZetSmCcpy0Gil55q4NrM+x7r9Ty1MiuZpEXv8uaKLbmysOpG5dAZrmfs7chOSVW44ATGhd6G/J+6S+fqJpPyIhzm6pisqn9JG4Cxfu5wDGQc7g1buL5rxuYDO8lpmg=="
+    }
+   ],
+   [
+    "/repo/objects/fc/ca727d8d34420451c98f4f785f65180f227f48",
+    {
+     "base64": "eJwrKUpNVbCwNGAwNDAwMzFRKNIt1s1NzMyLN0orTi0uzszP08sqzs9jOHesU2BJkNFiVi+f1qjdK2avOcC8G4uWktSCeKM0AxAwhGj0fibxxTvPqUrA4Zq1VZ1y5YrI1ksIjejWsBrtunN72aFtj7gfVR6x89iYZ/TICaG6JL+oUjczJTWvJLMkMxWkOSk/PzveyNQo3sQsJTU3s7QoPRXENTWONzHMSU1PTK7UhSkBiyUWFWWWJeZALCt4ypWx4P/d89xTBfWeqmYp5Kq8saCmZSAjcnXzMtMzSiAWttmrWxw/d/L3DZ7K0IC7s0WOsZWn47MwOSOxoCS1iICdSKow/ch+4srGL3uzIjZcFPx+2+6rf0nqQ1/qW5mcn5eGHI337j09vzlx84WEbY+X1KRkWnJwTe2gvq0Y4btwSXbUnTmfamY+fBIlPqNlh8X/1/PxWQtmVkJtTctP183IL4L6QDBHpd9j8smHrfsapGy2r7foK/7gh8+okqLE4gyoSXiMLVDUipnyuF9K33+O/CExpdpzl3KWAgDLwU9o"
+    }
+   ],
+   [
+    "/repo/objects/fd/a8dedf56373e8cd2ea58e415363f80d003954a",
+    {
+     "base64": "eJyNj8GOwjAMRDnnK6ycWxBColJv/AM3xMFpjAgNSZU6gqrqv0NKqVixK+1p5Bk/21bWK9gUxaIXANJoWYI8YcUrb2weomtzH1lmKayNm+OXo5FRlpDQGf7ingnTnVO2PxNYvDagYnAtICgMgSwg3Ijq5bsdVWJLOIwlQD/pxw2Vj46n/p/L5eQN2d80OTbcfeNtTSF0eeON4//M8epC1S9npB9nftSjmCbJ2Ghk0rv04HorBvEAnhpd5Q=="
+    }
+   ]
+  ],
+  "historyChanges": [
+   [
+    [
+     "laptop",
+     "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+     "47ed0c11546af712e3e830648314baa6"
+    ],
+    {
+     "device": "laptop",
+     "id": "47ed0c11546af712e3e830648314baa6",
+     "version": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+     "who": "writer",
+     "why": {},
+     "label": "switchVersion",
+     "burst": null,
+     "startedAt": 1798007452310,
+     "endedAt": 1798007452310,
+     "firstSeq": 8,
+     "lastSeq": 8,
+     "entries": 1
+    }
+   ],
+   [
+    [
+     "laptop",
+     "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+     "a820fe51c8f037970eb7303c2bfa5804"
+    ],
+    {
+     "device": "laptop",
+     "id": "a820fe51c8f037970eb7303c2bfa5804",
+     "version": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+     "who": "writer",
+     "why": {},
+     "label": "renameActor",
+     "burst": null,
+     "startedAt": 1798007452317,
+     "endedAt": 1798007452317,
+     "firstSeq": 9,
+     "lastSeq": 9,
+     "entries": 1
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "7d67fe15b2ce1f4a2edebbd69139776f"
+    ],
+    {
+     "device": "laptop",
+     "id": "7d67fe15b2ce1f4a2edebbd69139776f",
+     "version": "main",
+     "who": "writer",
+     "why": {},
+     "label": "switchVersion",
+     "burst": null,
+     "startedAt": 1798007452341,
+     "endedAt": 1798007452341,
+     "firstSeq": 10,
+     "lastSeq": 10,
+     "entries": 1
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "924b32d8969d452e9b14d8a3675f300f"
+    ],
+    {
+     "device": "laptop",
+     "id": "924b32d8969d452e9b14d8a3675f300f",
+     "version": "main",
+     "who": "writer",
+     "why": {},
+     "label": null,
+     "burst": "sitting-1",
+     "startedAt": 1798007452228,
+     "endedAt": 1798007452230,
+     "firstSeq": 2,
+     "lastSeq": 3,
+     "entries": 2
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "agent-run:s/0"
+    ],
+    {
+     "device": "laptop",
+     "id": "agent-run:s/0",
+     "version": "main",
+     "who": "agent",
+     "why": {
+      "session": "s"
+     },
+     "label": null,
+     "burst": null,
+     "startedAt": 1798007452231,
+     "endedAt": 1798007452233,
+     "firstSeq": 5,
+     "lastSeq": 7,
+     "entries": 3
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "b7d35e8b32b1bbe5d537d98271993f6f"
+    ],
+    {
+     "device": "laptop",
+     "id": "b7d35e8b32b1bbe5d537d98271993f6f",
+     "version": "main",
+     "who": "writer",
+     "why": {},
+     "label": "renameActor",
+     "burst": null,
+     "startedAt": 1798007452346,
+     "endedAt": 1798007452346,
+     "firstSeq": 11,
+     "lastSeq": 11,
+     "entries": 1
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "d81bbdcdf38ba6145347f3a5f7eb105a"
+    ],
+    {
+     "device": "laptop",
+     "id": "d81bbdcdf38ba6145347f3a5f7eb105a",
+     "version": "main",
+     "who": "app",
+     "why": {},
+     "label": null,
+     "burst": null,
+     "startedAt": 1798007452224,
+     "endedAt": 1798007452224,
+     "firstSeq": 1,
+     "lastSeq": 1,
+     "entries": 1
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "de5c3d70b146dca7ab389b54dfc795a2"
+    ],
+    {
+     "device": "laptop",
+     "id": "de5c3d70b146dca7ab389b54dfc795a2",
+     "version": "main",
+     "who": "writer",
+     "why": {},
+     "label": "renameActor",
+     "burst": null,
+     "startedAt": 1798007452231,
+     "endedAt": 1798007452231,
+     "firstSeq": 4,
+     "lastSeq": 4,
+     "entries": 1
+    }
+   ]
+  ],
+  "historyEntries": [
+   [
+    [
+     "laptop",
+     1
+    ],
+    {
+     "kind": "start",
+     "reason": "upgraded",
+     "mark": {
+      "head": "a9a499a2bc93fac079fc0cd0052a6342cd096c56",
+      "exact": false,
+      "snapshot": 1
+     },
+     "at": 1798007452224,
+     "version": "main",
+     "records": [],
+     "links": [],
+     "device": "laptop",
+     "seq": 1,
+     "change": "d81bbdcdf38ba6145347f3a5f7eb105a"
+    }
+   ],
+   [
+    [
+     "laptop",
+     2
+    ],
+    {
+     "kind": "edit",
+     "at": 1798007452228,
+     "version": "main",
+     "records": [
+      {
+       "collection": "documents",
+       "key": "doc-arrival",
+       "before": 1763800450002,
+       "after": 1798007452228,
+       "parts": [
+        {
+         "part": "title",
+         "before": "Arrival",
+         "after": "The lamp"
+        }
+       ]
+      }
+     ],
+     "links": [],
+     "device": "laptop",
+     "seq": 2,
+     "change": "924b32d8969d452e9b14d8a3675f300f"
+    }
+   ],
+   [
+    [
+     "laptop",
+     3
+    ],
+    {
+     "kind": "edit",
+     "at": 1798007452230,
+     "version": "main",
+     "records": [
+      {
+       "collection": "documents",
+       "key": "doc-arrival",
+       "before": 1798007452228,
+       "after": 1798007452229,
+       "parts": [
+        {
+         "part": "title",
+         "before": "The lamp",
+         "after": "The lamp goes out"
+        }
+       ]
+      }
+     ],
+     "links": [],
+     "device": "laptop",
+     "seq": 3,
+     "change": "924b32d8969d452e9b14d8a3675f300f"
+    }
+   ],
+   [
+    [
+     "laptop",
+     4
+    ],
+    {
+     "kind": "edit",
+     "at": 1798007452231,
+     "version": "main",
+     "records": [
+      {
+       "collection": "storyRecords",
+       "key": "probe/1",
+       "before": null,
+       "after": 1798007452231,
+       "parts": [
+        {
+         "part": "field:kind",
+         "after": "probe"
+        },
+        {
+         "part": "data:note",
+         "after": "é 🏮"
+        }
+       ]
+      }
+     ],
+     "links": [],
+     "device": "laptop",
+     "seq": 4,
+     "change": "de5c3d70b146dca7ab389b54dfc795a2"
+    }
+   ],
+   [
+    [
+     "laptop",
+     5
+    ],
+    {
+     "kind": "edit",
+     "at": 1798007452231,
+     "version": "main",
+     "records": [
+      {
+       "collection": "annotations",
+       "key": "note-1",
+       "before": null,
+       "after": 5,
+       "parts": [
+        {
+         "part": "field:documentId",
+         "after": "doc-arrival"
+        },
+        {
+         "part": "field:kind",
+         "after": "note"
+        },
+        {
+         "part": "data",
+         "after": {
+          "text": "why?"
+         }
+        }
+       ]
+      }
+     ],
+     "links": [],
+     "device": "laptop",
+     "seq": 5,
+     "change": "agent-run:s/0"
+    }
+   ],
+   [
+    [
+     "laptop",
+     6
+    ],
+    {
+     "kind": "edit",
+     "at": 1798007452232,
+     "version": "main",
+     "records": [
+      {
+       "collection": "annotations",
+       "key": "note-1",
+       "before": 5,
+       "after": 6,
+       "parts": [
+        {
+         "part": "data",
+         "before": {
+          "text": "why?"
+         },
+         "after": {
+          "text": "because"
+         }
+        }
+       ]
+      }
+     ],
+     "links": [],
+     "device": "laptop",
+     "seq": 6,
+     "change": "agent-run:s/0"
+    }
+   ],
+   [
+    [
+     "laptop",
+     7
+    ],
+    {
+     "kind": "edit",
+     "at": 1798007452233,
+     "version": "main",
+     "records": [],
+     "links": [
+      {
+       "collection": "agentRecords",
+       "key": "s/session"
+      }
+     ],
+     "device": "laptop",
+     "seq": 7,
+     "change": "agent-run:s/0"
+    }
+   ],
+   [
+    [
+     "laptop",
+     8
+    ],
+    {
+     "at": 1798007452310,
+     "version": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+     "links": [],
+     "mark": {
+      "head": "c29e7a6858be3afee43b7bb98e469caf90949a6e",
+      "exact": true,
+      "snapshot": 2
+     },
+     "from": "main",
+     "kind": "start",
+     "reason": "version",
+     "records": [],
+     "device": "laptop",
+     "seq": 8,
+     "change": "47ed0c11546af712e3e830648314baa6"
+    }
+   ],
+   [
+    [
+     "laptop",
+     9
+    ],
+    {
+     "kind": "edit",
+     "at": 1798007452317,
+     "version": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+     "records": [
+      {
+       "collection": "storyRecords",
+       "key": "probe/2",
+       "before": null,
+       "after": 7,
+       "parts": [
+        {
+         "part": "field:kind",
+         "after": "probe"
+        },
+        {
+         "part": "data:note",
+         "after": "in She stays"
+        }
+       ]
+      }
+     ],
+     "links": [],
+     "device": "laptop",
+     "seq": 9,
+     "change": "a820fe51c8f037970eb7303c2bfa5804"
+    }
+   ],
+   [
+    [
+     "laptop",
+     10
+    ],
+    {
+     "at": 1798007452341,
+     "version": "main",
+     "links": [],
+     "mark": {
+      "head": "3d3b0816d1e29e745f73fe9162855369633250da",
+      "exact": true,
+      "snapshot": 1
+     },
+     "from": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+     "kind": "checkout",
+     "records": [],
+     "device": "laptop",
+     "seq": 10,
+     "change": "7d67fe15b2ce1f4a2edebbd69139776f"
+    }
+   ],
+   [
+    [
+     "laptop",
+     11
+    ],
+    {
+     "kind": "edit",
+     "at": 1798007452346,
+     "version": "main",
+     "records": [
+      {
+       "collection": "storyRecords",
+       "key": "probe/1",
+       "before": 1798007452231,
+       "after": null,
+       "parts": [
+        {
+         "part": "field:kind",
+         "before": "probe"
+        },
+        {
+         "part": "data:note",
+         "before": "é 🏮"
+        }
+       ]
+      }
+     ],
+     "links": [],
+     "device": "laptop",
+     "seq": 11,
+     "change": "b7d35e8b32b1bbe5d537d98271993f6f"
+    }
+   ]
+  ],
+  "historyMeta": [
+   [
+    "log",
+    {
+     "device": "laptop",
+     "next": 12
+    }
+   ],
+   [
+    [
+     "start",
+     "laptop",
+     "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+     8
+    ],
+    true
+   ],
+   [
+    [
+     "start",
+     "laptop",
+     "main",
+     1
+    ],
+    true
+   ],
+   [
+    [
+     "version",
+     "8da6c610-f5ff-49b9-97bb-09038cbaf30c"
+    ],
+    {
+     "version": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+     "left": "728582f0-85781308"
+    }
+   ],
+   [
+    [
+     "version",
+     "main"
+    ],
+    {
+     "version": "main",
+     "left": null
+    }
+   ]
+  ],
+  "historyStates": [
+   [
+    [
+     "laptop",
+     1,
+     "agentRecords",
+     "story-identities/book%2Fdemiurge%253Alegacy-book%253Aarrival"
+    ],
+    {
+     "collection": "agentRecords",
+     "record": {
+      "id": "story-identities/book%2Fdemiurge%253Alegacy-book%253Aarrival",
+      "sessionId": "story-identities",
+      "kind": "story-identity",
+      "data": {
+       "recordId": "book/demiurge%3Alegacy-book%3Aarrival",
+       "token": "e2843d96-9238-43e9-8d1e-fbd278f7a7ab"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "agentRecords",
+     "story-identities/book%2Fdemiurge%253Alegacy-book%253Astorm-night"
+    ],
+    {
+     "collection": "agentRecords",
+     "record": {
+      "id": "story-identities/book%2Fdemiurge%253Alegacy-book%253Astorm-night",
+      "sessionId": "story-identities",
+      "kind": "story-identity",
+      "data": {
+       "recordId": "book/demiurge%3Alegacy-book%3Astorm-night",
+       "token": "93c3a9ff-f186-44a0-893a-0fb313b3d750"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "agentRecords",
+     "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Aarrival"
+    ],
+    {
+     "collection": "agentRecords",
+     "record": {
+      "id": "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Aarrival",
+      "sessionId": "story-identities",
+      "kind": "story-identity",
+      "data": {
+       "recordId": "chapter/demiurge%3Alegacy-chapter%3Aarrival",
+       "token": "4b9844c0-5b19-4f95-9f3f-a45244e0c286"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "agentRecords",
+     "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Aconfession"
+    ],
+    {
+     "collection": "agentRecords",
+     "record": {
+      "id": "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Aconfession",
+      "sessionId": "story-identities",
+      "kind": "story-identity",
+      "data": {
+       "recordId": "chapter/demiurge%3Alegacy-chapter%3Aconfession",
+       "token": "e2326951-f7d3-4814-84a3-7831421df570"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "agentRecords",
+     "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Astorm-night"
+    ],
+    {
+     "collection": "agentRecords",
+     "record": {
+      "id": "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Astorm-night",
+      "sessionId": "story-identities",
+      "kind": "story-identity",
+      "data": {
+       "recordId": "chapter/demiurge%3Alegacy-chapter%3Astorm-night",
+       "token": "8991aabb-e452-4668-836f-b79245284f61"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "agentRecords",
+     "story-identities/entity%2Ffog-horn"
+    ],
+    {
+     "collection": "agentRecords",
+     "record": {
+      "id": "story-identities/entity%2Ffog-horn",
+      "sessionId": "story-identities",
+      "kind": "story-identity",
+      "data": {
+       "recordId": "entity/fog-horn",
+       "token": "749abc2f-b2f3-448c-8692-5c3259c8310d"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "agentRecords",
+     "story-identities/trash%2Fentity%2Ffog-horn"
+    ],
+    {
+     "collection": "agentRecords",
+     "record": {
+      "id": "story-identities/trash%2Fentity%2Ffog-horn",
+      "sessionId": "story-identities",
+      "kind": "story-identity",
+      "data": {
+       "recordId": "trash/entity/fog-horn",
+       "token": "a36f5af2-d20e-41ee-bd0a-f4a9f07bad64"
+      },
+      "updatedAt": 1763800180003
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "annotations",
+     "seg-main"
+    ],
+    {
+     "collection": "annotations",
+     "record": {
+      "id": "seg-main",
+      "documentId": "doc-arrival",
+      "kind": "ai_provenance",
+      "data": {
+       "requestId": "req-main",
+       "model": "local"
+      },
+      "updatedAt": 1763800090002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "documents",
+     "doc-arrival"
+    ],
+    {
+     "collection": "documents",
+     "record": {
+      "id": "doc-arrival",
+      "title": "Arrival",
+      "content": [
+       {
+        "type": "h2",
+        "id": "b_arr0",
+        "children": [
+         {
+          "text": "Arrival"
+         }
+        ]
+       },
+       {
+        "type": "p",
+        "id": "b_arr1",
+        "children": [
+         {
+          "text": "Ivo rowed in at dusk, past the "
+         },
+         {
+          "text": "Salt Light",
+          "bold": true
+         },
+         {
+          "text": ", and asked for the "
+         },
+         {
+          "type": "a",
+          "url": "kestrel-guild",
+          "children": [
+           {
+            "text": "guild"
+           }
+          ]
+         },
+         {
+          "text": "'s keeper."
+         }
+        ]
+       },
+       {
+        "type": "p",
+        "id": "b_arr2",
+        "listStyleType": "disc",
+        "indent": 1,
+        "children": [
+         {
+          "text": "One barrel left.",
+          "italic": true
+         }
+        ]
+       },
+       {
+        "type": "placeholder",
+        "id": "b_arr3",
+        "children": [
+         {
+          "text": "Mara answers the door."
+         }
+        ]
+       },
+       {
+        "type": "p",
+        "id": "add1",
+        "children": [
+         {
+          "text": "The lamp turned three times."
+         }
+        ]
+       },
+       {
+        "type": "ai_segment",
+        "id": "seg-main",
+        "status": "complete",
+        "children": [
+         {
+          "type": "p",
+          "id": "gen1",
+          "children": [
+           {
+            "text": "Below, the keeper counted the seconds."
+           }
+          ]
+         },
+         {
+          "type": "p",
+          "id": "gen2",
+          "children": [
+           {
+            "text": "He reached nine."
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "p",
+        "id": "late",
+        "children": [
+         {
+          "text": "Then the light went out."
+         }
+        ]
+       }
+      ],
+      "updatedAt": 1763800450002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "documents",
+     "doc-confession"
+    ],
+    {
+     "collection": "documents",
+     "record": {
+      "id": "doc-confession",
+      "title": "Confession",
+      "content": [
+       {
+        "type": "p",
+        "id": "b_conf1",
+        "children": [
+         {
+          "text": "\"I owe them a ship,\" Ivo said.",
+          "strikethrough": true
+         }
+        ]
+       }
+      ],
+      "updatedAt": 1763800000002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "outlines",
+     "outline"
+    ],
+    {
+     "collection": "outlines",
+     "record": {
+      "id": "outline",
+      "books": [
+       {
+        "id": "almanac",
+        "title": "Almanac",
+        "chapters": [
+         {
+          "id": "ch1",
+          "title": "Empty",
+          "scenes": []
+         }
+        ]
+       }
+      ],
+      "updatedAt": 14
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "actor/guild"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "actor/guild",
+      "kind": "actor",
+      "data": {
+       "id": "guild",
+       "name": "Kestrel Guild",
+       "kind": "organization",
+       "notes": "Owns the shipping lane."
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "actor/ivo"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "actor/ivo",
+      "kind": "actor",
+      "data": {
+       "id": "ivo",
+       "name": "Ivo",
+       "kind": "person",
+       "notes": ""
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "actor/mara"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "actor/mara",
+      "kind": "actor",
+      "data": {
+       "id": "mara",
+       "name": "Mara",
+       "kind": "person",
+       "notes": "Keeper of the Salt Light.",
+       "folderId": "keepers"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "alias/actor/entry-doc-mara"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "alias/actor/entry-doc-mara",
+      "kind": "alias",
+      "data": {
+       "kind": "actor",
+       "from": "entry-doc-mara",
+       "to": "mara"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "book/demiurge%3Alegacy-book%3Aarrival"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "book/demiurge%3Alegacy-book%3Aarrival",
+      "kind": "book",
+      "data": {
+       "id": "demiurge:legacy-book:arrival",
+       "title": "The Salt Light",
+       "synopsis": "",
+       "notes": "",
+       "order": 0
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "book/demiurge%3Alegacy-book%3Astorm-night"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "book/demiurge%3Alegacy-book%3Astorm-night",
+      "kind": "book",
+      "data": {
+       "id": "demiurge:legacy-book:storm-night",
+       "title": "The Salt Light",
+       "synopsis": "",
+       "notes": "",
+       "order": 2
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "cause/storm/wreck"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "cause/storm/wreck",
+      "kind": "cause",
+      "data": {
+       "cause": "storm",
+       "effect": "wreck"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "chapter/demiurge%3Alegacy-chapter%3Aarrival"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "chapter/demiurge%3Alegacy-chapter%3Aarrival",
+      "kind": "chapter",
+      "data": {
+       "id": "demiurge:legacy-chapter:arrival",
+       "title": "The Lamp",
+       "synopsis": "",
+       "notes": "",
+       "order": 0,
+       "bookId": "demiurge:legacy-book:arrival"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "chapter/demiurge%3Alegacy-chapter%3Aconfession"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "chapter/demiurge%3Alegacy-chapter%3Aconfession",
+      "kind": "chapter",
+      "data": {
+       "id": "demiurge:legacy-chapter:confession",
+       "title": "Ashore",
+       "synopsis": "",
+       "notes": "",
+       "order": 3
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "chapter/demiurge%3Alegacy-chapter%3Astorm-night"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "chapter/demiurge%3Alegacy-chapter%3Astorm-night",
+      "kind": "chapter",
+      "data": {
+       "id": "demiurge:legacy-chapter:storm-night",
+       "title": "The Lamp",
+       "synopsis": "",
+       "notes": "",
+       "order": 2,
+       "bookId": "demiurge:legacy-book:storm-night"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "constraint/storm-before-tide"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "constraint/storm-before-tide",
+      "kind": "constraint",
+      "data": {
+       "id": "storm-before-tide",
+       "a": "storm",
+       "relation": "before",
+       "b": "tide",
+       "duration": {
+        "amount": 10,
+        "frame": "world",
+        "tolerance": 1
+       },
+       "authority": {
+        "level": "asserted"
+       }
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "constraint/wreck-during-storm"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "constraint/wreck-during-storm",
+      "kind": "constraint",
+      "data": {
+       "id": "wreck-during-storm",
+       "a": "wreck",
+       "relation": "during",
+       "b": "storm",
+       "duration": null,
+       "authority": {
+        "level": "asserted"
+       }
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "correspondence/log-stops"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "correspondence/log-stops",
+      "kind": "correspondence",
+      "data": {
+       "id": "log-stops",
+       "frame": "log",
+       "from": "wreck",
+       "to": "tide",
+       "rate": 0,
+       "authority": {
+        "level": "asserted"
+       }
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "count/berths"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "count/berths",
+      "kind": "count",
+      "data": {
+       "id": "berths",
+       "label": "Berths",
+       "notes": "",
+       "values": [
+        {
+         "at": "storm",
+         "value": 3,
+         "note": ""
+        }
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "count/hands"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "count/hands",
+      "kind": "count",
+      "data": {
+       "id": "hands",
+       "label": "Hands at the light",
+       "notes": "Out of the berths.",
+       "of": "berths",
+       "threshold": "more_than_half",
+       "values": [
+        {
+         "at": "storm",
+         "value": 2,
+         "note": ""
+        }
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "count/oil"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "count/oil",
+      "kind": "count",
+      "data": {
+       "id": "oil",
+       "label": "Barrels of oil",
+       "notes": "",
+       "total": 12,
+       "threshold": 2,
+       "direction": "falls",
+       "values": [
+        {
+         "at": "storm",
+         "value": 9,
+         "note": ""
+        },
+        {
+         "at": "wreck",
+         "value": 1,
+         "note": "Spent in one night."
+        }
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "deliberateGap/drive_without_origin/drive/sell-light"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "deliberateGap/drive_without_origin/drive/sell-light",
+      "kind": "deliberateGap",
+      "data": {
+       "gap": "drive_without_origin",
+       "ref": {
+        "kind": "drive",
+        "id": "sell-light"
+       },
+       "reason": "The guild has always wanted it."
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "deliberateGap/no_reader_question"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "deliberateGap/no_reader_question",
+      "kind": "deliberateGap",
+      "data": {
+       "gap": "no_reader_question",
+       "ref": null,
+       "reason": "Kept to show a story-wide mark."
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "drive/keep-light"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "drive/keep-light",
+      "kind": "drive",
+      "data": {
+       "id": "keep-light",
+       "actorId": "mara",
+       "want": "Keep the lamp lit",
+       "stakes": "Ships founder on the reef",
+       "method": "Rations the oil",
+       "origins": [
+        "storm"
+       ],
+       "relations": [
+        {
+         "to": "sell-light",
+         "type": "opposes"
+        }
+       ],
+       "turns": [
+        {
+         "how": "flipped",
+         "at": "wreck",
+         "into": "leave-island",
+         "note": "The wreck breaks her faith in the light."
+        }
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "drive/leave-island"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "drive/leave-island",
+      "kind": "drive",
+      "data": {
+       "id": "leave-island",
+       "actorId": null,
+       "want": "Leave the island",
+       "stakes": "",
+       "method": "",
+       "origins": [
+        "wreck"
+       ],
+       "relations": [
+        {
+         "to": "sell-light",
+         "type": "allies"
+        }
+       ],
+       "turns": [
+        {
+         "how": "satisfied",
+         "note": ""
+        }
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "drive/sell-light"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "drive/sell-light",
+      "kind": "drive",
+      "data": {
+       "id": "sell-light",
+       "actorId": "guild",
+       "want": "Sell the light to the crown",
+       "stakes": "The guild's charter",
+       "method": "Starve the keeper of oil",
+       "origins": [],
+       "relations": [],
+       "turns": []
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "entity/fog-horn"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "entity/fog-horn",
+      "kind": "entity",
+      "data": {
+       "id": "fog-horn",
+       "name": "The Fog Horn",
+       "kind": "place",
+       "notes": "",
+       "folderId": "starter-places",
+       "createdAt": 1763800180002,
+       "updatedAt": 1763800180002
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "entity/skerry-point"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "entity/skerry-point",
+      "kind": "entity",
+      "data": {
+       "id": "skerry-point",
+       "name": "Skerry Point",
+       "kind": "place",
+       "notes": "The reef off the headland where the tow rope parted.",
+       "folderId": "starter-places"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "event/storm"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "event/storm",
+      "kind": "event",
+      "data": {
+       "id": "storm",
+       "label": "The storm",
+       "summary": "Three days of gale."
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "event/tide"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "event/tide",
+      "kind": "event",
+      "data": {
+       "id": "tide",
+       "label": "The spring tide",
+       "summary": "The causeway opens."
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "event/wreck"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "event/wreck",
+      "kind": "event",
+      "data": {
+       "id": "wreck",
+       "label": "The wreck",
+       "summary": ""
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "fact/oil-runs-out"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "fact/oil-runs-out",
+      "kind": "fact",
+      "data": {
+       "id": "oil-runs-out",
+       "text": "The lamp burns a barrel a week.",
+       "about": [
+        {
+         "kind": "count",
+         "id": "oil"
+        },
+        {
+         "kind": "entity",
+         "id": "skerry-point"
+        },
+        {
+         "kind": "object",
+         "id": "lamp"
+        }
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "folder/keepers"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "folder/keepers",
+      "kind": "folder",
+      "data": {
+       "id": "keepers",
+       "name": "Keepers",
+       "parentId": "starter-people",
+       "order": 0
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "folder/starter-people"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "folder/starter-people",
+      "kind": "folder",
+      "data": {
+       "id": "starter-people",
+       "name": "People",
+       "parentId": null,
+       "order": 0
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "folder/starter-places"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "folder/starter-places",
+      "kind": "folder",
+      "data": {
+       "id": "starter-places",
+       "name": "Places",
+       "parentId": null,
+       "order": 2
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "follow/mara"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "follow/mara",
+      "kind": "follow",
+      "data": {
+       "entity": "mara",
+       "frame": "log"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "frame/log"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "frame/log",
+      "kind": "frame",
+      "data": {
+       "id": "log",
+       "label": "The keeper's log",
+       "unit": "watch",
+       "reference": "world",
+       "rate": 6
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "knowledge/ivo-believes"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "knowledge/ivo-believes",
+      "kind": "knowledge",
+      "data": {
+       "id": "ivo-believes",
+       "actor": "ivo",
+       "how": "believes",
+       "what": {
+        "kind": "version",
+        "id": "guild-account"
+       },
+       "since": "wreck"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "knowledge/mara-knows"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "knowledge/mara-knows",
+      "kind": "knowledge",
+      "data": {
+       "id": "mara-knows",
+       "actor": "mara",
+       "how": "knows",
+       "what": {
+        "kind": "candidate",
+        "questionId": "why-leave",
+        "id": "debt"
+       },
+       "until": "tide"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "membership/ivo-in-guild"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "membership/ivo-in-guild",
+      "kind": "membership",
+      "data": {
+       "id": "ivo-in-guild",
+       "member": "ivo",
+       "group": "guild",
+       "since": "storm",
+       "until": "wreck"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "migratedEntry/doc-skerry-point"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "migratedEntry/doc-skerry-point",
+      "kind": "migratedEntry",
+      "data": "doc-skerry-point",
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "object/lamp"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "object/lamp",
+      "kind": "object",
+      "data": {
+       "id": "lamp",
+       "name": "The lamp",
+       "notes": "Brass, older than the tower.",
+       "documentId": "doc-lamp"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "openQuestion/who-lit"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "openQuestion/who-lit",
+      "kind": "openQuestion",
+      "data": {
+       "id": "who-lit",
+       "question": "Who relit the lamp on the last night?",
+       "about": [],
+       "candidates": [],
+       "conflict": true,
+       "leftOpen": "The reader decides."
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "openQuestion/why-leave"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "openQuestion/why-leave",
+      "kind": "openQuestion",
+      "data": {
+       "id": "why-leave",
+       "question": "Why did Ivo leave the guild?",
+       "about": [
+        {
+         "kind": "actor",
+         "id": "ivo"
+        }
+       ],
+       "candidates": [
+        {
+         "id": "debt",
+         "answer": "He owes the guild a ship.",
+         "touches": [
+          {
+           "kind": "drive",
+           "id": "sell-light"
+          }
+         ]
+        },
+        {
+         "id": "grief",
+         "answer": "His brother drowned on the reef.",
+         "touches": [],
+         "rejected": "Too neat."
+        },
+        {
+         "id": "wanderlust",
+         "answer": "He wanted adventure.",
+         "touches": []
+        }
+       ],
+       "answer": "debt",
+       "conflict": false,
+       "superseded": [
+        {
+         "candidate": "wanderlust",
+         "answer": "He wanted adventure.",
+         "by": "debt"
+        }
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "participant/storm/object/lamp"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "participant/storm/object/lamp",
+      "kind": "participant",
+      "data": {
+       "event": "storm",
+       "who": {
+        "kind": "object",
+        "id": "lamp"
+       },
+       "role": "fails"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "participant/wreck/actor/ivo"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "participant/wreck/actor/ivo",
+      "kind": "participant",
+      "data": {
+       "event": "wreck",
+       "who": {
+        "kind": "actor",
+        "id": "ivo"
+       },
+       "role": "survivor"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "placement/confession"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "placement/confession",
+      "kind": "placement",
+      "data": {
+       "scene": "confession",
+       "constraints": [
+        {
+         "relation": "after",
+         "event": "tide",
+         "duration": {
+          "amount": 2,
+          "frame": "world"
+         }
+        }
+       ],
+       "continues": true,
+       "authority": {
+        "level": "asserted"
+       }
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "position/storm/world"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "position/storm/world",
+      "kind": "position",
+      "data": {
+       "event": "storm",
+       "frame": "world",
+       "start": 3,
+       "end": 6,
+       "precision": "day",
+       "authority": {
+        "level": "asserted"
+       }
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "position/wreck/log"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "position/wreck/log",
+      "kind": "position",
+      "data": {
+       "event": "wreck",
+       "frame": "log",
+       "start": 40,
+       "end": 40,
+       "precision": null,
+       "authority": {
+        "level": "inferred",
+        "provenance": {
+         "model": "local",
+         "requestId": "req-1",
+         "sourceBlockId": "b_storm2"
+        }
+       }
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "readerQuestion/light-out"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "readerQuestion/light-out",
+      "kind": "readerQuestion",
+      "data": {
+       "id": "light-out",
+       "question": "Will the light go out?"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "readerQuestion/why-ivo"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "readerQuestion/why-ivo",
+      "kind": "readerQuestion",
+      "data": {
+       "id": "why-ivo",
+       "question": "Why does Ivo come back?",
+       "opensAt": "arrival",
+       "answeredAt": "confession"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "reveal/oil-shown"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "reveal/oil-shown",
+      "kind": "reveal",
+      "data": {
+       "id": "oil-shown",
+       "scene": "storm-night",
+       "entry": "lamp",
+       "fact": {
+        "kind": "field",
+        "name": "oil"
+       },
+       "since": "storm",
+       "authority": {
+        "level": "asserted"
+       }
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "scene/arrival"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "scene/arrival",
+      "kind": "scene",
+      "data": {
+       "id": "arrival",
+       "title": "Arrival",
+       "summary": "Ivo rows in at dusk.",
+       "actors": [
+        "ivo",
+        "mara"
+       ],
+       "viewpoint": "mara",
+       "documentId": "doc-arrival",
+       "depicts": [
+        "storm"
+       ],
+       "pressures": [
+        "keep-light"
+       ],
+       "reveals": [],
+       "implies": [],
+       "withholds": [
+        {
+         "kind": "openQuestion",
+         "id": "why-leave"
+        }
+       ],
+       "plants": [
+        {
+         "kind": "object",
+         "id": "lamp"
+        }
+       ],
+       "paysOff": [],
+       "bookId": "demiurge:legacy-book:arrival",
+       "chapterId": "demiurge:legacy-chapter:arrival"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "scene/confession"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "scene/confession",
+      "kind": "scene",
+      "data": {
+       "id": "confession",
+       "title": "Confession",
+       "summary": "Ivo tells her about the debt.",
+       "actors": [
+        "ivo",
+        "mara"
+       ],
+       "viewpoint": "ivo",
+       "documentId": "doc-confession",
+       "depicts": [],
+       "pressures": [
+        "leave-island"
+       ],
+       "reveals": [
+        {
+         "kind": "candidate",
+         "questionId": "why-leave",
+         "id": "debt"
+        }
+       ],
+       "implies": [],
+       "withholds": [],
+       "plants": [],
+       "paysOff": [
+        {
+         "kind": "object",
+         "id": "lamp"
+        }
+       ],
+       "chapterId": "demiurge:legacy-chapter:confession"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "scene/quiet"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "scene/quiet",
+      "kind": "scene",
+      "data": {
+       "id": "quiet",
+       "title": "Quiet",
+       "summary": "Before the storm.",
+       "actors": [],
+       "depicts": [],
+       "pressures": [],
+       "reveals": [],
+       "implies": [],
+       "withholds": [],
+       "plants": [],
+       "paysOff": []
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "scene/storm-night"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "scene/storm-night",
+      "kind": "scene",
+      "data": {
+       "id": "storm-night",
+       "title": "The night the light failed",
+       "summary": "",
+       "actors": [
+        "mara"
+       ],
+       "documentId": "doc-storm-night",
+       "depicts": [
+        "wreck"
+       ],
+       "pressures": [
+        "keep-light",
+        "sell-light"
+       ],
+       "reveals": [
+        {
+         "kind": "version",
+         "id": "guild-account"
+        }
+       ],
+       "implies": [
+        {
+         "kind": "fact",
+         "id": "oil-runs-out"
+        }
+       ],
+       "withholds": [],
+       "plants": [],
+       "paysOff": [],
+       "bookId": "demiurge:legacy-book:storm-night",
+       "chapterId": "demiurge:legacy-chapter:storm-night"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "sceneOrder"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "sceneOrder",
+      "kind": "sceneOrder",
+      "data": [
+       "arrival",
+       "quiet",
+       "storm-night",
+       "confession"
+      ],
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "story"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "story",
+      "kind": "story",
+      "data": {
+       "version": 2,
+       "premise": "A lighthouse keeper must choose between the light and the man the guild wants drowned."
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "timeline"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "timeline",
+      "kind": "timeline",
+      "data": {
+       "version": 1,
+       "worldUnit": "day"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "trash/entity/fog-horn"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "trash/entity/fog-horn",
+      "kind": "trash",
+      "data": {
+       "kind": "entity",
+       "id": "fog-horn"
+      },
+      "updatedAt": 1763800180003
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "version/guild-account"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "version/guild-account",
+      "kind": "version",
+      "data": {
+       "id": "guild-account",
+       "event": "wreck",
+       "text": "The guild says the keeper let the lamp go dark.",
+       "by": [
+        "guild"
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "storyRecords",
+     "wikiSeeded"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "wikiSeeded",
+      "kind": "wikiSeeded",
+      "data": true,
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "talkRecords",
+     "t1/topic"
+    ],
+    {
+     "collection": "talkRecords",
+     "record": {
+      "id": "t1/topic",
+      "topicId": "t1",
+      "kind": "topic",
+      "data": {
+       "title": "The lamp"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "timelines",
+     "world"
+    ],
+    {
+     "collection": "timelines",
+     "record": {
+      "id": "world",
+      "timeline": {
+       "version": 1,
+       "constraints": [
+        {
+         "id": "storm-before-tide",
+         "a": "storm",
+         "authority": {
+          "level": "asserted"
+         },
+         "b": "tide",
+         "duration": {
+          "amount": 10,
+          "frame": "world",
+          "tolerance": 1
+         },
+         "relation": "before"
+        },
+        {
+         "id": "wreck-during-storm",
+         "a": "wreck",
+         "authority": {
+          "level": "asserted"
+         },
+         "b": "storm",
+         "duration": null,
+         "relation": "during"
+        }
+       ],
+       "correspondences": [
+        {
+         "id": "log-stops",
+         "authority": {
+          "level": "asserted"
+         },
+         "frame": "log",
+         "from": "wreck",
+         "rate": 0,
+         "to": "tide"
+        }
+       ],
+       "events": [
+        {
+         "id": "storm",
+         "label": "The storm",
+         "summary": "Three days of gale."
+        },
+        {
+         "id": "tide",
+         "label": "The spring tide",
+         "summary": "The causeway opens."
+        },
+        {
+         "id": "wreck",
+         "label": "The wreck",
+         "summary": ""
+        }
+       ],
+       "follows": [
+        {
+         "entity": "mara",
+         "frame": "log"
+        }
+       ],
+       "frames": [
+        {
+         "id": "log",
+         "label": "The keeper's log",
+         "rate": 6,
+         "reference": "world",
+         "unit": "watch"
+        }
+       ],
+       "placements": [
+        {
+         "authority": {
+          "level": "asserted"
+         },
+         "constraints": [
+          {
+           "duration": {
+            "amount": 2,
+            "frame": "world"
+           },
+           "event": "tide",
+           "relation": "after"
+          }
+         ],
+         "continues": true,
+         "scene": "confession"
+        }
+       ],
+       "positions": [
+        {
+         "authority": {
+          "level": "asserted"
+         },
+         "end": 6,
+         "event": "storm",
+         "frame": "world",
+         "precision": "day",
+         "start": 3
+        },
+        {
+         "authority": {
+          "level": "inferred",
+          "provenance": {
+           "model": "local",
+           "requestId": "req-1",
+           "sourceBlockId": "b_storm2"
+          }
+         },
+         "end": 40,
+         "event": "wreck",
+         "frame": "log",
+         "precision": null,
+         "start": 40
+        }
+       ],
+       "reveals": [
+        {
+         "id": "oil-shown",
+         "authority": {
+          "level": "asserted"
+         },
+         "entry": "lamp",
+         "fact": {
+          "kind": "field",
+          "name": "oil"
+         },
+         "scene": "storm-night",
+         "since": "storm"
+        }
+       ],
+       "worldUnit": "day"
+      },
+      "updatedAt": 15
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     1,
+     "treeRecords",
+     "tree1/node/n1"
+    ],
+    {
+     "collection": "treeRecords",
+     "record": {
+      "id": "tree1/node/n1",
+      "treeId": "tree1",
+      "kind": "node",
+      "data": {
+       "text": "What if the lamp fails?"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "agentRecords",
+     "story-identities/book%2Fdemiurge%253Alegacy-book%253Aarrival"
+    ],
+    {
+     "collection": "agentRecords",
+     "record": {
+      "id": "story-identities/book%2Fdemiurge%253Alegacy-book%253Aarrival",
+      "sessionId": "story-identities",
+      "kind": "story-identity",
+      "data": {
+       "recordId": "book/demiurge%3Alegacy-book%3Aarrival",
+       "token": "e2843d96-9238-43e9-8d1e-fbd278f7a7ab"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "agentRecords",
+     "story-identities/book%2Fdemiurge%253Alegacy-book%253Astorm-night"
+    ],
+    {
+     "collection": "agentRecords",
+     "record": {
+      "id": "story-identities/book%2Fdemiurge%253Alegacy-book%253Astorm-night",
+      "sessionId": "story-identities",
+      "kind": "story-identity",
+      "data": {
+       "recordId": "book/demiurge%3Alegacy-book%3Astorm-night",
+       "token": "93c3a9ff-f186-44a0-893a-0fb313b3d750"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "agentRecords",
+     "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Aarrival"
+    ],
+    {
+     "collection": "agentRecords",
+     "record": {
+      "id": "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Aarrival",
+      "sessionId": "story-identities",
+      "kind": "story-identity",
+      "data": {
+       "recordId": "chapter/demiurge%3Alegacy-chapter%3Aarrival",
+       "token": "4b9844c0-5b19-4f95-9f3f-a45244e0c286"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "agentRecords",
+     "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Aconfession"
+    ],
+    {
+     "collection": "agentRecords",
+     "record": {
+      "id": "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Aconfession",
+      "sessionId": "story-identities",
+      "kind": "story-identity",
+      "data": {
+       "recordId": "chapter/demiurge%3Alegacy-chapter%3Aconfession",
+       "token": "e2326951-f7d3-4814-84a3-7831421df570"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "agentRecords",
+     "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Astorm-night"
+    ],
+    {
+     "collection": "agentRecords",
+     "record": {
+      "id": "story-identities/chapter%2Fdemiurge%253Alegacy-chapter%253Astorm-night",
+      "sessionId": "story-identities",
+      "kind": "story-identity",
+      "data": {
+       "recordId": "chapter/demiurge%3Alegacy-chapter%3Astorm-night",
+       "token": "8991aabb-e452-4668-836f-b79245284f61"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "agentRecords",
+     "story-identities/entity%2Ffog-horn"
+    ],
+    {
+     "collection": "agentRecords",
+     "record": {
+      "id": "story-identities/entity%2Ffog-horn",
+      "sessionId": "story-identities",
+      "kind": "story-identity",
+      "data": {
+       "recordId": "entity/fog-horn",
+       "token": "749abc2f-b2f3-448c-8692-5c3259c8310d"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "agentRecords",
+     "story-identities/trash%2Fentity%2Ffog-horn"
+    ],
+    {
+     "collection": "agentRecords",
+     "record": {
+      "id": "story-identities/trash%2Fentity%2Ffog-horn",
+      "sessionId": "story-identities",
+      "kind": "story-identity",
+      "data": {
+       "recordId": "trash/entity/fog-horn",
+       "token": "a36f5af2-d20e-41ee-bd0a-f4a9f07bad64"
+      },
+      "updatedAt": 1763800180003
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "annotations",
+     "seg-main"
+    ],
+    {
+     "collection": "annotations",
+     "record": {
+      "id": "seg-main",
+      "documentId": "doc-arrival",
+      "kind": "ai_provenance",
+      "data": {
+       "requestId": "req-main",
+       "model": "local"
+      },
+      "updatedAt": 1763800090002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "documents",
+     "doc-arrival"
+    ],
+    {
+     "collection": "documents",
+     "record": {
+      "id": "doc-arrival",
+      "title": "Arrival",
+      "content": [
+       {
+        "type": "p",
+        "id": "open",
+        "children": [
+         {
+          "text": "She stayed on the island."
+         }
+        ]
+       },
+       {
+        "type": "p",
+        "id": "b_arr1",
+        "children": [
+         {
+          "text": "Ivo rowed in at dusk, past the "
+         },
+         {
+          "text": "Salt Light",
+          "bold": true
+         },
+         {
+          "text": ", and asked for the "
+         },
+         {
+          "type": "a",
+          "url": "kestrel-guild",
+          "children": [
+           {
+            "text": "guild"
+           }
+          ]
+         },
+         {
+          "text": "'s keeper."
+         }
+        ]
+       },
+       {
+        "type": "p",
+        "id": "b_arr2",
+        "listStyleType": "disc",
+        "indent": 1,
+        "children": [
+         {
+          "text": "One barrel left.",
+          "italic": true
+         }
+        ]
+       },
+       {
+        "type": "placeholder",
+        "id": "b_arr3",
+        "children": [
+         {
+          "text": "Mara answers the door."
+         }
+        ]
+       },
+       {
+        "type": "p",
+        "id": "add1",
+        "children": [
+         {
+          "text": "The lamp turned twice before anyone spoke."
+         }
+        ]
+       },
+       {
+        "type": "ai_segment",
+        "id": "seg-main",
+        "status": "complete",
+        "children": [
+         {
+          "type": "p",
+          "id": "gen1",
+          "children": [
+           {
+            "text": "Below, the keeper counted the seconds."
+           }
+          ]
+         },
+         {
+          "type": "p",
+          "id": "gen2",
+          "children": [
+           {
+            "text": "He reached nine."
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      "updatedAt": 1763800270002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "documents",
+     "doc-confession"
+    ],
+    {
+     "collection": "documents",
+     "record": {
+      "id": "doc-confession",
+      "title": "Confession",
+      "content": [
+       {
+        "type": "p",
+        "id": "b_conf1",
+        "children": [
+         {
+          "text": "\"I owe them a ship,\" Ivo said.",
+          "strikethrough": true
+         }
+        ]
+       }
+      ],
+      "updatedAt": 1763800000002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "documents",
+     "doc-storm-night"
+    ],
+    {
+     "collection": "documents",
+     "record": {
+      "id": "doc-storm-night",
+      "title": "The night the light failed",
+      "content": [
+       {
+        "type": "p",
+        "id": "b_storm1",
+        "children": [
+         {
+          "text": "The wind took the shutters first."
+         }
+        ]
+       },
+       {
+        "type": "ai_segment",
+        "id": "seg_storm",
+        "status": "ready",
+        "children": [
+         {
+          "type": "p",
+          "id": "b_storm2",
+          "children": [
+           {
+            "text": "By the second watch the lamp guttered — “unicode” and all. ✦"
+           }
+          ]
+         },
+         {
+          "type": "blockquote",
+          "id": "b_storm3",
+          "children": [
+           {
+            "text": "No one trades salt for oil.",
+            "code": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "hr",
+        "id": "b_storm4",
+        "children": [
+         {
+          "text": ""
+         }
+        ]
+       }
+      ],
+      "updatedAt": 1763800000001
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "outlines",
+     "outline"
+    ],
+    {
+     "collection": "outlines",
+     "record": {
+      "id": "outline",
+      "books": [
+       {
+        "id": "almanac",
+        "title": "Almanac",
+        "chapters": [
+         {
+          "id": "ch1",
+          "title": "Empty",
+          "scenes": []
+         }
+        ]
+       }
+      ],
+      "updatedAt": 14
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "actor/guild"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "actor/guild",
+      "kind": "actor",
+      "data": {
+       "id": "guild",
+       "name": "Kestrel Guild",
+       "kind": "organization",
+       "notes": "Owns the shipping lane."
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "actor/ivo"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "actor/ivo",
+      "kind": "actor",
+      "data": {
+       "id": "ivo",
+       "name": "Ivo",
+       "kind": "person",
+       "notes": ""
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "actor/mara"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "actor/mara",
+      "kind": "actor",
+      "data": {
+       "id": "mara",
+       "name": "Mara",
+       "kind": "person",
+       "notes": "Keeper of the Salt Light.",
+       "folderId": "keepers"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "alias/actor/entry-doc-mara"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "alias/actor/entry-doc-mara",
+      "kind": "alias",
+      "data": {
+       "kind": "actor",
+       "from": "entry-doc-mara",
+       "to": "mara"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "book/demiurge%3Alegacy-book%3Aarrival"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "book/demiurge%3Alegacy-book%3Aarrival",
+      "kind": "book",
+      "data": {
+       "id": "demiurge:legacy-book:arrival",
+       "title": "The Salt Light",
+       "synopsis": "",
+       "notes": "",
+       "order": 0
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "book/demiurge%3Alegacy-book%3Astorm-night"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "book/demiurge%3Alegacy-book%3Astorm-night",
+      "kind": "book",
+      "data": {
+       "id": "demiurge:legacy-book:storm-night",
+       "title": "The Salt Light",
+       "synopsis": "",
+       "notes": "",
+       "order": 2
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "cause/storm/wreck"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "cause/storm/wreck",
+      "kind": "cause",
+      "data": {
+       "cause": "storm",
+       "effect": "wreck"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "chapter/demiurge%3Alegacy-chapter%3Aarrival"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "chapter/demiurge%3Alegacy-chapter%3Aarrival",
+      "kind": "chapter",
+      "data": {
+       "id": "demiurge:legacy-chapter:arrival",
+       "title": "The Lamp",
+       "synopsis": "",
+       "notes": "",
+       "order": 0,
+       "bookId": "demiurge:legacy-book:arrival"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "chapter/demiurge%3Alegacy-chapter%3Aconfession"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "chapter/demiurge%3Alegacy-chapter%3Aconfession",
+      "kind": "chapter",
+      "data": {
+       "id": "demiurge:legacy-chapter:confession",
+       "title": "Ashore",
+       "synopsis": "",
+       "notes": "",
+       "order": 3
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "chapter/demiurge%3Alegacy-chapter%3Astorm-night"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "chapter/demiurge%3Alegacy-chapter%3Astorm-night",
+      "kind": "chapter",
+      "data": {
+       "id": "demiurge:legacy-chapter:storm-night",
+       "title": "The Lamp",
+       "synopsis": "",
+       "notes": "",
+       "order": 2,
+       "bookId": "demiurge:legacy-book:storm-night"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "constraint/storm-before-tide"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "constraint/storm-before-tide",
+      "kind": "constraint",
+      "data": {
+       "id": "storm-before-tide",
+       "a": "storm",
+       "relation": "before",
+       "b": "tide",
+       "duration": {
+        "amount": 10,
+        "frame": "world",
+        "tolerance": 1
+       },
+       "authority": {
+        "level": "asserted"
+       }
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "constraint/wreck-during-storm"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "constraint/wreck-during-storm",
+      "kind": "constraint",
+      "data": {
+       "id": "wreck-during-storm",
+       "a": "wreck",
+       "relation": "during",
+       "b": "storm",
+       "duration": null,
+       "authority": {
+        "level": "asserted"
+       }
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "correspondence/log-stops"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "correspondence/log-stops",
+      "kind": "correspondence",
+      "data": {
+       "id": "log-stops",
+       "frame": "log",
+       "from": "wreck",
+       "to": "tide",
+       "rate": 0,
+       "authority": {
+        "level": "asserted"
+       }
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "count/berths"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "count/berths",
+      "kind": "count",
+      "data": {
+       "id": "berths",
+       "label": "Berths",
+       "notes": "",
+       "values": [
+        {
+         "at": "storm",
+         "value": 3,
+         "note": ""
+        }
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "count/hands"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "count/hands",
+      "kind": "count",
+      "data": {
+       "id": "hands",
+       "label": "Hands at the light",
+       "notes": "Out of the berths.",
+       "of": "berths",
+       "threshold": "more_than_half",
+       "values": [
+        {
+         "at": "storm",
+         "value": 2,
+         "note": ""
+        }
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "count/oil"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "count/oil",
+      "kind": "count",
+      "data": {
+       "id": "oil",
+       "label": "Barrels of oil",
+       "notes": "",
+       "total": 12,
+       "threshold": 2,
+       "direction": "falls",
+       "values": [
+        {
+         "at": "storm",
+         "value": 9,
+         "note": ""
+        },
+        {
+         "at": "wreck",
+         "value": 1,
+         "note": "Spent in one night."
+        }
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "deliberateGap/drive_without_origin/drive/sell-light"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "deliberateGap/drive_without_origin/drive/sell-light",
+      "kind": "deliberateGap",
+      "data": {
+       "gap": "drive_without_origin",
+       "ref": {
+        "kind": "drive",
+        "id": "sell-light"
+       },
+       "reason": "The guild has always wanted it."
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "deliberateGap/no_reader_question"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "deliberateGap/no_reader_question",
+      "kind": "deliberateGap",
+      "data": {
+       "gap": "no_reader_question",
+       "ref": null,
+       "reason": "Kept to show a story-wide mark."
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "drive/keep-light"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "drive/keep-light",
+      "kind": "drive",
+      "data": {
+       "id": "keep-light",
+       "actorId": "mara",
+       "want": "Keep the lamp lit",
+       "stakes": "Ships founder on the reef",
+       "method": "Rations the oil",
+       "origins": [
+        "storm"
+       ],
+       "relations": [
+        {
+         "to": "sell-light",
+         "type": "opposes"
+        }
+       ],
+       "turns": [
+        {
+         "how": "flipped",
+         "at": "wreck",
+         "into": "leave-island",
+         "note": "The wreck breaks her faith in the light."
+        }
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "drive/leave-island"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "drive/leave-island",
+      "kind": "drive",
+      "data": {
+       "id": "leave-island",
+       "actorId": null,
+       "want": "Leave the island",
+       "stakes": "",
+       "method": "",
+       "origins": [
+        "wreck"
+       ],
+       "relations": [
+        {
+         "to": "sell-light",
+         "type": "allies"
+        }
+       ],
+       "turns": [
+        {
+         "how": "satisfied",
+         "note": ""
+        }
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "drive/sell-light"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "drive/sell-light",
+      "kind": "drive",
+      "data": {
+       "id": "sell-light",
+       "actorId": "guild",
+       "want": "Sell the light to the crown",
+       "stakes": "The guild's charter",
+       "method": "Starve the keeper of oil",
+       "origins": [],
+       "relations": [],
+       "turns": []
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "entity/fog-horn"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "entity/fog-horn",
+      "kind": "entity",
+      "data": {
+       "id": "fog-horn",
+       "name": "The Fog Horn",
+       "kind": "place",
+       "notes": "",
+       "folderId": "starter-places",
+       "createdAt": 1763800180002,
+       "updatedAt": 1763800180002
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "entity/skerry-point"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "entity/skerry-point",
+      "kind": "entity",
+      "data": {
+       "id": "skerry-point",
+       "name": "Skerry Point",
+       "kind": "place",
+       "notes": "The reef off the headland where the tow rope parted.",
+       "folderId": "starter-places"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "event/storm"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "event/storm",
+      "kind": "event",
+      "data": {
+       "id": "storm",
+       "label": "The storm",
+       "summary": "Three days of gale."
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "event/tide"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "event/tide",
+      "kind": "event",
+      "data": {
+       "id": "tide",
+       "label": "The spring tide",
+       "summary": "The causeway opens."
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "event/wreck"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "event/wreck",
+      "kind": "event",
+      "data": {
+       "id": "wreck",
+       "label": "The wreck",
+       "summary": ""
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "fact/oil-runs-out"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "fact/oil-runs-out",
+      "kind": "fact",
+      "data": {
+       "id": "oil-runs-out",
+       "text": "The lamp burns a barrel a week.",
+       "about": [
+        {
+         "kind": "count",
+         "id": "oil"
+        },
+        {
+         "kind": "entity",
+         "id": "skerry-point"
+        },
+        {
+         "kind": "object",
+         "id": "lamp"
+        }
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "folder/keepers"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "folder/keepers",
+      "kind": "folder",
+      "data": {
+       "id": "keepers",
+       "name": "Keepers",
+       "parentId": "starter-people",
+       "order": 0
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "folder/starter-people"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "folder/starter-people",
+      "kind": "folder",
+      "data": {
+       "id": "starter-people",
+       "name": "People",
+       "parentId": null,
+       "order": 0
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "folder/starter-places"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "folder/starter-places",
+      "kind": "folder",
+      "data": {
+       "id": "starter-places",
+       "name": "Places",
+       "parentId": null,
+       "order": 2
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "follow/mara"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "follow/mara",
+      "kind": "follow",
+      "data": {
+       "entity": "mara",
+       "frame": "log"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "frame/log"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "frame/log",
+      "kind": "frame",
+      "data": {
+       "id": "log",
+       "label": "The keeper's log",
+       "unit": "watch",
+       "reference": "world",
+       "rate": 6
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "knowledge/ivo-believes"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "knowledge/ivo-believes",
+      "kind": "knowledge",
+      "data": {
+       "id": "ivo-believes",
+       "actor": "ivo",
+       "how": "believes",
+       "what": {
+        "kind": "version",
+        "id": "guild-account"
+       },
+       "since": "wreck"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "knowledge/mara-knows"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "knowledge/mara-knows",
+      "kind": "knowledge",
+      "data": {
+       "id": "mara-knows",
+       "actor": "mara",
+       "how": "knows",
+       "what": {
+        "kind": "candidate",
+        "questionId": "why-leave",
+        "id": "debt"
+       },
+       "until": "tide"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "membership/ivo-in-guild"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "membership/ivo-in-guild",
+      "kind": "membership",
+      "data": {
+       "id": "ivo-in-guild",
+       "member": "ivo",
+       "group": "guild",
+       "since": "storm",
+       "until": "wreck"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "migratedEntry/doc-skerry-point"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "migratedEntry/doc-skerry-point",
+      "kind": "migratedEntry",
+      "data": "doc-skerry-point",
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "object/lamp"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "object/lamp",
+      "kind": "object",
+      "data": {
+       "id": "lamp",
+       "name": "The lamp",
+       "notes": "Brass, older than the tower.",
+       "documentId": "doc-lamp"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "openQuestion/who-lit"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "openQuestion/who-lit",
+      "kind": "openQuestion",
+      "data": {
+       "id": "who-lit",
+       "question": "Who relit the lamp on the last night?",
+       "about": [],
+       "candidates": [],
+       "conflict": true,
+       "leftOpen": "The reader decides."
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "openQuestion/why-leave"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "openQuestion/why-leave",
+      "kind": "openQuestion",
+      "data": {
+       "id": "why-leave",
+       "question": "Why did Ivo leave the guild?",
+       "about": [
+        {
+         "kind": "actor",
+         "id": "ivo"
+        }
+       ],
+       "candidates": [
+        {
+         "id": "debt",
+         "answer": "He owes the guild a ship.",
+         "touches": [
+          {
+           "kind": "drive",
+           "id": "sell-light"
+          }
+         ]
+        },
+        {
+         "id": "grief",
+         "answer": "His brother drowned on the reef.",
+         "touches": [],
+         "rejected": "Too neat."
+        },
+        {
+         "id": "wanderlust",
+         "answer": "He wanted adventure.",
+         "touches": []
+        }
+       ],
+       "answer": "debt",
+       "conflict": false,
+       "superseded": [
+        {
+         "candidate": "wanderlust",
+         "answer": "He wanted adventure.",
+         "by": "debt"
+        }
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "participant/storm/object/lamp"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "participant/storm/object/lamp",
+      "kind": "participant",
+      "data": {
+       "event": "storm",
+       "who": {
+        "kind": "object",
+        "id": "lamp"
+       },
+       "role": "fails"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "participant/wreck/actor/ivo"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "participant/wreck/actor/ivo",
+      "kind": "participant",
+      "data": {
+       "event": "wreck",
+       "who": {
+        "kind": "actor",
+        "id": "ivo"
+       },
+       "role": "survivor"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "placement/confession"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "placement/confession",
+      "kind": "placement",
+      "data": {
+       "scene": "confession",
+       "constraints": [
+        {
+         "relation": "after",
+         "event": "tide",
+         "duration": {
+          "amount": 2,
+          "frame": "world"
+         }
+        }
+       ],
+       "continues": true,
+       "authority": {
+        "level": "asserted"
+       }
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "position/storm/world"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "position/storm/world",
+      "kind": "position",
+      "data": {
+       "event": "storm",
+       "frame": "world",
+       "start": 3,
+       "end": 6,
+       "precision": "day",
+       "authority": {
+        "level": "asserted"
+       }
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "position/wreck/log"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "position/wreck/log",
+      "kind": "position",
+      "data": {
+       "event": "wreck",
+       "frame": "log",
+       "start": 40,
+       "end": 40,
+       "precision": null,
+       "authority": {
+        "level": "inferred",
+        "provenance": {
+         "model": "local",
+         "requestId": "req-1",
+         "sourceBlockId": "b_storm2"
+        }
+       }
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "readerQuestion/light-out"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "readerQuestion/light-out",
+      "kind": "readerQuestion",
+      "data": {
+       "id": "light-out",
+       "question": "Will the light go out?"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "readerQuestion/why-ivo"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "readerQuestion/why-ivo",
+      "kind": "readerQuestion",
+      "data": {
+       "id": "why-ivo",
+       "question": "Why does Ivo come back?",
+       "opensAt": "arrival",
+       "answeredAt": "confession"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "reveal/oil-shown"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "reveal/oil-shown",
+      "kind": "reveal",
+      "data": {
+       "id": "oil-shown",
+       "scene": "storm-night",
+       "entry": "lamp",
+       "fact": {
+        "kind": "field",
+        "name": "oil"
+       },
+       "since": "storm",
+       "authority": {
+        "level": "asserted"
+       }
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "scene/arrival"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "scene/arrival",
+      "kind": "scene",
+      "data": {
+       "id": "arrival",
+       "title": "Arrival",
+       "summary": "Ivo rows in at dusk.",
+       "actors": [
+        "ivo",
+        "mara"
+       ],
+       "viewpoint": "mara",
+       "documentId": "doc-arrival",
+       "depicts": [
+        "storm"
+       ],
+       "pressures": [
+        "keep-light"
+       ],
+       "reveals": [],
+       "implies": [],
+       "withholds": [
+        {
+         "kind": "openQuestion",
+         "id": "why-leave"
+        }
+       ],
+       "plants": [
+        {
+         "kind": "object",
+         "id": "lamp"
+        }
+       ],
+       "paysOff": [],
+       "bookId": "demiurge:legacy-book:arrival",
+       "chapterId": "demiurge:legacy-chapter:arrival"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "scene/confession"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "scene/confession",
+      "kind": "scene",
+      "data": {
+       "id": "confession",
+       "title": "Confession",
+       "summary": "Ivo tells her about the debt.",
+       "actors": [
+        "ivo",
+        "mara"
+       ],
+       "viewpoint": "ivo",
+       "documentId": "doc-confession",
+       "depicts": [],
+       "pressures": [
+        "leave-island"
+       ],
+       "reveals": [
+        {
+         "kind": "candidate",
+         "questionId": "why-leave",
+         "id": "debt"
+        }
+       ],
+       "implies": [],
+       "withholds": [],
+       "plants": [],
+       "paysOff": [
+        {
+         "kind": "object",
+         "id": "lamp"
+        }
+       ],
+       "chapterId": "demiurge:legacy-chapter:confession"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "scene/quiet"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "scene/quiet",
+      "kind": "scene",
+      "data": {
+       "id": "quiet",
+       "title": "Quiet",
+       "summary": "Before the storm.",
+       "actors": [],
+       "depicts": [],
+       "pressures": [],
+       "reveals": [],
+       "implies": [],
+       "withholds": [],
+       "plants": [],
+       "paysOff": []
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "scene/storm-night"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "scene/storm-night",
+      "kind": "scene",
+      "data": {
+       "id": "storm-night",
+       "title": "The night the light failed",
+       "summary": "",
+       "actors": [
+        "mara"
+       ],
+       "documentId": "doc-storm-night",
+       "depicts": [
+        "wreck"
+       ],
+       "pressures": [
+        "keep-light",
+        "sell-light"
+       ],
+       "reveals": [
+        {
+         "kind": "version",
+         "id": "guild-account"
+        }
+       ],
+       "implies": [
+        {
+         "kind": "fact",
+         "id": "oil-runs-out"
+        }
+       ],
+       "withholds": [],
+       "plants": [],
+       "paysOff": [],
+       "bookId": "demiurge:legacy-book:storm-night",
+       "chapterId": "demiurge:legacy-chapter:storm-night"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "sceneOrder"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "sceneOrder",
+      "kind": "sceneOrder",
+      "data": [
+       "arrival",
+       "quiet",
+       "storm-night",
+       "confession"
+      ],
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "story"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "story",
+      "kind": "story",
+      "data": {
+       "version": 2,
+       "premise": "A lighthouse keeper must choose between the light and the man the guild wants drowned."
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "timeline"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "timeline",
+      "kind": "timeline",
+      "data": {
+       "version": 1,
+       "worldUnit": "day"
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "trash/entity/fog-horn"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "trash/entity/fog-horn",
+      "kind": "trash",
+      "data": {
+       "kind": "entity",
+       "id": "fog-horn"
+      },
+      "updatedAt": 1763800180003
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "version/guild-account"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "version/guild-account",
+      "kind": "version",
+      "data": {
+       "id": "guild-account",
+       "event": "wreck",
+       "text": "The guild says the keeper let the lamp go dark.",
+       "by": [
+        "guild"
+       ]
+      },
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "storyRecords",
+     "wikiSeeded"
+    ],
+    {
+     "collection": "storyRecords",
+     "record": {
+      "id": "wikiSeeded",
+      "kind": "wikiSeeded",
+      "data": true,
+      "updatedAt": 16
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "talkRecords",
+     "t1/topic"
+    ],
+    {
+     "collection": "talkRecords",
+     "record": {
+      "id": "t1/topic",
+      "topicId": "t1",
+      "kind": "topic",
+      "data": {
+       "title": "The lamp"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "timelines",
+     "world"
+    ],
+    {
+     "collection": "timelines",
+     "record": {
+      "id": "world",
+      "timeline": {
+       "version": 1,
+       "constraints": [
+        {
+         "id": "storm-before-tide",
+         "a": "storm",
+         "authority": {
+          "level": "asserted"
+         },
+         "b": "tide",
+         "duration": {
+          "amount": 10,
+          "frame": "world",
+          "tolerance": 1
+         },
+         "relation": "before"
+        },
+        {
+         "id": "wreck-during-storm",
+         "a": "wreck",
+         "authority": {
+          "level": "asserted"
+         },
+         "b": "storm",
+         "duration": null,
+         "relation": "during"
+        }
+       ],
+       "correspondences": [
+        {
+         "id": "log-stops",
+         "authority": {
+          "level": "asserted"
+         },
+         "frame": "log",
+         "from": "wreck",
+         "rate": 0,
+         "to": "tide"
+        }
+       ],
+       "events": [
+        {
+         "id": "storm",
+         "label": "The storm",
+         "summary": "Three days of gale."
+        },
+        {
+         "id": "tide",
+         "label": "The spring tide",
+         "summary": "The causeway opens."
+        },
+        {
+         "id": "wreck",
+         "label": "The wreck",
+         "summary": ""
+        }
+       ],
+       "follows": [
+        {
+         "entity": "mara",
+         "frame": "log"
+        }
+       ],
+       "frames": [
+        {
+         "id": "log",
+         "label": "The keeper's log",
+         "rate": 6,
+         "reference": "world",
+         "unit": "watch"
+        }
+       ],
+       "placements": [
+        {
+         "authority": {
+          "level": "asserted"
+         },
+         "constraints": [
+          {
+           "duration": {
+            "amount": 2,
+            "frame": "world"
+           },
+           "event": "tide",
+           "relation": "after"
+          }
+         ],
+         "continues": true,
+         "scene": "confession"
+        }
+       ],
+       "positions": [
+        {
+         "authority": {
+          "level": "asserted"
+         },
+         "end": 6,
+         "event": "storm",
+         "frame": "world",
+         "precision": "day",
+         "start": 3
+        },
+        {
+         "authority": {
+          "level": "inferred",
+          "provenance": {
+           "model": "local",
+           "requestId": "req-1",
+           "sourceBlockId": "b_storm2"
+          }
+         },
+         "end": 40,
+         "event": "wreck",
+         "frame": "log",
+         "precision": null,
+         "start": 40
+        }
+       ],
+       "reveals": [
+        {
+         "id": "oil-shown",
+         "authority": {
+          "level": "asserted"
+         },
+         "entry": "lamp",
+         "fact": {
+          "kind": "field",
+          "name": "oil"
+         },
+         "scene": "storm-night",
+         "since": "storm"
+        }
+       ],
+       "worldUnit": "day"
+      },
+      "updatedAt": 15
+     }
+    }
+   ],
+   [
+    [
+     "laptop",
+     8,
+     "treeRecords",
+     "tree1/node/n1"
+    ],
+    {
+     "collection": "treeRecords",
+     "record": {
+      "id": "tree1/node/n1",
+      "treeId": "tree1",
+      "kind": "node",
+      "data": {
+       "text": "What if the lamp fails?"
+      },
+      "updatedAt": 1763800180002
+     }
+    }
+   ]
+  ],
+  "historyTouches": [
+   [
+    [
+     "laptop",
+     "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+     "record:storyRecords/probe/2",
+     "a820fe51c8f037970eb7303c2bfa5804"
+    ],
+    {
+     "device": "laptop",
+     "version": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+     "subject": "record:storyRecords/probe/2",
+     "change": "a820fe51c8f037970eb7303c2bfa5804",
+     "last": 9
+    }
+   ],
+   [
+    [
+     "laptop",
+     "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+     "world",
+     "47ed0c11546af712e3e830648314baa6"
+    ],
+    {
+     "device": "laptop",
+     "version": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+     "subject": "world",
+     "change": "47ed0c11546af712e3e830648314baa6",
+     "last": 8
+    }
+   ],
+   [
+    [
+     "laptop",
+     "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+     "world",
+     "a820fe51c8f037970eb7303c2bfa5804"
+    ],
+    {
+     "device": "laptop",
+     "version": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+     "subject": "world",
+     "change": "a820fe51c8f037970eb7303c2bfa5804",
+     "last": 9
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "document:doc-arrival",
+     "924b32d8969d452e9b14d8a3675f300f"
+    ],
+    {
+     "device": "laptop",
+     "version": "main",
+     "subject": "document:doc-arrival",
+     "change": "924b32d8969d452e9b14d8a3675f300f",
+     "last": 3
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "document:doc-arrival",
+     "agent-run:s/0"
+    ],
+    {
+     "device": "laptop",
+     "version": "main",
+     "subject": "document:doc-arrival",
+     "change": "agent-run:s/0",
+     "last": 6
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "record:annotations/note-1",
+     "agent-run:s/0"
+    ],
+    {
+     "device": "laptop",
+     "version": "main",
+     "subject": "record:annotations/note-1",
+     "change": "agent-run:s/0",
+     "last": 6
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "record:documents/doc-arrival",
+     "924b32d8969d452e9b14d8a3675f300f"
+    ],
+    {
+     "device": "laptop",
+     "version": "main",
+     "subject": "record:documents/doc-arrival",
+     "change": "924b32d8969d452e9b14d8a3675f300f",
+     "last": 3
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "record:storyRecords/probe/1",
+     "b7d35e8b32b1bbe5d537d98271993f6f"
+    ],
+    {
+     "device": "laptop",
+     "version": "main",
+     "subject": "record:storyRecords/probe/1",
+     "change": "b7d35e8b32b1bbe5d537d98271993f6f",
+     "last": 11
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "record:storyRecords/probe/1",
+     "de5c3d70b146dca7ab389b54dfc795a2"
+    ],
+    {
+     "device": "laptop",
+     "version": "main",
+     "subject": "record:storyRecords/probe/1",
+     "change": "de5c3d70b146dca7ab389b54dfc795a2",
+     "last": 4
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "world",
+     "7d67fe15b2ce1f4a2edebbd69139776f"
+    ],
+    {
+     "device": "laptop",
+     "version": "main",
+     "subject": "world",
+     "change": "7d67fe15b2ce1f4a2edebbd69139776f",
+     "last": 10
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "world",
+     "924b32d8969d452e9b14d8a3675f300f"
+    ],
+    {
+     "device": "laptop",
+     "version": "main",
+     "subject": "world",
+     "change": "924b32d8969d452e9b14d8a3675f300f",
+     "last": 3
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "world",
+     "agent-run:s/0"
+    ],
+    {
+     "device": "laptop",
+     "version": "main",
+     "subject": "world",
+     "change": "agent-run:s/0",
+     "last": 6
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "world",
+     "b7d35e8b32b1bbe5d537d98271993f6f"
+    ],
+    {
+     "device": "laptop",
+     "version": "main",
+     "subject": "world",
+     "change": "b7d35e8b32b1bbe5d537d98271993f6f",
+     "last": 11
+    }
+   ],
+   [
+    [
+     "laptop",
+     "main",
+     "world",
+     "de5c3d70b146dca7ab389b54dfc795a2"
+    ],
+    {
+     "device": "laptop",
+     "version": "main",
+     "subject": "world",
+     "change": "de5c3d70b146dca7ab389b54dfc795a2",
+     "last": 4
+    }
+   ]
+  ],
+  "outlines": [
+   [
+    "outline",
+    {
+     "id": "outline",
+     "books": [
+      {
+       "id": "almanac",
+       "title": "Almanac",
+       "chapters": [
+        {
+         "id": "ch1",
+         "title": "Empty",
+         "scenes": []
+        }
+       ]
+      }
+     ],
+     "updatedAt": 14
+    }
+   ]
+  ],
+  "requests": [
+   [
+    "req-main",
+    {
+     "id": "req-main",
+     "documentId": "doc-arrival",
+     "createdAt": 1763800090002,
+     "request": {
+      "messages": [
+       {
+        "role": "user",
+        "content": "Go on from the lamp."
+       }
+      ]
+     }
+    }
+   ],
+   [
+    "req-stays",
+    {
+     "id": "req-stays",
+     "documentId": "doc-arrival",
+     "createdAt": 1763800270002,
+     "request": {
+      "messages": [
+       {
+        "role": "user",
+        "content": "She stays. What changes?"
+       }
+      ]
+     }
+    }
+   ]
+  ],
+  "revisions": [
+   [
+    "op:1a314ca5-1c86-4fdd-b565-214e262c5de3",
+    {
+     "id": "1a314ca5-1c86-4fdd-b565-214e262c5de3",
+     "parent": "2a0c26f0-6172-48e5-9039-b930e53600bf",
+     "at": 1798007452324,
+     "text": "Automatic checkpoint",
+     "catalog": {
+      "active": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+      "drafts": [
+       {
+        "id": "main",
+        "name": "Main",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "head": "3d3b0816d1e29e745f73fe9162855369633250da"
+       },
+       {
+        "id": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+        "name": "She stays",
+        "head": "ca55a89053d9b4f4e5d4b8d2285060a8609c885a",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "proposal": "Let her stay"
+       },
+       {
+        "id": "6dcae7fb-b939-4751-beaf-a12ecab4b023",
+        "name": "Untouched",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       }
+      ]
+     }
+    }
+   ],
+   [
+    "op:1ec47b4c-19ca-468f-a2f1-27f2bd974f6f",
+    {
+     "id": "1ec47b4c-19ca-468f-a2f1-27f2bd974f6f",
+     "parent": "655cfbdd-87a4-4dfa-aab8-83051a83df55",
+     "at": 1797997010400,
+     "text": "Automatic checkpoint",
+     "catalog": {
+      "active": "main",
+      "drafts": [
+       {
+        "id": "main",
+        "name": "Main",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "head": "a9a499a2bc93fac079fc0cd0052a6342cd096c56"
+       },
+       {
+        "id": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+        "name": "She stays",
+        "head": "c29e7a6858be3afee43b7bb98e469caf90949a6e",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "proposal": "Let her stay"
+       },
+       {
+        "id": "6dcae7fb-b939-4751-beaf-a12ecab4b023",
+        "name": "Untouched",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       }
+      ]
+     }
+    }
+   ],
+   [
+    "op:232132b7-4ef6-460e-9a32-4880d6888100",
+    {
+     "id": "232132b7-4ef6-460e-9a32-4880d6888100",
+     "parent": "f3e8d221-cbba-4509-b1e7-4f4cf04853de",
+     "at": 1797997010380,
+     "text": "Automatic checkpoint",
+     "catalog": {
+      "active": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+      "drafts": [
+       {
+        "id": "main",
+        "name": "Main",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       },
+       {
+        "id": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+        "name": "She stays",
+        "head": "c29e7a6858be3afee43b7bb98e469caf90949a6e",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       }
+      ]
+     }
+    }
+   ],
+   [
+    "op:2a0c26f0-6172-48e5-9039-b930e53600bf",
+    {
+     "id": "2a0c26f0-6172-48e5-9039-b930e53600bf",
+     "parent": "79548661-ae8a-41d1-875a-30cbb1e878a3",
+     "at": 1798007452310,
+     "text": "Switched to She stays",
+     "catalog": {
+      "active": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+      "drafts": [
+       {
+        "id": "main",
+        "name": "Main",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "head": "3d3b0816d1e29e745f73fe9162855369633250da"
+       },
+       {
+        "id": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+        "name": "She stays",
+        "head": "c29e7a6858be3afee43b7bb98e469caf90949a6e",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "proposal": "Let her stay"
+       },
+       {
+        "id": "6dcae7fb-b939-4751-beaf-a12ecab4b023",
+        "name": "Untouched",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       }
+      ]
+     }
+    }
+   ],
+   [
+    "op:3d7e7603-d5f7-4c7a-b3c8-d2947806078a",
+    {
+     "id": "3d7e7603-d5f7-4c7a-b3c8-d2947806078a",
+     "parent": "1a314ca5-1c86-4fdd-b565-214e262c5de3",
+     "at": 1798007452341,
+     "text": "Switched to Main",
+     "catalog": {
+      "active": "main",
+      "drafts": [
+       {
+        "id": "main",
+        "name": "Main",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "head": "3d3b0816d1e29e745f73fe9162855369633250da"
+       },
+       {
+        "id": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+        "name": "She stays",
+        "head": "ca55a89053d9b4f4e5d4b8d2285060a8609c885a",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "proposal": "Let her stay"
+       },
+       {
+        "id": "6dcae7fb-b939-4751-beaf-a12ecab4b023",
+        "name": "Untouched",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       }
+      ]
+     }
+    }
+   ],
+   [
+    "op:4b23210c-28cb-4a44-adbb-ed725aa47998",
+    {
+     "id": "4b23210c-28cb-4a44-adbb-ed725aa47998",
+     "parent": "bdebafdc-ba04-4c28-8151-1a962d7ada7b",
+     "at": 1797997010381,
+     "text": "Created Untouched",
+     "catalog": {
+      "active": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+      "drafts": [
+       {
+        "id": "main",
+        "name": "Main",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       },
+       {
+        "id": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+        "name": "She stays",
+        "head": "c29e7a6858be3afee43b7bb98e469caf90949a6e",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "proposal": "Let her stay"
+       },
+       {
+        "id": "6dcae7fb-b939-4751-beaf-a12ecab4b023",
+        "name": "Untouched",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       }
+      ]
+     }
+    }
+   ],
+   [
+    "op:62debd76-d7a6-4c69-8aab-db3cd87813e9",
+    {
+     "id": "62debd76-d7a6-4c69-8aab-db3cd87813e9",
+     "parent": "initial",
+     "at": 1797997010350,
+     "text": "Before the storm",
+     "catalog": {
+      "active": "main",
+      "drafts": [
+       {
+        "id": "main",
+        "name": "Main",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       }
+      ]
+     }
+    }
+   ],
+   [
+    "op:655cfbdd-87a4-4dfa-aab8-83051a83df55",
+    {
+     "id": "655cfbdd-87a4-4dfa-aab8-83051a83df55",
+     "parent": "4b23210c-28cb-4a44-adbb-ed725aa47998",
+     "at": 1797997010394,
+     "text": "Switched to Main",
+     "catalog": {
+      "active": "main",
+      "drafts": [
+       {
+        "id": "main",
+        "name": "Main",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       },
+       {
+        "id": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+        "name": "She stays",
+        "head": "c29e7a6858be3afee43b7bb98e469caf90949a6e",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "proposal": "Let her stay"
+       },
+       {
+        "id": "6dcae7fb-b939-4751-beaf-a12ecab4b023",
+        "name": "Untouched",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       }
+      ]
+     }
+    }
+   ],
+   [
+    "op:79548661-ae8a-41d1-875a-30cbb1e878a3",
+    {
+     "id": "79548661-ae8a-41d1-875a-30cbb1e878a3",
+     "parent": "1ec47b4c-19ca-468f-a2f1-27f2bd974f6f",
+     "at": 1798007452267,
+     "text": "Automatic checkpoint",
+     "catalog": {
+      "active": "main",
+      "drafts": [
+       {
+        "id": "main",
+        "name": "Main",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "head": "3d3b0816d1e29e745f73fe9162855369633250da"
+       },
+       {
+        "id": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+        "name": "She stays",
+        "head": "c29e7a6858be3afee43b7bb98e469caf90949a6e",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "proposal": "Let her stay"
+       },
+       {
+        "id": "6dcae7fb-b939-4751-beaf-a12ecab4b023",
+        "name": "Untouched",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       }
+      ]
+     }
+    }
+   ],
+   [
+    "op:bdebafdc-ba04-4c28-8151-1a962d7ada7b",
+    {
+     "id": "bdebafdc-ba04-4c28-8151-1a962d7ada7b",
+     "parent": "232132b7-4ef6-460e-9a32-4880d6888100",
+     "at": 1797997010380,
+     "text": "Proposed She stays",
+     "catalog": {
+      "active": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+      "drafts": [
+       {
+        "id": "main",
+        "name": "Main",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       },
+       {
+        "id": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+        "name": "She stays",
+        "head": "c29e7a6858be3afee43b7bb98e469caf90949a6e",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "proposal": "Let her stay"
+       }
+      ]
+     }
+    }
+   ],
+   [
+    "op:f3e8d221-cbba-4509-b1e7-4f4cf04853de",
+    {
+     "id": "f3e8d221-cbba-4509-b1e7-4f4cf04853de",
+     "parent": "f7e5678e-56f3-4d6b-b2a9-03ddbfded97b",
+     "at": 1797997010371,
+     "text": "Switched to She stays",
+     "catalog": {
+      "active": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+      "drafts": [
+       {
+        "id": "main",
+        "name": "Main",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       },
+       {
+        "id": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+        "name": "She stays",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       }
+      ]
+     }
+    }
+   ],
+   [
+    "op:f7e5678e-56f3-4d6b-b2a9-03ddbfded97b",
+    {
+     "id": "f7e5678e-56f3-4d6b-b2a9-03ddbfded97b",
+     "parent": "62debd76-d7a6-4c69-8aab-db3cd87813e9",
+     "at": 1797997010353,
+     "text": "Created She stays",
+     "catalog": {
+      "active": "main",
+      "drafts": [
+       {
+        "id": "main",
+        "name": "Main",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       },
+       {
+        "id": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+        "name": "She stays",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       }
+      ]
+     }
+    }
+   ],
+   [
+    "refs",
+    {
+     "version": "3d7e7603-d5f7-4c7a-b3c8-d2947806078a",
+     "working": "3d7e7603-d5f7-4c7a-b3c8-d2947806078a",
+     "captured": "3d7e7603-d5f7-4c7a-b3c8-d2947806078a",
+     "catalog": {
+      "active": "main",
+      "drafts": [
+       {
+        "id": "main",
+        "name": "Main",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "head": "3d3b0816d1e29e745f73fe9162855369633250da"
+       },
+       {
+        "id": "8da6c610-f5ff-49b9-97bb-09038cbaf30c",
+        "name": "She stays",
+        "head": "ca55a89053d9b4f4e5d4b8d2285060a8609c885a",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "proposal": "Let her stay"
+       },
+       {
+        "id": "6dcae7fb-b939-4751-beaf-a12ecab4b023",
+        "name": "Untouched",
+        "head": "ddd72c8660f462fc4cab3ca30a52777757d576c3",
+        "base": "ddd72c8660f462fc4cab3ca30a52777757d576c3"
+       }
+      ]
+     }
+    }
+   ],
+   [
+    "working",
+    "26393447-2771637330-843749242-2051533378"
+   ]
+  ],
+  "snapshotContent": [
+   [
+    1,
+    {
+     "id": 1,
+     "content": [
+      {
+       "type": "h2",
+       "id": "b_arr0",
+       "children": [
+        {
+         "text": "Arrival"
+        }
+       ]
+      },
+      {
+       "type": "p",
+       "id": "b_arr1",
+       "children": [
+        {
+         "text": "Ivo rowed in at dusk, past the "
+        },
+        {
+         "text": "Salt Light",
+         "bold": true
+        },
+        {
+         "text": ", and asked for the "
+        },
+        {
+         "type": "a",
+         "url": "kestrel-guild",
+         "children": [
+          {
+           "text": "guild"
+          }
+         ]
+        },
+        {
+         "text": "'s keeper."
+        }
+       ]
+      },
+      {
+       "type": "p",
+       "id": "b_arr2",
+       "listStyleType": "disc",
+       "indent": 1,
+       "children": [
+        {
+         "text": "One barrel left.",
+         "italic": true
+        }
+       ]
+      },
+      {
+       "type": "placeholder",
+       "id": "b_arr3",
+       "children": [
+        {
+         "text": "Mara answers the door."
+        }
+       ]
+      },
+      {
+       "type": "p",
+       "id": "add1",
+       "children": [
+        {
+         "text": "The lamp turned twice before anyone spoke."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  ],
+  "snapshots": [
+   [
+    1,
+    {
+     "documentId": "doc-arrival",
+     "reason": "periodic",
+     "createdAt": 1797997010318,
+     "id": 1
+    }
+   ]
+  ],
+  "storyRecords": [
+   [
+    "actor/guild",
+    {
+     "id": "actor/guild",
+     "kind": "actor",
+     "data": {
+      "id": "guild",
+      "name": "Kestrel Guild",
+      "kind": "organization",
+      "notes": "Owns the shipping lane."
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "actor/ivo",
+    {
+     "id": "actor/ivo",
+     "kind": "actor",
+     "data": {
+      "id": "ivo",
+      "name": "Ivo",
+      "kind": "person",
+      "notes": ""
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "actor/mara",
+    {
+     "id": "actor/mara",
+     "kind": "actor",
+     "data": {
+      "id": "mara",
+      "name": "Mara",
+      "kind": "person",
+      "notes": "Keeper of the Salt Light.",
+      "folderId": "keepers"
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "alias/actor/entry-doc-mara",
+    {
+     "id": "alias/actor/entry-doc-mara",
+     "kind": "alias",
+     "data": {
+      "kind": "actor",
+      "from": "entry-doc-mara",
+      "to": "mara"
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "book/demiurge%3Alegacy-book%3Aarrival",
+    {
+     "id": "book/demiurge%3Alegacy-book%3Aarrival",
+     "kind": "book",
+     "data": {
+      "id": "demiurge:legacy-book:arrival",
+      "title": "The Salt Light",
+      "synopsis": "",
+      "notes": "",
+      "order": 0
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "book/demiurge%3Alegacy-book%3Astorm-night",
+    {
+     "id": "book/demiurge%3Alegacy-book%3Astorm-night",
+     "kind": "book",
+     "data": {
+      "id": "demiurge:legacy-book:storm-night",
+      "title": "The Salt Light",
+      "synopsis": "",
+      "notes": "",
+      "order": 2
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "cause/storm/wreck",
+    {
+     "id": "cause/storm/wreck",
+     "kind": "cause",
+     "data": {
+      "cause": "storm",
+      "effect": "wreck"
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "chapter/demiurge%3Alegacy-chapter%3Aarrival",
+    {
+     "id": "chapter/demiurge%3Alegacy-chapter%3Aarrival",
+     "kind": "chapter",
+     "data": {
+      "id": "demiurge:legacy-chapter:arrival",
+      "title": "The Lamp",
+      "synopsis": "",
+      "notes": "",
+      "order": 0,
+      "bookId": "demiurge:legacy-book:arrival"
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "chapter/demiurge%3Alegacy-chapter%3Aconfession",
+    {
+     "id": "chapter/demiurge%3Alegacy-chapter%3Aconfession",
+     "kind": "chapter",
+     "data": {
+      "id": "demiurge:legacy-chapter:confession",
+      "title": "Ashore",
+      "synopsis": "",
+      "notes": "",
+      "order": 3
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "chapter/demiurge%3Alegacy-chapter%3Astorm-night",
+    {
+     "id": "chapter/demiurge%3Alegacy-chapter%3Astorm-night",
+     "kind": "chapter",
+     "data": {
+      "id": "demiurge:legacy-chapter:storm-night",
+      "title": "The Lamp",
+      "synopsis": "",
+      "notes": "",
+      "order": 2,
+      "bookId": "demiurge:legacy-book:storm-night"
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "constraint/storm-before-tide",
+    {
+     "id": "constraint/storm-before-tide",
+     "kind": "constraint",
+     "data": {
+      "id": "storm-before-tide",
+      "a": "storm",
+      "relation": "before",
+      "b": "tide",
+      "duration": {
+       "amount": 10,
+       "frame": "world",
+       "tolerance": 1
+      },
+      "authority": {
+       "level": "asserted"
+      }
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "constraint/wreck-during-storm",
+    {
+     "id": "constraint/wreck-during-storm",
+     "kind": "constraint",
+     "data": {
+      "id": "wreck-during-storm",
+      "a": "wreck",
+      "relation": "during",
+      "b": "storm",
+      "duration": null,
+      "authority": {
+       "level": "asserted"
+      }
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "correspondence/log-stops",
+    {
+     "id": "correspondence/log-stops",
+     "kind": "correspondence",
+     "data": {
+      "id": "log-stops",
+      "frame": "log",
+      "from": "wreck",
+      "to": "tide",
+      "rate": 0,
+      "authority": {
+       "level": "asserted"
+      }
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "count/berths",
+    {
+     "id": "count/berths",
+     "kind": "count",
+     "data": {
+      "id": "berths",
+      "label": "Berths",
+      "notes": "",
+      "values": [
+       {
+        "at": "storm",
+        "value": 3,
+        "note": ""
+       }
+      ]
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "count/hands",
+    {
+     "id": "count/hands",
+     "kind": "count",
+     "data": {
+      "id": "hands",
+      "label": "Hands at the light",
+      "notes": "Out of the berths.",
+      "of": "berths",
+      "threshold": "more_than_half",
+      "values": [
+       {
+        "at": "storm",
+        "value": 2,
+        "note": ""
+       }
+      ]
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "count/oil",
+    {
+     "id": "count/oil",
+     "kind": "count",
+     "data": {
+      "id": "oil",
+      "label": "Barrels of oil",
+      "notes": "",
+      "total": 12,
+      "threshold": 2,
+      "direction": "falls",
+      "values": [
+       {
+        "at": "storm",
+        "value": 9,
+        "note": ""
+       },
+       {
+        "at": "wreck",
+        "value": 1,
+        "note": "Spent in one night."
+       }
+      ]
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "deliberateGap/drive_without_origin/drive/sell-light",
+    {
+     "id": "deliberateGap/drive_without_origin/drive/sell-light",
+     "kind": "deliberateGap",
+     "data": {
+      "gap": "drive_without_origin",
+      "ref": {
+       "kind": "drive",
+       "id": "sell-light"
+      },
+      "reason": "The guild has always wanted it."
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "deliberateGap/no_reader_question",
+    {
+     "id": "deliberateGap/no_reader_question",
+     "kind": "deliberateGap",
+     "data": {
+      "gap": "no_reader_question",
+      "ref": null,
+      "reason": "Kept to show a story-wide mark."
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "drive/keep-light",
+    {
+     "id": "drive/keep-light",
+     "kind": "drive",
+     "data": {
+      "id": "keep-light",
+      "actorId": "mara",
+      "want": "Keep the lamp lit",
+      "stakes": "Ships founder on the reef",
+      "method": "Rations the oil",
+      "origins": [
+       "storm"
+      ],
+      "relations": [
+       {
+        "to": "sell-light",
+        "type": "opposes"
+       }
+      ],
+      "turns": [
+       {
+        "how": "flipped",
+        "at": "wreck",
+        "into": "leave-island",
+        "note": "The wreck breaks her faith in the light."
+       }
+      ]
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "drive/leave-island",
+    {
+     "id": "drive/leave-island",
+     "kind": "drive",
+     "data": {
+      "id": "leave-island",
+      "actorId": null,
+      "want": "Leave the island",
+      "stakes": "",
+      "method": "",
+      "origins": [
+       "wreck"
+      ],
+      "relations": [
+       {
+        "to": "sell-light",
+        "type": "allies"
+       }
+      ],
+      "turns": [
+       {
+        "how": "satisfied",
+        "note": ""
+       }
+      ]
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "drive/sell-light",
+    {
+     "id": "drive/sell-light",
+     "kind": "drive",
+     "data": {
+      "id": "sell-light",
+      "actorId": "guild",
+      "want": "Sell the light to the crown",
+      "stakes": "The guild's charter",
+      "method": "Starve the keeper of oil",
+      "origins": [],
+      "relations": [],
+      "turns": []
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "entity/fog-horn",
+    {
+     "id": "entity/fog-horn",
+     "kind": "entity",
+     "data": {
+      "id": "fog-horn",
+      "name": "The Fog Horn",
+      "kind": "place",
+      "notes": "",
+      "folderId": "starter-places",
+      "createdAt": 1763800180002,
+      "updatedAt": 1763800180002
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "entity/skerry-point",
+    {
+     "id": "entity/skerry-point",
+     "kind": "entity",
+     "data": {
+      "id": "skerry-point",
+      "name": "Skerry Point",
+      "kind": "place",
+      "notes": "The reef off the headland where the tow rope parted.",
+      "folderId": "starter-places"
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "event/storm",
+    {
+     "id": "event/storm",
+     "kind": "event",
+     "data": {
+      "id": "storm",
+      "label": "The storm",
+      "summary": "Three days of gale."
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "event/tide",
+    {
+     "id": "event/tide",
+     "kind": "event",
+     "data": {
+      "id": "tide",
+      "label": "The spring tide",
+      "summary": "The causeway opens."
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "event/wreck",
+    {
+     "id": "event/wreck",
+     "kind": "event",
+     "data": {
+      "id": "wreck",
+      "label": "The wreck",
+      "summary": ""
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "fact/oil-runs-out",
+    {
+     "id": "fact/oil-runs-out",
+     "kind": "fact",
+     "data": {
+      "id": "oil-runs-out",
+      "text": "The lamp burns a barrel a week.",
+      "about": [
+       {
+        "kind": "count",
+        "id": "oil"
+       },
+       {
+        "kind": "entity",
+        "id": "skerry-point"
+       },
+       {
+        "kind": "object",
+        "id": "lamp"
+       }
+      ]
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "folder/keepers",
+    {
+     "id": "folder/keepers",
+     "kind": "folder",
+     "data": {
+      "id": "keepers",
+      "name": "Keepers",
+      "parentId": "starter-people",
+      "order": 0
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "folder/starter-people",
+    {
+     "id": "folder/starter-people",
+     "kind": "folder",
+     "data": {
+      "id": "starter-people",
+      "name": "People",
+      "parentId": null,
+      "order": 0
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "folder/starter-places",
+    {
+     "id": "folder/starter-places",
+     "kind": "folder",
+     "data": {
+      "id": "starter-places",
+      "name": "Places",
+      "parentId": null,
+      "order": 2
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "follow/mara",
+    {
+     "id": "follow/mara",
+     "kind": "follow",
+     "data": {
+      "entity": "mara",
+      "frame": "log"
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "frame/log",
+    {
+     "id": "frame/log",
+     "kind": "frame",
+     "data": {
+      "id": "log",
+      "label": "The keeper's log",
+      "unit": "watch",
+      "reference": "world",
+      "rate": 6
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "knowledge/ivo-believes",
+    {
+     "id": "knowledge/ivo-believes",
+     "kind": "knowledge",
+     "data": {
+      "id": "ivo-believes",
+      "actor": "ivo",
+      "how": "believes",
+      "what": {
+       "kind": "version",
+       "id": "guild-account"
+      },
+      "since": "wreck"
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "knowledge/mara-knows",
+    {
+     "id": "knowledge/mara-knows",
+     "kind": "knowledge",
+     "data": {
+      "id": "mara-knows",
+      "actor": "mara",
+      "how": "knows",
+      "what": {
+       "kind": "candidate",
+       "questionId": "why-leave",
+       "id": "debt"
+      },
+      "until": "tide"
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "membership/ivo-in-guild",
+    {
+     "id": "membership/ivo-in-guild",
+     "kind": "membership",
+     "data": {
+      "id": "ivo-in-guild",
+      "member": "ivo",
+      "group": "guild",
+      "since": "storm",
+      "until": "wreck"
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "migratedEntry/doc-skerry-point",
+    {
+     "id": "migratedEntry/doc-skerry-point",
+     "kind": "migratedEntry",
+     "data": "doc-skerry-point",
+     "updatedAt": 16
+    }
+   ],
+   [
+    "object/lamp",
+    {
+     "id": "object/lamp",
+     "kind": "object",
+     "data": {
+      "id": "lamp",
+      "name": "The lamp",
+      "notes": "Brass, older than the tower.",
+      "documentId": "doc-lamp"
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "openQuestion/who-lit",
+    {
+     "id": "openQuestion/who-lit",
+     "kind": "openQuestion",
+     "data": {
+      "id": "who-lit",
+      "question": "Who relit the lamp on the last night?",
+      "about": [],
+      "candidates": [],
+      "conflict": true,
+      "leftOpen": "The reader decides."
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "openQuestion/why-leave",
+    {
+     "id": "openQuestion/why-leave",
+     "kind": "openQuestion",
+     "data": {
+      "id": "why-leave",
+      "question": "Why did Ivo leave the guild?",
+      "about": [
+       {
+        "kind": "actor",
+        "id": "ivo"
+       }
+      ],
+      "candidates": [
+       {
+        "id": "debt",
+        "answer": "He owes the guild a ship.",
+        "touches": [
+         {
+          "kind": "drive",
+          "id": "sell-light"
+         }
+        ]
+       },
+       {
+        "id": "grief",
+        "answer": "His brother drowned on the reef.",
+        "touches": [],
+        "rejected": "Too neat."
+       },
+       {
+        "id": "wanderlust",
+        "answer": "He wanted adventure.",
+        "touches": []
+       }
+      ],
+      "answer": "debt",
+      "conflict": false,
+      "superseded": [
+       {
+        "candidate": "wanderlust",
+        "answer": "He wanted adventure.",
+        "by": "debt"
+       }
+      ]
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "participant/storm/object/lamp",
+    {
+     "id": "participant/storm/object/lamp",
+     "kind": "participant",
+     "data": {
+      "event": "storm",
+      "who": {
+       "kind": "object",
+       "id": "lamp"
+      },
+      "role": "fails"
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "participant/wreck/actor/ivo",
+    {
+     "id": "participant/wreck/actor/ivo",
+     "kind": "participant",
+     "data": {
+      "event": "wreck",
+      "who": {
+       "kind": "actor",
+       "id": "ivo"
+      },
+      "role": "survivor"
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "placement/confession",
+    {
+     "id": "placement/confession",
+     "kind": "placement",
+     "data": {
+      "scene": "confession",
+      "constraints": [
+       {
+        "relation": "after",
+        "event": "tide",
+        "duration": {
+         "amount": 2,
+         "frame": "world"
+        }
+       }
+      ],
+      "continues": true,
+      "authority": {
+       "level": "asserted"
+      }
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "position/storm/world",
+    {
+     "id": "position/storm/world",
+     "kind": "position",
+     "data": {
+      "event": "storm",
+      "frame": "world",
+      "start": 3,
+      "end": 6,
+      "precision": "day",
+      "authority": {
+       "level": "asserted"
+      }
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "position/wreck/log",
+    {
+     "id": "position/wreck/log",
+     "kind": "position",
+     "data": {
+      "event": "wreck",
+      "frame": "log",
+      "start": 40,
+      "end": 40,
+      "precision": null,
+      "authority": {
+       "level": "inferred",
+       "provenance": {
+        "model": "local",
+        "requestId": "req-1",
+        "sourceBlockId": "b_storm2"
+       }
+      }
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "readerQuestion/light-out",
+    {
+     "id": "readerQuestion/light-out",
+     "kind": "readerQuestion",
+     "data": {
+      "id": "light-out",
+      "question": "Will the light go out?"
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "readerQuestion/why-ivo",
+    {
+     "id": "readerQuestion/why-ivo",
+     "kind": "readerQuestion",
+     "data": {
+      "id": "why-ivo",
+      "question": "Why does Ivo come back?",
+      "opensAt": "arrival",
+      "answeredAt": "confession"
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "reveal/oil-shown",
+    {
+     "id": "reveal/oil-shown",
+     "kind": "reveal",
+     "data": {
+      "id": "oil-shown",
+      "scene": "storm-night",
+      "entry": "lamp",
+      "fact": {
+       "kind": "field",
+       "name": "oil"
+      },
+      "since": "storm",
+      "authority": {
+       "level": "asserted"
+      }
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "scene/arrival",
+    {
+     "id": "scene/arrival",
+     "kind": "scene",
+     "data": {
+      "id": "arrival",
+      "title": "Arrival",
+      "summary": "Ivo rows in at dusk.",
+      "actors": [
+       "ivo",
+       "mara"
+      ],
+      "viewpoint": "mara",
+      "documentId": "doc-arrival",
+      "depicts": [
+       "storm"
+      ],
+      "pressures": [
+       "keep-light"
+      ],
+      "reveals": [],
+      "implies": [],
+      "withholds": [
+       {
+        "kind": "openQuestion",
+        "id": "why-leave"
+       }
+      ],
+      "plants": [
+       {
+        "kind": "object",
+        "id": "lamp"
+       }
+      ],
+      "paysOff": [],
+      "bookId": "demiurge:legacy-book:arrival",
+      "chapterId": "demiurge:legacy-chapter:arrival"
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "scene/confession",
+    {
+     "id": "scene/confession",
+     "kind": "scene",
+     "data": {
+      "id": "confession",
+      "title": "Confession",
+      "summary": "Ivo tells her about the debt.",
+      "actors": [
+       "ivo",
+       "mara"
+      ],
+      "viewpoint": "ivo",
+      "documentId": "doc-confession",
+      "depicts": [],
+      "pressures": [
+       "leave-island"
+      ],
+      "reveals": [
+       {
+        "kind": "candidate",
+        "questionId": "why-leave",
+        "id": "debt"
+       }
+      ],
+      "implies": [],
+      "withholds": [],
+      "plants": [],
+      "paysOff": [
+       {
+        "kind": "object",
+        "id": "lamp"
+       }
+      ],
+      "chapterId": "demiurge:legacy-chapter:confession"
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "scene/quiet",
+    {
+     "id": "scene/quiet",
+     "kind": "scene",
+     "data": {
+      "id": "quiet",
+      "title": "Quiet",
+      "summary": "Before the storm.",
+      "actors": [],
+      "depicts": [],
+      "pressures": [],
+      "reveals": [],
+      "implies": [],
+      "withholds": [],
+      "plants": [],
+      "paysOff": []
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "scene/storm-night",
+    {
+     "id": "scene/storm-night",
+     "kind": "scene",
+     "data": {
+      "id": "storm-night",
+      "title": "The night the light failed",
+      "summary": "",
+      "actors": [
+       "mara"
+      ],
+      "documentId": "doc-storm-night",
+      "depicts": [
+       "wreck"
+      ],
+      "pressures": [
+       "keep-light",
+       "sell-light"
+      ],
+      "reveals": [
+       {
+        "kind": "version",
+        "id": "guild-account"
+       }
+      ],
+      "implies": [
+       {
+        "kind": "fact",
+        "id": "oil-runs-out"
+       }
+      ],
+      "withholds": [],
+      "plants": [],
+      "paysOff": [],
+      "bookId": "demiurge:legacy-book:storm-night",
+      "chapterId": "demiurge:legacy-chapter:storm-night"
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "sceneOrder",
+    {
+     "id": "sceneOrder",
+     "kind": "sceneOrder",
+     "data": [
+      "arrival",
+      "quiet",
+      "storm-night",
+      "confession"
+     ],
+     "updatedAt": 16
+    }
+   ],
+   [
+    "story",
+    {
+     "id": "story",
+     "kind": "story",
+     "data": {
+      "version": 2,
+      "premise": "A lighthouse keeper must choose between the light and the man the guild wants drowned."
+     },
+     "updatedAt": 1763800180002
+    }
+   ],
+   [
+    "timeline",
+    {
+     "id": "timeline",
+     "kind": "timeline",
+     "data": {
+      "version": 1,
+      "worldUnit": "day"
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "trash/entity/fog-horn",
+    {
+     "id": "trash/entity/fog-horn",
+     "kind": "trash",
+     "data": {
+      "kind": "entity",
+      "id": "fog-horn"
+     },
+     "updatedAt": 1763800180003
+    }
+   ],
+   [
+    "version/guild-account",
+    {
+     "id": "version/guild-account",
+     "kind": "version",
+     "data": {
+      "id": "guild-account",
+      "event": "wreck",
+      "text": "The guild says the keeper let the lamp go dark.",
+      "by": [
+       "guild"
+      ]
+     },
+     "updatedAt": 16
+    }
+   ],
+   [
+    "wikiSeeded",
+    {
+     "id": "wikiSeeded",
+     "kind": "wikiSeeded",
+     "data": true,
+     "updatedAt": 16
+    }
+   ]
+  ],
+  "talkRecords": [
+   [
+    "t1/topic",
+    {
+     "id": "t1/topic",
+     "topicId": "t1",
+     "kind": "topic",
+     "data": {
+      "title": "The lamp"
+     },
+     "updatedAt": 1763800180002
+    }
+   ]
+  ],
+  "timelines": [
+   [
+    "world",
+    {
+     "id": "world",
+     "timeline": {
+      "version": 1,
+      "constraints": [
+       {
+        "id": "storm-before-tide",
+        "a": "storm",
+        "authority": {
+         "level": "asserted"
+        },
+        "b": "tide",
+        "duration": {
+         "amount": 10,
+         "frame": "world",
+         "tolerance": 1
+        },
+        "relation": "before"
+       },
+       {
+        "id": "wreck-during-storm",
+        "a": "wreck",
+        "authority": {
+         "level": "asserted"
+        },
+        "b": "storm",
+        "duration": null,
+        "relation": "during"
+       }
+      ],
+      "correspondences": [
+       {
+        "id": "log-stops",
+        "authority": {
+         "level": "asserted"
+        },
+        "frame": "log",
+        "from": "wreck",
+        "rate": 0,
+        "to": "tide"
+       }
+      ],
+      "events": [
+       {
+        "id": "storm",
+        "label": "The storm",
+        "summary": "Three days of gale."
+       },
+       {
+        "id": "tide",
+        "label": "The spring tide",
+        "summary": "The causeway opens."
+       },
+       {
+        "id": "wreck",
+        "label": "The wreck",
+        "summary": ""
+       }
+      ],
+      "follows": [
+       {
+        "entity": "mara",
+        "frame": "log"
+       }
+      ],
+      "frames": [
+       {
+        "id": "log",
+        "label": "The keeper's log",
+        "rate": 6,
+        "reference": "world",
+        "unit": "watch"
+       }
+      ],
+      "placements": [
+       {
+        "authority": {
+         "level": "asserted"
+        },
+        "constraints": [
+         {
+          "duration": {
+           "amount": 2,
+           "frame": "world"
+          },
+          "event": "tide",
+          "relation": "after"
+         }
+        ],
+        "continues": true,
+        "scene": "confession"
+       }
+      ],
+      "positions": [
+       {
+        "authority": {
+         "level": "asserted"
+        },
+        "end": 6,
+        "event": "storm",
+        "frame": "world",
+        "precision": "day",
+        "start": 3
+       },
+       {
+        "authority": {
+         "level": "inferred",
+         "provenance": {
+          "model": "local",
+          "requestId": "req-1",
+          "sourceBlockId": "b_storm2"
+         }
+        },
+        "end": 40,
+        "event": "wreck",
+        "frame": "log",
+        "precision": null,
+        "start": 40
+       }
+      ],
+      "reveals": [
+       {
+        "id": "oil-shown",
+        "authority": {
+         "level": "asserted"
+        },
+        "entry": "lamp",
+        "fact": {
+         "kind": "field",
+         "name": "oil"
+        },
+        "scene": "storm-night",
+        "since": "storm"
+       }
+      ],
+      "worldUnit": "day"
+     },
+     "updatedAt": 15
+    }
+   ]
+  ],
+  "tombstones": [
+   [
+    [
+     "storyRecords",
+     "probe/1"
+    ],
+    {
+     "collection": "storyRecords",
+     "key": "probe/1",
+     "deletedAt": 1798007452346
+    }
+   ]
+  ],
+  "treeRecords": [
+   [
+    "tree1/node/n1",
+    {
+     "id": "tree1/node/n1",
+     "treeId": "tree1",
+     "kind": "node",
+     "data": {
+      "text": "What if the lamp fails?"
+     },
+     "updatedAt": 1763800180002
+    }
+   ]
+  ],
+  "worldEntries": []
+ }
+}

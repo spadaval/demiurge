@@ -30,8 +30,6 @@ export type ChangeWho =
   | "agent"
   /** Text a model wrote from a stored request. */
   | "generation"
-  /** Another device, through sync. */
-  | "device"
   /** The app itself, and any write that names nobody. */
   | "app";
 
@@ -167,6 +165,40 @@ export type HistoryEntry = EntryCommon &
       }
   );
 
+/**
+ * An earlier part of this device's log, under an ID it gave up because a copy
+ * of the browser profile used it too (docs/rebuild/sync.md). `seq` goes on
+ * from `through` under the next ID, so it is still one ascending list.
+ */
+export interface LineStep {
+  readonly device: string;
+  readonly through: number;
+}
+
+/** The part of a device's log from `first` to `last` that has one ID. */
+export interface LineSpan {
+  readonly device: string;
+  readonly first: number;
+  readonly last: number;
+}
+
+/** This device's log by the IDs it was written under, oldest first. */
+export function lineSpans(log: {
+  readonly device: string;
+  readonly line?: readonly LineStep[];
+}): LineSpan[] {
+  let first = 0;
+  const spans = (log.line ?? []).map(({ device, through }) => {
+    const span = { device, first, last: through };
+    first = through + 1;
+    return span;
+  });
+  return [
+    ...spans,
+    { device: log.device, first, last: Number.POSITIVE_INFINITY },
+  ];
+}
+
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
   : never;
@@ -193,6 +225,12 @@ export interface HistoryChange {
   /** How many entries it has. */
   readonly entries: number;
 }
+
+/** What a change is, apart from which of its entries a device holds. */
+export type ChangeMade = Pick<
+  HistoryChange,
+  "id" | "version" | "who" | "why" | "label" | "burst"
+>;
 
 export interface HistoryQuery {
   /** The active version by default. */
@@ -749,6 +787,35 @@ export function composeEntry(
   return {
     entry,
     change: extendChange(joined, entry, origin),
+    subjects: subjectsOf(entry, documentOf),
+  };
+}
+
+/**
+ * What an entry another device recorded adds to its change, and what it can be
+ * found by. Entries can arrive in any order: the log of a newly opened world
+ * comes after what was written since.
+ */
+export function receiveEntry(
+  entry: HistoryEntry,
+  made: ChangeMade,
+  held: HistoryChange | undefined,
+  documentOf: (annotation: string) => string | undefined,
+): { readonly change: HistoryChange; readonly subjects: ReadonlySet<string> } {
+  const { at, seq, device } = entry;
+  const starts = held === undefined || seq < held.firstSeq;
+  const ends = held === undefined || seq > held.lastSeq;
+  return {
+    change: {
+      ...made,
+      device,
+      why: { ...made.why, ...held?.why },
+      startedAt: starts ? at : held.startedAt,
+      endedAt: ends ? at : held.endedAt,
+      firstSeq: starts ? seq : held.firstSeq,
+      lastSeq: ends ? seq : held.lastSeq,
+      entries: (held?.entries ?? 0) + 1,
+    },
     subjects: subjectsOf(entry, documentOf),
   };
 }

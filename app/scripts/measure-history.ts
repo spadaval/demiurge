@@ -15,93 +15,25 @@
 import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { openChrome } from "./chrome";
+import {
+  app,
+  bundle,
+  loadWords,
+  mb,
+  median,
+  ms,
+  run,
+  SAMPLE_DAYS,
+  sum,
+  YEAR_DAYS,
+} from "./measure-history/browser";
 import type { DayResult } from "./measure-history/page";
 
 /** The build that was live before the change log. */
 const BEFORE = "2d6935f1";
-/** Writing days in the year. */
-const YEAR_DAYS = 300;
-const SAMPLE_DAYS = [10, 150, 290];
 const SCENES = [2000, 10_000];
 const SAVES = 150;
 const ROUNDS = 3;
-
-const app = fileURLToPath(new URL("../", import.meta.url));
-
-async function bundle(root: string, logs: boolean): Promise<string> {
-  const built = await Bun.build({
-    entrypoints: [join(app, "scripts/measure-history/page.ts")],
-    target: "browser",
-    define: { "process.env.NODE_ENV": '"production"' },
-    plugins: [
-      {
-        name: "measured-build",
-        setup(build) {
-          // The page is the same; the app under it is `root`'s.
-          build.onResolve({ filter: /^~\// }, ({ path }) =>
-            path === "~/storage/origin" && !logs
-              ? { path, namespace: "no-log" }
-              : { path: `${join(root, "src", path.slice(2))}.ts` },
-          );
-          build.onLoad({ filter: /.*/, namespace: "no-log" }, () => ({
-            contents: "export const recordedAs = (storage) => storage;",
-            loader: "js",
-          }));
-          // As vite.config.ts does.
-          build.onLoad(
-            { filter: /isomorphic-git\/index\.js$/ },
-            async ({ path }) => ({
-              contents: `import { Buffer } from "buffer/";\n${await Bun.file(path).text()}`,
-              loader: "js",
-            }),
-          );
-        },
-      },
-    ],
-  });
-  if (!built.success) throw new AggregateError(built.logs, "The build failed");
-  const [output] = built.outputs;
-  if (!output) throw new Error("The build wrote nothing");
-  return output.text();
-}
-
-/** A page of `script`, in a Chrome of its own with empty storage. */
-async function run<T>(
-  script: string,
-  use: (call: (code: string) => Promise<unknown>) => Promise<T>,
-): Promise<T> {
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: (request) =>
-      new URL(request.url).pathname === "/page.js"
-        ? new Response(script, {
-            headers: { "Content-Type": "text/javascript" },
-          })
-        : new Response(
-            '<!doctype html><meta charset="utf-8"><script type="module" src="/page.js"></script>',
-            { headers: { "Content-Type": "text/html" } },
-          ),
-  });
-  const chrome = await openChrome(server.url.href, "800,600");
-  try {
-    await chrome.page.until("!!window.measureHistory", "the page to load");
-    return await use((code) => chrome.page.evaluate(`measureHistory.${code}`));
-  } finally {
-    await chrome.close();
-    server.stop(true);
-  }
-}
-
-const median = (items: readonly number[]) => {
-  const sorted = [...items].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)] ?? Number.NaN;
-};
-const sum = (items: readonly number[]) => items.reduce((a, b) => a + b, 0);
-const mb = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
-const ms = (time: number) => `${time.toFixed(1)} ms`;
 
 const old = mkdtempSync(join(tmpdir(), "demiurge-before-"));
 try {
@@ -112,14 +44,10 @@ try {
   if (archive.exitCode !== 0) throw new Error(archive.stderr.toString());
   symlinkSync(join(app, "node_modules"), join(old, "node_modules"));
 
-  const words = JSON.stringify(
-    (await Bun.file(join(app, "../docs/philosophy.md")).text())
-      .split(/[^\p{L}'’]+/u)
-      .filter(Boolean),
-  );
+  const words = await loadWords();
   const [now, before] = await Promise.all([
-    bundle(app, true),
-    bundle(old, false),
+    bundle("measure-history/page.ts"),
+    bundle("measure-history/page.ts", old, false),
   ]);
 
   // Sizes don't depend on how busy the machine is, so the days run together.
