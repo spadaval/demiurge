@@ -20,7 +20,8 @@ import { keys } from "./menu";
 import { containerTab, folderTab, tabRoute, worldTab } from "./tab-routes";
 import "./find.css";
 
-const OpenFind = createContext<
+/** Opens Find over the page: the pane's button and the sidebar's row. */
+export const OpenFind = createContext<
   (paneId?: string, control?: HTMLElement) => void
 >(() => {});
 

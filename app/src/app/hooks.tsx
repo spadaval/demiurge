@@ -27,6 +27,7 @@ import type { HistorySession } from "./history-session";
 import type { LayerSource } from "./layers";
 import type { Manuscript } from "./manuscript";
 import type { ManuscriptPages } from "./manuscript-pages";
+import type { Objects } from "./objects";
 import type { createScratchpad } from "./scratchpad";
 import type { createScratchpadProcess } from "./scratchpad-process";
 import type { SidebarStore } from "./sidebar";
@@ -91,6 +92,8 @@ export interface AppServices {
   readonly scratchpad: ReturnType<typeof createScratchpad>;
   /** Moving writing to Trash and restoring it, one identity at a time. */
   readonly trash: Trash;
+  /** Making, naming, moving and deleting things, from any menu or row. */
+  readonly objects: Objects;
   /** Per-tab offline shell update status and safe reload action. */
   readonly appUpdate: AppUpdate;
 }

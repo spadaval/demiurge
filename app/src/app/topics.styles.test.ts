@@ -46,14 +46,12 @@ function element(tag: string, className: string, parent = document.body) {
   return node;
 }
 
-test("the sidebar has one scroll area for Manuscript and World", () => {
-  const sections = rule(".sidebar-sections");
+test("the sidebar has one scroll area for its four sections, whose headings stay in sight", () => {
+  const sections = rule(".rail-sections");
   expect(sections?.getPropertyValue("overflow-y")).toBe("auto");
   expect(sections?.getPropertyValue("min-height")).toBe("0");
-  expect(rule(".sidebar-body")?.getPropertyValue("overflow-y")).toBe("");
-  expect(
-    rule(".sidebar-section + .sidebar-section")?.getPropertyValue("border-top"),
-  ).toContain("var(--rule)");
+  expect(rule(".rail-body")?.getPropertyValue("overflow-y") ?? "").toBe("");
+  expect(rule(".rail-heading")?.getPropertyValue("position")).toBe("sticky");
   expect(rule(".rail")?.getPropertyValue("overflow")).toBe("hidden");
 });
 
@@ -78,23 +76,6 @@ function mediaRule(
   return undefined;
 }
 
-test("the manuscript reserves the chart once and gives Edit its own column", () => {
-  // Double reservation left no width for the title on phones even though
-  // the points still lined up. happy-dom can check the layout rules only.
-  const chart = ".reading-order:has(.spark)";
-  expect(rule(`${chart} .scene-list`)?.paddingRight).toBe("72px");
-  expect(
-    rule(".manuscript-item")?.getPropertyValue("grid-template-columns"),
-  ).toBe("minmax(0, 1fr) auto");
-  for (const device of ["max-width: 860px", "any-pointer: coarse"]) {
-    expect(
-      mediaRule(device, `${chart} .scene-row .scene-title`)?.getPropertyValue(
-        "grid-column",
-      ),
-    ).toBe("1 / -1");
-  }
-});
-
 test("a collapsed sidebar gives the panes its width on a wide screen, and leaves the drawer alone", () => {
   const wide = "min-width: 1181px";
   expect(
@@ -115,9 +96,6 @@ test("a collapsed sidebar gives the panes its width on a wide screen, and leaves
   ).toBe("inline-grid");
   // Outside the wide query, collapse hides nothing: the drawer still opens.
   expect(rule(".workspace[data-rail-collapsed] .rail")).toBeUndefined();
-  expect(rule(".foot-count")?.getPropertyValue("font-variant-numeric")).toBe(
-    "tabular-nums",
-  );
 });
 
 test("turns are a record: no numbers and no indent", () => {

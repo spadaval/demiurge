@@ -11,6 +11,7 @@ import { Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { formatRef } from "~/story/refs";
 import type { Story } from "~/story/story";
+import { treeName } from "~/trees/path";
 import type { ArticleSubject } from "./article-drafts";
 import type { DraftKey } from "./draft-key";
 import { describeCommandError } from "./environment";
@@ -59,6 +60,9 @@ function OpenRestored({
 export function TrashPage() {
   const { trash, bible, workspace, trees } = useServices();
   const storyTrees = useStore(trees.state);
+  const treesRemoved =
+    storyTrees.kind === "ready" &&
+    storyTrees.trees.trees.some((tree) => tree.removed);
   const titleId = useId();
   const view = useStore(trash.view);
   const reading = useStore(bible.state);
@@ -111,12 +115,6 @@ export function TrashPage() {
           Removed scenes, articles and drafts keep their prose, links and place
           here. Restore puts one back where it was.
         </p>
-        {storyTrees.kind === "ready" &&
-          storyTrees.trees.trees.some((tree) => tree.removed) && (
-            <p className="trash-note">
-              Removed story trees are in the sidebar, under Story trees.
-            </p>
-          )}
       </header>
       {outcome && (
         <div
@@ -150,7 +148,7 @@ export function TrashPage() {
           </button>
         </div>
       )}
-      {view.kind === "ready" && view.entries.length === 0 && (
+      {view.kind === "ready" && view.entries.length === 0 && !treesRemoved && (
         <p className="ledger-empty">
           Trash is empty. A scene, article or draft you move to Trash waits here
           until you restore it.
@@ -176,7 +174,44 @@ export function TrashPage() {
           </ul>
         </>
       )}
+      <RemovedTrees />
     </article>
+  );
+}
+
+/** Story trees keep their own records, so they are restored on their own. */
+function RemovedTrees() {
+  const { trees } = useServices();
+  const state = useStore(trees.state);
+  const [problem, setProblem] = useState<string | null>(null);
+  const removed =
+    state.kind === "ready" ? state.trees.trees.filter((t) => t.removed) : [];
+  if (removed.length === 0) return null;
+  return (
+    <>
+      {problem && (
+        <p className="save-problem" role="alert">
+          {problem}
+        </p>
+      )}
+      <ul className="trash-list" aria-label="Removed story trees">
+        {removed.map((tree) => (
+          <li className="trash-row" key={tree.id}>
+            <span className="trash-kind">Story tree</span>
+            <span className="trash-title">{treeName(tree)}</span>
+            <button
+              type="button"
+              className="button trash-restore"
+              aria-label={`Restore ${treeName(tree)}`}
+              disabled={trees.readOnly}
+              onClick={async () => setProblem(await trees.restore(tree.id))}
+            >
+              Restore
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -302,17 +337,6 @@ function TitleBlocker({
   );
 }
 
-function PlanBlocker({ sceneId }: { sceneId: string }) {
-  const { sidebar } = useServices();
-  const { planTarget } = useStore(sidebar);
-  if (planTarget?.kind !== "scene" || planTarget.id !== sceneId) return null;
-  return (
-    <p className="save-problem" role="alert">
-      Not moved. Save or cancel the scene’s plan in the sidebar first.
-    </p>
-  );
-}
-
 /**
  * The confirmation of a removal to Trash: cancellable, retried after a
  * refusal, with what blocks it settled in place. Focus stays on its button
@@ -321,17 +345,20 @@ function PlanBlocker({ sceneId }: { sceneId: string }) {
 export function TrashConfirm({
   target,
   name,
+  refused = null,
   onCancel,
   onRemoved,
 }: {
   target: TrashIdentity;
   name: string;
+  /** What already kept it from moving, when a menu tried first. */
+  refused?: RemovalProblem | null;
   onCancel(): void;
   onRemoved(): void;
 }) {
   const { trash, articles } = useServices();
   const [pending, setPending] = useState(false);
-  const [problem, setProblem] = useState<RemovalProblem | null>(null);
+  const [problem, setProblem] = useState<RemovalProblem | null>(refused);
   const confirm = useRef<HTMLButtonElement>(null);
   const labelId = useId();
   useEffect(() => confirm.current?.focus(), []);
@@ -390,26 +417,19 @@ export function TrashConfirm({
       <div className="trash-confirm-actions">
         {problem?.blockers.map((blocker) => {
           const key = blockerKey(blocker);
-          switch (blocker.kind) {
-            case "summary":
-              return (
-                <SummaryBlocker
-                  key={key}
-                  subject={blocker.subject}
-                  onSettled={focusRetry}
-                />
-              );
-            case "title":
-              return (
-                <TitleBlocker
-                  key={key}
-                  draftKey={blocker.key}
-                  onSettled={focusRetry}
-                />
-              );
-            default:
-              return <PlanBlocker key={key} sceneId={target.id} />;
-          }
+          return blocker.kind === "summary" ? (
+            <SummaryBlocker
+              key={key}
+              subject={blocker.subject}
+              onSettled={focusRetry}
+            />
+          ) : (
+            <TitleBlocker
+              key={key}
+              draftKey={blocker.key}
+              onSettled={focusRetry}
+            />
+          );
         })}
         <button
           type="button"
@@ -495,9 +515,7 @@ export function MoveToTrash({
 const blockerKey = (blocker: RemovalBlocker) =>
   blocker.kind === "summary"
     ? `summary:${formatRef(blocker.subject)}`
-    : blocker.kind === "title"
-      ? `title:${blocker.key}`
-      : "plan";
+    : `title:${blocker.key}`;
 
 /**
  * The last removal, under the focused pane's masthead, with Restore to

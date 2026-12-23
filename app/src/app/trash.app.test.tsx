@@ -25,6 +25,7 @@ import {
   loadStory,
 } from "~/story/store";
 import { activeStory, inTrash } from "~/story/trash";
+import { railLines, railRow, rowMenu } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import { type KeyValueStore, worldTab } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -217,11 +218,12 @@ const click = (element: HTMLElement) =>
 
 const trashLink = (view: HTMLElement) => {
   const link = view.querySelector<HTMLAnchorElement>(
-    '.workspace-controls a[href$="/trash"]',
+    '.rail-foot a[href$="/trash"]',
   );
-  if (!link) throw new Error("No Trash link in the workspace controls");
+  if (!link) throw new Error("No Trash link in the sidebar");
   return link;
 };
+const manuscript = (view: HTMLElement) => railLines(view, "Manuscript");
 const rows = (view: HTMLElement) =>
   [...view.querySelectorAll(".trash-row")].map(
     (row) =>
@@ -344,7 +346,7 @@ test("Trash is a permanent workspace control: remove a scene, close Trash, reloa
   const tabs = keyValue();
   let { view, services, router } = await renderWorld(storage, { tabs });
   // There while Trash is empty, as a link a keyboard reaches.
-  expect(trashLink(view).textContent).toBe("Trash");
+  expect(trashLink(view).getAttribute("aria-label")).toBe("Trash");
   expect(trashLink(view).tabIndex).toBe(0);
   await openTrash(view);
   expect(view.textContent).toContain("Trash is empty");
@@ -650,13 +652,10 @@ test("a planned scene and a loose draft move to Trash from their pages; Scratchp
     }),
   );
   await until(() => titleOf(view)?.value === "Loose notes", "the draft");
-  expect(view.querySelector("#sidebar-drafts")).not.toBeNull();
+  expect(manuscript(view)).toContain("  Loose notes");
   await click(button(view, "Move draft to Trash"));
   await confirmRemoval(view, "Loose notes");
-  await until(
-    () => view.querySelector("#sidebar-drafts") === null,
-    "Drafts to drop it",
-  );
+  await until(() => !manuscript(view).includes("Drafts"), "Drafts to drop it");
 
   // An article's own document offers its article, never a loose removal.
   await act(() =>
@@ -682,17 +681,17 @@ test("a planned scene and a loose draft move to Trash from their pages; Scratchp
   expect(rows(view)).toEqual(["Draft Loose notes", "Planned scene Storm"]);
   await click(labelled(view, "Restore Loose notes"));
   await until(
-    () =>
-      view
-        .querySelector("#sidebar-drafts")
-        ?.parentElement?.textContent?.includes("Loose notes") ?? false,
+    () => manuscript(view).includes("  Loose notes"),
     "the draft back in Drafts",
   );
   await click(labelled(view, "Restore Storm"));
   await until(() => rows(view).length === 0, "Trash empty");
   // Only the loose document returned to Drafts.
-  const drafts = view.querySelector("#sidebar-drafts")?.parentElement;
-  expect(drafts?.textContent).not.toContain("Storm");
+  const lines = manuscript(view);
+  expect(lines.slice(lines.indexOf("Drafts"))).toEqual([
+    "Drafts",
+    "  Loose notes",
+  ]);
   expect(activeStory(await stored(storage)).scenes.map((s) => s.id)).toEqual([
     "harbour",
     "storm",
@@ -739,22 +738,19 @@ for (const resolution of ["save", "discard"] as const)
     );
 
     // From the Wiki tree, with nothing of the article open.
-    await until(() => view.querySelector(".wiki-tree") !== null, "the tree");
-    await click(labelled(view, "More actions for Saltcombe"));
-    await click(labelled(view, "Move to Trash Saltcombe"));
-    await confirmRemoval(view, "Saltcombe");
-    await until(
-      () => view.querySelector(".trash-confirm .save-problem") !== null,
-      "the refusal",
+    await until(() => railLines(view, "World").length > 0, "the tree");
+    await rowMenu(view, "Saltcombe", "Move to Trash");
+    // What blocks it is asked about in a dialog, and settled there.
+    const form = document.querySelector<HTMLElement>(
+      "dialog.question .trash-confirm",
     );
-    expect(
-      view.querySelector(".trash-confirm .save-problem")?.textContent,
-    ).toContain("summary rejected");
+    if (!form) throw new Error("No question");
+    expect(form.querySelector(".save-problem")?.textContent).toContain(
+      "summary rejected",
+    );
     expect(inTrash(await stored(memory), PLACE)).toBe(false);
     // Focus stays on the confirmation, now Try again.
     expect(document.activeElement?.textContent).toBe("Try again");
-    const form = view.querySelector(".trash-confirm");
-    if (!form) throw new Error("No confirmation");
     const gate = Promise.withResolvers<void>();
     memory.batch = () =>
       ResultAsync.fromSafePromise(gate.promise).andThen(() =>
@@ -785,14 +781,15 @@ for (const resolution of ["save", "discard"] as const)
         ?.summary,
     ).toBe(resolution === "save" ? "A harbour town" : undefined);
     expect(services.articles.hasPending()).toBe(false);
-    await click(button(view, "Try again"));
+    await click(button(form, "Try again"));
     await until(
       () =>
         view
-          .querySelector(".wiki-outcome")
+          .querySelector(".notices")
           ?.textContent?.includes("Moved “Saltcombe” to Trash") ?? false,
       "the removal",
     );
+    expect(document.querySelector("dialog.question")).toBeNull();
     expect(inTrash(await stored(memory), PLACE)).toBe(true);
     expect(preventSwitch(services)).toBeNull();
     expect(services.workspace.hasUnsavedChanges()).toBe(false);
@@ -925,13 +922,18 @@ test("after a failed marker read, a restore elsewhere releases both the held edi
   ).toEqual(paragraph("Back. A ferrywoman."));
 });
 
-test("Escape during a Wiki removal preserves its error, retry and focus", async () => {
+test("Escape during a removal from the article's page preserves its error, retry and focus", async () => {
   const memory = reopenable();
   await seed(memory);
-  const { view } = await renderWorld(memory);
-  await until(() => !!view.querySelector(".wiki-tree"), "the tree");
-  await click(labelled(view, "More actions for Mara"));
-  await click(labelled(view, "Move to Trash Mara"));
+  const { view, router } = await renderWorld(memory);
+  await act(() =>
+    router.navigate({ to: "/world", search: { at: "actor:mara" } }),
+  );
+  await until(
+    () => view.querySelector(".article-title") !== null,
+    "the article",
+  );
+  await click(button(view, "Move article to Trash"));
   const gate = Promise.withResolvers<void>();
   const batch = memory.batch;
   memory.batch = (writes) =>
@@ -996,19 +998,15 @@ test("a failed removal rolls back with the kept article tab, its selected docume
     record.kind === "trash" ? failure("marker refused") : save(record);
 
   // From the Wiki tree, with the preview still selected in the page.
-  await until(() => view.querySelector(".wiki-tree") !== null, "the tree");
-  await click(labelled(view, "More actions for Mara"));
-  await click(labelled(view, "Move to Trash Mara"));
-  await confirmRemoval(view, "Mara");
-  await until(
-    () => view.querySelector(".trash-confirm .save-problem") !== null,
-    "the refusal",
-  );
-  expect(
-    view.querySelector(".trash-confirm .save-problem")?.textContent,
-  ).toContain("marker refused");
+  await until(() => railLines(view, "World").length > 0, "the tree");
+  await rowMenu(view, "Mara", "Move to Trash");
+  const toast = () => document.querySelector(".toast")?.textContent ?? "";
+  await until(() => toast() !== "", "the refusal");
+  expect(toast()).toContain("“Mara” was not moved.");
+  expect(toast()).toContain("marker refused");
   expect(workspace.tabs.get()).toEqual(before);
-  expect(document.activeElement?.textContent).toBe("Try again");
+  // Back on the row's menu, where it was asked for.
+  expect(railRow(view, "Mara").contains(document.activeElement)).toBe(true);
   const session = workspace.session("doc-mara");
   if (!session) throw new Error("No session");
   expect(isEditorSuspended(session.editor)).toBe(false);
@@ -1027,9 +1025,7 @@ test("a failed removal rolls back with the kept article tab, its selected docume
 
   memory.batch = batch;
   memory.storyRecords.save = save;
-  await click(
-    button(view.querySelector(".trash-confirm") ?? view, "Try again"),
-  );
+  await rowMenu(view, "Mara", "Move to Trash");
   await until(
     () => !workspace.tabs.get().panes[0]?.open.includes("doc-mara"),
     "the removal",
@@ -1286,8 +1282,7 @@ test("removed writing leaves stale links, Drafts, recents, folder and chapter pa
       lookup: entryNames(story).map((n) => n.name),
       recents,
       context: JSON.stringify(context._unsafeUnwrap()),
-      drafts:
-        view.querySelector("#sidebar-drafts")?.parentElement?.textContent ?? "",
+      drafts: manuscript(view).join("\n"),
     };
   };
   const people = (await stored(memory)).folders.find(

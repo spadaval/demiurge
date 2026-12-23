@@ -67,10 +67,52 @@ export function useRowDrag<T>(onChange?: (source: T | null) => void) {
       },
     };
   };
-  return { drag, drop };
-}
-
-/** The target slot after the source has been removed. */
-export function dropIndex(from: number, target: number, after: boolean) {
-  return target + Number(after) - Number(from < target);
+  /** For a tree, where what a row accepts depends on what is dragged. */
+  const dropOn = (
+    /** `at` is how far down the row the pointer is, from 0 to 1. */
+    resolve: (
+      item: T,
+      at: number,
+    ) => { hint: "before" | "after" | "inside"; run(): void } | null,
+  ) => {
+    const found = (e: DragEvent<HTMLElement>) => {
+      if (source.current === null) return null;
+      const rect = e.currentTarget.getBoundingClientRect();
+      return resolve(
+        source.current,
+        rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0,
+      );
+    };
+    return {
+      onDragOver(e: DragEvent<HTMLElement>) {
+        const target = found(e);
+        if (hint.current !== e.currentTarget || !target) clear();
+        if (!target) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        hint.current = e.currentTarget;
+        hint.current.dataset.drop = target.hint;
+      },
+      onDragLeave(e: DragEvent<HTMLElement>) {
+        if (
+          e.currentTarget === hint.current &&
+          !(
+            e.relatedTarget instanceof Node &&
+            e.currentTarget.contains(e.relatedTarget)
+          )
+        )
+          clear();
+      },
+      onDrop(e: DragEvent<HTMLElement>) {
+        const target = found(e);
+        if (!target) return;
+        e.preventDefault();
+        e.stopPropagation();
+        finish();
+        target.run();
+      },
+    };
+  };
+  return { drag, drop, dropOn };
 }

@@ -582,6 +582,16 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
       { order: number() },
     ),
   ),
+  removeBook: mutation(
+    "removeBook",
+    "Remove a book but nothing in it: its chapters and scenes keep their order and belong to no book. Its synopsis, notes and other details go with it.",
+    object({ id: id("book") }),
+  ),
+  removeChapter: mutation(
+    "removeChapter",
+    "Remove a chapter but nothing in it: its scenes keep their order and stay in its book, in no chapter. Its synopsis and notes go with it.",
+    object({ id: id("chapter") }),
+  ),
   setPremise: mutation(
     "setPremise",
     "Replace the story's premise.",

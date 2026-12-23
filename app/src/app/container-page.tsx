@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { use, useState } from "react";
 import { activeStory } from "~/story/trash";
+import { PaneIdContext } from "./beside";
 import { useServices, useStore } from "./hooks";
 import type { ManuscriptEntry, SceneRow } from "./manuscript";
 import {
@@ -9,6 +10,8 @@ import {
   type ContainerField,
   containerValue,
 } from "./manuscript-pages";
+import { MenuButton } from "./menu";
+import { useObjectMenu } from "./object-menus";
 import { PageFieldEditor } from "./page-field-editor";
 import { type ContainerKind, containerTab, tabRoute } from "./tab-routes";
 import { WritingCount } from "./writing-count";
@@ -20,8 +23,11 @@ export function ContainerPage({
   kind: ContainerKind;
   id: string;
 }) {
-  const { bible, manuscript, manuscriptPages, sidebar, workspace } =
+  const { bible, manuscript, manuscriptPages, objects, workspace } =
     useServices();
+  const objectMenu = useObjectMenu();
+  const paneId = use(PaneIdContext);
+  const pane = () => paneId ?? workspace.tabs.get().activePaneId;
   const state = useStore(bible.state);
   const manuscriptState = useStore(manuscript.state);
   const readProblem = useStore(bible.error);
@@ -127,13 +133,6 @@ export function ContainerPage({
         : chapter && "kind" in chapter
           ? chapter.scenes
           : [];
-  const plan = (targetKind: "chapter" | "scene") =>
-    sidebar.requestPlan({
-      kind: targetKind,
-      ...(kind === "book"
-        ? { bookId: id }
-        : { ...(parentId ? { bookId: parentId } : {}), chapterId: id }),
-    });
   return (
     <article
       className="collection-page manuscript-page"
@@ -184,33 +183,24 @@ export function ContainerPage({
             <button
               type="button"
               className="button"
-              onClick={() => plan("chapter")}
+              onClick={() =>
+                void objects.addContainer("chapter", { bookId: id }, pane())
+              }
             >
-              Plan chapter
+              New chapter
             </button>
           )}
-          <button
-            type="button"
-            className="button"
-            disabled={!!parentId && !parent}
-            onClick={() => plan("scene")}
-          >
-            Plan scene
-          </button>
-          <button
-            type="button"
-            className="button"
-            onClick={() => sidebar.requestPlan({ kind, id })}
-          >
-            Edit placement
-          </button>
+          <MenuButton
+            label={`Actions for this ${kind}`}
+            items={() => objectMenu({ kind, id }, { at: "page" })}
+          />
         </div>
       )}
       {view?.ungrouped && (
         <output>
           Book and chapter assignments conflict. Scenes are shown in manuscript
-          reading order without chapter headings. Use Story planning to resolve
-          their placement.
+          reading order without chapter headings. Move them in the sidebar to
+          resolve this.
         </output>
       )}
       {retry ?? (
@@ -218,8 +208,8 @@ export function ContainerPage({
           <h2>In this {kind}</h2>
           {entries.length === 0 ? (
             <p className="home-caption">
-              This {kind} is empty. Start a new scene or plan{" "}
-              {kind === "book" ? "a chapter or " : ""}a scene to begin.
+              This {kind} is empty. Start a new scene
+              {kind === "book" ? " or chapter" : ""} to begin.
             </p>
           ) : (
             <ul className="collection-list">

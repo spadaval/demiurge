@@ -214,7 +214,13 @@ export type ContainerCommand =
       bookId: string | null;
       index: number;
       order?: number;
-    };
+    }
+  /**
+   * Dissolves the container: its chapters and scenes keep their place in the
+   * telling and go to its parent, or to no book at all. Nothing in it goes.
+   */
+  | { type: "removeBook"; id: string }
+  | { type: "removeChapter"; id: string };
 
 function fields(container: Container, change: ContainerFields): Container {
   const { status: oldStatus, wordTarget: oldTarget, ...rest } = container;
@@ -298,6 +304,8 @@ export function applyContainerCommand(
           : c,
       ),
     });
+  if (command.type === "removeBook" || command.type === "removeChapter")
+    return ok(dissolve(story, command.id, isBook ? "book" : "chapter"));
   if (command.type !== "moveBook" && command.type !== "moveChapter")
     return err("unknown container command");
   if (
@@ -408,6 +416,292 @@ export function applyContainerCommand(
   };
   const problem = containerProblem(next);
   return problem ? err(problem) : ok(next);
+}
+
+/** A book, a chapter or a scene standing directly in its parent. */
+export interface Placed {
+  readonly kind: "book" | "chapter" | "scene";
+  readonly id: string;
+  readonly position: number;
+  readonly order: number;
+  readonly empty: boolean;
+}
+
+/**
+ * What stands directly in a book, or without one at the top of the
+ * manuscript, in the order it is shown. Scenes keep the telling order; an
+ * empty book or chapter stands before what shares its boundary.
+ */
+export function siblingsInOrder(story: Story, bookId?: string): Placed[] {
+  const placed: Placed[] = [];
+  const container = (kind: "book" | "chapter", c: Container) => {
+    const key = kind === "book" ? "bookId" : "chapterId";
+    placed.push({
+      kind,
+      id: c.id,
+      position: containerPosition(story, c, kind),
+      order: c.order,
+      empty: !story.scenes.some((s) => s[key] === c.id),
+    });
+  };
+  for (const c of story.chapters)
+    if (c.bookId === bookId) container("chapter", c);
+  if (bookId === undefined) for (const b of story.books) container("book", b);
+  story.scenes.forEach((s, position) => {
+    const direct =
+      s.bookId === bookId &&
+      (s.chapterId === undefined ||
+        !story.chapters.some((c) => c.id === s.chapterId));
+    // A missing book is shown in place while sync delivers its record.
+    const orphan =
+      bookId === undefined &&
+      s.bookId !== undefined &&
+      !story.books.some((b) => b.id === s.bookId);
+    if (direct || orphan)
+      placed.push({
+        kind: "scene",
+        id: s.id,
+        position,
+        order: 0,
+        empty: false,
+      });
+  });
+  return placed.sort(
+    (a, b) =>
+      a.position - b.position ||
+      Number(b.empty) - Number(a.empty) ||
+      (a.empty ? a.order - b.order : 0) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+}
+
+/**
+ * Anchors every empty container of `after` where it stood in `before`. Both
+ * hold the same scenes in the same order; only memberships differ, which can
+ * change where an anchor resolves to.
+ */
+function keepEmptyPlaces(before: Story, after: Story): Story {
+  const hold = <T extends Chapter>(items: T[], kind: "book" | "chapter") =>
+    items.map((item) => {
+      const was = (kind === "book" ? before.books : before.chapters).find(
+        (c) => c.id === item.id,
+      );
+      const key = kind === "book" ? "bookId" : "chapterId";
+      if (!was || after.scenes.some((s) => s[key] === item.id)) return item;
+      const at = containerPosition(before, was, kind);
+      if (at === containerPosition(after, item, kind)) return item;
+      const { beforeSceneId: _anchor, ...rest } = item;
+      const next = after.scenes[at];
+      return next && (item.bookId === undefined || next.bookId === item.bookId)
+        ? ({ ...rest, beforeSceneId: next.id } as T)
+        : (rest as T);
+    });
+  return {
+    ...after,
+    books: hold(after.books, "book"),
+    chapters: hold(after.chapters, "chapter"),
+  };
+}
+
+function dissolve(story: Story, id: string, kind: "book" | "chapter"): Story {
+  if (kind === "chapter")
+    return keepEmptyPlaces(story, {
+      ...story,
+      chapters: story.chapters.filter((c) => c.id !== id),
+      scenes: story.scenes.map((s) => {
+        if (s.chapterId !== id) return s;
+        const { chapterId: _chapter, ...rest } = s;
+        return rest;
+      }),
+    });
+  const inside = containersInOrder(story, "chapter", id).map((c) => c.id);
+  const next = keepEmptyPlaces(story, {
+    ...story,
+    books: story.books.filter((b) => b.id !== id),
+    chapters: story.chapters.map((c) => {
+      if (c.bookId !== id) return c;
+      const { bookId: _book, ...rest } = c;
+      return rest;
+    }),
+    scenes: story.scenes.map((s) => {
+      if (s.bookId !== id) return s;
+      const { bookId: _book, ...rest } = s;
+      return rest;
+    }),
+  });
+  // Empty chapters of the book can now share a boundary with empty roots.
+  // Only then does `order` place them, so renumber just those.
+  const rank = new Map<string, number>();
+  for (const c of siblingsInOrder(story))
+    for (const each of c.id === id ? inside : [c.id]) rank.set(each, rank.size);
+  const empties = (["book", "chapter"] as const).flatMap((k) =>
+    (k === "book"
+      ? next.books
+      : next.chapters.filter((c) => c.bookId === undefined)
+    )
+      .filter(
+        (c) =>
+          !next.scenes.some(
+            (s) => s[k === "book" ? "bookId" : "chapterId"] === c.id,
+          ),
+      )
+      .map((c) => ({ id: c.id, at: containerPosition(next, c, k) })),
+  );
+  const crowded = new Set(
+    empties
+      .filter((e) =>
+        empties.some(
+          (peer) =>
+            peer.at === e.at &&
+            peer.id !== e.id &&
+            empties.some((x) => x.at === e.at && inside.includes(x.id)),
+        ),
+      )
+      .map((e) => e.id),
+  );
+  const ranked = <T extends Container>(items: T[]) =>
+    items.map((c) =>
+      crowded.has(c.id) ? { ...c, order: rank.get(c.id) ?? c.order } : c,
+    );
+  return {
+    ...next,
+    books: ranked(next.books),
+    chapters: ranked(next.chapters),
+  };
+}
+
+/** What a removed book or chapter was, and held: all that Undo needs. */
+export type RemovedContainer = {
+  readonly chapters: readonly string[];
+  readonly scenes: readonly string[];
+} & (
+  | { readonly kind: "book"; readonly record: Book }
+  | { readonly kind: "chapter"; readonly record: Chapter }
+);
+
+/** Read this from the story before the removal. */
+export function containerToRemove(
+  story: Story,
+  kind: "book" | "chapter",
+  id: string,
+): RemovedContainer | undefined {
+  const key = kind === "book" ? "bookId" : "chapterId";
+  const scenes = story.scenes.filter((s) => s[key] === id).map((s) => s.id);
+  if (kind === "book") {
+    const record = story.books.find((b) => b.id === id);
+    return (
+      record && {
+        kind,
+        record,
+        scenes,
+        chapters: story.chapters
+          .filter((c) => c.bookId === id)
+          .map((c) => c.id),
+      }
+    );
+  }
+  const record = story.chapters.find((c) => c.id === id);
+  return record && { kind, record, scenes, chapters: [] };
+}
+
+/**
+ * Brings back a removed book or chapter with everything written on it, and
+ * whatever it held that nobody has filed elsewhere since. When its scenes no
+ * longer stand together it comes back empty, rather than move any of them.
+ */
+export function restoreContainer(
+  story: Story,
+  removed: RemovedContainer,
+): Result<{ story: Story; whole: boolean }, string> {
+  const { kind, record } = removed;
+  if (
+    (kind === "book" ? story.books : story.chapters).some(
+      (c) => c.id === record.id,
+    )
+  )
+    return ok({ story, whole: true });
+  let next: Story;
+  if (kind === "book") {
+    const chapters = new Set(
+      story.chapters
+        .filter(
+          (c) => c.bookId === undefined && removed.chapters.includes(c.id),
+        )
+        .map((c) => c.id),
+    );
+    next = {
+      ...story,
+      books: [...story.books, record],
+      chapters: story.chapters.map((c) =>
+        chapters.has(c.id) ? { ...c, bookId: record.id } : c,
+      ),
+      scenes: story.scenes.map((s) =>
+        s.bookId === undefined &&
+        (s.chapterId === undefined
+          ? removed.scenes.includes(s.id)
+          : chapters.has(s.chapterId))
+          ? { ...s, bookId: record.id }
+          : s,
+      ),
+    };
+  } else {
+    const parent =
+      record.bookId !== undefined &&
+      story.books.some((b) => b.id === record.bookId)
+        ? record.bookId
+        : undefined;
+    const { bookId: _book, ...rest } = record;
+    next = {
+      ...story,
+      chapters: [
+        ...story.chapters,
+        parent === undefined ? rest : { ...rest, bookId: parent },
+      ],
+      scenes: story.scenes.map((s) =>
+        removed.scenes.includes(s.id) &&
+        s.chapterId === undefined &&
+        s.bookId === parent
+          ? { ...s, chapterId: record.id }
+          : s,
+      ),
+    };
+  }
+  next = keepEmptyPlaces(story, next);
+  if (!containerProblem(next)) return ok({ story: next, whole: true });
+  const alone: Story =
+    kind === "book"
+      ? { ...story, books: [...story.books, record] }
+      : { ...story, chapters: next.chapters };
+  const problem = containerProblem(alone);
+  return problem ? err(problem) : ok({ story: alone, whole: false });
+}
+
+/**
+ * Where a scene belongs after a move that names no book or chapter. A scene
+ * that holds its chapter (or book) alone would otherwise take the heading
+ * along; instead it joins the scene it has just passed, and its old chapter
+ * stays where it was, empty.
+ */
+export function passedMembership(
+  story: Story,
+  scene: Scene,
+  index: number,
+): { bookId: string | null; chapterId: string | null } | undefined {
+  const from = story.scenes.indexOf(scene);
+  const alone = (["bookId", "chapterId"] as const).some(
+    (key) =>
+      scene[key] !== undefined &&
+      story.scenes.every((s) => s === scene || s[key] !== scene[key]),
+  );
+  if (from === index || !alone) return undefined;
+  const others = story.scenes.filter((s) => s !== scene);
+  const passed = others[index > from ? index - 1 : index];
+  return (
+    passed && {
+      bookId: passed.bookId ?? null,
+      chapterId: passed.chapterId ?? null,
+    }
+  );
 }
 
 /** A deletion or change of parent merges boundaries at the old location.

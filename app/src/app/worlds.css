@@ -1,250 +1,162 @@
-/* Night Edition: lists and hairlines, with one primary creation action. */
-.world-switch {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 32px;
-  width: 100%;
-  padding: 2px 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink-2);
-  font: 400 var(--text-sm) / 1.4 var(--font-apparatus);
-  text-align: left;
-  cursor: pointer;
-}
-.world-switch span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.world-switch svg {
-  flex-shrink: 0;
-}
-.world-switch:hover {
-  color: var(--ink);
-}
-.world-dialog,
-.world-landing {
+/* Choosing a world: the dialog the sidebar opens, and the same list on the
+   page shown when no world can open. Import shares that page's frame. */
+.world-chooser {
   overflow-wrap: anywhere;
 }
-.world-dialog {
-  width: min(640px, calc(100vw - 32px));
-  max-width: none;
-  max-height: calc(100dvh - 48px);
-  margin: auto;
-  padding: 24px;
-  overflow: auto;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius-lg);
-  background: var(--ground);
-  color: var(--ink);
-  color-scheme: dark;
-  font: 400 var(--text-base) / 1.5 var(--font-apparatus);
-}
-.world-dialog::backdrop {
-  background: var(--scrim);
-}
-.world-dialog header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-.world-dialog h1,
-.world-landing h1 {
-  margin: 0 0 16px;
-  font: 400 var(--text-title) / 1.15 var(--font-prose);
-}
-.world-eyebrow {
-  margin: 0 0 8px;
-  color: var(--ink-3);
-  font-size: var(--text-xs);
-}
-.world-landing {
-  min-height: 100dvh;
-  padding: clamp(24px, 8vw, 100px) 20px;
-  background: var(--ground);
-  color: var(--ink);
-  font-family: var(--font-apparatus);
-}
-.world-landing-inner {
-  max-width: 640px;
-  margin: 0 auto;
-}
-.world-landing h1 {
-  font-size: var(--text-title);
-}
-.world-lede {
-  font-size: var(--text-md);
-  line-height: 1.55;
-  color: var(--ink-2);
-}
-.world-detail {
-  margin: 8px 0 16px;
-  color: var(--ink-3);
-  font-size: var(--text-base);
-  line-height: 1.5;
-}
+
 .world-list {
+  margin: 0 -12px;
   padding: 0;
-  margin: 16px 0;
   list-style: none;
 }
-.world-list > li {
-  border-top: 1px solid var(--rule);
-}
-.world-list > li:last-child {
-  border-bottom: 1px solid var(--rule);
-}
+
 .world-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 56px;
+  gap: 4px;
+  min-height: 40px;
+  padding: 0 8px 0 12px;
+  border-radius: var(--radius);
 }
+
+.world-row:hover {
+  background: var(--raised);
+}
+
 .world-open {
   display: flex;
-  align-items: center;
-  gap: 8px;
   flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  border: 0;
-  padding: 8px 0;
-  text-align: left;
-  font: inherit;
-  color: var(--ink);
-  background: transparent;
-  cursor: pointer;
-}
-.world-open[aria-current] {
-  color: var(--ink);
-  opacity: 1;
-}
-.world-open small,
-.world-recovery-name small {
-  font-size: var(--text-xs);
-  color: var(--ink-3);
-}
-.world-row-actions {
-  display: flex;
-  flex-shrink: 0;
+  align-items: center;
   gap: 12px;
-}
-.world-row-actions button {
-  padding: 8px 0;
-  min-height: 44px;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0;
   border: 0;
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--text-sm);
+  background: none;
+  font-size: var(--text-base);
+  font-weight: 500;
+  text-align: left;
+  color: var(--ink);
   cursor: pointer;
 }
-.world-chooser button:disabled {
+
+.world-open:disabled {
   cursor: default;
 }
-:is(.world-dialog, .world-landing) :is(button, input):focus-visible,
-.world-switch:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-.world-create {
-  margin: 24px 0 16px;
-}
-.world-create label,
-.world-inline label {
-  display: block;
+
+.world-name {
+  flex: 1;
   color: var(--ink-2);
+}
+
+.world-row > .inline-rename {
+  flex: 1;
+  height: 28px;
   font-size: var(--text-base);
 }
-.world-create-fields {
-  display: flex;
-  gap: 12px;
-  margin-top: 8px;
-}
-:is(.world-chooser, .world-import-preview) input {
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  padding: 8px 8px;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  background: var(--rail);
-  font: inherit;
-}
-.world-create-fields input {
-  flex: 1;
-}
-:is(.world-dialog, .world-landing) .button {
-  min-height: 44px;
-  white-space: normal;
-}
-.world-inline {
-  padding: 8px 0 16px;
+
+.world-confirm {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  padding: 4px 12px 16px;
+  font-size: var(--text-sm);
 }
-.world-inline p {
-  width: 100%;
-  margin: 0;
+
+.world-confirm > p {
+  flex: 1 1 240px;
   color: var(--ink-2);
 }
-.world-inline label {
+
+.world-create {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0 12px;
+}
+
+.world-create > input {
   flex: 1;
-  min-width: 160px;
 }
-.world-inline input {
-  margin-top: 8px;
+
+.world-detail {
+  font-size: var(--text-sm);
+  color: var(--ink-3);
 }
-.world-recovery {
-  margin-top: 32px;
+
+.world-problem {
+  margin-bottom: 12px;
+  font-size: var(--text-sm);
+  color: var(--danger);
 }
-.world-recovery h2 {
-  margin: 0;
-  font: 400 var(--text-md) / 1.4 var(--font-apparatus);
+
+.world-list .world-detail {
+  padding: 0 12px 8px;
 }
-.world-recovery .world-row {
-  flex-wrap: wrap;
+
+/* ── The page without a world, and Import ─────────────────────────────── */
+
+.world-landing {
+  min-height: 100dvh;
+  padding: clamp(32px, 12vh, 128px) 24px 64px;
+  overflow-wrap: anywhere;
 }
-.world-recovery-name {
-  display: grid;
-  padding: 12px 0;
-  min-width: 0;
+
+.world-landing-inner {
+  max-width: 480px;
+  margin: 0 auto;
 }
+
+.world-landing h1 {
+  margin: 12px 0 24px;
+  font: 500 var(--text-title) / 1.25 var(--font-prose);
+}
+
+.world-eyebrow {
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.world-lede {
+  margin-bottom: 16px;
+  font-size: var(--text-md);
+  color: var(--ink-2);
+}
+
 .world-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px;
   margin-top: 24px;
 }
+
 .world-import-preview {
   margin-top: 24px;
-  padding-top: 20px;
+  padding-top: 24px;
   border-top: 1px solid var(--rule);
 }
+
 .world-import-preview h2 {
-  margin: 0;
-  font: 400 var(--text-title) / 1.3 var(--font-prose);
+  font: 600 var(--text-lg) / 1.3 var(--font-apparatus);
 }
+
 .world-import-preview label {
   display: block;
   margin: 24px 0 8px;
+  font-size: var(--text-sm);
+  font-weight: 500;
   color: var(--ink-2);
-  font-size: var(--text-base);
 }
+
 .world-import-inventory {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 0 24px;
-  margin: 20px 0;
+  margin: 16px 0;
   font-size: var(--text-base);
 }
+
 .world-import-inventory > div {
   display: flex;
   align-items: baseline;
@@ -253,43 +165,17 @@
   padding: 8px 0;
   border-bottom: 1px solid var(--rule);
 }
+
 .world-import-inventory dt {
   color: var(--ink-2);
 }
+
 .world-import-inventory dd {
-  margin: 0;
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 860px) {
-  .world-dialog {
-    width: calc(100vw - 24px);
-    max-height: calc(100dvh - 24px);
-    padding: 20px;
-  }
-}
-@media (max-width: 860px), (any-pointer: coarse) {
-  .world-switch {
-    min-height: 44px;
-  }
-}
-@media (max-width: 440px) {
-  .world-import-inventory {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .world-create-fields {
-    flex-direction: column;
-  }
+
+@media (any-pointer: coarse) {
   .world-row {
-    flex-wrap: wrap;
-    gap: 0 12px;
-  }
-  .world-open {
-    flex-basis: 100%;
-  }
-  .world-row-actions {
-    margin-left: auto;
-  }
-  .world-inline label {
-    flex-basis: 100%;
+    min-height: 48px;
   }
 }

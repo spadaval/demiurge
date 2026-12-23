@@ -20,6 +20,20 @@ import type { StorageAdapter } from "~/storage/types";
 import type { StoryCommand } from "~/story/commands";
 import { loadStory } from "~/story/store";
 import { createTalk } from "~/talk/talk";
+import {
+  chooseMenuItem,
+  clickRow,
+  dragOnto,
+  foldRow,
+  menuLabels,
+  nameRow,
+  openMenu,
+  press as pressKey,
+  railLines,
+  railRow,
+  railRows,
+  rowMenu,
+} from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import { openTabs } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -158,52 +172,68 @@ const click = (element: HTMLElement) => act(async () => element.click());
 
 const heading = (view: HTMLElement, section: "story" | "world") => {
   const found = view.querySelector<HTMLButtonElement>(
-    section === "world"
-      ? '[aria-label="Fold World"]'
-      : `#sidebar-${section}-heading`,
+    `#sidebar-${section}-heading`,
   );
   if (!found) throw new Error(`No ${section} heading`);
+  return found;
+};
+
+/** Manuscript's "+", then New scene. */
+const newScene = async (view: HTMLElement) => {
+  await openMenu(view, "New in Manuscript");
+  await chooseMenuItem("New scene");
+};
+const manuscript = (view: HTMLElement) => railLines(view, "Manuscript");
+const scenes = (view: HTMLElement) =>
+  railRows(view).filter((row) => row.dataset.row?.startsWith("scene:"));
+const placeRow = (view: HTMLElement, label: string) => {
+  const found = [...view.querySelectorAll<HTMLElement>(".rail-place")].find(
+    (row) => row.querySelector(".rail-title")?.textContent === label,
+  );
+  if (!found) throw new Error(`No ${label}`);
   return found;
 };
 
 const sectionOpen = (view: HTMLElement, section: "story" | "world") =>
   view.querySelector(`#sidebar-${section}`) !== null;
 
-test("a fresh world shows Manuscript, Story trees and World together, with no view switch", async () => {
+test("a fresh world: its name, Home, Find and Discussions, then four sections, with nothing said about what isn't there", async () => {
   const { view } = await renderWorld();
-  await until(() => view.querySelector(".wiki-tree") !== null, "the tree");
-  expect(view.querySelector(".rail-views")).toBeNull();
-  expect(view.querySelector(".rail [role=tablist]")).toBeNull();
-  expect(heading(view, "story").textContent).toBe("Manuscript");
-  expect(view.querySelector("#sidebar-world-heading")?.textContent).toBe(
-    "World",
+  await until(() => railLines(view, "World").length > 0, "the tree");
+  expect(view.querySelector(".rail-head .rail-title")?.textContent).toBe(
+    "Untitled world",
   );
+  expect(
+    [...view.querySelectorAll(".rail-heading h2")].map((h) => h.textContent),
+  ).toEqual(["Manuscript", "World", "Story trees", "Planning"]);
   expect(sectionOpen(view, "story")).toBe(true);
   expect(sectionOpen(view, "world")).toBe(true);
-
-  expect(view.querySelectorAll(".rail h2").length).toBe(3);
-  const tools = (section: string) =>
-    [...view.querySelectorAll(`#sidebar-${section} .inspect-row`)].map(
-      (row) => row.textContent,
-    );
-  expect(tools("plan")).toEqual([
-    "Scene order",
-    "Timeline",
-    "Cast & motivations",
-  ]);
-  expect(tools("check")).toEqual(["Open questions", "Contradictions"]);
-  expect(control(view, "New scene", ".rail")).toBeDefined();
-  // No drafts yet, so no Drafts heading; no empty sentence anywhere.
-  expect(view.querySelector("#sidebar-drafts")).toBeNull();
-  expect(view.querySelector(".rail-empty")).toBeNull();
-
-  const world = view.querySelector("#sidebar-world") as HTMLElement;
-  expect(world.querySelectorAll(".inspect-row")).toHaveLength(2);
   expect(
-    [...world.querySelectorAll(".wiki-tree > li .wiki-name")].map(
-      (name) => name.textContent,
+    [...view.querySelectorAll(".rail-place > .rail-title")].map(
+      (row) => row.textContent,
     ),
   ).toEqual([
+    "Home",
+    "Find",
+    "Discussions",
+    "Scene order",
+    "Timeline",
+    "Cast",
+    "Open questions",
+    "Contradictions",
+    "Scratchpad",
+  ]);
+  expect(view.querySelector(".rail .rail-count")).toBeNull();
+  // No drafts, no scenes: no rows and no sentence about it, but a "+" that
+  // doesn't wait to be hovered.
+  expect(manuscript(view)).toEqual([]);
+  expect(view.querySelector(".rail-note")).toBeNull();
+  expect(
+    [...view.querySelectorAll(".rail-heading[data-empty] h2")].map(
+      (h) => h.textContent,
+    ),
+  ).toEqual(["Manuscript", "Story trees"]);
+  expect(railLines(view, "World")).toEqual([
     "People",
     "Organizations",
     "Places",
@@ -212,16 +242,8 @@ test("a fresh world shows Manuscript, Story trees and World together, with no vi
     "Objects",
     "History",
   ]);
-  expect(view.querySelector(".sidebar-heading .sidebar-actions")).toBeNull();
-  const worldHead = heading(view, "world").closest(".sidebar-section");
-  expect(
-    [...(worldHead?.querySelectorAll(".sidebar-actions button") ?? [])].map(
-      (b) => b.textContent,
-    ),
-  ).toEqual(["New article", "Choose article kind", "New folder"]);
-
-  // The speakers panel is gone.
-  expect(view.textContent).not.toContain("Speaking in this scene");
+  await openMenu(view, "New in Manuscript");
+  expect(menuLabels()).toEqual(["New scene", "New chapter", "New book"]);
 });
 
 test("each section folds from its heading and keeps its fold for the world", async () => {
@@ -240,14 +262,9 @@ test("each section folds from its heading and keeps its fold for the world", asy
   // A folded section is its heading row; the other stays open.
   expect(sectionOpen(view, "world")).toBe(true);
 
-  // A folded Wiki hides its actions. Home creates directly without unfolding it.
+  // Home creates directly without unfolding it.
   await click(heading(view, "world"));
   expect(sectionOpen(view, "world")).toBe(false);
-  expect(
-    view.querySelector(
-      ".sidebar-section:has(#sidebar-world-heading) .sidebar-actions",
-    ),
-  ).toBeNull();
   await click(control(view, "New article", ".home"));
   expect(sectionOpen(view, "world")).toBe(false);
   expect(view.querySelector(".article-title")).not.toBeNull();
@@ -262,22 +279,21 @@ test("each section folds from its heading and keeps its fold for the world", asy
   ).toEqual({ folded: ["story", "world"], tree: [], collapsed: false });
 });
 
-test("the foot: Discussions, Trash and Settings, with no count at zero", async () => {
+test("Discussions, with no count at zero, and the foot's Trash and Settings", async () => {
   const { view, router } = await renderWorld();
-  const foot = view.querySelector(".rail-foot") as HTMLElement;
+  const foot = findElement(view, ".rail-foot");
   expect(
-    [...foot.querySelectorAll(".foot-row")].map((row) => row.textContent),
-  ).toEqual(["Discussions", "Trash", "Settings"]);
-  expect(foot.querySelector(".foot-count")).toBeNull();
-  expect(foot.textContent).not.toContain("Nothing");
-  expect(foot.textContent).not.toContain("Model");
-  expect(foot.textContent).not.toContain("No model");
-
-  await click(control(view, "Settings", ".rail-foot"));
+    [...foot.querySelectorAll("a")].map((a) => a.getAttribute("aria-label")),
+  ).toEqual(["Trash", "Settings"]);
+  await click(findElement(foot, '[aria-label="Settings"]'));
   await until(() => router.state.location.pathname === "/settings");
-  await click(control(view, "Discussions", ".rail-foot"));
+  expect(
+    findElement(foot, '[aria-label="Settings"]').getAttribute("aria-current"),
+  ).toBe("page");
+  const worldTalk = placeRow(view, "Discussions");
+  expect(worldTalk.querySelector(".rail-count")).toBeNull();
+  await click(worldTalk);
   await until(() => router.state.location.pathname === "/talk");
-  const worldTalk = control(view, "Discussions", ".rail-foot");
   await until(
     () => worldTalk.getAttribute("aria-current") === "page",
     "Discussions shown as current",
@@ -315,13 +331,13 @@ test("Discussions counts model-raised topics and opens its composer and lists", 
   )._unsafeUnwrap();
   const { view, router } = await renderWorld({ storage });
   const links = () =>
-    view.querySelectorAll<HTMLAnchorElement>('.rail-foot a[href="/talk"]');
+    view.querySelectorAll<HTMLAnchorElement>('.rail a[href="/talk"]');
   const current = () =>
     view.querySelectorAll<HTMLAnchorElement>(
-      '.rail-foot a[aria-current="page"]',
+      '.rail-place[aria-current="page"]',
     );
-  const count = view.querySelector<HTMLElement>(".rail-foot .foot-count");
-  expect(count?.textContent).toBe("· 1");
+  const count = view.querySelector<HTMLElement>(".rail-places .rail-count");
+  expect(count?.textContent).toBe("1");
   expect(links()).toHaveLength(1);
   expect(count?.closest("a")).toBe(links()[0]);
   expect(links()[0]?.getAttribute("aria-label")).toBe(
@@ -364,9 +380,7 @@ test("on a wide screen, ⌘B and the toggles collapse the sidebar, and the panes
   expect(workspace()?.hasAttribute("data-rail-collapsed")).toBe(false);
 
   // The toggle at the sidebar's head, then the pane's toggle to bring it back.
-  await click(
-    view.querySelector<HTMLButtonElement>(".sidebar-collapse") as HTMLElement,
-  );
+  await click(findElement(view, '[aria-label="Hide the sidebar"]'));
   expect(workspace()?.hasAttribute("data-rail-collapsed")).toBe(true);
   await click(toggle as HTMLElement);
   expect(workspace()?.hasAttribute("data-rail-collapsed")).toBe(false);
@@ -388,16 +402,14 @@ test("at 1180px and below, ⌘B opens and closes the drawer instead", async () =
   await press();
   expect(workspace()?.hasAttribute("data-rail-open")).toBe(true);
   expect(services.sidebar.get().collapsed).toBe(false);
-  await click(
-    view.querySelector<HTMLButtonElement>(".sidebar-collapse") as HTMLElement,
-  );
+  await click(findElement(view, '[aria-label="Hide the sidebar"]'));
   expect(workspace()?.hasAttribute("data-rail-open")).toBe(false);
 });
 
 test("⌘B from the prose editor collapses the sidebar and bolds nothing", async () => {
   viewport(1400);
   const { view, services, router } = await renderWorld();
-  await click(control(view, "New scene", ".rail"));
+  await newScene(view);
   await until(
     () => view.querySelector("[data-slate-editor]") !== null,
     "prose",
@@ -443,13 +455,10 @@ test("⌘B from the prose editor collapses the sidebar and bolds nothing", async
 test("a fresh world's Story groups its scenes by book and chapter, each folding", async () => {
   const { view, services, storage } = await renderWorld();
   for (let i = 0; i < 3; i++) {
-    await click(control(view, "New scene", ".rail"));
-    await until(
-      () => view.querySelectorAll(".scene-row").length === i + 1,
-      "the scene",
-    );
+    await newScene(view);
+    await until(() => scenes(view).length === i + 1, "the scene");
   }
-  const scenes = (await loadStory(storage))._unsafeUnwrap().scenes;
+  const stored = (await loadStory(storage))._unsafeUnwrap().scenes;
   const placing: [string, string][] = [
     ["Book One", "Arrival"],
     ["Book One", "Harbour"],
@@ -460,7 +469,7 @@ test("a fresh world's Story groups its scenes by book and chapter, each folding"
       (
         await services.bible.execute({
           type: "setSceneChapter",
-          id: scenes[i]?.id ?? "",
+          id: stored[i]?.id ?? "",
           book,
           chapter,
         })
@@ -468,44 +477,24 @@ test("a fresh world's Story groups its scenes by book and chapter, each folding"
     }
     await services.bible.refresh();
   });
-  const tree = () =>
-    [
-      ...view.querySelectorAll<HTMLElement>(
-        ".scene-list > li > .container-row, .scene-list > li > .scene-row",
-      ),
-    ].map(
-      (row) =>
-        `${"  ".repeat(Number(row.style.getPropertyValue("--depth")))}${
-          row.classList.contains("container-row")
-            ? `${row.textContent}${row.querySelector(".tree-fold")?.getAttribute("aria-expanded") === "false" ? " +" : ""}`
-            : row.querySelector(".scene-position")?.textContent
-        }`,
-    );
-  await until(() => tree().length === 8, "the tree");
-  expect(tree()).toEqual([
+  await until(() => manuscript(view).length === 8, "the tree");
+  expect(manuscript(view)).toEqual([
     "Book One",
     "  Arrival",
-    "    1.1",
+    "    1.1 Untitled",
     "  Harbour",
-    "    2.1",
+    "    2.1 Untitled",
     "Book Two",
     "  Departure",
-    "    1.1",
+    "    1.1 Untitled",
   ]);
-  const row = (title: string) => {
-    const found = [
-      ...view.querySelectorAll<HTMLButtonElement>(".tree-fold"),
-    ].find((b) => b.getAttribute("aria-label") === `Show contents of ${title}`);
-    if (!found) throw new Error(`No ${title} row`);
-    return found;
-  };
-  await click(row("Arrival"));
-  await click(row("Book Two"));
-  expect(tree()).toEqual([
+  await foldRow(view, "Arrival");
+  await foldRow(view, "Book Two");
+  expect(manuscript(view)).toEqual([
     "Book One",
     "  Arrival +",
     "  Harbour",
-    "    2.1",
+    "    2.1 Untitled",
     "Book Two +",
   ]);
   // Kept for the world, like the sections' folds.
@@ -610,26 +599,14 @@ function findElement(parent: HTMLElement, selector: string) {
   return element;
 }
 
-async function dragOnto(source: HTMLElement, target: HTMLElement) {
-  const dataTransfer = new DataTransfer();
-  for (const type of ["dragstart", "dragover", "drop", "dragend"]) {
-    const node = type === "dragstart" || type === "dragend" ? source : target;
-    const event = new MouseEvent(type, { bubbles: true, cancelable: true });
-    Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
-    await act(async () => {
-      node.dispatchEvent(event);
-    });
-  }
-}
-
 test("a scene drop changes reading order while a tab drop only changes the strip", async () => {
   const { view, storage, workspace } = await renderWorld();
   for (const count of [1, 2]) {
     if (count === 2) await click(findElement(view, ".page .prose"));
-    await click(control(view, "New scene", ".rail"));
+    await newScene(view);
     await until(
       () =>
-        view.querySelectorAll(".scene-row").length === count &&
+        scenes(view).length === count &&
         view.querySelectorAll(".tab").length === count,
     );
   }
@@ -640,10 +617,8 @@ test("a scene drop changes reading order while a tab drop only changes the strip
     });
   const original = await ids();
   const active = workspace.tabs.get().panes[0]?.active;
-  await dragOnto(
-    findElement(view, ".scene-list li:last-child a"),
-    findElement(view, ".scene-list li:first-child a"),
-  );
+  await dragOnto(required(scenes(view).at(-1)), required(scenes(view)[0]), 0.1);
+  await settle();
   expect(await ids()).toEqual([...original].reverse());
   expect(workspace.tabs.get().panes[0]?.open).toEqual(original);
   await dragOnto(
@@ -668,7 +643,7 @@ test("a scene drop changes reading order while a tab drop only changes the strip
 
 test("create a character and a motivation from planning, then file the Wiki entry by dragging", async () => {
   const { view, storage, router } = await renderWorld();
-  await click(control(view, "Cast & motivations", ".rail"));
+  await click(placeRow(view, "Cast"));
   await until(() => view.querySelector(".report-start") !== null);
   await click(control(view, "Add character", ".report-start"));
   const write = async (selector: string, text: string) => {
@@ -690,7 +665,7 @@ test("create a character and a motivation from planning, then file the Wiki entr
       ),
   );
   await act(() => router.navigate({ to: "/world", search: { at: "cast" } }));
-  await until(() => view.querySelector(".wiki-article") !== null);
+  await until(() => railLines(view, "World").includes("  Tove"));
   await click(findElement(view, '[aria-label="Add motivation for Tove"]'));
   await write(".motivation-row input", "Find a way home");
   await click(control(view, "Save", ".motivation-row"));
@@ -699,11 +674,8 @@ test("create a character and a motivation from planning, then file the Wiki entr
   const before = await story();
   expect(before.drives[0]?.actorId).toBe(before.actors[0]?.id);
   expect(before.drives[0]?.want).toBe("Find a way home");
-  const folder = control(view, "Places", ".wiki-tree").closest<HTMLElement>(
-    ".wiki-row",
-  );
-  if (!folder) throw Error("No folder");
-  await dragOnto(findElement(view, ".wiki-article a"), folder);
+  await dragOnto(railRow(view, "Tove"), railRow(view, "Places"));
+  await until(() => railLines(view, "World")[3] === "  Tove");
   const after = await story();
   expect(after.actors[0]?.folderId).toBe(
     after.folders.find((f) => f.name === "Places")?.id,
@@ -713,9 +685,9 @@ test("create a character and a motivation from planning, then file the Wiki entr
 
 test("World home replaces the report preview and Back returns to it", async () => {
   const { view, router } = await renderWorld();
-  await click(control(view, "Scene order", ".rail"));
+  await click(placeRow(view, "Scene order"));
   await until(() => view.querySelector(".report-head") !== null);
-  await click(control(view, "World", ".rail"));
+  await click(placeRow(view, "Home"));
   await until(() => view.querySelector(".home") !== null);
   expect(
     [...view.querySelectorAll(".tab-title")].map((t) => t.textContent),
@@ -725,51 +697,96 @@ test("World home replaces the report preview and Back returns to it", async () =
   expect(router.state.location.search.at).toBe("reader-order");
 });
 
-test("a scene cannot cross a chapter boundary even when the titles match", async () => {
+test("a scene dragged into another chapter joins it, even one of the same name, and the chapter it left stays", async () => {
   const { view, storage, services } = await renderWorld();
-  const chapters = ["Interlude", "Interlude", "Voyage", "Interlude"];
-  for (const i of chapters.keys()) {
-    await click(control(view, "New scene", ".rail"));
-    await until(() => view.querySelectorAll(".scene-row").length === i + 1);
-  }
-  const ids = async () =>
-    (await loadStory(storage))._unsafeUnwrap().scenes.map((s) => s.id);
-  const original = await ids();
-  await act(async () => {
-    for (const [i, chapter] of chapters.entries()) {
-      (
-        await services.bible.execute({
-          type: "setSceneChapter",
-          id: original[i] ?? "",
-          book: "Journey",
-          chapter,
-        })
-      )._unsafeUnwrap();
-    }
-    await services.bible.refresh();
-  });
-  const positions = () =>
-    [...view.querySelectorAll(".scene-position")].map((el) => el.textContent);
-  await until(() => positions().includes("3.1"));
-  const row = (position: string) => {
-    const hit = [...view.querySelectorAll<HTMLElement>(".scene-row")].find(
-      (el) => el.querySelector(".scene-position")?.textContent === position,
+  for (const command of [
+    { type: "addBook", id: "b", title: "Journey" },
+    { type: "addChapter", id: "one", title: "Interlude", bookId: "b" },
+    { type: "addChapter", id: "two", title: "Voyage", bookId: "b" },
+    { type: "addChapter", id: "three", title: "Interlude", bookId: "b" },
+    ...(
+      [
+        ["s1", "one"],
+        ["s2", "one"],
+        ["s3", "two"],
+        ["s4", "three"],
+      ] as const
+    ).flatMap(([id, chapterId], index): StoryCommand[] => [
+      { type: "addScene", id, title: id, summary: "" },
+      { type: "moveScene", id, index, bookId: "b", chapterId },
+    ]),
+  ] satisfies StoryCommand[])
+    await act(async () => {
+      (await services.bible.execute(command))._unsafeUnwrap();
+    });
+  const placed = async () =>
+    (await loadStory(storage))
+      ._unsafeUnwrap()
+      .scenes.map((s) => `${s.id}:${s.chapterId}`);
+  const row = (name: string) =>
+    required(
+      scenes(view).find((r) => r.getAttribute("aria-label")?.includes(name)),
     );
-    if (!hit) throw Error(`Missing scene ${position}`);
-    return hit;
-  };
-  await dragOnto(row("3.1"), row("1.2"));
-  expect(await ids()).toEqual(original);
-  expect(positions()).toEqual(["1.1", "1.2", "2.1", "3.1"]);
-  expect(
-    view.querySelector(".sidebar-group [role=alert]")?.textContent,
-  ).toContain("within their chapter");
-  await dragOnto(row("1.2"), row("1.1"));
-  expect(await ids()).toEqual([
-    ...original.slice(0, 2).reverse(),
-    ...original.slice(2),
+  await until(() => scenes(view).length === 4);
+  expect(await dragOnto(row("s4"), row("s2"), 0.1)).toBe(true);
+  await until(() => manuscript(view)[3]?.includes("s4") === true);
+  expect(await placed()).toEqual(["s1:one", "s4:one", "s2:one", "s3:two"]);
+  expect(manuscript(view).at(-1)).toBe("  Interlude");
+  expect(row("s4").getAttribute("aria-label")).toBe("1.2 s4, planned");
+
+  // Onto the emptied chapter's own row goes inside it.
+  expect(await dragOnto(row("s1"), required(railRows(view)[7]))).toBe(true);
+  await until(() => manuscript(view).at(-1)?.includes("s1") === true);
+  expect(await placed()).toEqual(["s4:one", "s2:one", "s3:two", "s1:three"]);
+
+  // Beside where it already is there is nowhere to go.
+  expect(await dragOnto(row("s4"), row("s2"), 0.1)).toBe(false);
+});
+
+test("a chapter's only scene moves on its own, and Alt+↑/↓ carries it through the chapters", async () => {
+  const { view, storage, services } = await renderWorld();
+  for (const command of [
+    { type: "addBook", id: "b", title: "Book" },
+    { type: "addChapter", id: "one", title: "I", bookId: "b" },
+    { type: "addChapter", id: "two", title: "II", bookId: "b" },
+    { type: "addScene", id: "s", title: "Storm", summary: "" },
+    { type: "moveScene", id: "s", index: 0, bookId: "b", chapterId: "one" },
+    { type: "addScene", id: "t", title: "Calm", summary: "" },
+    { type: "moveScene", id: "t", index: 1, bookId: "b", chapterId: "two" },
+  ] satisfies StoryCommand[])
+    await act(async () => {
+      (await services.bible.execute(command))._unsafeUnwrap();
+    });
+  await until(() => scenes(view).length === 2);
+  const row = (name: string) =>
+    required(
+      scenes(view).find((r) => r.getAttribute("aria-label")?.includes(name)),
+    );
+  row("Storm").focus();
+  await pressKey(row("Storm"), "ArrowDown", { altKey: true });
+  await until(() => manuscript(view)[2] === "  II");
+  expect(manuscript(view)).toEqual([
+    "Book",
+    "  I",
+    "  II",
+    "    2.1 Storm, planned",
+    "    2.2 Calm, planned",
   ]);
-  expect(view.querySelector(".sidebar-group [role=alert]")).toBeNull();
+  // It is still the row in hand, so the key can be pressed again.
+  expect(document.activeElement).toBe(row("Storm"));
+  await pressKey(row("Storm"), "ArrowDown", { altKey: true });
+  await until(() => manuscript(view)[4]?.includes("Storm") === true);
+  // A chapter moves with what is in it.
+  await pressKey(railRow(view, "II"), "ArrowUp", { altKey: true });
+  await until(() => manuscript(view)[1] === "  II");
+  expect(manuscript(view)).toEqual([
+    "Book",
+    "  II",
+    "    1.1 Calm, planned",
+    "    1.2 Storm, planned",
+    "  I",
+  ]);
+  expect((await loadStory(storage))._unsafeUnwrap().chapters).toHaveLength(2);
 });
 
 function required<T>(value: T | undefined): T {
@@ -777,83 +794,44 @@ function required<T>(value: T | undefined): T {
   return value;
 }
 
-async function planField(view: HTMLElement, label: string, value: string) {
-  const field = [
-    ...view.querySelectorAll<HTMLLabelElement>(".manuscript-plan label"),
-  ]
-    .find((l) => l.firstChild?.textContent === label)
-    ?.querySelector<HTMLInputElement | HTMLSelectElement>("input,select");
-  if (!field) throw Error(`No plan field ${label}`);
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      field.tagName === "INPUT"
-        ? HTMLInputElement.prototype
-        : HTMLSelectElement.prototype,
-      "value",
-    )?.set?.call(field, value);
-    field.dispatchEvent(
-      new Event(field.tagName === "INPUT" ? "input" : "change", {
-        bubbles: true,
-      }),
-    );
-  });
-}
-async function savePlan(view: HTMLElement) {
-  await act(async () => {
-    view
-      .querySelector(".manuscript-plan")
-      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  });
-  await until(() => !view.querySelector(".manuscript-plan"), "saved plan");
-}
-
-for (const width of [375, 600, 860])
-  test(`plan three empty chapters, place scenes and start prose with keyboard controls at ${width}px`, async () => {
+for (const width of [375, 600, 860, 1400])
+  test(`a book with three chapters, named as they are made, and a scene written in the second, at ${width}px`, async () => {
     viewport(width);
     const { view, services, storage, router } = await renderWorld();
-    await click(control(view, "Plan", ".rail"));
-    expect(document.activeElement).toBe(
-      view.querySelector(".manuscript-plan input"),
-    );
-    await planField(view, "Title", "One");
-    await savePlan(view);
-    const book = required(
-      (await loadStory(storage))._unsafeUnwrap().books[0],
-    ).id;
+    const drawer = width <= 1180;
+    if (drawer) await click(findElement(view, ".rail-toggle"));
+    await openMenu(view, "New in Manuscript");
+    await chooseMenuItem("New book");
+    await until(() => view.querySelector(".rail .inline-rename") !== null);
+    const field = findElement(view, ".rail .inline-rename");
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute("placeholder")).toBe("Untitled book");
+    await nameRow(view, "One");
+    await until(() => manuscript(view)[0] === "One");
     for (const title of ["I", "II", "III"]) {
-      await click(control(view, "Plan", ".rail"));
-      await planField(view, "Kind", "chapter");
-      await planField(view, "Title", title);
-      await planField(view, "Book", book);
-      await savePlan(view);
+      await rowMenu(view, "One", "New chapter");
+      await until(() => view.querySelector(".rail .inline-rename") !== null);
+      await nameRow(view, title);
+      await until(() => manuscript(view).at(-1) === `  ${title}`);
     }
     const story = (await loadStory(storage))._unsafeUnwrap();
     expect(story.scenes).toHaveLength(0);
     expect(story.chapters).toHaveLength(3);
     expect((await storage.documents.list())._unsafeUnwrap()).toHaveLength(0);
-    expect(
-      [...view.querySelectorAll(".container-row")].map((b) => b.textContent),
-    ).toEqual(["One", "I", "II", "III"]);
-    await click(control(view, "Plan", ".rail"));
-    await planField(view, "Kind", "scene");
-    await planField(view, "Title", "Quiet");
-    await planField(view, "Book", book);
-    await planField(
-      view,
-      "Chapter",
-      required(story.chapters.find((c) => c.title === "II")).id,
-    );
-    await savePlan(view);
-    expect(view.querySelector(".scene-position")?.textContent).toBe("2.1");
-    await click(findElement(view, ".scene-row"));
-    await until(() =>
-      controls(view).some((b) => b.textContent === "Start writing"),
-    );
-    expect((await storage.documents.list())._unsafeUnwrap()).toHaveLength(0);
-    await click(control(view, "Start writing"));
+    expect(manuscript(view)).toEqual(["One", "  I", "  II", "  III"]);
+
+    // The scene goes in the chapter whose menu made it, open to write.
+    await rowMenu(view, "II", "New scene");
     await until(() => router.state.location.pathname.startsWith("/doc/"));
+    expect(
+      view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
+    ).toBe(false);
+    expect(manuscript(view)[3]).toBe("    2.1 Untitled");
     const scene = required(
       (await loadStory(storage))._unsafeUnwrap().scenes[0],
+    );
+    expect(scene.chapterId).toBe(
+      story.chapters.find((c) => c.title === "II")?.id,
     );
     await act(async () => {
       const editor = required(
@@ -870,22 +848,126 @@ for (const width of [375, 600, 860])
         )._unsafeUnwrap().content,
       ),
     ).toContain("First prose.");
-    expect((await loadStory(storage))._unsafeUnwrap().scenes).toHaveLength(1);
-    // Escape cancels a plan without creating another container.
-    const planButton = control(view, "Plan", ".rail");
-    planButton.focus();
-    await click(planButton);
-    await act(async () =>
-      view
-        .querySelector(".manuscript-plan input")
-        ?.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-        ),
+
+    // Escape leaves a name as it was, and focus on the row.
+    if (drawer) await click(findElement(view, ".rail-toggle"));
+    await pressKey(railRow(view, "One"), "F2");
+    await pressKey(findElement(view, ".rail .inline-rename"), "Escape");
+    expect(view.querySelector(".inline-rename")).toBeNull();
+    expect((await loadStory(storage))._unsafeUnwrap().books[0]?.title).toBe(
+      "One",
     );
-    expect(view.querySelector(".manuscript-plan")).toBeNull();
-    expect(document.activeElement).toBe(planButton);
-    expect((await loadStory(storage))._unsafeUnwrap().books).toHaveLength(1);
   });
+
+test("a scene that was planned but never written stays openable, and is marked so", async () => {
+  const { view, services, storage, router } = await renderWorld();
+  await act(async () => {
+    (
+      await services.bible.execute({
+        type: "addScene",
+        id: "quiet",
+        title: "Quiet",
+        summary: "",
+      })
+    )._unsafeUnwrap();
+  });
+  await until(() => scenes(view).length === 1);
+  const row = required(scenes(view)[0]);
+  expect(row.hasAttribute("data-planned")).toBe(true);
+  await clickRow(view, "1 Quiet, planned");
+  await until(() =>
+    controls(view).some((b) => b.textContent === "Start writing"),
+  );
+  expect((await storage.documents.list())._unsafeUnwrap()).toHaveLength(0);
+  await click(control(view, "Start writing"));
+  await until(() => router.state.location.pathname.startsWith("/doc/"));
+  await until(() => !required(scenes(view)[0]).hasAttribute("data-planned"));
+  expect((await loadStory(storage))._unsafeUnwrap().scenes).toHaveLength(1);
+});
+
+test("deleting a chapter keeps its scenes, and Undo brings back its place, its scenes and its notes", async () => {
+  viewport(1400);
+  const { view, services, storage } = await renderWorld();
+  for (const command of [
+    { type: "addBook", id: "b", title: "Book" },
+    { type: "addChapter", id: "one", title: "I", bookId: "b" },
+    { type: "addChapter", id: "two", title: "II", bookId: "b" },
+    {
+      type: "updateChapter",
+      id: "one",
+      synopsis: "They meet.",
+      notes: "Rain.",
+    },
+    { type: "addScene", id: "s", title: "Storm", summary: "" },
+    { type: "moveScene", id: "s", index: 0, bookId: "b", chapterId: "one" },
+  ] satisfies StoryCommand[])
+    await act(async () => {
+      (await services.bible.execute(command))._unsafeUnwrap();
+    });
+  await until(() => scenes(view).length === 1);
+  const before = manuscript(view);
+  const chapter = async () =>
+    (await loadStory(storage))
+      ._unsafeUnwrap()
+      .chapters.find((c) => c.id === "one");
+  const was = await chapter();
+  const dialog = () => document.querySelector<HTMLElement>("dialog.question");
+
+  // Cancel leaves it, and the focus where it was.
+  railRow(view, "I").focus();
+  await pressKey(railRow(view, "I"), "Delete");
+  expect(dialog()?.textContent).toContain("Its 1 scene stays in Book.");
+  expect(dialog()?.textContent).toContain(
+    "Its synopsis and notes are deleted.",
+  );
+  await click(control(required(dialog() ?? undefined), "Cancel"));
+  expect(dialog()).toBeNull();
+  expect(document.activeElement).toBe(railRow(view, "I"));
+
+  await clickRow(view, "I");
+  await rowMenu(view, "I", "Delete chapter…");
+  await click(control(required(dialog() ?? undefined), "Delete chapter"));
+  await until(() => !manuscript(view).includes("  I"));
+  expect(manuscript(view)).toEqual(["Book", "  1.1 Storm, planned", "  II"]);
+  // Its page is gone from the tabs too.
+  expect(openTabs(services.workspace.tabs.get()).join()).not.toContain("one");
+  const toast = required(
+    document.querySelector<HTMLElement>(".toast") ?? undefined,
+  );
+  expect(toast.textContent).toContain("Deleted “I”.");
+  await click(control(toast, "Undo"));
+  await until(() => manuscript(view).includes("  I"));
+  expect(manuscript(view)).toEqual(before);
+  expect(await chapter()).toEqual(was);
+  expect(document.querySelector(".toast")).toBeNull();
+});
+
+test("⌘-click and Open to the side show a row beside what is open", async () => {
+  viewport(1400);
+  const { view, services, workspace } = await renderWorld();
+  await act(async () => {
+    (
+      await services.bible.execute({ type: "addBook", id: "b", title: "Book" })
+    )._unsafeUnwrap();
+  });
+  await until(() => manuscript(view).length === 1);
+  await clickRow(view, "Book");
+  const before = workspace.tabs.get().panes[0]?.active;
+  await act(async () =>
+    railRow(view, "Places")
+      .querySelector("a")
+      ?.dispatchEvent(
+        new MouseEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          metaKey: true,
+        }),
+      ),
+  );
+  expect(openTabs(workspace.tabs.get()).join()).toContain("starter-places");
+  // happy-dom gives the panes no width, so there is no room for a second.
+  expect(workspace.tabs.get().panes[0]?.open).toContain(before ?? "");
+});
 
 test("same-titled books and chapters fold independently after old keys, rename, insertion and reload", async () => {
   const { view, services, storage, keyValue } = await renderWorld();
@@ -920,42 +1002,35 @@ test("same-titled books and chapters fold independently after old keys, rename, 
   keyValue.setItem(
     "worldcrafter:real:sidebar",
     JSON.stringify({
-      folded: ["check"],
+      folded: ["check", "plan"],
       tree: ["book:One", "chapter:One:1:Same"],
       collapsed: false,
     }),
   );
   const { loadSidebarState } = await import("./sidebar");
   expect(loadSidebarState(keyValue, "real").foldedTree.size).toBe(0);
-  expect(loadSidebarState(keyValue, "real").folded.has("check")).toBe(true);
-  const books = () =>
-    [...view.querySelectorAll<HTMLButtonElement>(".tree-fold")].filter(
-      (b) =>
-        (b.closest<HTMLElement>(".container-row") ?? b).style.getPropertyValue(
-          "--depth",
-        ) === "0",
-    );
-  await click(required(books()[0]));
-  expect(books().map((b) => b.getAttribute("aria-expanded"))).toEqual([
-    "false",
-    "true",
-    "true",
+  expect(loadSidebarState(keyValue, "real").folded).toEqual(new Set(["plan"]));
+  const books = (scope = view) =>
+    railRows(scope)
+      .filter((row) => row.dataset.row?.startsWith("book:"))
+      .map((row) => [
+        row.getAttribute("aria-label"),
+        row.getAttribute("aria-expanded"),
+      ]);
+  await foldRow(view, "One");
+  expect(books()).toEqual([
+    ["One", "false"],
+    ["Two", "true"],
+    ["One", "true"],
   ]);
   const lastChapter = required(
-    [...view.querySelectorAll<HTMLButtonElement>(".tree-fold")]
-      .filter((b) => b.getAttribute("aria-label") === "Show contents of Same")
-      .at(-1),
+    railRows(view).find((row) => row.dataset.row === "chapter:c2"),
   );
-  await click(lastChapter);
+  await click(findElement(lastChapter, ".rail-fold"));
   await command({ type: "updateBook", id: "b0", title: "Renamed" });
   await command({ type: "addBook", id: "inserted", title: "One" });
   await command({ type: "moveBook", id: "inserted", index: 0, order: -1 });
-  expect(
-    books().map((b) => [
-      b.closest(".container-row")?.textContent,
-      b.getAttribute("aria-expanded"),
-    ]),
-  ).toEqual([
+  expect(books()).toEqual([
     ["One", "true"],
     ["Renamed", "false"],
     ["Two", "true"],
@@ -967,9 +1042,9 @@ test("same-titled books and chapters fold independently after old keys, rename, 
   const again = await renderWorld({ storage, keyValue });
   expect(again.services.sidebar.get().foldedTree).toEqual(expected);
   expect(
-    [...again.view.querySelectorAll(".tree-fold")]
-      .filter((b) => b.getAttribute("aria-expanded") === "false")
-      .map((b) => b.closest(".container-row")?.textContent),
+    railRows(again.view)
+      .filter((row) => row.getAttribute("aria-expanded") === "false")
+      .map((row) => row.getAttribute("aria-label")),
   ).toEqual(["Renamed", "Same"]);
 });
 
@@ -1011,71 +1086,69 @@ test("rename and move empty and populated containers; backlinks use manuscript n
     },
   ];
   for (const c of commands) await command(c);
-  expect(view.querySelectorAll(".scene-position")[1]?.textContent).toBe("2.1");
+  expect(scenes(view)[1]?.getAttribute("aria-label")).toBe(
+    "2.1 Bridge, planned",
+  );
   await act(async () =>
     router.navigate({ to: "/world", search: { at: "entity:place" } }),
   );
   await until(() => view.querySelector(".article-backlinks") !== null);
   expect(view.querySelector(".article-scenes .num")?.textContent).toBe("2.1");
-  const edit = async (label: string) =>
-    click(findElement(view, `[aria-label="${label}"]`));
-  await edit("Edit chapter Second");
-  await planField(view, "Title", "Crossing");
-  await planField(view, "Book", "two");
-  await savePlan(view);
-  expect(
-    (await loadStory(storage))._unsafeUnwrap().scenes.find((s) => s.id === "b")
-      ?.bookId,
-  ).toBe("two");
-  await edit("Edit book Two");
-  await planField(view, "Title", "Renamed");
-  await planField(view, "Place", "s:a");
-  await savePlan(view);
-  expect(
-    (await loadStory(storage))._unsafeUnwrap().scenes.map((s) => s.id),
-  ).toEqual(["b", "a"]);
-  await edit("Edit chapter Empty");
-  await planField(view, "Book", "one");
-  await planField(view, "Place", "s:a");
-  await savePlan(view);
-  expect(
-    (await loadStory(storage))
-      ._unsafeUnwrap()
-      .chapters.find((c) => c.id === "empty")?.bookId,
-  ).toBe("one");
-  await command({ type: "addBook", id: "empty-book", title: "Empty book" });
-  await edit("Edit book Empty book");
-  await planField(view, "Place", "s:b");
-  await savePlan(view);
-  expect([...view.querySelectorAll(".container-row")][0]?.textContent).toBe(
-    "Empty book",
+  const stored = async () => (await loadStory(storage))._unsafeUnwrap();
+  await pressKey(railRow(view, "Second"), "F2");
+  await nameRow(view, "Crossing");
+  await until(() => manuscript(view).includes("  Crossing"));
+  await rowMenu(view, "Crossing", "Move to book", "Two");
+  await until(() => manuscript(view).at(-1)?.includes("Bridge") === true);
+  expect((await stored()).scenes.find((s) => s.id === "b")?.bookId).toBe("two");
+  await rowMenu(view, "Two", "Move up");
+  await until(() => manuscript(view)[0] === "Two");
+  expect((await stored()).scenes.map((s) => s.id)).toEqual(["b", "a"]);
+  await rowMenu(view, "Empty", "Move to book", "One");
+  await until(() => manuscript(view).at(-1) === "  Empty");
+  expect((await stored()).chapters.find((c) => c.id === "empty")?.bookId).toBe(
+    "one",
   );
+  await rowMenu(view, "Empty", "Move up");
+  await until(() => manuscript(view).at(-1)?.includes("Arrival") === true);
+  await command({ type: "addBook", id: "empty-book", title: "Empty book" });
+  await rowMenu(view, "Empty book", "Move up");
+  await rowMenu(view, "Empty book", "Move up");
+  await until(() => manuscript(view)[0] === "Empty book");
   await command({ type: "addBook", id: "tail", title: "Tail" });
-  await edit("Edit book Empty book");
-  await planField(view, "Place", "end");
-  await savePlan(view);
-  expect(
-    [...view.querySelectorAll<HTMLElement>(".container-row")]
-      .filter(
-        (b) =>
-          (
-            b.closest<HTMLElement>(".container-row") ?? b
-          ).style.getPropertyValue("--depth") === "0",
-      )
-      .map((b) => b.textContent)
-      .slice(-2),
-  ).toEqual(["Tail", "Empty book"]);
-  // IDs sort differently from the outline after moves. A repeated title
-  // must be distinguishable by its position in the visible manuscript.
-  await click(control(view, "Plan", ".rail"));
-  await planField(view, "Kind", "scene");
-  await planField(view, "Book", "one");
-  const destinations = [
-    ...view.querySelectorAll<HTMLSelectElement>(".manuscript-plan select"),
-  ].map((s) => [...s.options].map((o) => o.value));
-  expect(destinations[1]).toEqual(["", "two", "one", "tail", "empty-book"]);
-  expect(destinations[2]).toEqual(["", "empty", "first"]);
-  await click(control(view, "Cancel", ".manuscript-plan"));
+  // Dropped on the last row of a book, a book goes after all of it.
+  await dragOnto(railRow(view, "Empty book"), railRow(view, "Tail"), 0.9);
+  await until(() => manuscript(view).at(-1) === "Empty book");
+  expect(manuscript(view)).toEqual([
+    "Two",
+    "  Crossing",
+    "    1.1 Bridge, planned",
+    "One",
+    "  Empty",
+    "  First",
+    "    2.1 Arrival, planned",
+    "Tail",
+    "Empty book",
+  ]);
+  // The list of places reads in the manuscript's order, not the records'.
+  await openMenu(railRow(view, "2.1 Arrival, planned"), "Actions for");
+  await chooseMenuItem("Move to chapter");
+  expect(menuLabels().slice(1)).toEqual([
+    "Crossing",
+    "No chapter",
+    "Empty",
+    "First",
+    "No chapter",
+    "No chapter",
+    "No chapter",
+    "Outside every book",
+  ]);
+  await chooseMenuItem("Crossing");
+  await until(() => manuscript(view)[3]?.includes("Arrival") === true);
+  expect((await stored()).scenes.map((s) => s.chapterId)).toEqual([
+    "second",
+    "second",
+  ]);
   const before = view.querySelector(".article-scenes .num")?.textContent;
   await act(async () => {
     (await services.manuscript.startProse("b"))._unsafeUnwrap();
@@ -1087,7 +1160,7 @@ test("rename and move empty and populated containers; backlinks use manuscript n
   expect(view.querySelector(".article-scenes .num")?.textContent).toBe(before);
 });
 
-test("read-only manuscript shows plans and folds without creation, move or first-prose actions", async () => {
+test("read-only manuscript shows its rows without creation, move or first-prose actions", async () => {
   const { executeStoryCommands } = await import("~/story/store");
   const storage = createMemoryStorage();
   (
@@ -1105,14 +1178,19 @@ test("read-only manuscript shows plans and folds without creation, move or first
     ])
   )._unsafeUnwrap();
   const { view, router } = await renderWorld({ storage, readOnly: true });
-  expect(view.querySelectorAll(".tree-fold")).toHaveLength(2);
-  expect(view.querySelector(".manuscript-edit")).toBeNull();
-  expect(controls(view, ".rail").some((b) => b.textContent === "Plan")).toBe(
-    false,
-  );
-  expect(view.querySelector(".scene-row")?.getAttribute("draggable")).toBe(
-    "false",
-  );
+  expect(manuscript(view)).toEqual([
+    "Book",
+    "  Chapter",
+    "    1.1 Plan, planned",
+  ]);
+  expect(view.querySelector('.rail [aria-label^="New"]')).toBeNull();
+  expect(view.querySelector('.rail [draggable="true"]')).toBeNull();
+  await pressKey(railRow(view, "Chapter"), "Delete");
+  await pressKey(railRow(view, "1.1 Plan, planned"), "ArrowUp", {
+    altKey: true,
+  });
+  expect(document.querySelector("dialog.question")).toBeNull();
+  expect((await loadStory(storage))._unsafeUnwrap().chapters).toHaveLength(1);
   await act(async () =>
     router.navigate({ to: "/world", search: { at: "scene:scene" } }),
   );
@@ -1208,26 +1286,11 @@ async function openVersions(view: HTMLElement) {
 }
 
 for (const width of [320, 860, 1180, 1400])
-  test(`three primary places and current-page navigation at ${width}px`, async () => {
+  test(`one list of places and current-page navigation at ${width}px`, async () => {
     viewport(width);
     const { view, router, services } = await renderWorld();
-    expect(
-      [...view.querySelectorAll(".rail h2")].map((h) => h.textContent),
-    ).toEqual(["Manuscript", "Story trees", "World"]);
-    expect(heading(view, "world").closest("h2")).toBeNull();
-    // Settings and Trash; Versions joins them with a history session.
-    expect(view.querySelectorAll(".workspace-controls li")).toHaveLength(2);
-    expect(
-      view.querySelector(
-        "#sidebar-story .sidebar-actions + .sidebar-section #sidebar-plan",
-      ),
-    ).not.toBeNull();
-    expect(view.querySelector("#sidebar-world #sidebar-check")).not.toBeNull();
-    expect(
-      view.querySelector("#sidebar-world .scratchpad-link"),
-    ).not.toBeNull();
     expect(view.querySelectorAll('.rail a[href="/overview"]')).toHaveLength(1);
-    const home = findElement(view, ".sidebar-home");
+    const home = placeRow(view, "Home");
     expect(home.getAttribute("aria-current")).toBe("page");
     await act(async () => router.navigate({ to: "/overview" }));
     if (width <= 1180) {
@@ -1246,7 +1309,7 @@ for (const width of [320, 860, 1180, 1400])
       );
       // Trash, empty, is in the drawer too, and following it closes the drawer.
       await click(findElement(view, ".rail-toggle"));
-      const trash = findElement(view, '.workspace-controls a[href="/trash"]');
+      const trash = findElement(view, '.rail-foot a[href="/trash"]');
       trash.focus();
       await click(trash);
       expect(router.state.location.pathname).toBe("/trash");
@@ -1483,88 +1546,6 @@ test("Versions pins its checkpoint, names milestones, guards checkout, and retri
   await pressEscape();
 });
 
-for (const [width, coarse] of [
-  [320, false],
-  [860, false],
-  [1400, false],
-  [1400, true],
-] as const)
-  test(`chronology points keep their row centres across container folds at ${width}px${coarse ? " with a coarse pointer" : ""}`, async () => {
-    viewport(width);
-    if (coarse) {
-      const match = window.matchMedia.bind(window);
-      const pointer = spyOn(window, "matchMedia").mockImplementation(
-        (query) => {
-          const media = match(query);
-          if (query === "(any-pointer: coarse)")
-            Object.defineProperty(media, "matches", { value: true });
-          return media;
-        },
-      );
-      cleanups.push(() => pointer.mockRestore());
-    }
-    const { view, services } = await renderWorld();
-    await act(async () => {
-      for (const command of [
-        { type: "addBook", id: "b", title: "Book" },
-        { type: "addChapter", id: "c", title: "Chapter", bookId: "b" },
-        { type: "addScene", id: "s", title: "Scene", summary: "" },
-        { type: "moveScene", id: "s", index: 0, bookId: "b", chapterId: "c" },
-        { type: "addEvent", id: "e", label: "Event", summary: "" },
-        {
-          type: "setPosition",
-          event: "e",
-          frame: "world",
-          position: { start: 10, end: 11 },
-        },
-        { type: "setSceneEvents", id: "s", depicts: ["e"] },
-      ] satisfies StoryCommand[])
-        (await services.bible.execute(command))._unsafeUnwrap();
-      await services.bible.refresh();
-    });
-    const items = [
-      ...view.querySelectorAll(".reading-order:has(.spark) .manuscript-item"),
-    ];
-    expect(
-      items.map((item) => [
-        item.querySelector(".scene-title")?.textContent,
-        item
-          .querySelector<HTMLElement>(".container-row, .scene-row")
-          ?.style.getPropertyValue("--depth"),
-        !!item.querySelector(":scope > .manuscript-edit"),
-      ]),
-    ).toEqual([
-      ["Book", "0", true],
-      ["Chapter", "1", true],
-      ["Scene", "2", true],
-    ]);
-    const row = width <= 860 || coarse ? 44 : 32;
-    expect(view.querySelector(".spark")?.getAttribute("height")).toBe(
-      String(3 * row),
-    );
-    expect(view.querySelector(".spark-point")?.getAttribute("cy")).toBe(
-      String(2.5 * row),
-    );
-    await click(
-      required(
-        view.querySelector<HTMLButtonElement>(
-          '[aria-label="Show contents of Chapter"]',
-        ) ?? undefined,
-      ),
-    );
-    expect(view.querySelector(".spark")).toBeNull();
-    await click(
-      required(
-        view.querySelector<HTMLButtonElement>(
-          '[aria-label="Show contents of Chapter"]',
-        ) ?? undefined,
-      ),
-    );
-    expect(view.querySelector(".spark-point")?.getAttribute("cy")).toBe(
-      String(2.5 * row),
-    );
-  });
-
 test("the checkpoint clock skips unsaved work, generation and an open dialog, and recovers after failure", async () => {
   const clock = checkpointClock();
   const fixture = await versionStorage();
@@ -1673,14 +1654,15 @@ test("busy Versions consumes BODY Escape and workspace shortcuts until its check
 });
 
 for (const width of [320, 860])
-  test(`direct article creation closes the drawer and choice cancellation keeps focus inside it at ${width}px`, async () => {
+  test(`a new article closes the drawer, and leaving the menu keeps focus inside it at ${width}px`, async () => {
     viewport(width);
     const { view, router, services } = await renderWorld();
     await click(findElement(view, ".rail-toggle"));
     expect(
       view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
     ).toBe(true);
-    await click(control(view, "New article", ".wiki"));
+    await openMenu(view, "New in World");
+    await chooseMenuItem("New person");
     const title = view.querySelector<HTMLInputElement>(".article-title");
     expect(title).not.toBeNull();
     expect(
@@ -1690,34 +1672,12 @@ for (const width of [320, 860])
     expect(title?.selectionEnd).toBe(title?.value.length);
     await act(() => router.navigate({ to: "/overview" }));
     await click(findElement(view, ".rail-toggle"));
-    const trigger = control(view, "Choose article kind", ".wiki");
+    // Closing the menu gives focus back, and the drawer stays open.
+    const trigger = findElement(view, '[aria-label="New in World"]');
+    await act(async () => trigger.focus());
     await click(trigger);
-    const destination = view.querySelector<HTMLSelectElement>(
-      '.wiki [aria-label="New article in"]',
-    );
-    if (!destination) throw Error("No destination");
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLSelectElement.prototype,
-        "value",
-      )?.set?.call(destination, "top");
-      destination.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await act(async () =>
-      destination.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "Escape",
-          bubbles: true,
-          cancelable: true,
-        }),
-      ),
-    );
-    expect(document.activeElement).toBe(trigger);
-    expect(
-      view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
-    ).toBe(true);
-    await click(trigger);
-    await click(control(view, "Cancel", ".article-choices"));
+    await pressKey(required(document.activeElement ?? undefined), "Escape");
+    expect(document.querySelector(".menu")).toBeNull();
     expect(document.activeElement).toBe(trigger);
     expect(
       view.querySelector(".workspace")?.hasAttribute("data-rail-open"),

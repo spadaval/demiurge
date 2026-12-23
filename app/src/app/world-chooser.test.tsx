@@ -1,11 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { okAsync } from "neverthrow";
+import { err, okAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import { openWorldRegistry } from "~/storage/world-registry";
+import { chooseMenuItem, menuLabels, openMenu, press } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace } from "~/workspace/workspace";
 import { createAppUpdate } from "./app-update";
@@ -52,9 +53,10 @@ function button(text: string) {
   return found;
 }
 
-test("switcher opens a named modal, Escape closes it and returns keyboard focus", async () => {
+test("the world's name opens a menu of worlds, and Manage worlds a named dialog that gives focus back", async () => {
   const f = await fixture();
   const current = (await f.worlds.create("Harbor"))._unsafeUnwrap();
+  (await f.worlds.create("Atoll"))._unsafeUnwrap();
   const storage = createMemoryStorage();
   const workspace = createWorkspace({
     worldId: current.id,
@@ -81,14 +83,28 @@ test("switcher opens a named modal, Escape closes it and returns keyboard focus"
       </AppProviders>,
     ),
   );
-  const trigger = document.querySelector<HTMLButtonElement>(".world-switch");
+  const trigger = document.querySelector<HTMLButtonElement>(".rail-world");
+  expect(trigger?.textContent).toBe("Harbor");
   await act(async () => trigger?.click());
+  await until(() => menuLabels().length > 0);
+  expect(menuLabels().sort()).toEqual([
+    "Atoll",
+    "Harbor",
+    "Manage worlds…",
+    "New world…",
+  ]);
+  expect(
+    [...document.querySelectorAll('.menu [aria-checked="true"]')].map(
+      (item) => item.textContent,
+    ),
+  ).toEqual(["Harbor"]);
+  await chooseMenuItem("Manage worlds…");
   const dialog = document.querySelector<HTMLDialogElement>(".world-dialog");
   expect(dialog?.open).toBe(true);
   expect(
     document.getElementById(dialog?.getAttribute("aria-labelledby") ?? "")
       ?.textContent,
-  ).toBe("Your worlds");
+  ).toBe("Worlds");
   await act(async () =>
     dialog?.dispatchEvent(
       new Event("cancel", { bubbles: false, cancelable: true }),
@@ -104,21 +120,75 @@ test("removal explains recovery, allows cancellation, and restores the same worl
   const row = (await f.worlds.create("Harbor"))._unsafeUnwrap();
   await act(async () => root?.render(<WorldChooser worlds={f.worlds} />));
   await until(() => !!container?.querySelector(".world-open"));
-  await act(async () => button("Remove Harbor").click());
-  expect(container?.textContent).toContain("All writing and versions stay");
-  await act(async () => button("Keep world").click());
+  const askToRemove = async () => {
+    await openMenu(document, "Actions for Harbor");
+    await chooseMenuItem("Remove…");
+  };
+  await askToRemove();
+  expect(container?.textContent).toContain("Its writing and versions stay");
+  await act(async () => button("Cancel").click());
   expect(container?.textContent).not.toContain("Remove world");
-  await act(async () => button("Remove Harbor").click());
+  expect(document.activeElement?.getAttribute("aria-label")).toBe(
+    "Actions for Harbor",
+  );
+  await askToRemove();
   await act(async () => button("Remove world").click());
-  await until(() => !!container?.querySelector(".world-recovery"));
+  await until(
+    () => !!container?.querySelector('[aria-label="Removed worlds"]'),
+  );
   expect(container?.querySelector(".world-open")).toBeNull();
-  await act(async () => button("Restore Harbor").click());
+  await act(async () => button("Restore").click());
   await until(() => !!container?.querySelector(".world-open"));
   expect((await f.registry.list())._unsafeUnwrap()[0]).toMatchObject({
     id: row.id,
     name: "Harbor",
     state: "active",
   });
+  f.registry.close();
+});
+
+test("a world is renamed in its row, and a refusal stays there with what was typed", async () => {
+  const f = await fixture();
+  (await f.worlds.create("Harbor"))._unsafeUnwrap();
+  let refuse = true;
+  const worlds = {
+    ...f.worlds,
+    rename: async (
+      id: string,
+      name: string,
+    ): ReturnType<typeof f.worlds.rename> =>
+      refuse
+        ? err({
+            kind: "failure",
+            operation: "save",
+            message: "Refused",
+            cause: null,
+          })
+        : f.worlds.rename(id, name),
+  };
+  await act(async () => root?.render(<WorldChooser worlds={worlds} />));
+  await until(() => !!container?.querySelector(".world-open"));
+  await openMenu(document, "Actions for Harbor");
+  await chooseMenuItem("Rename");
+  const field = () =>
+    container?.querySelector<HTMLInputElement>(".inline-rename") ?? null;
+  const input = field();
+  if (!input) throw Error("No field");
+  expect(document.activeElement).toBe(input);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(input, "Haven");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press(input, "Enter");
+  await until(() => field()?.getAttribute("aria-invalid") === "true");
+  expect(field()?.value).toBe("Haven");
+  refuse = false;
+  await press(input, "Enter");
+  await until(() => field() === null);
+  expect((await f.registry.list())._unsafeUnwrap()[0]?.name).toBe("Haven");
   f.registry.close();
 });
 
@@ -159,8 +229,8 @@ test("unavailable registry remains an actionable error without opening a world",
   await act(async () => root?.render(<WorldChooser worlds={f.worlds} />));
   await until(() => !!container?.querySelector("[role=alert]"));
   expect(container?.querySelector("[role=alert]")?.textContent).toBeTruthy();
-  expect(button("Create world").disabled).toBe(true); // the required name is empty
-  expect(button("Import JSON…").disabled).toBe(false);
+  expect(button("Create").disabled).toBe(true); // the required name is empty
+  expect(button("import it").disabled).toBe(false);
 });
 
 test("the labelled new-world form creates a named identity and navigates to its own tabs", async () => {
@@ -179,9 +249,7 @@ test("the labelled new-world form creates a named identity and navigates to its 
     ".world-create input",
   );
   if (!input) throw Error("missing new-world name");
-  expect(
-    container?.querySelector(`label[for="${input.id}"]`)?.textContent,
-  ).toBe("A new world");
+  expect(input.getAttribute("aria-label")).toBe("Name of the new world");
   const setter = Object.getOwnPropertyDescriptor(
     Object.getPrototypeOf(input),
     "value",
@@ -190,7 +258,7 @@ test("the labelled new-world form creates a named identity and navigates to its 
     setter?.call(input, "A second sky");
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  expect(button("Create world").disabled).toBe(false);
+  expect(button("Create").disabled).toBe(false);
   await act(async () =>
     container?.querySelector<HTMLFormElement>(".world-create")?.requestSubmit(),
   );
@@ -201,7 +269,7 @@ test("the labelled new-world form creates a named identity and navigates to its 
       "false",
   );
   // A second click while navigation is pending cannot create another copy.
-  expect(button("Create world").disabled).toBe(true);
+  expect(button("Create").disabled).toBe(true);
   expect(input.value).toBe("");
   const row = (await f.registry.list())._unsafeUnwrap()[0];
   expect(row).toMatchObject({ name: "A second sky", state: "active" });
@@ -218,12 +286,17 @@ test("an unfinished import can be removed and restored without opening missing s
     await f.registry.allocate("Interrupted", "import")
   )._unsafeUnwrap();
   await act(async () => root?.render(<WorldChooser worlds={f.worlds} />));
-  await until(() => !!container?.querySelector(".world-remove"));
-  await act(async () => button("Remove Interrupted").click());
+  await until(() => !!container?.querySelector("[aria-haspopup]"));
+  await openMenu(document, "Actions for Interrupted");
+  await chooseMenuItem("Remove…");
   await act(async () => button("Remove world").click());
-  await until(() => !!container?.textContent?.includes("Restore Interrupted"));
-  await act(async () => button("Restore Interrupted").click());
-  await until(() => !!container?.textContent?.includes("Recover Interrupted"));
+  await until(
+    () => !!container?.querySelector('[aria-label="Restore Interrupted"]'),
+  );
+  await act(async () => button("Restore").click());
+  await until(
+    () => !!container?.querySelector('[aria-label="Recover Interrupted"]'),
+  );
   expect((await f.registry.list())._unsafeUnwrap()).toEqual([row]);
   f.registry.close();
 });
@@ -248,9 +321,9 @@ test("import waits for the departure flush and refuses competing chooser actions
     ),
   );
   await until(() => !!container?.querySelector(".world-open"));
-  await act(async () => button("Import JSON…").click());
+  await act(async () => button("import it").click());
   expect(button("Other").disabled).toBe(true);
-  expect(button("Import JSON…").disabled).toBe(true);
+  expect(button("import it").disabled).toBe(true);
   await act(async () => flush.resolve());
   await until(() => !button("Other").disabled);
   expect(document.activeElement).toBe(document.querySelector("[role=alert]"));

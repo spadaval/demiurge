@@ -1,5 +1,5 @@
 /*
- * A story tree's page and its rows in the sidebar (DESIGN.md, Story trees).
+ * A story tree's page (DESIGN.md, Story trees).
  */
 
 /* ── Arrangement ──────────────────────────────────────────────────────── */
@@ -470,50 +470,6 @@
   color: var(--ink-3);
 }
 
-/* ── Sidebar ──────────────────────────────────────────────────────────── */
-
-.tree-rows .manuscript-item a[aria-current="page"] {
-  color: var(--ink);
-}
-
-.tree-rows a > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tree-removed {
-  margin-top: 8px;
-  padding: 0 20px;
-  font-size: var(--text-sm);
-  color: var(--ink-3);
-}
-
-.tree-removed summary {
-  padding: 8px 0;
-  cursor: pointer;
-}
-
-.tree-removed ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.tree-removed li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 32px;
-  overflow-wrap: anywhere;
-}
-
-.tree-removed li .text-action {
-  flex: none;
-}
-
 /* ── Touch and narrow panes ───────────────────────────────────────────── */
 
 @container pane (max-width: 860px) {
@@ -533,8 +489,7 @@
 }
 
 @media (max-width: 860px), (any-pointer: coarse) {
-  .story-tree :is(.button, .text-action, .tree-onward-list button),
-  .tree-removed :is(summary, .text-action) {
+  .story-tree :is(.button, .text-action, .tree-onward-list button) {
     min-height: 44px;
   }
 
@@ -550,9 +505,5 @@
   .tree-switch button {
     width: 44px;
     height: 44px;
-  }
-
-  .tree-removed summary {
-    padding: 12px 0;
   }
 }

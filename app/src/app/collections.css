@@ -1,5 +1,4 @@
 @media (max-width: 860px) {
-  .rail .scratchpad-link,
   .save-problem .scratchpad-retry {
     min-height: 44px;
   }
@@ -431,13 +430,6 @@
   margin: 8px 0;
 }
 
-/* The sidebar's flex: 1 buttons would otherwise squeeze all ten
-   choices into one line, leaving the longest labels overlapping. */
-.wiki .article-kind-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .article-summary .home-field {
   margin-bottom: 0;
 }
@@ -545,11 +537,6 @@
 .trash-confirm [aria-disabled="true"] {
   opacity: 0.6;
   cursor: default;
-}
-
-.wiki-form .trash-confirm {
-  margin: 0;
-  padding: 8px 8px;
 }
 
 .in-trash p + p {

@@ -173,7 +173,7 @@ function WriterHistory({
         <div className="history-control">
           <button
             ref={trigger}
-            className="foot-row history-open"
+            className="rail-control history-open"
             type="button"
             onClick={() => {
               restoreFocus.current = true;
@@ -182,7 +182,7 @@ function WriterHistory({
             title={`Versions · ${name}`}
             aria-haspopup="dialog"
           >
-            <GitBranch size={17} aria-hidden="true" /> Versions{" "}
+            <GitBranch size={16} aria-hidden="true" /> Versions{" "}
             <span>{name}</span>
           </button>
           {(problem || autoProblem) && (

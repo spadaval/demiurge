@@ -190,23 +190,24 @@ const touchList = (view: HTMLElement, heading: string) => {
 };
 
 describe("the World inspector", () => {
-  test("the sidebar lists the five lenses, with counts only when not zero", async () => {
+  test("the sidebar lists the five lenses, and counts only what waits for an answer", async () => {
     const { view } = await render(await setup(), "/world?at=cast");
-    const inspect = [...view.querySelectorAll(".inspect-row")].map((row) => [
-      row.firstChild?.textContent,
-      row.querySelector(".inspect-count")?.textContent,
+    const planning = [
+      ...view.querySelectorAll('#sidebar-plan .rail-place[href^="/world"]'),
+    ].map((row) => [
+      row.querySelector(".rail-title")?.textContent,
+      row.querySelector(".rail-count")?.textContent,
     ]);
-    // Story planning and continuity show counts only when they have entries.
-    expect(inspect).toEqual([
-      ["Scene order", "3"],
-      ["Timeline", "1"],
-      ["Cast & motivations", "3"],
+    expect(planning).toEqual([
+      ["Scene order", undefined],
+      ["Timeline", undefined],
+      ["Cast", undefined],
       ["Open questions", undefined],
       ["Contradictions", "1"],
     ]);
     expect(
-      view.querySelector(".inspect-row[aria-current='page']")?.textContent,
-    ).toContain("Cast & motivations");
+      view.querySelector("#sidebar-plan [aria-current='page']")?.textContent,
+    ).toBe("Cast");
   });
 
   test("an inspector sheet shows in the World tab, without scene controls", async () => {
@@ -438,8 +439,7 @@ describe("the World inspector", () => {
 
     // An event in a kept contradiction says so, and links back here.
     await follow(view, "The storm");
-    // The rail row reads its view's name, then its count.
-    await follow(view, "Timeline1", ".rail");
+    await follow(view, "Timeline", ".rail");
     expect(rows(view, "Timeline")[0]).toContain("1 contradiction");
     await follow(view, "1 contradiction");
     expect(title(view)).toBe("Contradictions");
@@ -533,11 +533,7 @@ describe("the World inspector, in review", () => {
 
   test("the open inspector follows the bible as a command changes it", async () => {
     const { view, services } = await render(await setup(), "/world?at=cast");
-    const cast = () =>
-      [...view.querySelectorAll(".inspect-row")]
-        .find((row) => row.firstChild?.textContent === "Cast & motivations")
-        ?.querySelector(".inspect-count")?.textContent;
-    expect(cast()).toBe("3");
+    expect(view.querySelector(".page")?.textContent).not.toContain("Brine");
     // Written through the app's bible storage, as an agent's tool calls are.
     (
       await services.bible.execute({
@@ -548,7 +544,6 @@ describe("the World inspector, in review", () => {
         notes: "",
       })
     )._unsafeUnwrap();
-    await until(() => cast() === "4");
     await until(
       () =>
         view.querySelector(".page")?.textContent?.includes("Brine") === true,
@@ -671,9 +666,9 @@ describe("direct edits in the World inspector", () => {
   }
 
   const rail = (view: HTMLElement, name: string) =>
-    [...view.querySelectorAll(".inspect-row")]
-      .find((row) => row.firstChild?.textContent === name)
-      ?.querySelector(".inspect-count")?.textContent;
+    [...view.querySelectorAll("#sidebar-plan .rail-place")]
+      .find((row) => row.querySelector(".rail-title")?.textContent === name)
+      ?.querySelector(".rail-count")?.textContent;
 
   test("choosing a candidate answers the question, with what may now be stale", async () => {
     const { view } = await render(await setup(), "/world?at=questions");
@@ -749,25 +744,32 @@ describe("direct edits in the World inspector", () => {
       "1.1Confessiontouches 5",
     ]);
     expect(report(view)).toStartWith(
-      "Moved “The night the light failed” to 1.",
+      "Moved “The night the light failed” earlier",
     );
   });
 
-  test("a positional scene move refuses to split a book and explains how to move safely", async () => {
+  test("a scene moved past the edge of its book joins the one before, and the chapter it was alone in stays", async () => {
     const { view } = await render(await setup(), "/world?at=reader-order");
+    const before = await stored();
+    const confession = before.scenes.find((s) => s.id === "confession");
     await edit(view, button(view, "Move “Confession” earlier"));
-    expect((await stored()).scenes.map((s) => s.id)).toEqual([
+    const after = await stored();
+    expect(after.scenes.map((s) => s.id)).toEqual([
       "arrival",
       "storm-night",
       "confession",
     ]);
-    expect(report(view)).toContain(
-      "This would split the book “The Salt Light”",
+    const moved = after.scenes.find((s) => s.id === "confession");
+    const last = after.scenes.find((s) => s.id === "storm-night");
+    expect(moved?.bookId).toBe(last?.bookId);
+    expect(moved?.chapterId).toBe(last?.chapterId);
+    expect(moved?.chapterId).not.toBe(confession?.chapterId);
+    expect(after.chapters.map((c) => c.id).sort()).toEqual(
+      before.chapters.map((c) => c.id).sort(),
     );
-    expect(report(view)).toContain("Move the whole book");
-    expect(report(view)).not.toContain("bookId");
-    expect(report(view)).not.toContain("demiurge:");
-    expect(report(view)).not.toContain("moveScene");
+    expect(report(view)).toContain(
+      "Moved “Confession” earlier, into The Lamp.",
+    );
   });
 
   test("the scene inspector distinguishes unnamed and unavailable containers", async () => {
@@ -951,7 +953,7 @@ describe("direct edits in the World inspector", () => {
       "/world?at=questions",
     );
     expect(view.querySelector(".edit-action")).toBeNull();
-    await follow(view, "Scene order3", ".rail");
+    await follow(view, "Scene order", ".rail");
     expect(view.querySelector(".edit-action")).toBeNull();
   });
 });

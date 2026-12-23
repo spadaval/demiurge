@@ -204,7 +204,7 @@ test("browsing replaces a preview, double-click keeps it, and typing keeps the n
   );
   expect(preview()).toBeNull();
   await act(async () =>
-    view.querySelector<HTMLElement>(".sidebar-home")?.click(),
+    view.querySelector<HTMLElement>('.rail a[href="/overview"]')?.click(),
   );
   await until(() => preview()?.textContent === "World home");
   expect(tabsOf(panes(view)[0])).toHaveLength(3);
@@ -643,10 +643,10 @@ test("Overview gets a selection marker after navigation", async () => {
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view, router } = await render(workspace, "/doc/doc1");
   await act(async () =>
-    view.querySelector<HTMLElement>(".sidebar-home")?.click(),
+    view.querySelector<HTMLElement>('.rail a[href="/overview"]')?.click(),
   );
   await until(() => router.state.location.pathname === "/overview");
-  const link = view.querySelector(".sidebar-home");
+  const link = view.querySelector('.rail a[href="/overview"]');
   expect(link?.getAttribute("aria-current")).toBe("page");
 });
 

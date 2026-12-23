@@ -5,6 +5,8 @@ import { wikiTree } from "~/story/wiki";
 import { paneOf } from "~/workspace/tabs";
 import { ArticleCreateActions, ArticleCreationProblem } from "./article-create";
 import { useServices, useStore } from "./hooks";
+import { MenuButton } from "./menu";
+import { useObjectMenu } from "./object-menus";
 import { PageFieldEditor } from "./page-field-editor";
 import { ARTICLE_KINDS, flatFolders, suggestedKind } from "./wiki-model";
 
@@ -27,6 +29,7 @@ export function FolderPage({
   paneId: string | undefined;
 }) {
   const { bible, folders, sidebar, workspace } = useServices();
+  const objectMenu = useObjectMenu();
   const state = useStore(bible.state);
   const problem = useStore(bible.error);
   const creating = useStore(folders.creation);
@@ -162,20 +165,10 @@ export function FolderPage({
           >
             New folder
           </button>
-          <button
-            type="button"
-            className="button"
-            onClick={() => sidebar.requestFolderAction(id, "move")}
-          >
-            Move folder
-          </button>
-          <button
-            type="button"
-            className="button"
-            onClick={() => sidebar.requestFolderAction(id, "delete")}
-          >
-            Delete folder
-          </button>
+          <MenuButton
+            label="Actions for this folder"
+            items={() => objectMenu({ kind: "folder", id }, { at: "page" })}
+          />
         </div>
       )}
       <ArticleCreationProblem />
@@ -183,9 +176,9 @@ export function FolderPage({
         <button
           type="button"
           className="button"
-          onClick={() => sidebar.requestFolderAction(id, "reveal")}
+          onClick={() => sidebar.reveal(`folder:${id}`)}
         >
-          Reveal in Wiki
+          Show in the sidebar
         </button>
         {parent && (
           <Link className="button" to="/folder" search={{ id: parent.id }}>

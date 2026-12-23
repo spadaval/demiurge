@@ -51,7 +51,8 @@ first scene of each populated run so repeated titles can be distinguished.
 | `updateBook`, `updateChapter` | Change title, synopsis, notes, status or word target. Omitted fields stay as they were; null clears status or word target. |
 | `moveBook` | Extract all its scenes and insert the range at `index`, with their memberships unchanged. |
 | `moveChapter` | Extract its scenes, change their book membership with the chapter's, and insert the range at `index`. |
-| `moveScene` | Move one scene. Omitted membership retains it only if containers remain contiguous. To change it, supply both `bookId` and `chapterId`, null to clear. |
+| `removeBook`, `removeChapter` | Dissolve the container. Its scenes and chapters keep their order and go to its parent, or to no book. Its synopsis, notes and other details go with it; the app's Undo (`restoreRemovedContainer`) brings them and the memberships back. |
+| `moveScene` | Move one scene. Omitted membership retains it only if containers remain contiguous. A scene that is all its chapter or book holds joins the scene it passed instead, and leaves the empty container where it was. To change it, supply both `bookId` and `chapterId`, null to clear. |
 | `setSceneChapter` | Compatibility interface accepting titles. Reuse a matching current or adjacent run; otherwise create a distinct container. Null clears membership. Refuse a split rather than silently moving scenes. |
 
 Container move `index` is a zero-based insertion boundary after extracting its

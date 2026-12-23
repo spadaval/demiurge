@@ -117,7 +117,7 @@ async function derived(storage: StorageAdapter, write?: string) {
   );
   await until(() => workspace.session(SCENE) !== undefined, "the scene");
   await until(
-    () => view.querySelector("#sidebar-drafts") !== null,
+    () => view.querySelector('.rail-row[data-row^="draft:"]') !== null,
     "the drafts",
   );
   await act(() => services.writing.refresh());
@@ -163,7 +163,8 @@ async function derived(storage: StorageAdapter, write?: string) {
     ]),
     download,
     drafts:
-      view.querySelector("#sidebar-drafts")?.parentElement?.outerHTML ?? "",
+      view.querySelector('[role="tree"][aria-label="Manuscript"]')?.outerHTML ??
+      "",
     continuity: JSON.stringify([
       storyContradictions(bible.story),
       storyGaps(bible.story),

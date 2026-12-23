@@ -89,6 +89,7 @@ import {
   worldPosition,
 } from "./inspector-model";
 import { manuscriptView, type SceneRow } from "./manuscript";
+import { step } from "./manuscript-moves";
 import { SceneCheck } from "./scene-check";
 import { WritingCount } from "./writing-count";
 
@@ -1380,20 +1381,31 @@ function SceneMoves({ row }: { row: SceneRowData }) {
   const { writable } = useBibleEdits();
   if (!writable) return null;
   const name = quoted(story, { kind: "scene", id: row.scene.id });
-  const index = row.position - 1;
-  const move = (to: number, word: string) => (
-    <EditAction
-      command={{ type: "moveScene", id: row.scene.id, index: to }}
-      done={`Moved ${name} to ${to + 1}.`}
-      label={`Move ${name} ${word}`}
-    >
-      {word}
-    </EditAction>
-  );
+  // The same step as Alt+↑/↓ in the sidebar: at the edge of its chapter a
+  // scene joins the next one, and the chapter it leaves stays.
+  const move = (direction: "up" | "down", word: string) => {
+    const [command] =
+      step(story, { kind: "scene", id: row.scene.id }, direction) ?? [];
+    if (command?.type !== "moveScene") return null;
+    const chapter = story.chapters.find((c) => c.id === command.chapterId);
+    const joins =
+      (command.chapterId ?? undefined) !== row.scene.chapterId
+        ? `, into ${chapter ? chapter.title || "an untitled chapter" : "no chapter"}`
+        : "";
+    return (
+      <EditAction
+        command={command}
+        done={`Moved ${name} ${word}${joins}.`}
+        label={`Move ${name} ${word}`}
+      >
+        {word}
+      </EditAction>
+    );
+  };
   return (
     <span className="edit-actions">
-      {index > 0 && move(index - 1, "earlier")}
-      {index < story.scenes.length - 1 && move(index + 1, "later")}
+      {move("up", "earlier")}
+      {move("down", "later")}
     </span>
   );
 }

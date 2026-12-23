@@ -3,7 +3,7 @@
  * main page, plus the menus, dialogs and dark corners a page opens. It serves
  * `app/dist/` itself, so run `bun run build` first.
  *
- *   bun scripts/shots.ts <folder> [--size 1440x900] [--only home,scene] [--theme light|dark]
+ *   bun scripts/shots.ts <folder> [--size 1440x900] [--only home,scene] [--theme light|dark] [--touch]
  *
  * Each page is loaded fresh, so a shot never depends on the one before it.
  * It exits non-zero when a page scrolls sideways or throws.
@@ -19,6 +19,7 @@ const { values, positionals } = parseArgs({
     size: { type: "string", default: "1440x900" },
     only: { type: "string" },
     theme: { type: "string" },
+    touch: { type: "boolean", default: false },
   },
 });
 const folder = positionals[0];
@@ -42,6 +43,12 @@ interface Shot {
 /** Clicks the first visible control whose text or label matches. */
 const press = (label: string, event = "click") =>
   `await press(${JSON.stringify(label)}, ${JSON.stringify(event)});`;
+
+/** Opens the drawer where the sidebar is one. */
+const SIDEBAR = `if (!visible(document.querySelector(".rail")) || getComputedStyle(document.querySelector(".rail")).visibility === "hidden") { document.querySelector(".rail-toggle").click(); await new Promise((r) => setTimeout(r, 300)); }`;
+
+/** Opens the menu of the first sidebar row whose key starts this way. */
+const menuOn = (key: string) => `await menuOn(${JSON.stringify(key)});`;
 
 const SHOTS: readonly Shot[] = [
   { name: "home", at: "/overview" },
@@ -73,22 +80,84 @@ const SHOTS: readonly Shot[] = [
   { name: "empty-home", at: "/overview", empty: true },
   { name: "versions", at: "/overview", empty: true, act: press("Versions") },
   {
+    name: "world-menu",
+    at: "/overview",
+    empty: true,
+    act: SIDEBAR + press("Switch worlds"),
+  },
+  {
     name: "worlds",
     at: "/overview",
     empty: true,
-    act: `const b = document.querySelector(".rail-brand button:not(.sidebar-collapse)"); b?.click();`,
+    act: SIDEBAR + press("Switch worlds") + press("Manage worlds…"),
+  },
+  {
+    name: "world-actions",
+    at: "/overview",
+    empty: true,
+    act:
+      SIDEBAR +
+      press("Switch worlds") +
+      press("Manage worlds…") +
+      press("Actions for"),
   },
   {
     name: "tree",
     at: "/overview",
     empty: true,
-    act: `const b = document.querySelector("#sidebar-trees button"); b?.click();`,
+    act: SIDEBAR + press("New story tree"),
   },
   { name: "find", at: "/overview", act: press("Find") },
+  // The sidebar: its menus, a name being edited, and its far end.
+  { name: "sidebar", at: "/overview", act: SIDEBAR },
+  { name: "scene-row-menu", at: "/", act: SIDEBAR + menuOn("scene:") },
+  { name: "chapter-row-menu", at: "/", act: SIDEBAR + menuOn("chapter:") },
+  { name: "book-row-menu", at: "/", act: SIDEBAR + menuOn("book:") },
+  { name: "folder-row-menu", at: "/", act: SIDEBAR + menuOn("folder:") },
   {
-    name: "row-menu",
+    name: "move-to-chapter",
+    at: "/",
+    act: SIDEBAR + menuOn("scene:") + press("Move to chapter"),
+  },
+  {
+    name: "manuscript-add",
+    at: "/",
+    act: SIDEBAR + press("New in Manuscript"),
+  },
+  { name: "world-add", at: "/", act: SIDEBAR + press("New in World") },
+  {
+    name: "rename",
+    at: "/",
+    act: SIDEBAR + menuOn("chapter:") + press("Rename"),
+  },
+  {
+    name: "delete-chapter",
+    at: "/",
+    act: SIDEBAR + menuOn("chapter:") + press("Delete chapter…"),
+  },
+  {
+    name: "deleted-chapter",
+    at: "/",
+    act:
+      SIDEBAR +
+      menuOn("chapter:") +
+      press("Delete chapter…") +
+      press("Delete chapter"),
+  },
+  {
+    name: "sidebar-world",
+    at: "/world?at=actor:ardelia",
+    act: `${SIDEBAR} const s = document.querySelector(".rail-sections"); s.scrollTop = document.querySelector("#sidebar-world").offsetTop + 160;`,
+  },
+  {
+    name: "sidebar-end",
+    at: "/world?at=questions",
+    act: `${SIDEBAR} const s = document.querySelector(".rail-sections"); s.scrollTop = s.scrollHeight;`,
+  },
+  {
+    name: "sidebar-folded",
     at: "/overview",
-    act: `const r = document.querySelector(".rail .scene-row, .rail [role=treeitem]"); r?.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: 140, clientY: r.getBoundingClientRect().bottom}));`,
+    act: `${SIDEBAR} ${press("Manuscript")} ${press("World")}`,
   },
 ];
 
@@ -96,10 +165,10 @@ const HELPERS = `
 const visible = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
 const press = async (label, kind) => {
   for (let i = 0; i < 40; i++) {
-    const found = [...document.querySelectorAll("button,a,summary,[role=button],[role=treeitem]")].filter(visible).find((el) => {
+    const found = [...document.querySelectorAll("button,a,summary,[role=button],[role=menuitem]")].filter(visible).find((el) => {
       const name = (el.getAttribute("aria-label") ?? "").trim();
       const text = (el.textContent ?? "").trim();
-      return (name === label || text === label || text.startsWith(label)) && !el.disabled;
+      return (name === label || name.startsWith(label + " ") || name.startsWith(label + ",") || text === label || text.startsWith(label)) && !el.disabled;
     });
     if (found) {
       found.scrollIntoView({ block: "nearest" });
@@ -111,6 +180,14 @@ const press = async (label, kind) => {
     await new Promise((r) => setTimeout(r, 50));
   }
   throw new Error("No control: " + label);
+};
+const menuOn = async (key) => {
+  const row = [...document.querySelectorAll("[data-row]")].find((r) => r.dataset.row.startsWith(key));
+  row.scrollIntoView({ block: "center" });
+  await new Promise((r) => setTimeout(r, 100));
+  const b = row.getBoundingClientRect();
+  row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: b.left + 96, clientY: b.bottom }));
+  await new Promise((r) => setTimeout(r, 200));
 };`;
 
 mkdirSync(folder, { recursive: true });
@@ -156,6 +233,11 @@ async function worker(queue: Shot[]) {
       deviceScaleFactor: 1,
       mobile: false,
     });
+    // A finger for a pointer, so the 44px targets show.
+    if (values.touch)
+      await chrome.page.send("Emulation.setTouchEmulationEnabled", {
+        enabled: true,
+      });
     if (values.theme)
       await chrome.page.send("Emulation.setEmulatedMedia", {
         features: [{ name: "prefers-color-scheme", value: values.theme }],
