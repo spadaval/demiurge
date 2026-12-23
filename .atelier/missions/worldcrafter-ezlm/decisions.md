@@ -69,3 +69,9 @@ A world reaches a second device only by being opened from the server there, as a
 ## 10. How does a discussion go on when two devices use it?
 
 **Decision:** an agent session is only ever continued by the device that started it. On another device, or when both have replied, the next reply starts a new session that takes up the discussion's messages. So two devices never write the same session, and a discussion can go on before its session has arrived. The cost is that the model no longer sees the tool results of the older session, only what was said.
+
+## 11. What if two devices undo the same change while apart?
+
+**Decision (lead, 2026-12-23):** it is one undo. worldcrafter-cphx derives an undo's ID from the change it undoes, so both devices record it under the same change ID, and history lists it once, with an entry from each device. That follows decision 3: both made the same change, so there is nothing to say. Where the two undos differ, because one device's world let it take back a part the other's didn't, the parts combine like any other change.
+
+Considered: a separate ID for each device's undo. History would then show the change undone twice, and undoing one of the undos would do nothing the writer could see.
