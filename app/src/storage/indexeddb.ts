@@ -266,7 +266,7 @@ export interface IndexedDbStorageOptions {
   /** New worlds require fresh storage. Recovery must match the original intent. */
   readonly initialization?: { token: string; recovery: boolean };
   /**
-   * This browser profile's ID (`sync/state.ts`), asked for once, when the
+   * This browser profile's ID (`sync/device.ts`), asked for once, when the
    * change log starts: the log keeps it and stamps every entry with it. A
    * random one by default.
    */

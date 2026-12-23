@@ -127,7 +127,20 @@ export async function openChrome(url: string, window: string) {
     ],
     { stdio: "ignore" },
   );
+  // A script that fails or is stopped would otherwise leave Chrome running,
+  // and its profile in what may be a small in-memory /tmp.
+  const abandon = () => {
+    chrome.kill("SIGKILL");
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  };
+  const stop = () => process.exit(1);
+  process.once("exit", abandon);
+  for (const signal of ["SIGINT", "SIGTERM"] as const)
+    process.once(signal, stop);
   const close = async () => {
+    process.off("exit", abandon);
+    for (const signal of ["SIGINT", "SIGTERM"] as const)
+      process.off(signal, stop);
     if (chrome.exitCode === null && chrome.signalCode === null) {
       const exited = new Promise((resolve) => chrome.once("exit", resolve));
       chrome.kill();

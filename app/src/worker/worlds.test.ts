@@ -7,6 +7,7 @@ import {
   ROW_LENGTH,
   type SyncOperation,
   type SyncRequest,
+  type SyncResponse,
   splitText,
 } from "../sync/protocol";
 import type { AccessVerifier } from "./access";
@@ -277,15 +278,13 @@ describe("worlds on the server", () => {
       const found: RecordRow[] = [];
       let after: RecordCursor | null = null;
       for (;;) {
-        const { body } = await call("records", {
-          world,
-          version: "main",
-          after,
-        });
-        found.push(...joiner.add(body.rows, body.more));
-        if (!body.more) return found;
-        const { collection, key, part } = body.rows.at(-1);
-        after = { collection, key, part };
+        const page: SyncResponse<"records"> = (
+          await call("records", { world, version: "main", after })
+        ).body;
+        found.push(...joiner.add(page.rows, page.more));
+        const last = page.rows.at(-1);
+        if (!page.more || !last) return found;
+        after = { collection: last.collection, key: last.key, part: last.part };
       }
     };
     const documentOf = async () =>

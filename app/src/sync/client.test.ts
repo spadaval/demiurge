@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import type { ResultAsync } from "neverthrow";
+import { errAsync, type ResultAsync } from "neverthrow";
 import {
   createReplay,
   EMPTY_STATE,
@@ -308,7 +308,7 @@ describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
     // What the laptop writes next is its own change, on its own list.
     await value(laptop.storage.storyRecords.save(probe("two", "mine"), writer));
     const after = await value(laptop.storage.history.changes());
-    expect(after.changes.slice(1)).toEqual(mine.changes);
+    expect(after.changes.slice(1)).toEqual([...mine.changes]);
     expect(await value(laptop.storage.history.log())).toHaveLength(
       log.length + 1,
     );
@@ -400,6 +400,28 @@ describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
         await expectSame(from, storage, phone.storage);
       }
     }
+  });
+
+  test("a first upload the server keeps refusing gives up, and can go on later", async () => {
+    const from = server();
+    const storage = await open();
+    await write(storage);
+    let asked = 0;
+    const refusing: SyncTransport = {
+      send: (operation, request) => {
+        asked += 1;
+        return operation === "push"
+          ? errAsync({ kind: "refused", message: "" })
+          : from.transport.send(operation, request);
+      },
+    };
+    const turning = { storage, name: "World" };
+    expect(await failed(turnOn({ ...turning, transport: refusing }))).toEqual({
+      kind: "busy",
+    });
+    expect(asked).toBeLessThan(6);
+    await value(turnOn({ ...turning, transport: from.transport }));
+    expect(await value(listWorlds(from.transport))).toHaveLength(1);
   });
 
   test("a refused push changes nothing here, and stops when both have something new", async () => {
@@ -700,7 +722,8 @@ describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
     const slow = from.connect(async (operation) => {
       if (operation === "records" && slow.asked.length === 3 && !pushed) {
         pushed = true;
-        await value(laptop.storage.storyRecords.save(probe("one", "moved")));
+        // On a page that has already come.
+        await value(laptop.storage.annotations.delete("one-note", writer));
         await value(syncWorld(laptop));
       }
       return null;

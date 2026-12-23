@@ -65,14 +65,14 @@ function entryProblem(value: unknown): string | null {
   const fine = records.every(
     (record) =>
       isObject(record) &&
-      LOGGED_COLLECTIONS.some((name) => name === record.collection) &&
+      isText(record.collection) &&
       isText(record.key) &&
       isTime(record.before) &&
       isTime(record.after) &&
       Array.isArray(record.parts) &&
       record.parts.every((part) => isObject(part) && isText(part.part)),
   );
-  return fine ? null : "records: expected changes of known collections";
+  return fine ? null : "records: expected changes";
 }
 
 const isState = (value: unknown): value is WorldState =>
@@ -105,6 +105,16 @@ function check(
     if (entry.device !== device || entry.seq !== first + i)
       return invalid(`entries[${i}]`, `expected ${device}/${first + i}`);
   }
+  const listed = entries as HistoryEntry[];
+  // Added since this build. Leaving it out would lose it from the log.
+  if (
+    listed.some(({ records }) =>
+      records.some(
+        ({ collection }) => !LOGGED_COLLECTIONS.includes(collection),
+      ),
+    )
+  )
+    return err({ kind: "newer_app" });
   if (
     !Array.isArray(changes) ||
     !changes.every(
@@ -117,7 +127,6 @@ function check(
     )
   )
     return invalid("changes", "expected changes");
-  const listed = entries as HistoryEntry[];
   for (const { version, change, seq } of listed)
     if (!changes.some((c) => c.id === change && c.version === version))
       return invalid("changes", `missing the change of entry ${seq}`);
