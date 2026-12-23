@@ -13,17 +13,17 @@ import {
   type WorldState,
 } from "../storage/change-log";
 import {
+  databaseOf,
+  FIXTURE_NAME,
+  loadFixture,
+  readStores,
+} from "../storage/fixtures/old-world";
+import {
   openIndexedDbStorage,
   openRevisionStorage,
 } from "../storage/indexeddb";
 import { createMemoryStorage } from "../storage/memory";
 import type { JsonValue, StorageAdapter } from "../storage/types";
-import {
-  databaseOf,
-  FIXTURE_NAME,
-  loadFixture,
-  readStores,
-} from "../test/old-world";
 import { inProcessWorker, sqliteD1 } from "../worker/testing";
 import { encodeBundle } from "./bundle";
 import { fetchLog, listWorlds, openWorld, syncWorld, turnOn } from "./client";

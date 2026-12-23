@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import type { IDBFactory } from "fake-indexeddb";
 import { type Checkout, draft, Repository } from "~/history/repository";
 import { changesOf } from "~/test/change-log";
+import { stateOf } from "./change-log";
 import {
   bytes,
   databaseOf,
@@ -11,8 +12,7 @@ import {
   loadFixture,
   openRaw,
   readStores,
-} from "~/test/old-world";
-import { stateOf } from "./change-log";
+} from "./fixtures/old-world";
 import {
   DB_VERSION,
   openIndexedDbStorage,

@@ -1,6 +1,6 @@
 /** Worlds as older builds left them, from `src/storage/fixtures/`. */
 import { IDBFactory } from "fake-indexeddb";
-import { upgrade } from "~/storage/indexeddb";
+import { upgrade } from "../indexeddb";
 
 export interface Fixture {
   readonly dbVersion: number;
@@ -8,7 +8,7 @@ export interface Fixture {
 }
 
 export const loadFixture = (file: string): Promise<Fixture> =>
-  Bun.file(new URL(`../storage/fixtures/${file}`, import.meta.url)).json();
+  Bun.file(new URL(`./${file}`, import.meta.url)).json();
 
 export const FIXTURE_NAME = "worldcrafter-fixture";
 
