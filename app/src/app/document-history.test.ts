@@ -231,6 +231,37 @@ describe("the text at a moment", () => {
     expect((await storage.history.log())._unsafeUnwrap()).toEqual(log);
   });
 
+  test("writing from before the log goes back to when recording began", async () => {
+    const old = world();
+    await old.write([p("a", "Before"), p("b", "B")]);
+    const { storage, write, rows, paragraph } = world();
+    (
+      await storage.restore((await old.storage.dump())._unsafeUnwrap())
+    )._unsafeUnwrap();
+    await write([p("a", "After"), p("b", "B")]);
+    const found = (await rows()).rows;
+    expect(found).toHaveLength(1);
+    const beginning = (
+      await loadBeginning(storage, "d", "main", found[0])
+    )._unsafeUnwrap();
+    if (!beginning) throw new Error("no beginning");
+    const view = (
+      await loadMoment(storage, "d", beginning, true)
+    )._unsafeUnwrap();
+    expect(marks(view)).toEqual(["a same", "b same"]);
+    expect(view).toMatchObject({ now: "differs" });
+    (await restoreMoment(storage, view.moment))._unsafeUnwrap();
+    expect((await paragraph("a")).text).toBe("Before");
+    expect((await paragraph("a")).earliest?.text).toBe("Before");
+    // Never changed, so nothing is recorded about it.
+    expect(await paragraph("b")).toEqual({
+      text: "B",
+      wordings: [],
+      earliest: null,
+      more: null,
+    });
+  });
+
   test("a document made after recording began has no text before it", async () => {
     const { storage, write, rows } = world();
     await write([p("a", "One")]);

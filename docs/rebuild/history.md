@@ -135,6 +135,25 @@ An undo is a change of its own, `undo/<n>/<change>`, whose `why.undoes` names th
 
 `app/src/undo/describe.ts` puts a change into words, and `app/src/app/undo.ts` with `run-change.tsx` shows them under the agent's turn ("Topic sheet" in `DESIGN.md`).
 
+### A document's history
+
+`app/src/app/document-history.ts` turns the log into the History page. It keeps nothing: each page of the list, each text and each wording is read when it is shown, and changes are found by their ID.
+
+- **A row is a change.** Typing that generated text ran through is several changes in the log, and one row where they are next to each other. A change is named by its `label` when `COMMANDS` words it, and otherwise only by who made it. That matters for a command that undoes another by hand, as the story tree page does: the log can't tell, so the list mustn't claim to.
+- **Marks are the change's own.** The text is `recordAt` of the change's last entry. What it is compared with is each part's `before`, not the text one entry earlier, so what someone else wrote in the middle of an agent's run isn't shown as the run's.
+- **A paragraph is its block ID.** Its wordings are the entries that wrote `block:<id>`, so they go on through a split, a join, a move and out of an AI segment. A paragraph that got a new ID starts a new history.
+- **The request behind a wording** is the change's `why`, or for an agent's run its turn. A version of a passage the writer switched to leads to the change that made that version. A wording that comes back is still the one the request wrote.
+- **Deleted documents** are found by reading the changes that aren't typing. Trash does it after showing its rows.
+
+`restoreMoment` in `undo.ts` takes a document or one paragraph back to a moment, through the same queues, checks and single write as undo and `putBack`:
+
+- The whole text goes back. A title goes back only with a loose document, since a scene's or article's name belongs to its story record.
+- A paragraph that comes back gets its beat back, if that beat still exists. AI text that comes back is waiting to be accepted again, with the record of its request.
+- Each passage points at the version that is in the text again. No version is removed, and neither is a beat.
+- Writing in Trash or deleted is refused.
+
+With 5,000 changes to a scene of 200 paragraphs, `bun run check:history` measured 82 to 90 ms to open the list and 282 to 399 ms to show the newest text, on 2026-12-23 and the desktop below.
+
 ### Writing under an open editor
 
 Anything that writes a document in storage without going through its editor uses `Workspace.writeOutside`. Undo does, and so should any later command that edits prose from outside. Without it, an open editor would save its older copy over the result.
