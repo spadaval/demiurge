@@ -141,7 +141,7 @@
   }
 
   .story-tree[data-view="outline"] .tree-piece-tools {
-    visibility: hidden;
+    display: none;
   }
 
   .story-tree[data-view="outline"] {
