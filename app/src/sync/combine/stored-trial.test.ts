@@ -10,7 +10,7 @@ const NEEDS_OUTLIVED = 3058;
 // `bun scripts/sync-trial.ts` makes longer runs.
 describe.each([
   ["memory", TRIAL_STORAGES.memory, 14],
-  ["IndexedDB", TRIAL_STORAGES.IndexedDB, 7],
+  ["IndexedDB", TRIAL_STORAGES.IndexedDB, 10],
 ] as const)("three devices that write apart, on %s", (name, on, count) => {
   test("agree after any run, and nothing written is lost", async () => {
     const stats = await storedTrials({ on, from: 1, count, length: 80 });

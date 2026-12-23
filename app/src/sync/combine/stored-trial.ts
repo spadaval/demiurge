@@ -146,7 +146,7 @@ const SAVES = {
 } as const;
 
 /** What the app would write to get from one world to the other. */
-const writesBetween = (from: World, to: World): BatchWrite[] =>
+export const writesBetween = (from: World, to: World): BatchWrite[] =>
   changesBetween(from, to).flatMap(({ collection, key }): object[] => {
     const [save, remove] = SAVES[collection];
     const held = to.get(nameOf(collection, key));

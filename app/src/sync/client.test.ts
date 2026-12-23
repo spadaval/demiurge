@@ -22,6 +22,7 @@ import { openIndexedDbStorage } from "../storage/indexeddb";
 import { createMemoryStorage } from "../storage/memory";
 import type { JsonValue, StorageAdapter } from "../storage/types";
 import { versionsOf } from "../test/versions";
+import { undoChange } from "../undo/undo";
 import { inProcessWorker, sqliteD1 } from "../worker/testing";
 import { decodeBundle, encodeBundle } from "./bundle";
 import { fetchLog, listWorlds, openWorld, syncWorld, turnOn } from "./client";
@@ -959,6 +960,48 @@ describe("a copied browser profile", () => {
     );
     await value(syncWorld(laptop));
     await expectSame(from, laptop.storage, twin.storage);
+  });
+
+  /** Both wrote what the copy has, and each then undoes it. */
+  async function undone(before: (laptop: StorageAdapter) => Promise<void>) {
+    const { from, laptop, copy } = await copied();
+    const change = { who: "agent", change: "run" } as const;
+    await value(
+      laptop.storage.documents.save(scene("one", ["New", "Newer"]), change),
+    );
+    await value(syncWorld(laptop));
+    const twin = await copy();
+    await before(laptop.storage);
+    for (const { storage } of [laptop, twin])
+      expect((await value(undoChange(storage, "run"))).outcome).toBe("undone");
+    for (const device of [laptop, twin, laptop]) await value(syncWorld(device));
+    await expectSame(from, laptop.storage, twin.storage);
+    const [document] = (await worldOf(twin.storage)).documents;
+    return { laptop, twin, document };
+  }
+
+  test("two devices that undo one change while apart undo it once", async () => {
+    const { laptop, twin, document } = await undone(async () => {});
+    expect(document?.content).toEqual(scene("one", ["Once", "Twice"]).content);
+    expect(await conflictsIn(twin.storage)).toEqual([]);
+    // Each recorded it under one name, and the second found nothing left to do.
+    const { entries } = await logOf(twin.storage);
+    const undos = entries.filter(({ change }) => change === "undo/1/run");
+    expect(undos.map(({ records }) => records.length)).toEqual([1, 0]);
+    expect(new Set(undos.map(({ device }) => device)).size).toBe(2);
+    for (const { storage } of [laptop, twin])
+      expect((await value(undoChange(storage, "run"))).outcome).toBe("already");
+  });
+
+  test("two undos that could take back different parts combine like other changes", async () => {
+    // The laptop had written over one of the two paragraphs, so it keeps that.
+    const { twin, document } = await undone(async (storage) => {
+      await value(storage.documents.save(scene("one", ["New", "Mine"], 5)));
+    });
+    expect(document?.content).toEqual(scene("one", ["Once", "Twice"]).content);
+    expect(await conflictsIn(twin.storage)).toMatchObject([
+      { unit: "block:one-1", texts: [{ value: text("one-1", "Mine") }] },
+    ]);
   });
 
   test("that wrote nothing of its own takes in what the other sent of their shared log", async () => {
