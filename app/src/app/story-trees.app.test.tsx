@@ -1,7 +1,7 @@
 /**
  * Writing a story tree in the workspace (worldcrafter-6ntl), against a stub
- * OpenAI-compatible server: ask, read, branch, stop, fail, retry, reload,
- * edit by hand, and settle what two devices wrote.
+ * OpenAI-compatible server: ask, read, branch, stop, fail, retry, reload
+ * and edit by hand.
  */
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -10,10 +10,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { BackendProfile } from "~/llm/types";
 import { createMemoryStorage } from "~/storage/memory";
-import type { JsonValue, StorageAdapter } from "~/storage/types";
+import type { StorageAdapter } from "~/storage/types";
 import { brokenLinks, changesOf } from "~/test/change-log";
 import { pathTo } from "~/trees/path";
-import { nodeRecordId, type StoryTree, treeRecordId } from "~/trees/records";
+import { nodeRecordId, type StoryTree } from "~/trees/records";
 import { loadTree, runTreeCommand, type TreeCommand } from "~/trees/store";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace } from "~/workspace/workspace";
@@ -225,7 +225,6 @@ const reads = (app: App) => {
   return [
     asked.replace(/^(The idea|Change (this idea|the idea and write it)): /, ""),
     [...open.querySelectorAll(".tree-text p")]
-      .filter((p) => p.closest(".tree-kept") === null)
       .map((p) => p.textContent)
       .join("\n"),
   ];
@@ -292,29 +291,6 @@ async function openSent(app: App) {
   await press(page(app), "More");
   await press(page(app), "What was sent");
 }
-/** Keeps an edit to `of` that lost to this device's, as sync does. */
-async function lostEdit(
-  of: string,
-  change: { [key: string]: JsonValue },
-  id = "t/copy/1",
-) {
-  const record = (await storage.treeRecords.load(of))._unsafeUnwrap();
-  (
-    await storage.treeRecords.save({
-      id,
-      treeId: "t",
-      kind: "copy",
-      data: {
-        version: 1,
-        of,
-        kind: record.kind,
-        data: { ...(record.data as object), ...change },
-      },
-      updatedAt: 9,
-    })
-  )._unsafeUnwrap();
-}
-
 /** Presses a page's row in the outline. */
 const openRow = (app: App, id: string) => click(rowOf(app, id));
 const rows = (app: App) => [
@@ -1069,51 +1045,6 @@ test("an edit that can't be saved stays open, and holds back what would use it",
 
 // -------------------------------------------------------------- two devices
 
-test("a page edited on two devices shows both; either can be kept", async () => {
-  await given(node("a", null), node("b", "a"));
-  await lostEdit(nodeRecordId("t", "a"), { text: "From the phone." });
-  await lostEdit(nodeRecordId("t", "b"), { text: "Also phone." }, "t/copy/2");
-  const app = await open("/tree/t");
-  const kept = () => piece(app)?.querySelector(".tree-kept") ?? null;
-  expect(rowOf(app, "a").getAttribute("aria-label")).toContain(
-    "Edited on two devices",
-  );
-  await openRow(app, "a");
-  expect(reads(app)?.[1]).toBe("Text a.");
-  expect(kept()?.textContent).toContain("From the phone.");
-  await press(kept() as Element, "Use this one");
-  await until(() => kept() === null, "the first choice");
-  await openRow(app, "b");
-  await press(kept() as Element, "Keep the one above");
-  await until(() => kept() === null, "the second choice");
-  expect((await stored("t")).problems).toEqual([]);
-  expect(await texts()).toEqual(["From the phone.", "Text b."]);
-});
-
-test("copies the path doesn't show are named at the top: another branch, a title, a deleted node", async () => {
-  await given(node("a", null), node("z", null), node("b", "a"));
-  await lostEdit(nodeRecordId("t", "z"), { text: "Phone z." });
-  await lostEdit(treeRecordId("t"), { title: "Bells" }, "t/copy/2");
-  await lostEdit(nodeRecordId("t", "b"), { text: "Phone b." }, "t/copy/3");
-  (await storage.treeRecords.delete(nodeRecordId("t", "b")))._unsafeUnwrap();
-  settings.set("worldcrafter:w:tree-places", JSON.stringify([["t", "a"]]));
-  const app = await open("/tree/t");
-  const head = () => page(app).querySelector(".tree-notes") as Element;
-  await press(head(), "Use “Bells”");
-  await until(
-    () => page(app).querySelector("h1")?.textContent === "Bells",
-    "it",
-  );
-  expect(head().textContent).toContain("Phone b.");
-  await press(head(), "Put it back");
-  await until(() => !head()?.textContent?.includes("Phone b."), "the node");
-  expect((await stored("t")).nodes.map(({ id }) => id)).toContain("b");
-  await press(head(), "Go to Ask z");
-  expect(page(app).querySelector(".tree-kept")?.textContent).toContain(
-    "Phone z.",
-  );
-});
-
 test("a recovered branch opens like any first node and says why", async () => {
   await given(node("a", null), node("b", "a"), node("c", "b"));
   (await storage.treeRecords.delete(nodeRecordId("t", "b")))._unsafeUnwrap();
@@ -1128,27 +1059,6 @@ test("a recovered branch opens like any first node and says why", async () => {
     ["assistant", "Text c."],
     ["user", "Go on."],
   ]);
-});
-
-test("a node named on two devices offers either name", async () => {
-  await given(...FORKED, {
-    type: "labelNode",
-    tree: "t",
-    node: "b",
-    label: "Harbour",
-    expected: "",
-  });
-  await lostEdit("t/label/b", { label: "Quay" });
-  const app = await open("/tree/t");
-  expect(page(app).textContent).toContain(
-    "Two devices named “Ask b” at the same time: here “Harbour”, there “Quay”.",
-  );
-  await press(page(app), "Use “Quay”");
-  await until(
-    () => page(app).querySelector(".tree-kept") === null,
-    "the choice",
-  );
-  expect(rowOf(app, "b").textContent).toContain("Quay");
 });
 
 // ------------------------------------------------------ sidebar and guards
@@ -1181,7 +1091,6 @@ test("a tree is renamed, removed and restored from the sidebar", async () => {
 
 test("a read-only tab reads a tree and offers no change", async () => {
   await given(node("a", null), node("b", null));
-  await lostEdit(nodeRecordId("t", "b"), { text: "Phone." });
   const app = await open("/tree/t", true);
   expect(reads(app)?.[0]).toBe("Ask b");
   await openRow(app, "a");
@@ -1189,7 +1098,7 @@ test("a read-only tab reads a tree and offers no change", async () => {
   const names = [
     ...app.view.querySelectorAll(".story-tree button, #sidebar-trees button"),
   ].map((b) => b.getAttribute("aria-label") ?? b.textContent);
-  expect(names).toEqual(["Pages", "Copy", "More", "Go to Ask b"]);
+  expect(names).toEqual(["Pages", "Copy", "More"]);
   expect(page(app).querySelector("textarea")).toBeNull();
   await act(async () => rowOf(app, "a").focus());
   await key("Delete");
@@ -1558,27 +1467,21 @@ test("an edit that couldn't be saved is said on every page, with the way back", 
   expect(await texts()).toContain("Mine.");
 });
 
-test("a deleted branch says a second text is waiting in it", async () => {
+test("a deleted branch comes back whole, without what was deleted beside it", async () => {
   await given(...FORKED, {
     ...node("f", "c"),
     direction: "Resent",
     text: "",
   } as TreeCommand);
-  await lostEdit(nodeRecordId("t", "d"), { text: "From the phone." });
   const app = await open("/tree/t");
   await act(async () => void (await app.services.trees.prune("t", "b")));
   await act(async () => void (await app.services.trees.prune("t", "f")));
   const list = page(app).querySelector(".tree-deleted");
   expect(list?.querySelector("summary")?.textContent).toBe("Deleted (2)");
-  expect(list?.textContent).toContain(
-    "Part of it was edited on two devices. Both texts are kept",
-  );
   await press(page(app), "Restore Ask b, 2 pages");
   await until(() => outlined(app).shown.includes("d"), "the restore");
   await openRow(app, "d");
-  expect(page(app).querySelector(".tree-kept")?.textContent).toContain(
-    "From the phone.",
-  );
+  expect(reads(app)?.[1]).toBe("Text d.");
   expect(outlined(app).shown).not.toContain("f");
 });
 

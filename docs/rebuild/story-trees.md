@@ -17,7 +17,6 @@ Trees have their own collection, `treeRecords`, and never touch `storyRecords`. 
 | `<tree>/label/<node>` | `label` | `label`: the name the writer gave the node; empty once they go back to its own |
 | `<tree>/removed` | `removed` | `nodes`: the nodes the tree had when it was removed |
 | `<tree>/pruned/<node>` | `pruned` | `nodes`: the node and everything below it when it was pruned |
-| `<tree>/copy/<hash>` | `copy` | `of`, `kind`, `data`: an edit that lost to another device's |
 
 Every record also has `treeId`, `updatedAt` and, in its data, `version: 1`. A node with `parent: null` is a first node, and a tree may have several or none. IDs are permanent and minted by the caller (`newTreeId`).
 
@@ -29,15 +28,13 @@ Three choices keep devices out of each other's way:
 
 ## Commands
 
-`runTreeCommand` creates, renames, removes and restores a tree, adds, edits or names a node, prunes or restores a branch, and settles an edit made on two devices. A refused command writes nothing.
+`runTreeCommand` creates, renames, removes and restores a tree, adds, edits or names a node, and prunes or restores a branch. A refused command writes nothing.
 
 - Edits and renames name the writing they replace (`expected`). If it has changed since, the command answers `stale_edit` with what is there now.
 - Adding a node refuses a missing parent, a cycle, a removed tree and a pruned branch.
 - Editing a node still works while its branch is pruned or its tree is removed. Text that is still arriving when the writer hides its node is kept.
 - Repeating a command that already took effect succeeds and writes nothing. That covers a save that landed just as the connection dropped.
 - An edit keeps fields it doesn't know, so a later build can add some.
-
-`settleCopy` ends an `edited_twice` problem. It names the copy, the writing now in the record (`expected`) and the one to keep (`wanted`). Keeping the current writing deletes the copy and nothing else. Keeping the other saves the losing record whole, with any fields this build doesn't know, and deletes the copy in the same write. Both are ordinary record changes, so the choice syncs. If one device keeps the current writing and another takes the losing one, both end with the losing one, because only that choice writes the record.
 
 Restoring a branch undoes only that prune. The branch stays hidden if a node above it is pruned, and a smaller branch pruned on its own stays pruned.
 
@@ -50,10 +47,9 @@ Restoring a branch undoes only that prune. The branch stays hidden if a node abo
 | `parent_missing` | The node starts a recovered branch. It rejoins when the parent arrives. |
 | `cycle` | The oldest node in the loop starts a recovered branch, the same one on every device. |
 | `added_to_removed_tree`, `added_to_pruned_branch` | The node stays hidden with the rest, and is reported because whoever hid them never saw it. |
-| `edited_twice` | A `copy` record holds a second device's writing, and the page shows both. Nothing makes copies now: the sync that did is gone, and `worldcrafter-tpzx` will list conflicts another way. |
 | `tree_record_missing` | Nodes arrived before the tree's own record. The title is null, and renaming the tree makes a record. |
 
-The page shows an `edited_twice` copy under its node, and `settleCopy` dismisses it. A copy for a node in a pruned branch isn't shown while the branch stays pruned; the outline's Deleted list says that one is waiting there.
+Two devices that edited one page, title or name differently leave a conflict, as they do anywhere else in a world ([sync](sync.md), "Conflicts"). It is a record beside the tree and not in it, so `readTrees` doesn't report it. No page shows conflicts until `worldcrafter-avfl`.
 
 ## Requests
 

@@ -664,10 +664,6 @@ button.tree-way:hover > svg:last-child {
   color: #f4d9b2;
 }
 
-.tree-kept .tree-text {
-  font-size: 17px;
-}
-
 /* ── A new start ──────────────────────────────────────────────────────── */
 
 .tree-start {
@@ -861,12 +857,7 @@ button.tree-row-fold:hover {
   border-left: 1px solid var(--rule-strong);
 }
 
-.tree-row:is(
-    [data-state="failed"],
-    [data-state="unsaved"],
-    [data-state="twice"]
-  )
-  > .tree-row-icon {
+.tree-row:is([data-state="failed"], [data-state="unsaved"]) > .tree-row-icon {
   color: #ffce88;
 }
 

@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import {
   branchesFrom,
   branchSizes,
-  keptCopiesOf,
   namesApart,
   newestNode,
   nextTo,
@@ -151,39 +150,12 @@ test("pruned branches say what restoring brings back and what waits inside", () 
       node("e", "d", 5, { prunedBy: "d" }),
       node("f", null, 6, { prunedBy: "f" }),
     ],
-    problems: [
-      {
-        kind: "edited_twice",
-        record: "t/node/c",
-        copy: "t/copy/1",
-        kept: { kind: "node", node: "c", direction: "", text: "Else" },
-      },
-      { kind: "added_to_pruned_branch", node: "c", prunedBy: "b" },
-    ],
+    problems: [{ kind: "added_to_pruned_branch", node: "c", prunedBy: "b" }],
   };
   expect(
     prunedBranches(tree).map(({ node: { id }, ...rest }) => [id, rest]),
   ).toEqual([
-    ["b", { count: 2, inside: 1, editedTwice: 1, added: 1 }],
-    ["f", { count: 1, inside: 0, editedTwice: 0, added: 0 }],
+    ["b", { count: 2, inside: 1, added: 1 }],
+    ["f", { count: 1, inside: 0, added: 0 }],
   ]);
-});
-
-test("a node's kept copies are its own", () => {
-  const kept = {
-    kind: "node",
-    node: "b",
-    direction: "",
-    text: "Else",
-  } as const;
-  const tree: StoryTree = {
-    ...TREE,
-    problems: [
-      { kind: "edited_twice", record: "t/node/b", copy: "t/copy/1", kept },
-    ],
-  };
-  expect(keptCopiesOf(tree, "b")).toEqual([
-    { copy: "t/copy/1", writing: kept },
-  ]);
-  expect(keptCopiesOf(tree, "a")).toEqual([]);
 });

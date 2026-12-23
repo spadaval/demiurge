@@ -39,7 +39,6 @@ import {
 import {
   branchSizes,
   isIdea,
-  keptCopiesOf,
   nodeCount,
   nodeName,
   pathTo,
@@ -50,13 +49,7 @@ import {
 import type { StoryTree, TreeNode } from "~/trees/records";
 import { useServices, useStore } from "./hooks";
 import { caretToEnd, IdeaField, StoryTreeNext } from "./story-tree-next";
-import {
-  Choice,
-  copyKey,
-  TreeCopy,
-  TreeText,
-  whyRecovered,
-} from "./story-tree-notes";
+import { TreeText, whyRecovered } from "./story-tree-notes";
 import { StoryTreeOutline } from "./story-tree-outline";
 import { StoryTreeSent } from "./story-tree-sent";
 import type { NodeRun } from "./story-trees";
@@ -735,24 +728,6 @@ function Piece({
         </div>
       )}
       <RunState tree={tree} node={node} run={run} writable={writable} />
-      {keptCopiesOf(tree, node.id).map(({ copy, writing: kept }) => (
-        <Choice
-          key={copy}
-          tree={tree}
-          copy={copy}
-          current={{ direction: node.direction, text: node.text }}
-          other={{ direction: kept.direction, text: kept.text }}
-          keepLabel="Keep the one above"
-          otherLabel="Use this one"
-          blocked={writing || editing}
-        >
-          <p>Another device edited this page at the same time. It says:</p>
-          {kept.direction !== node.direction && (
-            <p className="tree-asked">{kept.direction}</p>
-          )}
-          <TreeText text={kept.text} />
-        </Choice>
-      ))}
     </section>
   );
 }
@@ -1003,20 +978,13 @@ function Notes({
   const { trees } = useServices();
   const [problem, setProblem] = useState<string | null>(null);
   const elsewhere = shownNodes(tree).filter(
-    (each) =>
-      each.id !== node?.id &&
-      (each.recovered || keptCopiesOf(tree, each.id).length > 0),
+    (each) => each.id !== node?.id && each.recovered,
   );
   const edits = useStore(trees.edits);
   const unsaved = shownNodes(tree).filter(
     ({ id }) => id !== node?.id && edits.get(id)?.problem,
   );
-  if (
-    !tree.removed &&
-    tree.problems.length === 0 &&
-    elsewhere.length === 0 &&
-    unsaved.length === 0
-  )
+  if (!tree.removed && elsewhere.length === 0 && unsaved.length === 0)
     return null;
   return (
     <div className="tree-notes">
@@ -1035,9 +1003,6 @@ function Notes({
           {problem && <p role="alert">{problem}</p>}
         </div>
       )}
-      {tree.problems.map((each) => (
-        <TreeCopy key={copyKey(each)} tree={tree} problem={each} />
-      ))}
       {unsaved.length > 0 && (
         <div className="story-tree-note story-tree-problem" role="alert">
           {unsaved.map((each) => (
@@ -1059,9 +1024,7 @@ function Notes({
         <div className="story-tree-note">
           {elsewhere.map((each) => (
             <p key={each.id}>
-              {each.recovered
-                ? `“${nodeName(each)}” was recovered. `
-                : `Two devices edited “${nodeName(each)}”. `}
+              “{nodeName(each)}” was recovered.{" "}
               <button
                 type="button"
                 className="tree-link"

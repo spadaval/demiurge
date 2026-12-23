@@ -7,7 +7,6 @@
 import {
   Feather,
   FileText,
-  GitCompare,
   Lightbulb,
   LoaderCircle,
   Pencil,
@@ -32,7 +31,6 @@ import {
 import { type OutlineRow, outlineOf } from "~/trees/outline";
 import {
   isIdea,
-  keptCopiesOf,
   namesApart,
   nodeCount,
   prunedBranches,
@@ -51,7 +49,6 @@ type PieceState =
   | "failed"
   | "unsaved"
   | "idea"
-  | "twice"
   | "recovered"
   | "own"
   | "written";
@@ -67,21 +64,18 @@ const STATES: {
   failed: { icon: TriangleAlert, says: "The writing failed" },
   unsaved: { icon: TriangleAlert, says: "Not saved yet" },
   idea: { icon: Lightbulb, says: "An idea, not written yet" },
-  twice: { icon: GitCompare, says: "Edited on two devices" },
   recovered: { icon: Unplug, says: "Recovered" },
   own: { icon: Feather },
   written: { icon: FileText },
 };
 
 function stateOf(
-  tree: StoryTree,
   node: TreeNode,
   run: NodeRun | undefined,
   edit: NodeEdit | undefined,
 ): PieceState {
   if (edit?.problem) return "unsaved";
   if (run) return run.state;
-  if (keptCopiesOf(tree, node.id).length > 0) return "twice";
   if (node.recovered) return "recovered";
   if (isIdea(node)) return "idea";
   return node.direction === "" ? "own" : "written";
@@ -249,7 +243,7 @@ export function StoryTreeOutline(props: OutlineProps) {
               foldable={row.foldable}
               folded={row.folded}
               asked={node.direction}
-              state={stateOf(tree, node, runs.get(row.id), edits.get(row.id))}
+              state={stateOf(node, runs.get(row.id), edits.get(row.id))}
               current={row.id === place}
               above={above.has(row.id)}
               stop={row.id === stop}
@@ -501,10 +495,8 @@ function Deleted({ tree, writable, onSettled }: OutlineProps) {
       </summary>
       {problem && <p role="alert">{problem}</p>}
       <ul>
-        {deleted.map(({ node, count, inside, editedTwice, added }, index) => {
+        {deleted.map(({ node, count, inside, added }, index) => {
           const notes = [
-            editedTwice > 0 &&
-              "Part of it was edited on two devices. Both texts are kept, and you can choose once it is restored.",
             added > 0 &&
               `Another device added ${nodeCount(added)} to it after it was deleted.`,
             inside > 0 &&
