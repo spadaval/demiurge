@@ -22,7 +22,7 @@ Demiurge's own tools don't fill the gap. Versions forks the whole world, passage
 
 World, Manuscript and **Story trees** are the three kinds of thing in Demiurge. In a story tree the writer types what they want, a scene, a place, a magic system or a spread of premises, and the model writes it. They can go back to any point and take it another way, see the whole tree at once, and prune or regenerate any branch. Branches may contradict each other and the world. Nothing in a tree is canon.
 
-When the writer is stuck they can ask for directions, which never get in the way otherwise. A tree can read the world, so its ideas fit. When the writer likes something, they tell the agent which parts to bring into the world and review the result before it is applied.
+When the writer is stuck they can ask for directions, which never get in the way otherwise. A tree can read the world, so its ideas fit. When the writer likes something, they tell the agent which parts to bring into the world. It does so at once, says what it changed, and one Undo takes it all back.
 
 ## Success criteria
 
@@ -30,7 +30,7 @@ When the writer is stuck they can ask for directions, which never get in the way
 2. **Nothing is lost.** Trees survive reload, a JSON backup restored into a fresh world, switching Versions, a Git bundle round trip and simulated two-device sync. Regenerating keeps the earlier result, pruning a branch and removing a tree can be undone, and a stopped or failed generation keeps the writer's direction. Older builds refuse a file that holds trees and still open one that doesn't.
 3. **Trees stay out of canon.** With trees present, manuscript order, word counts, download, Drafts, continuity checks and the context of ordinary writing and Talk requests are byte-for-byte what they are without them.
 4. **World and Story access are separate.** With Use the World on and Use the Story off, captured requests hold relevant articles and no scene, event, drive or scene prose record. The writer can see exactly what will be sent and exclude any of it.
-5. **Ideas reach the world.** From a fixture tree, the agent proposes connected articles from two nodes on different branches, and planned scenes from one path. Nothing changes before acceptance. The tree's nodes are byte-for-byte unchanged after it, and each record created or updated links back to its nodes.
+5. **Ideas reach the world.** From a fixture tree, the agent adds connected articles from two nodes on different branches, and planned scenes from one path, with no approval step. Each request lands whole or not at all, and one Undo reverses it and keeps later work. The tree's nodes are byte-for-byte unchanged after it, and each record created or updated links back to its nodes.
 6. **It works from nothing.** In a browser where a model has been set up in any world, a writer goes from World home or the world chooser to a new tree and generates its first node without naming a world or filling in a form. With no model set up anywhere, they can still write, and nothing typed is lost while they add one.
 7. **Suggestions stay optional.** A writer can ask for directions, choose, reject and ask again. Unchosen suggestions never appear in a captured writing request.
 8. `bun run check` passes on each item and on assembled master. Local Chromium trials cover 320, 860 and 1,400 pixels with keyboard and simulated touch, including a 300-node tree. PRODUCT.md and DESIGN.md describe the result.
