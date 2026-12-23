@@ -40,7 +40,11 @@ export function linkWords(how: string): string {
   if (plain !== undefined) return plain;
   // An ordering between two events, which names them by ID.
   if (how.startsWith("constraint ")) return "set before or after it";
+  // The drive between the two is named by ID as well.
+  if (how.endsWith(", a drive it created, under pressure"))
+    return "a scene that tests a motivation it created";
   return how
+    .replace("a scene its actor ", "a scene ")
     .replace(/\bdrive\b/g, "motivation")
     .replace(/\bversion\b/g, "account");
 }

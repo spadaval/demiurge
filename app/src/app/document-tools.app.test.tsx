@@ -296,16 +296,22 @@ test("a cancelled Branch leaves nothing, and a saved one is the alternative in t
   expect(openTool()).toBe("Outline");
   expect(services.documentWork.requested.get()).toBeNull();
   expect(branches()).toEqual([]);
+  query<HTMLElement>(".passages-alt-editor .button-ghost")?.focus();
   await click("Cancel", ".passages-alt-editor");
   expect(query(".passages-alt-editor")).toBeNull();
+  await until(() => document.activeElement !== document.body, "the focus");
+  expect(document.activeElement?.textContent).toBe("Outline");
   expect(branches()).toEqual([]);
   expect(prose()).toBe(before);
 
   await click("Branch selection", ".passages");
   await until(() => query(".passages-alt-editor") !== null, "it again");
   expect(prose()).toBe(before);
+  query<HTMLElement>(".passages-alt-editor .button-primary")?.focus();
   await click("Save alternative", ".passages-alt-editor");
   await until(() => branches().length === 1, "the branch");
+  await until(() => document.activeElement !== document.body, "the focus");
+  expect(document.activeElement?.textContent).toBe("Outline");
   expect(branches()[0]?.versions.map((v) => v.label)).toEqual([
     "Original",
     "Alternative 1",

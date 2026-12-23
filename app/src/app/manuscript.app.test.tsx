@@ -145,6 +145,29 @@ test("New scene in a fresh world makes a bible scene with its prose, first in re
   );
 });
 
+test("Enter in a new scene's title goes on to the start of its prose", async () => {
+  const { view, workspace } = await renderWorld();
+  await newScene(view);
+  const field = view.querySelector<HTMLInputElement>(".title-field");
+  if (!field) throw new Error("No title field");
+  await act(async () => field.focus());
+  await act(async () => {
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(document.activeElement).toBe(view.querySelector(".prose"));
+  const [documentId = ""] = workspace.tabs.get().panes[0]?.open ?? [];
+  expect(workspace.session(documentId)?.editor.selection?.anchor).toEqual({
+    path: [0, 0],
+    offset: 0,
+  });
+});
+
 test("documents that are no scene's prose are listed apart from the reading order", async () => {
   const storage = createMemoryStorage();
   (

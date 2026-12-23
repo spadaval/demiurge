@@ -358,7 +358,7 @@ export function Passages({
   };
 
   return (
-    <section className="passages tool" aria-label="Outline">
+    <section className="passages tool" aria-label="Outline" ref={root}>
       <ToolTitle>Outline</ToolTitle>
       {state.error !== null && (
         <div className="tool-problem" role="alert">
