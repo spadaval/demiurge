@@ -78,6 +78,7 @@ Reproduced directly against both adapters. Currently masked in `client.ts` becau
 ## Finding 5: Useful: `fetchLog` with a small `pages` cap stalls indefinitely on a multi-page bundle
 
 Recommendation: defer
+Dropped by mcp:a74d37f6-8309-493e-a9ef-de12e71d1607: Fixed in round 2 at 53ccf78a by the lead's ruling, and judged fixed by both round 2 reviewers
 
 In `app/src/sync/client.ts` (`fetchLog`, lines 815–862), the `for (let page = 0; page < pages; page += 1)` loop increments `page` on every `pullPage` call, even when `arrived.length === 0 && more` (a multi-part bundle still buffered in `joiner`). If a caller passes a `pages` cap smaller than the number of pages one bundle spans (e.g. `fetchLog(connection, 1)` on a bundle over ~500K chars compressed, such as a large `start` state), `fetchLog` returns `ok(false)` without advancing `state.log.next`, so calling it again repeats from the same cursor forever.
 
