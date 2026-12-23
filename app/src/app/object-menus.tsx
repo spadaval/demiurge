@@ -4,14 +4,16 @@
  * `useNewItems` is its other half: what a container's "+" makes inside it.
  */
 import {
+  Archive,
   ArrowDown,
   ArrowUp,
+  Check,
   Columns2,
   FolderInput,
   Info,
   MessageSquare,
   PenLine,
-  Plus,
+  RotateCcw,
   Trash2,
 } from "lucide-react";
 import { createContext, use } from "react";
@@ -35,6 +37,7 @@ import {
   treeTab,
   worldTab,
 } from "./tab-routes";
+import { thingIcons } from "./view-icons";
 import { ARTICLE_KINDS, flatFolders, suggestedKind } from "./wiki-model";
 
 export type { ObjectTarget } from "./objects";
@@ -157,6 +160,7 @@ export function useObjectMenu(): (
       ...make,
       target.kind === "chapter" && {
         label: "New chapter below",
+        icon: thingIcons.chapter,
         run: () => {
           const chapter = story.chapters.find((c) => c.id === target.id);
           void objects.addContainer("chapter", {
@@ -169,7 +173,7 @@ export function useObjectMenu(): (
       },
       target.kind === "scene" && {
         label: "New scene below",
-        icon: Plus,
+        icon: thingIcons.scene,
         run: () => void objects.addScene({ kind: "after", id: target.id }),
       },
       SEPARATOR,
@@ -193,15 +197,18 @@ export function useObjectMenu(): (
         (topic.status === "open"
           ? {
               label: "Resolve",
+              icon: Check,
               run: () => void talk.setStatus(topic.id, "resolved"),
             }
           : {
               label: "Reopen",
+              icon: RotateCcw,
               run: () => void talk.setStatus(topic.id, "open"),
             }),
       topic !== undefined &&
         topic.status !== "archived" && {
           label: "Archive",
+          icon: Archive,
           run: () => void talk.setStatus(topic.id, "archived"),
         },
       target.kind !== "topic" && {
@@ -369,11 +376,13 @@ export function useNewItems(): (inside: NewItemPlace) => readonly MenuItem[] {
       folder?: string,
     ) => ({
       label: `New ${kind.label.toLowerCase()}`,
+      icon: thingIcons.article,
       run: () =>
         void articles.create({ inside: folder, kind: kind.kind, ...where }),
     });
     const folder = (parentId: string | null): MenuItem => ({
       label: "New folder",
+      icon: thingIcons.folder,
       run: () => void objects.addFolder(parentId, pane()),
     });
     switch (inside.kind) {
@@ -381,14 +390,17 @@ export function useNewItems(): (inside: NewItemPlace) => readonly MenuItem[] {
         return [
           {
             label: "New scene",
+            icon: thingIcons.scene,
             run: () => void objects.addScene(),
           },
           {
             label: "New chapter",
+            icon: thingIcons.chapter,
             run: () => void objects.addContainer("chapter", {}, pane()),
           },
           {
             label: "New book",
+            icon: thingIcons.book,
             run: () => void objects.addContainer("book", {}, pane()),
           },
         ];
@@ -396,7 +408,7 @@ export function useNewItems(): (inside: NewItemPlace) => readonly MenuItem[] {
         return [
           {
             label: "New chapter",
-            icon: Plus,
+            icon: thingIcons.chapter,
             run: () =>
               void objects.addContainer(
                 "chapter",
@@ -406,6 +418,7 @@ export function useNewItems(): (inside: NewItemPlace) => readonly MenuItem[] {
           },
           {
             label: "New scene",
+            icon: thingIcons.scene,
             run: () => void objects.addScene({ kind: "book", id: inside.id }),
           },
         ];
@@ -413,7 +426,7 @@ export function useNewItems(): (inside: NewItemPlace) => readonly MenuItem[] {
         return [
           {
             label: "New scene",
-            icon: Plus,
+            icon: thingIcons.scene,
             run: () =>
               void objects.addScene({ kind: "chapter", id: inside.id }),
           },
@@ -432,10 +445,11 @@ export function useNewItems(): (inside: NewItemPlace) => readonly MenuItem[] {
         );
         const first = ARTICLE_KINDS.find((k) => k.kind === usual);
         return menuItems(
-          first && { ...article(first, inside.id), icon: Plus },
+          first && article(first, inside.id),
           {
             kind: "more",
             label: "New article of another kind",
+            icon: thingIcons.article,
             items: ARTICLE_KINDS.filter((k) => k.kind !== usual).map((kind) =>
               article(kind, inside.id),
             ),

@@ -17,11 +17,6 @@
   color: var(--ink-3);
 }
 
-/* Tabular figures in this face are wide enough to pull "4.2" apart. */
-.inspector-sheet:not(.sheet) :is(.num, .page-meta) {
-  font-variant-numeric: normal;
-}
-
 .record-notice {
   flex-basis: 100%;
   margin-top: 16px;
@@ -136,6 +131,7 @@
   align-self: flex-start;
   height: 21px;
   align-items: center;
+  margin-left: auto;
   opacity: 0;
 }
 
@@ -180,6 +176,7 @@
 }
 
 .row-number {
+  font-size: var(--text-xs);
   color: var(--ink-3);
 }
 
@@ -302,10 +299,9 @@
 
 .report-start {
   display: grid;
-  justify-items: center;
+  justify-items: start;
   gap: 24px;
-  padding-top: clamp(32px, 14vh, 144px);
-  text-align: center;
+  padding-top: 32px;
 }
 
 .report-start > p {
@@ -358,10 +354,6 @@
 
 .motivation {
   padding-block: 4px;
-}
-
-.motivation .row-body {
-  flex: 0 1 auto;
 }
 
 .motivation .row-link {
@@ -529,6 +521,8 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
 
 .scene-order[data-graph] {
   --graph: 45%;
+  /* The years stand above the first row. */
+  margin-top: 40px;
 }
 
 .scene-order-row {
@@ -725,7 +719,6 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
 }
 
 .property-select:hover:not(:disabled) {
-  border-color: transparent;
   background-color: var(--raised);
 }
 
@@ -772,6 +765,13 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
 
 .record-checks {
   margin-top: 32px;
+}
+
+/* One of the page's sections, folded. */
+.record-checks > .scene-check > summary {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--ink);
 }
 
 .record-checks > * {
@@ -822,7 +822,7 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   display: grid;
   grid-template-columns: minmax(0, var(--prose-width)) minmax(0, 1fr);
   grid-template-rows: auto auto 1fr;
-  column-gap: 48px;
+  column-gap: var(--gutter-width);
 }
 
 .article-page > .article-head,
@@ -849,16 +849,12 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   text-overflow: ellipsis;
 }
 
-.article-title:hover:not(:read-only) {
-  border-color: transparent;
+.article-title:hover:where(:not(:read-only)) {
   background: var(--raised);
 }
 
 .article-title:focus-visible {
-  border-color: transparent;
-  outline: none;
   background: var(--field);
-  box-shadow: 0 0 0 1px var(--field-rule);
 }
 
 /* The summary reads as the article's first line, not as a form. */
@@ -887,23 +883,18 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   resize: none;
 }
 
-.article-summary textarea:hover:not(:read-only) {
+.article-summary textarea:hover:where(:not(:read-only)) {
   background: var(--raised);
 }
 
 .article-summary textarea:focus-visible {
-  outline: none;
+  border-color: var(--accent);
   background: var(--field);
-  box-shadow: 0 0 0 1px var(--field-rule);
   color: var(--ink);
 }
 
 .article-page > .article-prose {
   margin-top: 24px;
-}
-
-.article-page .document-tools {
-  margin: 0 0 24px;
 }
 
 .article-foot > :first-child {
@@ -932,7 +923,8 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   grid-column: 2;
   grid-row: 1 / span 3;
   min-width: 0;
-  padding-top: 8px;
+  /* Under the tools, which stand on the title's line. */
+  padding-top: 48px;
   font-size: var(--text-sm);
 }
 
@@ -1005,6 +997,13 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
 
 /* ── Narrow panes ─────────────────────────────────────────────────────── */
 
+/* The tools are a bar along the bottom here. */
+@container pane (max-width: 1059px) {
+  .infobox {
+    padding-top: 8px;
+  }
+}
+
 @container pane (max-width: 959px) {
   .article-page {
     grid-template-columns: minmax(0, 1fr);
@@ -1043,7 +1042,7 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
 @container pane (max-width: 540px) {
   /* The title keeps the line. Adding is a plus beside it. */
   .report-head > .button {
-    width: var(--control);
+    aspect-ratio: 1;
     padding: 0;
   }
 
@@ -1097,7 +1096,7 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   .record .properties,
   .record-talk .record-field {
     grid-template-columns: 96px minmax(0, 1fr);
-    column-gap: 16px;
+    gap: 8px 16px;
   }
 
   .article-scenes .record-row {
@@ -1186,7 +1185,6 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   flex: none;
   gap: 8px;
   font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--ink-3);
 }

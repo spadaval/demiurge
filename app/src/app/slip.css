@@ -100,7 +100,6 @@
 .context-viewer-budget,
 .context-viewer-note {
   font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
   color: var(--ink-3);
 }
 
@@ -150,6 +149,12 @@
   gap: 4px;
 }
 
+/* A part with nothing to unfold is as tall as one that has. */
+.context-viewer-cards > li:not(:has(> details)) {
+  align-items: center;
+  min-height: 32px;
+}
+
 .context-viewer-cards details {
   flex: 1;
   min-width: 0;
@@ -187,7 +192,6 @@
   flex: none;
   margin-left: 8px;
   font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
   text-align: right;
   color: var(--ink-3);
 }
@@ -357,7 +361,6 @@
   margin-left: auto;
   font-size: var(--text-xs);
   font-weight: 400;
-  font-variant-numeric: tabular-nums;
   color: var(--ink-3);
 }
 
@@ -378,7 +381,6 @@
 .slip-call-state {
   flex: none;
   font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
   color: var(--ink-3);
 }
 
@@ -553,6 +555,7 @@
 
 @media (any-pointer: coarse) {
   :is(.request-slip, .agent-slip, .context-viewer) :is(summary, .button),
+  .context-viewer-cards > li:not(:has(> details)),
   .request-slip-stale button,
   .slip-reference,
   .settings-switch label {

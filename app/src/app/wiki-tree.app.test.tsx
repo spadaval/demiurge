@@ -258,7 +258,7 @@ test("deleting a folder asks only when it holds something, moves that up, and Un
 
   railRow(view, "Places").focus();
   await rowMenu(view, "Places", "Delete folder…");
-  const dialog = document.querySelector<HTMLDialogElement>("dialog.question");
+  const dialog = document.querySelector<HTMLDialogElement>("dialog.confirm");
   expect(dialog?.textContent).toContain("Delete “Places”?");
   expect(dialog?.textContent).toContain(
     "Its 1 folder and 1 article move up to the top of World.",
@@ -294,7 +294,7 @@ test("deleting a folder asks only when it holds something, moves that up, and Un
   // An empty one just goes.
   await press(railRow(view, "Cultures"), "Delete");
   await until(() => !treeLines(view).includes("Cultures"));
-  expect(document.querySelector("dialog.question")).toBeNull();
+  expect(document.querySelector("dialog.confirm")).toBeNull();
 });
 
 test("a folder with unfinished fields is kept until they are saved or discarded", async () => {
@@ -345,7 +345,7 @@ test("Move to Trash from the tree asks nothing, and keeps an article's prose and
 
   await rowMenu(view, "Mara", "Move to Trash");
   await until(() => !treeLines(view).includes("  Mara"));
-  expect(view.querySelector(".notices")?.textContent).toContain(
+  expect(document.querySelector(".toasts")?.textContent).toContain(
     "Moved “Mara” to Trash",
   );
   expect(
@@ -371,8 +371,8 @@ test("an unfinished summary blocks Trash, and is settled in the dialog that says
   const summary = services.articles.summary({ kind: "actor", id: "mara" });
   await act(async () => summary.type("A ferry"));
   await press(railRow(view, "Mara"), "Delete");
-  await until(() => document.querySelector("dialog.question") !== null);
-  const dialog = document.querySelector("dialog.question") as HTMLElement;
+  await until(() => document.querySelector("dialog.confirm") !== null);
+  const dialog = document.querySelector("dialog.confirm") as HTMLElement;
   expect(dialog.textContent).toContain("unfinished summary");
   expect(summary.state.get().text).toBe("A ferry");
   const button = (text: string) => {
@@ -385,7 +385,7 @@ test("an unfinished summary blocks Trash, and is settled in the dialog that says
   await act(async () => button("Discard summary").click());
   await act(async () => button("Try again").click());
   await until(() => !treeLines(view).includes("  Mara"));
-  expect(document.querySelector("dialog.question")).toBeNull();
+  expect(document.querySelector("dialog.confirm")).toBeNull();
 });
 
 test("a failed write is shown and the tree stays as stored", async () => {
@@ -492,7 +492,7 @@ test("a read-only world keeps the tree but offers no change and drags nothing", 
   await press(railRow(view, "Places"), "F2");
   await press(railRow(view, "Places"), "Delete");
   expect(view.querySelector(".inline-rename")).toBeNull();
-  expect(document.querySelector("dialog.question")).toBeNull();
+  expect(document.querySelector("dialog.confirm")).toBeNull();
   expect(treeLines(view)).toEqual(STARTER);
   await clickRow(view, "Places");
   expect(view.querySelector(".collection-page")).not.toBeNull();

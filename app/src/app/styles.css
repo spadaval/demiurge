@@ -25,7 +25,8 @@
 
   --rule: #2b2d31;
   --rule-strong: #43464d;
-  --field-rule: #4b4e56;
+  /* 3:1 on the page, so a field's edge can be seen. */
+  --field-rule: #666a74;
 
   /* The current thing and the focus ring; never a fill, never a paragraph. */
   --accent: #f0b468;
@@ -266,7 +267,6 @@ body > .visually-hidden {
 @container pane (max-width: 1139px) {
   .page {
     --margin-width: 72px;
-    --gutter-width: 32px;
     --gloss-width: minmax(220px, 300px);
   }
 }

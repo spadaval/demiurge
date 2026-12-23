@@ -166,6 +166,7 @@
   max-height: none;
   /* It grows with its text, so a rounded-down height is all it could hide. */
   overflow: hidden;
+  margin-block: -1px -5px;
   margin-right: 0;
   padding-block: 0 4px;
 }
@@ -353,14 +354,9 @@
 
 /* ── What was sent, beside its turn ───────────────────────────────────── */
 
+/* Only its place: the panel is the slip's own (slip.css). */
 .topic-slip {
   margin-block: 16px;
-  padding: 16px;
-  border-radius: var(--radius-lg);
-  background: var(--raised);
-  font-size: var(--text-sm);
-  line-height: 1.45;
-  color: var(--ink-2);
   animation: turn-in var(--fade) var(--ease-out);
 }
 
@@ -388,7 +384,13 @@
   .composer-entry > .topic-slip {
     top: auto;
     bottom: 24px;
+    display: flex;
     max-height: calc(100dvh - 128px);
+  }
+
+  .composer-entry > .topic-slip > .agent-slip {
+    flex: 1;
+    min-width: 0;
     overflow-y: auto;
   }
 }

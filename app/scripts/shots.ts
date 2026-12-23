@@ -348,7 +348,7 @@ const SHOTS: readonly Shot[] = [
     name: "tree-own",
     at: "/overview",
     empty: true,
-    act: `const b = document.querySelector("#sidebar-trees button"); b?.click(); ${press("Write it yourself")}`,
+    act: SIDEBAR + press("New story tree") + press("Write it yourself"),
   },
   { name: "tree-nodes", at: "/tree/t", empty: true, seed: TREE },
   {
@@ -441,7 +441,7 @@ const SHOTS: readonly Shot[] = [
   // The sidebar: its menus, a name being edited, and its far end.
   { name: "sidebar", at: "/overview", act: SIDEBAR },
   { name: "scene-row-menu", at: "/", act: SIDEBAR + menuOn("scene:") },
-  { name: "chapter-row-menu", at: "/", act: SIDEBAR + menuOn("chapter:") },
+  { name: "sidebar-chapter-menu", at: "/", act: SIDEBAR + menuOn("chapter:") },
   { name: "book-row-menu", at: "/", act: SIDEBAR + menuOn("book:") },
   { name: "folder-row-menu", at: "/", act: SIDEBAR + menuOn("folder:") },
   {

@@ -144,11 +144,7 @@ export function ObjectRow({
           </p>
         )}
       </div>
-      {detail !== undefined && (
-        <span className="object-detail" data-swaps={!!action || undefined}>
-          {detail}
-        </span>
-      )}
+      {detail !== undefined && <span className="object-detail">{detail}</span>}
       {action && <span className="object-action">{action}</span>}
       {target && <MenuButton label={`Actions for ${name}`} items={list} />}
       {menu.node}

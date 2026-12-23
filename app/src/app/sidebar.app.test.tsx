@@ -901,7 +901,7 @@ test("deleting a chapter keeps its scenes, and Undo brings back its place, its s
       ._unsafeUnwrap()
       .chapters.find((c) => c.id === "one");
   const was = await chapter();
-  const dialog = () => document.querySelector<HTMLElement>("dialog.question");
+  const dialog = () => document.querySelector<HTMLElement>("dialog.confirm");
 
   // Cancel leaves it, and the focus where it was.
   railRow(view, "I").focus();
@@ -1020,8 +1020,9 @@ test("same-titled books and chapters fold independently after old keys, rename, 
   await command({ type: "updateBook", id: "b0", title: "Renamed" });
   await command({ type: "addBook", id: "inserted", title: "One" });
   await command({ type: "moveBook", id: "inserted", index: 0, order: -1 });
+  // The new book is empty, so it has nothing to fold.
   expect(books()).toEqual([
-    ["One", "true"],
+    ["One", null],
     ["Renamed", "false"],
     ["Two", "true"],
     ["One", "true"],
@@ -1179,7 +1180,7 @@ test("read-only manuscript shows its rows without creation, move or first-prose 
   await pressKey(railRow(view, "1.1 Plan, planned"), "ArrowUp", {
     altKey: true,
   });
-  expect(document.querySelector("dialog.question")).toBeNull();
+  expect(document.querySelector("dialog.confirm")).toBeNull();
   expect((await loadStory(storage))._unsafeUnwrap().chapters).toHaveLength(1);
   await act(async () =>
     router.navigate({ to: "/world", search: { at: "scene:scene" } }),

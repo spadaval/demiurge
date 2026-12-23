@@ -407,7 +407,9 @@ describe("the World inspector", () => {
       router.navigate({ to: "/world", search: { at: "scene:confession" } }),
     );
     await until(() => title(view) === "Confession");
-    expect(view.querySelector(".page-meta")?.textContent).toBe("Scene 1.1");
+    expect(view.querySelector(".page-meta")?.textContent).toStartWith(
+      "Scene 1.1Current scene · 7 words",
+    );
     expect(touchList(view, "Touches")).toContainEqual({
       kind: "Objects",
       refs: ["The lamp"],
@@ -898,24 +900,24 @@ describe("direct edits in the World inspector", () => {
         (g) => g.textContent,
       );
     expect(gaps()).toEqual([
-      'Nobody holds the drive "Leave the island" yet.',
-      'Nothing opposes the drive "Leave the island" yet.',
+      "Nobody holds the drive “Leave the island” yet.",
+      "Nothing opposes the drive “Leave the island” yet.",
     ]);
     await choose(
       view,
-      'Nothing opposes the drive "Leave the island" yet.',
+      "Nothing opposes the drive “Leave the island” yet.",
       "Leave it on purpose…",
     );
     await type(
       field(
         view,
-        'Why is it fine that nothing opposes the drive "Leave the island" yet?',
+        "Why is it fine that nothing opposes the drive “Leave the island” yet?",
       ),
       "Only the sea is against it.",
     );
     await edit(view, button(view, "Keep"));
     expect(gaps()).toEqual([
-      'Nobody holds the drive "Leave the island" yet.',
+      "Nobody holds the drive “Leave the island” yet.",
       "Left on purpose: Only the sea is against it.",
     ]);
     const marked = (await stored()).deliberateGaps;
@@ -929,8 +931,8 @@ describe("direct edits in the World inspector", () => {
     await until(() => report(view).startsWith("Listed"));
     await settle();
     expect(gaps()).toEqual([
-      'Nobody holds the drive "Leave the island" yet.',
-      'Nothing opposes the drive "Leave the island" yet.',
+      "Nobody holds the drive “Leave the island” yet.",
+      "Nothing opposes the drive “Leave the island” yet.",
     ]);
   });
 

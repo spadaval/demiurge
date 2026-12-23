@@ -58,9 +58,11 @@
   width: 100%;
   min-width: 0;
   min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
+  /* Its padding and its border both hang outside the text's edge. */
+  margin: -1px -9px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
   background: none;
   font: 500 var(--text-title) / 1.25 var(--font-prose);
   letter-spacing: -0.01em;
@@ -68,8 +70,12 @@
   color: var(--ink);
 }
 
-.title-field:focus-visible {
-  outline: none;
+input.title-field:hover:where(:not(:read-only)) {
+  background: var(--raised);
+}
+
+input.title-field:focus-visible {
+  background: var(--field);
 }
 
 .document-menu {
@@ -92,23 +98,33 @@
   font-size: var(--text-sm);
 }
 
-/* One line of facts, a dot after each but the last. */
+/* One line of facts, a dot before each. The dot of a line's first fact falls
+   outside the page's edge, where it is clipped, so a line that wraps neither
+   ends nor starts with one. */
 .document-meta {
+  --dot: 17px;
   display: flex;
   flex-wrap: wrap;
-  margin-top: 4px;
+  margin: 4px 0 0 calc(var(--dot) * -1);
   line-height: 20px;
+  /* Clipping makes this a layer of its own: over the prose, for the word
+     count's details. */
+  position: relative;
+  z-index: 3;
+  clip-path: inset(-100vmax -100vmax -100vmax 12px);
+}
+
+/* A page's head already spaces its rows. */
+.page-head > .document-meta {
+  margin-top: 0;
 }
 
 .document-meta > * {
   margin: 0;
-}
-
-.document-meta > :not(:last-child) {
-  padding-right: 17px;
+  padding-left: var(--dot);
   background:
-    radial-gradient(circle, var(--ink-3) 1px, #0000 1.6px) right 7px center /
-    4px 4px no-repeat;
+    radial-gradient(circle, var(--ink-3) 1px, #0000 1.6px) 7px 8px / 4px 4px
+    no-repeat;
 }
 
 .scene-number,
@@ -172,7 +188,6 @@
   position: relative;
   min-width: 0;
   font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
   color: var(--ink-3);
 }
@@ -210,7 +225,7 @@
 .writing-count-details {
   position: absolute;
   top: calc(100% + 4px);
-  left: -12px;
+  left: 0;
   z-index: 6;
   display: grid;
   gap: 8px;
@@ -223,12 +238,12 @@
   color: var(--ink-2);
 }
 
-.writing-count-details ul {
-  padding-left: 16px;
+.document-meta .writing-count-details {
+  left: var(--dot);
 }
 
-.home-word-total {
-  font-variant-numeric: tabular-nums;
+.writing-count-details ul {
+  padding-left: 16px;
 }
 
 /* ── Prose ────────────────────────────────────────────────────────────── */
@@ -251,10 +266,6 @@
 .mirror-prose {
   color: var(--ink-2);
   cursor: text;
-}
-
-.mirror-title {
-  margin: 0;
 }
 
 .mirror-note {
@@ -563,12 +574,6 @@
     color var(--fade) var(--ease-out);
 }
 
-/* World entries are named in full weight whatever the layers: they are the
-   quiet metadata of the page, and weight can't change without reflow. */
-.lm-entity {
-  font-weight: 700;
-}
-
 .lm-entity,
 .lm-record,
 .lm-talk {
@@ -801,8 +806,9 @@
 
 /* ── Document tools ───────────────────────────────────────────────────── */
 
-/* Closed, only the row of four buttons, at the head of the notes' column.
-   Open, a panel docked down the page's right side, the row where it was. */
+/* Four words on the title's line, at the head of the notes' column, whose
+   edge they share. Open, a panel docked down the page's right side with that
+   same edge, and the words where they were. */
 .document-tools {
   position: absolute;
   top: 0;
@@ -811,7 +817,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto minmax(0, 1fr);
-  padding: 12px 0 0 8px;
+  width: min(356px, 100% - var(--dock-left) - 16px);
+  /* Centres the row on the title, which starts at --page-top. */
+  padding: 59px 0 8px 8px;
+  /* Notes scroll by under it. */
+  background: linear-gradient(var(--ground) calc(100% - 8px), transparent);
   font-size: var(--text-sm);
   color: var(--ink-2);
 }
@@ -820,6 +830,8 @@
   right: 0;
   bottom: 0;
   z-index: 6;
+  width: auto;
+  padding-bottom: 0;
   background: var(--ground);
   box-shadow: inset 1px 0 var(--rule);
 }
@@ -833,23 +845,17 @@
 .document-toolbar {
   display: flex;
   justify-self: start;
-  gap: 4px;
-  border-radius: var(--radius);
-  /* Notes scroll by under it. */
-  background: var(--ground);
 }
 
 .document-toolbar button {
   position: relative;
-  display: grid;
-  place-items: center;
-  width: 32px;
   height: 32px;
-  padding: 0;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius);
   background: none;
-  font: 500 var(--text-xs) / 1 var(--font-apparatus);
+  font: 500 var(--text-sm) / 1 var(--font-apparatus);
+  white-space: nowrap;
   color: var(--ink-3);
   cursor: pointer;
 }
@@ -869,7 +875,10 @@
   cursor: default;
 }
 
-.document-tool-name,
+.document-toolbar svg {
+  display: none;
+}
+
 .document-tool-pending {
   position: absolute;
   width: 1px;
@@ -883,8 +892,8 @@
 .document-toolbar button:has(.document-tool-pending)::after {
   content: "";
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: 4px;
+  right: 2px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -1297,9 +1306,38 @@ div.writing-quote {
 
 /* ── Narrower panes ───────────────────────────────────────────────────── */
 
+/* Clear of the plate behind AI-made text, which reaches 16px past the prose. */
 @container pane (max-width: 1139px) {
   .page-frame {
-    --dock-left: 728px;
+    --dock-left: 736px;
+  }
+}
+
+/* The word above the panel names it already; its heading is for readers of
+   the page's outline, and its actions stand beside the first line. */
+@container pane (min-width: 1060px) {
+  .document-tool > .tool > .tool-title {
+    align-items: flex-start;
+    justify-content: flex-end;
+    height: 0;
+    min-height: 0;
+    margin: 0;
+  }
+
+  .document-tool > .tool-form > .tool-title {
+    margin-bottom: -12px;
+  }
+
+  .document-tool > .tool > .tool-title > .actions {
+    margin-top: 4px;
+  }
+
+  .document-tool > .tool > .tool-title > h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 
@@ -1318,6 +1356,7 @@ div.writing-quote {
     left: 0;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) 48px;
+    width: auto;
     padding: 0;
     border-top: 1px solid var(--rule);
     background: var(--ground);
@@ -1336,7 +1375,6 @@ div.writing-quote {
     justify-self: stretch;
     align-items: center;
     padding: 0 8px;
-    background: none;
   }
 
   .document-tools[data-open] .document-toolbar {
@@ -1349,16 +1387,12 @@ div.writing-quote {
     align-items: center;
     justify-content: center;
     gap: 8px;
-    width: auto;
     height: 40px;
+    font-size: var(--text-xs);
   }
 
-  .document-tool-name {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip-path: none;
+  .document-toolbar svg {
+    display: block;
   }
 
   .document-toolbar button:has(.document-tool-pending)::after {
@@ -1405,9 +1439,15 @@ div.writing-quote {
     grid-column: 1;
   }
 
-  /* Cues sit in the gap above their paragraph instead of the margin. */
+  /* Cues sit above their paragraph instead of in the margin, close to its
+     first line. The room is there whether or not the layer shows them, so
+     turning it on moves nothing. */
+  .prose p:has(> .cue):not(:first-child) {
+    margin-top: 40px;
+  }
+
   .cue {
-    top: -19px;
+    top: -14px;
     right: auto;
     left: 0;
     width: auto;
@@ -1436,6 +1476,12 @@ div.writing-quote {
 }
 
 @container pane (max-width: 540px) {
+  /* Short of the screen's edges on both sides, so they match. */
+  .prose .ai-segment {
+    margin-inline: -12px;
+    padding-inline: 12px;
+  }
+
   .document-toolbar button {
     flex-direction: column;
     gap: 4px;
@@ -1451,17 +1497,12 @@ div.writing-quote {
   }
 
   /* Wherever the count wrapped to, its details span the line. */
-  .document-meta {
-    position: relative;
-  }
-
   .writing-count {
     position: static;
   }
 
-  .writing-count-details {
-    left: 0;
-    width: min(300px, 100%);
+  .document-meta .writing-count-details {
+    width: min(300px, 100% - var(--dot));
   }
 
   .tool {
@@ -1470,8 +1511,23 @@ div.writing-quote {
 }
 
 @media (any-pointer: coarse) {
+  /* The line keeps its height; a finger's 44px reach past it. */
   .writing-count > summary,
-  .scene-check-link,
+  .scene-check-link {
+    position: relative;
+    min-height: 0;
+  }
+
+  .writing-count > summary::after,
+  .scene-check-link::after {
+    content: "";
+    position: absolute;
+    inset: 50% 0 auto;
+    min-width: 44px;
+    height: 44px;
+    translate: 0 -50%;
+  }
+
   .scene-check summary,
   .selection-toolbar button,
   .ai-segment-controls button,
@@ -1481,19 +1537,6 @@ div.writing-quote {
   .tool summary,
   .tool .text-action {
     min-height: 44px;
-  }
-
-  .document-meta {
-    line-height: 44px;
-    margin-top: 0;
-  }
-
-  .writing-count-details {
-    line-height: 1.5;
-  }
-
-  .scene-check-link {
-    min-width: 44px;
   }
 
   .ai-segment-label {
@@ -1517,6 +1560,11 @@ div.writing-quote {
 
   .inline-generate-key {
     display: none;
+  }
+
+  .document-toolbar button {
+    height: 44px;
+    margin-block: -6px;
   }
 
   .tool-row {

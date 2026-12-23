@@ -39,7 +39,9 @@
   align-items: end;
   gap: 2px;
   min-width: 0;
-  padding-top: 8px;
+  /* The tab's own 4px below evens this out, so its words centre on the bar
+     with the controls at its right. */
+  padding-top: 4px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -52,8 +54,11 @@
   align-self: stretch;
   min-width: 96px;
   max-width: 240px;
+  padding-bottom: 4px;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   font-size: var(--text-sm);
+  /* One weight open or not, so choosing a tab moves none of the others. */
+  font-weight: 500;
   color: var(--ink-3);
 }
 
@@ -96,7 +101,6 @@
 .overview-tab {
   flex-shrink: 0;
   background: var(--ground);
-  font-weight: 500;
   color: var(--ink);
 }
 
@@ -462,6 +466,23 @@
 
   .tabs-button {
     display: inline-flex;
+  }
+
+  /* One line here; the reason is still read out. */
+  .storage-notice {
+    flex-wrap: nowrap;
+  }
+
+  .storage-notice a > svg {
+    display: none;
+  }
+
+  .storage-why {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 

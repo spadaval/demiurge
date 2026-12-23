@@ -3,7 +3,7 @@
  * summary, its prose and the scenes it appears in, and beside them what the
  * story holds about it.
  */
-import { Plus } from "lucide-react";
+import { PenLine, Plus, Trash2 } from "lucide-react";
 import { nanoid } from "platejs";
 import { type ReactNode, useId, useState } from "react";
 import type { StoryCommand } from "~/story/commands";
@@ -55,6 +55,8 @@ export function ArticlePage({
   const { story } = useInspector();
   const { writable } = useBibleEdits();
   const menu = useRecordMenu();
+  /** The line under the title, where the prose says whether it is saved. */
+  const [meta, setMeta] = useState<HTMLElement | null>(null);
   return (
     <div className="page-sheet page-sheet-wide article-page">
       <header className="article-head inspector-head">
@@ -66,13 +68,15 @@ export function ArticlePage({
               items={() => menu(subject, { at: "page" })}
             />
           )}
-          <p className="page-meta inspector-kind">
-            {articleKindLabel(story, subject)}
-          </p>
+          <div className="page-meta document-meta" ref={setMeta}>
+            <span className="inspector-kind">
+              {articleKindLabel(story, subject)}
+            </span>
+          </div>
         </div>
         <ArticleSummary subject={subject} />
       </header>
-      <ArticleProse subject={subject} live={live} />
+      <ArticleProse subject={subject} live={live} meta={meta} />
       {/* Keyed, so a form half written doesn't carry to the next article. */}
       <Infobox key={formatRef(subject)} subject={subject} />
       <div className="article-foot">
@@ -201,7 +205,11 @@ function Infobox({ subject }: { subject: ArticleSubject }) {
                   key={f.id}
                   subject={{ kind: "fact", id: f.id }}
                   items={[
-                    { label: "Edit", run: () => setOpen(`fact:${f.id}`) },
+                    {
+                      label: "Edit",
+                      icon: PenLine,
+                      run: () => setOpen(`fact:${f.id}`),
+                    },
                   ]}
                 />
               ),
@@ -286,6 +294,7 @@ function Infobox({ subject }: { subject: ArticleSubject }) {
                   items={[
                     {
                       label: "Set a value",
+                      icon: PenLine,
                       run: () => setOpen(`count:${c.id}`),
                     },
                   ]}
@@ -458,9 +467,14 @@ function Aliases({
               key={alias}
               name={alias}
               items={() => [
-                { label: "Edit", run: () => setOpen(`alias:${i}`) },
+                {
+                  label: "Edit",
+                  icon: PenLine,
+                  run: () => setOpen(`alias:${i}`),
+                },
                 {
                   label: "Remove",
+                  icon: Trash2,
                   run: () =>
                     void edit(
                       set(aliases.filter((_, at) => at !== i)),

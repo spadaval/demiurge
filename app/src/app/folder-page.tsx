@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Folder, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Fragment, useEffect, useRef } from "react";
 import type { WikiTreeFolder } from "~/story/wiki";
 import { wikiTree } from "~/story/wiki";
@@ -11,6 +11,7 @@ import { useNewItems, useObjectMenu } from "./object-menus";
 import { ObjectRow } from "./object-row";
 import { PageFieldEditor } from "./page-field-editor";
 import { folderTab, worldTab } from "./tab-routes";
+import { thingIcons } from "./view-icons";
 import { ARTICLE_KINDS, flatFolders, suggestedKind } from "./wiki-model";
 
 function findFolder(
@@ -139,6 +140,7 @@ export function FolderPage({
       !workspace.readOnly && {
         kind: "more",
         label: "New articles here are…",
+        icon: thingIcons.article,
         items: [
           {
             label: "Chosen by the folder above",
@@ -238,7 +240,7 @@ export function FolderPage({
                     <ObjectRow
                       tab={folderTab(child.folder.id)}
                       target={{ kind: "folder", id: child.folder.id }}
-                      lead={<Folder size={16} aria-hidden="true" />}
+                      lead={<thingIcons.folder size={16} aria-hidden="true" />}
                       name={child.folder.name}
                       note={child.folder.description}
                       detail={`${inside} ${inside === 1 ? "item" : "items"}`}
@@ -255,6 +257,7 @@ export function FolderPage({
                     <ObjectRow
                       tab={worldTab(`${ref.kind}:${ref.id}`)}
                       target={{ kind: "article", ref }}
+                      lead={<thingIcons.article size={16} aria-hidden="true" />}
                       name={article.record.name || "Untitled"}
                       note={article.record.summary}
                       // A folder of people needn't say "Person" on every row.

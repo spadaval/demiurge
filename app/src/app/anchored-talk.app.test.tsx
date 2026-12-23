@@ -452,9 +452,10 @@ test("words selected over paragraphs are one passage, quoted whole", async () =>
 
 test("a record's detail talks about the record, and lists its open topics", async () => {
   const router = await render("/world?at=drive:keep-light");
-  await until(() => query(".record-talk") !== null, "the record's talk");
-  expect(query(".record-talk .record-list")).toBeNull();
-  await click(control("Discuss this record", ".record-talk"));
+  await until(() => query(".talk-action") !== null, "the record's Discuss");
+  // With nothing open about it, the page's foot says nothing.
+  expect(query(".record-talk")).toBeNull();
+  await click(query(".talk-action"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   expect(text(".topic-scope")).toBe("Drive · Keep the lamp lit");
   expect(text(".composer-sees")).toContain("what it touches");
@@ -484,7 +485,7 @@ test("a record's detail talks about the record, and lists its open topics", asyn
   expect(link?.textContent).toBe("Why keep it?");
   expect(link?.getAttribute("href")).toBe(`/topic/${topic?.id}`);
   // Another topic about it starts afresh.
-  await click(control("Discuss this record", ".record-talk"));
+  await click(query(".talk-action"));
   await until(() => query(".composer textarea") !== null, "a new topic");
   expect(router.state.location.pathname).not.toBe(`/topic/${topic?.id}`);
   expect(query(".topic-title-field")).toBeNull();
@@ -492,9 +493,8 @@ test("a record's detail talks about the record, and lists its open topics", asyn
 
 test("a scene's record talks about the scene, and lists the topics its prose started", async () => {
   await render("/world?at=scene:storm-night");
-  await until(() => query(".record-talk") !== null, "the scene's talk");
-  expect(control("Discuss this scene", ".record-talk")).not.toBeNull();
-  await click(control("Discuss this scene", ".record-talk"));
+  await until(() => query(".talk-action") !== null, "the scene's Discuss");
+  await click(query(".talk-action"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   expect(text(".topic-scope")).toBe("Scene · 2 The night the light failed");
 });

@@ -3,7 +3,9 @@
  * name, what the writer says about it, its settings as names and values, then
  * every other record it touches.
  */
+
 import { Link, useNavigate } from "@tanstack/react-router";
+import { Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type { StoryCommand } from "~/story/commands";
 import { countSeries, seriesTexts } from "~/story/counts";
@@ -175,6 +177,7 @@ export function RecordPage({ subject }: { subject: Ref }) {
                   menuItems(
                     question && {
                       label: "Add an answer",
+                      icon: Plus,
                       run: () => setAdding(true),
                     },
                     SEPARATOR,
@@ -188,12 +191,20 @@ export function RecordPage({ subject }: { subject: Ref }) {
             )}
           </>
         )}
-        <p className="page-meta">
-          <span className="inspector-kind">{kind}</span>
-          {number ? ` ${number}` : ""}
-          {inferred && " · inferred"}
-          {lost && " · its prose document was removed"}
-        </p>
+        <div className="page-meta document-meta">
+          <span>
+            <span className="inspector-kind">{kind}</span>
+            {number ? ` ${number}` : ""}
+          </span>
+          {inferred && <span>inferred</span>}
+          {lost && <span>its prose document was removed</span>}
+          {scene && (
+            <WritingCount
+              key={`count:${scene.id}`}
+              scope={{ kind: "scene", id: scene.id }}
+            />
+          )}
+        </div>
       </header>
       {lede && (
         <RecordText
@@ -247,10 +258,6 @@ export function RecordPage({ subject }: { subject: Ref }) {
       {scene && (
         <div className="record-checks">
           <SceneCheck key={`check:${scene.id}`} sceneId={scene.id} />
-          <WritingCount
-            key={`count:${scene.id}`}
-            scope={{ kind: "scene", id: scene.id }}
-          />
         </div>
       )}
       <RecordTalk subject={subject} />

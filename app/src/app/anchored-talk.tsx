@@ -25,11 +25,9 @@ import { parseRef } from "~/story/refs";
 import { articleOfDocument } from "~/story/store";
 import { type Ref, refExists, resolveRef } from "~/story/story";
 import { type PassageAnchor, passageAt, type TextPoint } from "~/talk/passage";
-import type { TopicScope } from "~/talk/records";
 import {
   discussionSubject,
   openTopicsOn,
-  recordTopicScope,
   refTarget,
   type TopicTarget,
   targetText,
@@ -37,7 +35,6 @@ import {
 } from "~/talk/scope";
 import type { DocumentSession } from "~/workspace/document-session";
 import { isSheetTab } from "~/workspace/tabs";
-import { isArticleSubject } from "./article-drafts";
 import { useOpenBeside } from "./beside";
 import { useServices, useStore } from "./hooks";
 import { containerOfTab, talkTab, topicTab, worldTabAt } from "./tab-routes";
@@ -63,13 +60,6 @@ export function useShowTopic() {
       await navigate({ to: "/topic/$topicId", params: { topicId: id } });
     }
   };
-}
-
-/** Opens the topic about `scope`: the one drafted about it, or a new one. */
-export function useTalkAbout() {
-  const { talk } = useServices();
-  const show = useShowTopic();
-  return (scope: TopicScope) => show(talk.anchor(scope));
 }
 
 /**
@@ -131,8 +121,8 @@ function useTalkOpener(target: TopicTarget | null) {
 
 /**
  * What a tab's page is the Talk page of, if it has one: a scene's prose (a
- * document the bible has as a scene) or a World Wiki article, in its
- * Article sheet or its prose's document tab.
+ * document the bible has as a scene), an article's prose, a chapter, or any
+ * record's own page.
  */
 export function useTalkTarget(tab: string | null): TopicTarget | null {
   const { bible } = useServices();
@@ -156,9 +146,7 @@ export function useTalkTarget(tab: string | null): TopicTarget | null {
   const ref = parseRef(at);
   if (ref.isErr()) return null;
   const record = resolveRef(story, ref.value);
-  return isArticleSubject(record) && refExists(story, record)
-    ? refTarget(record)
-    : null;
+  return refExists(story, record) ? refTarget(record) : null;
 }
 
 /**
@@ -350,58 +338,44 @@ export function SelectionToolbar({
 
 /**
  * A record's open topics on its detail sheet, each a reference to its topic
- * sheet, then "Discuss this record". A scene record lists the scene's
- * topics, its passages' included.
+ * sheet. A scene record lists the scene's topics, its passages' included.
+ * Starting one is the masthead's Discuss, or the record's menu.
  */
 export function RecordTalk({ subject }: { subject: Ref }) {
   const { talk, bible } = useServices();
   const topics = useStore(talk.topics);
   const bibleState = useStore(bible.state);
-  const talkAbout = useTalkAbout();
   const target = refTarget(subject);
   const open = openTopicsOn(
     topics,
     target,
     bibleState.kind === "ready" ? bibleState.story : undefined,
   );
-  if (talk.readOnly && open.length === 0) return null;
+  if (open.length === 0) return null;
   return (
     <dl className="record-group record-talk">
       <div className="record-field" data-wide>
         <dt>Discussions</dt>
         <dd>
-          {open.length > 0 && (
-            <ul className="record-list">
-              {open.map((topic) => (
-                <li key={topic.id}>
-                  <Link
-                    to="/topic/$topicId"
-                    params={{ topicId: topic.id }}
-                    className="ref"
-                  >
-                    {topic.title}
-                  </Link>
-                  {topic.scope.kind === "passage" && (
-                    <span className="touch-how">a passage</span>
-                  )}
-                  {topic.startedBy.kind === "model" && (
-                    <span className="touch-how">raised by model</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-          {!talk.readOnly && (
-            <button
-              type="button"
-              className="text-action"
-              onClick={() => void talkAbout(recordTopicScope(subject))}
-            >
-              {subject.kind === "scene"
-                ? "Discuss this scene"
-                : "Discuss this record"}
-            </button>
-          )}
+          <ul className="record-list">
+            {open.map((topic) => (
+              <li key={topic.id}>
+                <Link
+                  to="/topic/$topicId"
+                  params={{ topicId: topic.id }}
+                  className="ref"
+                >
+                  {topic.title}
+                </Link>
+                {topic.scope.kind === "passage" && (
+                  <span className="touch-how">a passage</span>
+                )}
+                {topic.startedBy.kind === "model" && (
+                  <span className="touch-how">raised by model</span>
+                )}
+              </li>
+            ))}
+          </ul>
         </dd>
       </div>
     </dl>

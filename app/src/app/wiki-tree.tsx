@@ -56,7 +56,9 @@ export function worldRows(
       label: f.name.trim() || untitled("folder"),
       tabs: [folderTab(f.id)],
       target: { kind: "folder", id: f.id },
-      fold: { key: fold, open },
+      ...(folders.length + articles.length > 0
+        ? { fold: { key: fold, open } }
+        : {}),
       count: folders.length + articles.length,
       inside: { kind: "folder", id: f.id },
     });

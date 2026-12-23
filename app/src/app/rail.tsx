@@ -1,6 +1,5 @@
 import { Link } from "@tanstack/react-router";
 import {
-  FileText,
   House,
   MessagesSquare,
   PanelLeftClose,
@@ -45,7 +44,7 @@ import {
   tabRoute,
   WORLD_TALK_TAB,
 } from "./tab-routes";
-import { viewIcons } from "./view-icons";
+import { TabIcon, viewIcons } from "./view-icons";
 import { useWorldTree } from "./wiki-tree";
 import { WorldSwitcher } from "./world-chooser";
 
@@ -385,7 +384,7 @@ function Planning() {
       <PlaceRow
         tab={SCRATCHPAD_TAB}
         current={tab === SCRATCHPAD_TAB}
-        icon={<FileText size={16} aria-hidden="true" />}
+        icon={<TabIcon tab={SCRATCHPAD_TAB} />}
         label="Scratchpad"
       />
     </ul>

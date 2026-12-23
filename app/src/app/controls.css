@@ -208,13 +208,18 @@
 }
 
 :where(input, textarea, select):where(:hover:not(:disabled)) {
-  border-color: #666a74;
+  border-color: var(--ink-3);
 }
 
-:where(input, textarea, select):where(:focus-visible) {
+/* Focus is the one border turning brass, on every field. It outranks an
+   area's own class, so a field that hides its border shows it here. */
+input:where(
+    :not([type="checkbox"], [type="radio"], [type="range"], [type="file"])
+  ):focus-visible,
+textarea:focus-visible,
+select:focus-visible {
   border-color: var(--accent);
-  outline: 1px solid var(--accent);
-  outline-offset: 0;
+  outline: none;
 }
 
 :where(input, textarea, select):where(:disabled) {
@@ -266,16 +271,12 @@
   color: var(--ink-2);
 }
 
-.bare-field:hover:not(:disabled) {
-  border-color: transparent;
+.bare-field:hover:where(:not(:disabled)) {
   background: var(--raised);
 }
 
 .bare-field:focus-visible {
-  border-color: transparent;
-  outline: none;
   background: var(--field);
-  box-shadow: 0 0 0 1px var(--field-rule);
   color: var(--ink);
 }
 
@@ -464,10 +465,6 @@ summary::-webkit-details-marker {
   color: var(--ink-3);
 }
 
-.menu-blank {
-  flex: none;
-  width: 16px;
-}
 .menu-item > .menu-label {
   flex: 1;
   min-width: 0;
@@ -492,6 +489,10 @@ summary::-webkit-details-marker {
   padding-left: 16px;
   font-size: var(--text-xs);
   color: var(--ink-3);
+}
+
+.menu-item:is(:hover, :focus):not([aria-disabled="true"]) > .menu-shortcut {
+  color: var(--ink-2);
 }
 
 .menu-heading {

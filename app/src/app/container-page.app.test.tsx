@@ -10,7 +10,6 @@ import { executeStoryCommand, loadStory, saveStory } from "~/story/store";
 import {
   chooseMenuItem,
   clickRow,
-  foldRow,
   menuLabels,
   nameRow,
   openMenu,
@@ -259,7 +258,7 @@ test("book pages use active manuscript order and numbering, including direct and
     containerTab("chapter", CHAPTER),
   );
   expect(control<HTMLInputElement>(page(), "Chapter title").value).toBe("Same");
-  expect(view.querySelector(".tab .lucide-list-ordered")).not.toBeNull();
+  expect(view.querySelector(".tab .lucide-bookmark")).not.toBeNull();
   expect(f.workspace.tabs.get().panes[0]?.preview).toBe(
     containerTab("chapter", CHAPTER),
   );
@@ -435,7 +434,7 @@ test("moving and renaming from the page's own menu touch nothing else of the boo
   // A book with something unfinished on its page isn't deleted under it.
   await openMenu(page(), "Actions for Harbour");
   await chooseMenuItem("Delete book…");
-  expect(document.querySelector("dialog.question")).toBeNull();
+  expect(document.querySelector("dialog.confirm")).toBeNull();
   expect(document.querySelector(".toast")?.textContent).toContain(
     "Save or discard the unfinished fields of “Harbour”",
   );
@@ -790,10 +789,14 @@ for (const width of [320, 860]) {
       await nameRow(view, "Afterword");
       await until(() => railLines(view, "Manuscript").includes("  Afterword"));
       expect(document.activeElement).toBe(railRow(view, "Afterword"));
-      await foldRow(view, "Empty");
-      expect(railRow(view, "Empty").getAttribute("aria-expanded")).toBe(
-        "false",
+      const chapter = () =>
+        railRows(view).find((row) => row.dataset.row === `chapter:${CHAPTER}`);
+      await act(async () =>
+        chapter()?.querySelector<HTMLElement>(".rail-fold")?.click(),
       );
+      expect(chapter()?.getAttribute("aria-expanded")).toBe("false");
+      // An empty chapter has nothing to fold.
+      expect(railRow(view, "Empty").hasAttribute("aria-expanded")).toBe(false);
       expect(f.router.state.location.pathname).toBe("/book");
       expect(open()).toBe(true);
       await clickRow(view, "Empty");

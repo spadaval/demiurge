@@ -367,7 +367,7 @@ test("Trash is a permanent workspace control: remove a scene, close Trash, reloa
     () => !services.workspace.tabs.get().panes[0]?.open.includes("harbour"),
     "the scene's tab to close",
   );
-  expect(view.querySelector(".notices")?.textContent).toContain(
+  expect(document.querySelector(".toasts")?.textContent).toContain(
     "Moved “Harbour” to Trash.",
   );
   expect(inTrash(await stored(storage), { kind: "scene", id: "harbour" })).toBe(
@@ -733,7 +733,7 @@ for (const resolution of ["save", "discard"] as const)
     await rowMenu(view, "Saltcombe", "Move to Trash");
     // What blocks it is asked about in a dialog, and settled there.
     const form = document.querySelector<HTMLElement>(
-      "dialog.question .trash-confirm",
+      "dialog.confirm .trash-confirm",
     );
     if (!form) throw new Error("No question");
     expect(form.querySelector(".save-problem")?.textContent).toContain(
@@ -775,12 +775,12 @@ for (const resolution of ["save", "discard"] as const)
     await click(button(form, "Try again"));
     await until(
       () =>
-        view
-          .querySelector(".notices")
+        document
+          .querySelector(".toasts")
           ?.textContent?.includes("Moved “Saltcombe” to Trash") ?? false,
       "the removal",
     );
-    expect(document.querySelector("dialog.question")).toBeNull();
+    expect(document.querySelector("dialog.confirm")).toBeNull();
     expect(inTrash(await stored(memory), PLACE)).toBe(true);
     expect(preventSwitch(services)).toBeNull();
     expect(services.workspace.hasUnsavedChanges()).toBe(false);

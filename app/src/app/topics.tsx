@@ -41,6 +41,7 @@ import { PaneIdContext, useOpenBeside } from "./beside";
 import { ComposerBox } from "./composer";
 import { useServices, useStore } from "./hooks";
 import { InlineRename } from "./inline-rename";
+import { recordName } from "./inspector-parts";
 import { keys, MenuButton, useMenu } from "./menu";
 import { useObjectMenu } from "./object-menus";
 import { ScratchpadInputPreview } from "./scratchpad-input-preview";
@@ -923,10 +924,9 @@ function useReferences() {
   const sceneOf = (id: string) => story?.scenes.find((s) => s.id === id);
   const sceneName = (id: string) => {
     if (story === null) return `scene:${id}`;
-    const index = story.scenes.findIndex((s) => s.id === id);
-    return index === -1
+    return sceneOf(id) === undefined
       ? `scene:${id}`
-      : `${index + 1} ${refLabel(story, { kind: "scene", id })}`;
+      : recordName(story, { kind: "scene", id });
   };
   const describe = (reference: Reference): string => {
     if (reference.kind === "prose") {

@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Feather, FileText, Library } from "lucide-react";
+import { Feather, Settings2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { sceneOfDocument } from "~/story/scenes";
 import type { Story } from "~/story/story";
@@ -14,6 +14,7 @@ import { ObjectRow } from "./object-row";
 import { PageFieldEditor } from "./page-field-editor";
 import { SavedStoryReviews } from "./story-review";
 import { folderTab, tabRoute, worldTab } from "./tab-routes";
+import { TabIcon } from "./view-icons";
 import { when } from "./when";
 import { ARTICLE_KINDS } from "./wiki-model";
 import { HOME_FIELDS, type HomeField, homeValue } from "./world-home";
@@ -79,6 +80,7 @@ export function HomePage() {
                 download.item,
                 writable && {
                   label: profile ? "Model settings" : "Set up a model",
+                  icon: Settings2,
                   run: () =>
                     void navigate({
                       to: "/settings",
@@ -239,9 +241,10 @@ function RecentRow({
 }) {
   const { article } = writing;
   const owner = story ? sceneOfDocument(story, writing.id) : undefined;
+  const tab = article ? worldTab(`${article.kind}:${article.id}`) : writing.id;
   return (
     <ObjectRow
-      tab={article ? worldTab(`${article.kind}:${article.id}`) : writing.id}
+      tab={tab}
       target={
         article
           ? { kind: "article", ref: article }
@@ -250,13 +253,7 @@ function RecentRow({
             : undefined
       }
       name={writing.title || "Untitled"}
-      lead={
-        article ? (
-          <Library size={16} aria-hidden="true" />
-        ) : (
-          <FileText size={16} aria-hidden="true" />
-        )
-      }
+      lead={<TabIcon tab={tab} />}
       detail={
         <>
           <span className="recent-place">

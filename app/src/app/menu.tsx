@@ -193,8 +193,10 @@ function Menu({
     heading = next?.kind === "more" ? next.label : "";
   }
   const depth = path.length;
-  // Beside items with an icon, one without keeps its name in line.
-  const icons = shown.some((item) => "icon" in item && item.icon);
+  // All of a list's items have an icon or none shows one, so names line up.
+  const icons = shown.every(
+    (item) => item.kind === "separator" || item.kind === "heading" || item.icon,
+  );
 
   useLayoutEffect(() => {
     void depth;
@@ -371,11 +373,7 @@ function Menu({
             }}
             onClick={() => choose(item, i)}
           >
-            {Icon ? (
-              <Icon size={16} aria-hidden="true" />
-            ) : (
-              icons && <span className="menu-blank" />
-            )}
+            {icons && Icon && <Icon size={16} aria-hidden="true" />}
             <span className="menu-label">{item.label}</span>
             {item.kind !== "more" && item.shortcut && (
               <span className="menu-shortcut" aria-hidden="true">

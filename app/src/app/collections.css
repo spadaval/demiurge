@@ -14,6 +14,8 @@
 .page-title > .bare-field {
   /* The prose face's tall glyphs would otherwise ask for a scrollbar. */
   overflow: hidden;
+  /* Takes back its padding and border, so every title has one baseline. */
+  margin-block: -5px;
   font: inherit;
   letter-spacing: inherit;
   color: inherit;
@@ -204,17 +206,23 @@
     opacity: 1;
   }
 
-  .object-action {
+  /* They stand over the row's last words, which reach the rule's end while
+     nothing covers them. */
+  .object-row > :is(.icon-button, .object-action) {
     position: absolute;
+    right: 0;
   }
 
-  .object-row > .object-action {
-    position: absolute;
-    right: 40px;
+  .object-row > .icon-button ~ .object-action,
+  .object-row > .object-action:has(~ .icon-button) {
+    right: 36px;
   }
 
-  .object-row:is(:hover, :focus-within, [data-open])
-    > .object-detail[data-swaps] {
+  .object-row:not(:has(> .object-detail)) {
+    padding-right: 40px;
+  }
+
+  .object-row:is(:hover, :focus-within, [data-open]) > .object-detail {
     visibility: hidden;
   }
 }
@@ -348,7 +356,6 @@
 .scene-position {
   min-width: 28px;
   font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Chapters are set apart by space; lines are only between their scenes. */
@@ -389,12 +396,6 @@
   white-space: normal;
 }
 
-@media not (any-pointer: coarse) {
-  .trash-row:not(:hover, :focus-within) > .trash-restore {
-    opacity: 0;
-  }
-}
-
 .trash-outcome {
   margin-bottom: 16px;
   outline: none;
@@ -423,6 +424,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
 }
 
@@ -502,19 +504,8 @@ output.trash-moved {
   min-height: 3.2em;
 }
 
-.article-status {
-  min-height: 1lh;
-  position: absolute;
-  top: 4px;
-  right: calc(100% + 24px);
-  margin: 0;
-}
-
-@container pane (max-width: 959px) {
-  .article-status {
-    position: static;
-    margin-bottom: 8px;
-  }
+.article-status:empty {
+  display: none;
 }
 
 .article-create {
