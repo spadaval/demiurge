@@ -8,6 +8,7 @@ import { useServices, useStore } from "./hooks";
 import { importUrl } from "./import-mode";
 import { InlineRename } from "./inline-rename";
 import { MenuButton, type MenuItem, SEPARATOR, useMenu } from "./menu";
+import { closeModal, modalEscape } from "./modal";
 import { type Renames, worldKey } from "./renames";
 import { Emblem } from "./view-icons";
 import { describeImportError } from "./world-file";
@@ -139,7 +140,7 @@ function WorldDialog({
         ?.focus();
   }, [create]);
   const leave = () => {
-    ref.current?.close();
+    closeModal(ref.current);
     close();
   };
   return (
@@ -147,10 +148,9 @@ function WorldDialog({
       ref={ref}
       className="dialog world-dialog"
       aria-labelledby={title}
-      onCancel={(e) => {
-        e.preventDefault();
+      {...modalEscape(() => {
         if (!props.guard.state.get().reloading) leave();
-      }}
+      })}
     >
       <header className="dialog-head">
         <h1 className="dialog-title" id={title}>

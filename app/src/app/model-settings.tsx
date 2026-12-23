@@ -36,6 +36,7 @@ import type { BackendProfile } from "~/llm/types";
 import { useReloadGuard } from "~/workspace/reload-guard";
 import { FieldProblem, type FieldProblems, refused } from "./field-problem";
 import { useServices, useStore } from "./hooks";
+import { closeModal, modalEscape } from "./modal";
 import { ModelPicker } from "./model-picker";
 import { type ModelRow, ProviderFields } from "./provider-fields";
 import { type SamplerDraft, Samplers, samplerText } from "./sampler-fields";
@@ -224,7 +225,7 @@ function ProviderEditor({
     if (visible) dialog?.showModal();
     // Its first field, rather than its ✕.
     if (visible) dialog?.querySelector<HTMLElement>("select")?.focus();
-    return () => dialog?.close();
+    return () => closeModal(dialog);
   }, [visible]);
   const [draft, setDraft] = useState<
     Partial<ProfileForm> & { keyFor?: string }
@@ -352,15 +353,14 @@ function ProviderEditor({
       className="dialog provider-dialog"
       ref={modal}
       aria-labelledby={id}
-      onCancel={(e) => {
-        e.preventDefault();
+      {...modalEscape(() => {
         if (hasUnsaved)
           return feedback.report(
             "Save what you changed, or press Cancel to drop it.",
             true,
           );
         close();
-      }}
+      })}
     >
       <form
         onSubmit={(event) => {

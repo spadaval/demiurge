@@ -213,7 +213,7 @@ export function Passages({
   const writing = (branchId?: string): boolean => {
     const now = kept.get();
     if (
-      !now?.dirty ||
+      !(now?.dirty || now?.saving) ||
       (branchId !== undefined && alternativeBranch(now) !== branchId)
     )
       return false;
@@ -276,19 +276,20 @@ export function Passages({
       : openBranch !== null && itsBranch === undefined);
   const editor = open && (
     <AlternativeEditor
-      key={open.at.kind === "version" ? open.at.versionId : "new"}
+      key={open.id}
       open={open}
       problem={
         orphaned
           ? "The version this belongs to is gone. Copy your words, then branch the passage again."
           : itsVersion !== undefined &&
-              JSON.stringify(itsVersion) !== JSON.stringify(open.opened)
+              !open.saving &&
+              JSON.stringify(itsVersion) !== JSON.stringify(open.known)
             ? "This reading changed in the manuscript. Copy any edits here, then reopen the version to edit the current text."
             : null
       }
       onChange={(change) => {
         const now = kept.get();
-        if (now?.opened === open.opened) kept.set({ ...now, ...change });
+        if (now?.id === open.id) kept.set({ ...now, ...change });
       }}
       onCancel={() => {
         kept.set(null);
@@ -296,14 +297,35 @@ export function Passages({
         settleFocus();
       }}
       onSave={async (input) => {
-        const { at } = open;
+        const { at, id } = open;
+        /** What is kept now, while it is still this one. */
+        const mine = () => {
+          const now = kept.get();
+          return now?.id === id ? now : null;
+        };
+        const now = mine();
+        if (!now || now.saving) return;
+        kept.set({ ...now, saving: true });
         const saved = await runAction(() =>
           at.kind === "new"
             ? controller.saveDraft(at.draft, input)
             : controller.updateAlternative(at.branchId, at.versionId, input),
         );
-        if (!saved) return;
-        if (kept.get()?.opened === open.opened) kept.set(null);
+        const then = mine();
+        if (!saved) {
+          // The page may have the change and only its storage not.
+          const known =
+            at.kind === "version"
+              ? controller.state
+                  .get()
+                  .branches.find((b) => b.id === at.branchId)
+                  ?.versions.find((v) => v.id === at.versionId)
+              : undefined;
+          if (then)
+            kept.set({ ...then, saving: false, known: known ?? then.known });
+          return;
+        }
+        if (then) kept.set(null);
         settleFocus();
       }}
     />
@@ -1052,7 +1074,7 @@ const MARKS = [
  * touching the original version or losing any marks, links, or block types.
  */
 function AlternativeEditor({
-  open: { opened, label, value, dirty },
+  open: { opened, label, value, dirty, saving },
   problem,
   onChange,
   onSave,
@@ -1104,7 +1126,7 @@ function AlternativeEditor({
   };
 
   const handleSave = () => {
-    if (problem !== null) return;
+    if (problem !== null || saving) return;
     const validated = validateDocument(canonicalize(editor.children));
     if (validated.isErr()) return;
     if ("blocks" in opened) {
@@ -1126,6 +1148,7 @@ function AlternativeEditor({
       <input
         aria-label="Alternative label"
         value={label}
+        readOnly={saving}
         onChange={(event) =>
           onChange({
             label: event.target.value,
@@ -1142,7 +1165,9 @@ function AlternativeEditor({
             aria-label={name}
             title={name}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => toggleMark(mark)}
+            onClick={() => {
+              if (!saving) toggleMark(mark);
+            }}
           >
             <Icon size={14} aria-hidden="true" />
           </button>
@@ -1159,6 +1184,7 @@ function AlternativeEditor({
           className="passages-alt-surface"
           aria-label={`Edit ${opened.label}`}
           placeholder="Write this alternative…"
+          readOnly={saving}
         />
       </Plate>
 
@@ -1173,13 +1199,17 @@ function AlternativeEditor({
           className="button button-primary button-small"
           onClick={handleSave}
           disabled={problem !== null}
+          aria-disabled={saving || undefined}
         >
-          Save alternative
+          {saving ? "Saving…" : "Save alternative"}
         </button>
         <button
           type="button"
           className="button button-ghost button-small"
-          onClick={onCancel}
+          aria-disabled={saving || undefined}
+          onClick={() => {
+            if (!saving) onCancel();
+          }}
         >
           Cancel
         </button>

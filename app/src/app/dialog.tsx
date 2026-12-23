@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
+import { closeModal, modalEscape } from "./modal";
 
 /** A small modal with a title and a way out. Closing gives focus back to
  * whatever opened it, which the browser remembers. */
@@ -23,7 +24,7 @@ export function Dialog({
   useLayoutEffect(() => {
     const dialog = modal.current;
     dialog?.showModal();
-    return () => dialog?.close();
+    return () => closeModal(dialog);
   }, []);
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: Escape is the keyboard's way out
@@ -31,10 +32,7 @@ export function Dialog({
       ref={modal}
       className={wide ? "dialog dialog-wide" : "dialog"}
       aria-labelledby={id}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
+      {...modalEscape(onClose)}
       // A press on the backdrop lands on the dialog itself.
       onClick={(event) =>
         easy && event.target === event.currentTarget && onClose()

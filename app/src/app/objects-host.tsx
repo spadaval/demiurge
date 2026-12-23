@@ -15,6 +15,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useServices, useStore } from "./hooks";
+import { closeModal, modalEscape } from "./modal";
 import {
   type ObjectQuestion,
   type ObjectTarget,
@@ -200,7 +201,7 @@ function Toast({
  */
 function UndoToast({ undoable }: { undoable: Undoable }) {
   const { objects, workspace } = useServices();
-  const { id, text, brief, undoing, problem, moved } = undoable;
+  const { id, text, brief, undoing, problem, final, moved } = undoable;
   const toast = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState(false);
   const leaves = brief && !held && !undoing && problem === null;
@@ -211,8 +212,9 @@ function UndoToast({ undoable }: { undoable: Undoable }) {
     return () => clearTimeout(timer);
   }, [leaves, id, objects, moved]);
   useEffect(() => {
-    if (!brief && isLost(document.activeElement)) toast.current?.focus();
-  }, [brief]);
+    if ((!brief || final) && isLost(document.activeElement))
+      toast.current?.focus();
+  }, [brief, final]);
   return (
     <Toast
       ref={toast}
@@ -221,7 +223,7 @@ function UndoToast({ undoable }: { undoable: Undoable }) {
       dismiss={() => objects.dismissUndo(id)}
       onHold={setHeld}
     >
-      {!workspace.readOnly && (
+      {!workspace.readOnly && !final && (
         <button
           type="button"
           className="button button-small button-ghost"
@@ -300,7 +302,7 @@ function Modal({
     element?.showModal();
     element?.querySelector<HTMLElement>("[data-answer]")?.focus();
     return () => {
-      element?.close();
+      closeModal(element);
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, [opener]);
@@ -309,10 +311,7 @@ function Modal({
       ref={dialog}
       className="dialog confirm"
       aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
+      {...modalEscape(close)}
     >
       <header className="dialog-head">
         <h2 className="dialog-title" id={titleId}>

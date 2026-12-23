@@ -10,6 +10,7 @@ import { activeTab } from "~/workspace/tabs";
 import { findReturnFocus } from "./find-focus";
 import { useServices, useStore } from "./hooks";
 import { ManuscriptDownload } from "./manuscript-download";
+import { closeModal, modalEscape } from "./modal";
 import { ProviderSettings, RoleSettings } from "./model-settings";
 import {
   isSettingsSection,
@@ -69,7 +70,7 @@ function SettingsDialog({ inView }: { inView: SettingsSection }) {
     element?.showModal();
     element?.querySelector<HTMLElement>("[aria-current]")?.focus();
     return () => {
-      element?.close();
+      closeModal(element);
       // Once React is done: an editor told of its caret in the middle of an
       // update loses it again with the next words typed.
       queueMicrotask(() => focus.release(!appUpdate.state.get().reloading));
@@ -91,10 +92,7 @@ function SettingsDialog({ inView }: { inView: SettingsSection }) {
       ref={dialog}
       className="dialog settings-dialog"
       aria-label="Settings"
-      onCancel={(event) => {
-        event.preventDefault();
-        if (event.target === event.currentTarget) close();
-      }}
+      {...modalEscape(close)}
       // A press on the backdrop lands on the dialog itself.
       onMouseDown={(event) => event.target === event.currentTarget && close()}
     >

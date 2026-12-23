@@ -105,10 +105,14 @@ export function WritingTools({
     requested.tool === "writing" &&
     requested.action === "direct";
   const directionField = useRef<HTMLTextAreaElement>(null);
+  const stopButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!directed) return;
     documentWork.requested.set(null);
-    requestAnimationFrame(() => directionField.current?.focus());
+    // The field is off while a request runs, and then takes no focus.
+    requestAnimationFrame(() =>
+      (stopButton.current ?? directionField.current)?.focus(),
+    );
   }, [directed, documentWork]);
   const observed = useRef({ active: false, key: selectionKey });
   useEffect(() => {
@@ -315,6 +319,7 @@ export function WritingTools({
           <button
             type="button"
             className="button button-small"
+            ref={stopButton}
             onClick={() => slot.state.get().stop?.()}
           >
             Stop

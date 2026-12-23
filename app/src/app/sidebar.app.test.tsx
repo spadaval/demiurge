@@ -1104,6 +1104,49 @@ test("an Undo the storage refuses stays, says why and works the next time", asyn
   expect(document.querySelector(".toast")).toBeNull();
 });
 
+test("a second Undo waits, and stops when the first is refused", async () => {
+  const real = createMemoryStorage();
+  let refuse = false;
+  const storage: StorageAdapter = {
+    ...real,
+    close: () => {},
+    batch: (writes, origin) =>
+      refuse
+        ? errAsync({
+            kind: "failure",
+            operation: "save",
+            message: "disk",
+            cause: null,
+          })
+        : real.batch(writes, origin),
+  };
+  const { services } = await renderWorld({ storage });
+  const { objects, bible } = services;
+  for (const id of ["Alpha", "Beta", "Gamma"])
+    await act(
+      async () =>
+        void (
+          await bible.execute({ type: "addScene", id, title: id, summary: "" })
+        )._unsafeUnwrap(),
+    );
+  const order = async () =>
+    (await loadStory(storage))
+      ._unsafeUnwrap()
+      .scenes.map(({ id }) => id)
+      .join();
+  await act(() => objects.remove({ kind: "scene", id: "Beta" }));
+  await act(() => objects.remove({ kind: "scene", id: "Gamma" }));
+  await until(() => objects.undos.get().length === 2, "both removals");
+  refuse = true;
+  await act(() => Promise.all([objects.undo(), objects.undo()]));
+  expect(objects.undos.get()).toHaveLength(2);
+  expect(objects.undos.get().filter((u) => u.problem !== null)).toHaveLength(1);
+  refuse = false;
+  await act(() => Promise.all([objects.undo(), objects.undo()]));
+  expect(objects.undos.get()).toEqual([]);
+  expect(await order()).toBe("Alpha,Beta,Gamma");
+});
+
 test("undoing a folder's move puts it back in its place, one move at a time", async () => {
   const { services, storage } = await renderWorld();
   const { objects, bible } = services;

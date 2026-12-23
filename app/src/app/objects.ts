@@ -131,6 +131,8 @@ export interface Undoable {
   readonly undoing: boolean;
   /** Why Undo was refused. */
   readonly problem: string | null;
+  /** Whether it can never work. The keyboard's Undo goes past it. */
+  readonly final: boolean;
   /** The tabs it closed, which open again with it. */
   readonly closed: readonly TabPlace[];
   /** For moves in the manuscript, which one toast sums up while it stands. */
@@ -419,6 +421,7 @@ export function createObjects(input: ObjectsInput) {
         .get()
         .filter((u) => u.id !== id)
         .slice(1 - KEPT_UNDOS)
+        .filter((u) => !u.final)
         .map((u) => (u.shown ? { ...u, shown: false } : u)),
       {
         brief: false,
@@ -428,6 +431,7 @@ export function createObjects(input: ObjectsInput) {
         shown: true,
         undoing: false,
         problem: null,
+        final: false,
       },
     ]);
     settleUndos();
@@ -506,6 +510,24 @@ export function createObjects(input: ObjectsInput) {
     const next = last.then(work, work);
     last = next.catch(() => undefined);
     return next;
+  };
+
+  let lastUndo: Promise<boolean> | null = null;
+  /**
+   * Undoes one at a time, the latest first. Each picks its change once the
+   * one before is done; when that one failed they stop, because what they
+   * would take back lies under it.
+   */
+  const undoInTurn = async (undo: () => Promise<boolean>): Promise<void> => {
+    const before = lastUndo;
+    const run = (async () => {
+      if (before && !(await before)) return false;
+      return undo();
+    })();
+    lastUndo = run;
+    await run.finally(() => {
+      if (lastUndo === run) lastUndo = null;
+    });
   };
 
   /** The storage, for a write the change log records as the writer's. */
@@ -1172,48 +1194,59 @@ export function createObjects(input: ObjectsInput) {
     },
 
     /** Takes back one change, or the latest that can still be. */
-    async undo(id?: string) {
-      settleUndos();
-      const taken =
-        id === undefined
-          ? undos
-              .get()
-              .filter((u) => !u.undoing)
-              .at(-1)
-          : undos.get().find((u) => u.id === id && !u.undoing);
-      if (!taken) return;
-      editUndo(taken.id, { undoing: true, problem: null });
-      const problem = await taken.undo();
-      if (problem === null) {
-        undos.set(undos.get().filter((u) => u.id !== taken.id));
-        workspace.commands.restoreTabs(taken.closed);
-        said.set(`Undone: ${taken.text}`);
-        landed.set({ ...taken.target });
-        return;
-      }
-      // It may be the only way back to what it holds, so it stays, in sight,
-      // and says why. One put away that can never work leaves the way free to
-      // those before it.
-      const stands = undos.get().some((u) => u.id === taken.id && u.shown);
-      if (problem.final && !stands) {
-        undos.set(undos.get().filter((u) => u.id !== taken.id));
-        fail(`Not undone. ${problem.text}`);
-        return;
-      }
-      undos.set(
-        undos
-          .get()
-          .map((u) =>
+    undo: (id?: string) =>
+      undoInTurn(async () => {
+        settleUndos();
+        const taken =
+          id === undefined
+            ? undos
+                .get()
+                .filter((u) => !u.final)
+                .at(-1)
+            : undos.get().find((u) => u.id === id);
+        if (!taken) return true;
+        editUndo(taken.id, { undoing: true, problem: null });
+        const problem = await taken.undo();
+        if (problem === null) {
+          undos.set(undos.get().filter((u) => u.id !== taken.id));
+          workspace.commands.restoreTabs(taken.closed);
+          said.set(`Undone: ${taken.text}`);
+          landed.set({ ...taken.target });
+          return true;
+        }
+        // It may be the only way back to what it holds, so it stays, in
+        // sight, and says why. One put away that can never work goes.
+        const stands = undos.get().some((u) => u.id === taken.id && u.shown);
+        if (problem.final && !stands) {
+          undos.set(undos.get().filter((u) => u.id !== taken.id));
+          fail(`Not undone. ${problem.text}`);
+          return false;
+        }
+        undos.set(
+          undos.get().map((u) =>
             u.id === taken.id
-              ? { ...u, shown: true, undoing: false, problem: problem.text }
+              ? {
+                  ...u,
+                  shown: true,
+                  undoing: false,
+                  problem: problem.text,
+                  final: problem.final,
+                }
               : u.shown
                 ? { ...u, shown: false }
                 : u,
           ),
-      );
-    },
+        );
+        return false;
+      }),
     /** Puts its toast away. The keyboard's Undo still reaches it. */
-    dismissUndo: (id: string) => editUndo(id, { shown: false }),
+    dismissUndo: (id: string) =>
+      undos.set(
+        undos
+          .get()
+          .filter((u) => u.id !== id || !u.final)
+          .map((u) => (u.id === id ? { ...u, shown: false } : u)),
+      ),
   };
 }
 

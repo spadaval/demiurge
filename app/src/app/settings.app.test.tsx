@@ -654,6 +654,10 @@ test("a refused provider is marked at the field that stops it, and Escape keeps 
   });
   expect(field("Name", dialog())?.value).toBe("Renamed");
   expect(dialog()?.textContent).toContain("Save what you changed");
+  // The browser asks only once between two presses, then closes it itself.
+  await act(async () => query<HTMLDialogElement>(".provider-dialog")?.close());
+  expect(query<HTMLDialogElement>(".provider-dialog")?.open).toBe(true);
+  expect(field("Name", dialog())?.value).toBe("Renamed");
 });
 
 test("Off survives reload, keeps overrides and allows removing an unused provider", async () => {

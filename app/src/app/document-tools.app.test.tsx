@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { errAsync } from "neverthrow";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ELEMENT_TO_NODE } from "slate-dom";
@@ -72,14 +72,7 @@ beforeEach(async () => {
   };
   workspace = createWorkspace({
     worldId: "w1",
-    connection: createStorageConnection(storage, () =>
-      errAsync({
-        kind: "failure",
-        operation: "open",
-        message: "no reopen",
-        cause: null,
-      }),
-    ),
+    connection: createStorageConnection(storage, () => okAsync(storage)),
     tabStore: keyValue,
     readOnly: false,
     saveDelayMs: 60_000,
@@ -520,4 +513,133 @@ test("a selection's action puts the caret where its work is typed, not back in t
     () => focused()?.closest(".passages-alt-editor") != null,
     "the alternative",
   );
+});
+
+/** Writes the next saves of a document wait for, or are refused. */
+function holdSaves() {
+  const real = storage.batch;
+  let open = () => {};
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  let refuse = false;
+  storage.close = () => {};
+  storage.batch = (...input) =>
+    refuse
+      ? errAsync({
+          kind: "failure",
+          operation: "save",
+          message: "disk",
+          cause: null,
+        })
+      : ResultAsync.fromSafePromise(gate).andThen(() => real(...input));
+  return {
+    release: () => act(async () => open()),
+    refuse: (on: boolean) => {
+      open();
+      refuse = on;
+    },
+  };
+}
+const branches = () => getPassagesController(session()).state.get().branches;
+const alternatives = () =>
+  branches().flatMap((b) => b.versions.filter((v) => !v.isOriginal));
+const write = (text: string) =>
+  act(async () =>
+    getEditor(".passages-alt-surface").tf.insertText(text, {
+      at: { path: [0, 0], offset: 0 },
+    }),
+  );
+const surface = () => query(".passages-alt-surface")?.textContent;
+
+test("a new alternative never opens with the words of the one before", async () => {
+  await selectWord();
+  await click("Branch", ".selection-toolbar");
+  await until(() => query(LABEL) !== null, "the alternative");
+  // Typed and taken back, so there is nothing to lose.
+  await write("x");
+  await act(async () =>
+    getEditor(".passages-alt-surface").tf.delete({
+      at: { path: [0, 0], offset: 0 },
+      unit: "character",
+    }),
+  );
+  await until(() => surface() === "crossed", "the words as they were");
+  await act(async () => void workspace.commands.showTab(OVERVIEW_TAB));
+  await until(() => query(LABEL) === null, "the page to go");
+  await act(async () => void workspace.commands.openDocument("doc1"));
+  await until(() => query(LABEL) !== null, "the alternative again");
+
+  await act(async () =>
+    session().editor.tf.select({
+      anchor: { path: [1, 0], offset: 0 },
+      focus: { path: [1, 0], offset: 5 },
+    }),
+  );
+  await click("Branch", ".selection-toolbar");
+  await until(() => surface() === "Night", "the other passage's words");
+});
+
+test("an alternative takes no words and no second Save while it is being saved", async () => {
+  await selectWord();
+  await click("Branch", ".selection-toolbar");
+  await until(() => query(LABEL) !== null, "the alternative");
+  await write("waded");
+  const held = holdSaves();
+  await click("Save alternative", ".passages-alt-editor");
+  expect(
+    query(".passages-alt-surface")?.getAttribute("contenteditable"),
+  ).not.toBe("true");
+  expect(query<HTMLInputElement>(LABEL)?.readOnly).toBe(true);
+  await click("Saving…", ".passages-alt-editor");
+  await click("Cancel", ".passages-alt-editor");
+  expect(query(LABEL)).not.toBeNull();
+  await held.release();
+  await until(() => query(LABEL) === null, "the save");
+  expect(query(".tool-problem")).toBeNull();
+  expect(alternatives()).toHaveLength(1);
+});
+
+test("an alternative the storage refused is saved once by the next try, new or not", async () => {
+  await selectWord();
+  await click("Branch", ".selection-toolbar");
+  await until(() => query(LABEL) !== null, "the alternative");
+  await write("waded");
+  const held = holdSaves();
+  held.refuse(true);
+  await click("Save alternative", ".passages-alt-editor");
+  await until(
+    () => query<HTMLInputElement>(LABEL)?.readOnly === false,
+    "the refusal",
+  );
+  expect(services.documentWork.pending()).toBe(true);
+  await write("slowly ");
+  held.refuse(false);
+  await click("Save alternative", ".passages-alt-editor");
+  await until(() => query(LABEL) === null, "the save");
+  expect(alternatives()).toHaveLength(1);
+  expect(session().editor.children[0]).toMatchObject({ id: "p1" });
+  expect(query(".prose")?.textContent).toContain("slowly wadedcrossed");
+
+  // The stored one, changed.
+  const passage = [
+    ...container.querySelectorAll<HTMLElement>(".passages [aria-label]"),
+  ]
+    .map((e) => e.getAttribute("aria-label") ?? "")
+    .find((name) => name.startsWith("Actions for Alternative"));
+  if (!passage) throw new Error("no menu for the alternative");
+  await pickMenu(container, passage, "Edit");
+  await until(() => query(LABEL) !== null, "its editor");
+  await write("very ");
+  held.refuse(true);
+  await click("Save alternative", ".passages-alt-editor");
+  await until(
+    () => query<HTMLInputElement>(LABEL)?.readOnly === false,
+    "the second refusal",
+  );
+  held.refuse(false);
+  await click("Save alternative", ".passages-alt-editor");
+  await until(() => query(LABEL) === null, "the second save");
+  expect(alternatives()).toHaveLength(1);
+  expect(query(".prose")?.textContent).toContain("very slowly wadedcrossed");
 });

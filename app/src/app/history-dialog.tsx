@@ -29,6 +29,7 @@ import {
   SEPARATOR,
   useMenu,
 } from "./menu";
+import { closeModal, modalEscape } from "./modal";
 import { when } from "./when";
 
 const date = (ms: number) =>
@@ -204,7 +205,7 @@ export default function HistoryDialog({
     const dialog = modal.current;
     dialog?.showModal();
     void start.current();
-    return () => dialog?.close();
+    return () => closeModal(dialog);
   }, []);
   const change = async (event: Change) => {
     if (!view) return;
@@ -299,10 +300,9 @@ export default function HistoryDialog({
       ref={modal}
       className="dialog history-dialog"
       aria-label="Versions"
-      onCancel={(e) => {
-        e.preventDefault();
+      {...modalEscape(() => {
         if (!task.current) close();
-      }}
+      })}
     >
       <header className="dialog-head">
         <h1 className="dialog-title">Versions</h1>

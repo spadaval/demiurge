@@ -2729,11 +2729,39 @@ function createPassagesController(
       });
     });
 
+  /**
+   * The version a draft became. Its page has it even when the storage then
+   * refused it, so saving the draft again saves that one.
+   */
+  const made = new WeakMap<AlternativeDraft, string>();
+
   const saveDraft = (
-    { target, quote }: AlternativeDraft,
-    { label, blocks, inlines }: UpdateAlternativeInput,
+    draft: AlternativeDraft,
+    input: UpdateAlternativeInput,
   ): ResultAsync<OfferRewriteResult, PassageError> => {
+    const { target, quote } = draft;
+    const { label, blocks, inlines } = input;
+    const id = made.get(draft);
+    const branch = branchesData.branches.find((b) =>
+      b.versions.some((v) => v.id === id),
+    );
+    if (id !== undefined && branch)
+      return updateAlternative(branch.id, id, input).map(() => ({
+        branchId: branch.id,
+        versionId: id,
+        originalVersionId: branch.originalVersionId,
+        activeVersionId: branch.activeVersionId,
+        createdBranch: false,
+      }));
+    const versions = (branches: readonly PassageBranch[]) =>
+      branches.flatMap((b) => b.versions.filter((v) => !v.isOriginal));
+    const drafted = versions(branchesData.branches);
     const written = {
+      onMutation: (state: PassagesState) => {
+        const before = new Set(drafted.map((v) => v.id));
+        const now = versions(state.branches).find((v) => !before.has(v.id));
+        if (now) made.set(draft, now.id);
+      },
       ...(label !== undefined ? { label } : {}),
       ...(blocks !== undefined ? { blocks } : {}),
       ...(inlines !== undefined ? { inlines } : {}),
