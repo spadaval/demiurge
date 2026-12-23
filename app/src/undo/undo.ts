@@ -1150,7 +1150,7 @@ export function restoreMoment(
   return rewrite(
     storage,
     {
-      label: block === undefined ? "restoreDocument" : "restoreParagraph",
+      label: block === undefined ? "restoreText" : "restoreParagraph",
       collections: new Set(["documents", "annotations"]),
       async places(current) {
         const then = await partsAt(current, "documents", document);

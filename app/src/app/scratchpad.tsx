@@ -16,6 +16,7 @@ import { createStore } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { Bible } from "./bible";
 import { describeCommandError, describeSaveStatus } from "./environment";
+import { HistoryLinks } from "./history-links";
 import { useServices, useStore } from "./hooks";
 import { mirrorBlocks, SaveProblem, SaveStatusLine } from "./pages";
 import { ScratchpadDiscussion } from "./scratchpad-discussion";
@@ -247,6 +248,11 @@ export function ScratchpadPage({ live }: { live: boolean }) {
             Ideas kept outside the manuscript and automatic model context.
           </p>
         </header>
+        {session && (
+          <div className="document-toolbar">
+            <HistoryLinks session={session} />
+          </div>
+        )}
         <SavedStoryReviews />
         {editor &&
           live &&

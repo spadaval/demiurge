@@ -60,6 +60,14 @@ const treeRoute = createRoute({
   path: "/tree/$treeId",
 });
 
+/** How a document got here, or with `block`, one paragraph of it. */
+const historyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/history/$documentId",
+  validateSearch: (search: Record<string, unknown>): { block?: string } =>
+    typeof search.block === "string" ? { block: search.block } : {},
+});
+
 /** The World inbox. */
 const inboxRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -135,6 +143,7 @@ const routeTree = rootRoute.addChildren([
   documentRoute,
   topicRoute,
   treeRoute,
+  historyRoute,
   inboxRoute,
   closedTopicsRoute,
   settingsRoute,

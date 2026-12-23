@@ -99,7 +99,7 @@ describe.each([
     )._unsafeUnwrap();
     expect(changes[0]).toMatchObject({
       who: "writer",
-      label: "restoreDocument",
+      label: "restoreText",
     });
     const undone = await undo(done.change);
     expect(await read()).toBe(before);

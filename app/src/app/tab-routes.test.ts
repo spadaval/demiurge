@@ -5,6 +5,8 @@ import {
   containerTab,
   folderOfTab,
   folderTab,
+  historyOfTab,
+  historyTab,
   INBOX_TAB,
   OPEN_TOPICS_TAB,
   TRASH_TAB,
@@ -102,3 +104,25 @@ for (const kind of ["book", "chapter"] as const) {
     });
   }
 }
+
+test("a history's tab keeps the document's and the paragraph's own IDs", () => {
+  const id = "demiurge:a/b %2F";
+  for (const block of [undefined, "p/1 %"]) {
+    const tab = historyTab(id, block);
+    expect(historyOfTab(tab)).toEqual(
+      block === undefined ? { documentId: id } : { documentId: id, block },
+    );
+    expect(tabRoute(tab)).toEqual({
+      to: "/history/$documentId",
+      params: { documentId: id },
+      search: block === undefined ? {} : { block },
+    } as never);
+    expect(
+      tabOfPath(
+        `/history/${encodeURIComponent(id)}`,
+        block === undefined ? {} : { block },
+      ),
+    ).toBe(tab);
+  }
+  expect(historyOfTab(TRASH_TAB)).toBeNull();
+});
