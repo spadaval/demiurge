@@ -91,6 +91,7 @@ Correct the Report as well: the second case puts untouched text over another dev
 ## Finding 3: Useful: Undoing a deletion that was already sent puts old paragraphs over the other device's edits
 
 Recommendation: defer
+Dropped by mcp:a74d37f6-8309-493e-a9ef-de12e71d1607: It is a Done when line of worldcrafter-tpzx, which decides the rule
 
 A deletes a document and syncs. B, offline, had edited `b1`; it syncs and keeps the document. A undoes its deletion and syncs. On A, `b1` now says its old text, and "B wrote" is listed as a conflict, though A never typed in that paragraph. If A had not yet sent the deletion, the same undo leaves B's text in place with nothing listed.
 
