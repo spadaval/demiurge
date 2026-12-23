@@ -36,6 +36,7 @@ Two devices that both changed a world while apart end up with one world that hol
 - [ ] The property test of mission criteria 1 and 2 passes on memory and IndexedDB storage, with failures injected around each write and each request. Its length and seeds are in the report.
 - [ ] A device on a build that doesn't know a kind of record keeps it unchanged and pushes nothing it can't load.
 - [ ] `cd app && bun run check` passes.
+- [ ] Two devices that undo the same change while apart end with it undone once (decision 11): worldcrafter-cphx derives an undo's ID from the change it undoes, so both write the same change ID, and the rebase leaves the second device's undo entries empty. A named test covers it, and one where the two undos could take back different parts because the devices' worlds differed.
 
 ## Scope
 

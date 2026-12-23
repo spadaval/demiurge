@@ -12,9 +12,11 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { formatRef } from "~/story/refs";
 import type { Story } from "~/story/story";
 import type { ArticleSubject } from "./article-drafts";
+import { type DeletedDocument, loadDeleted } from "./document-history";
 import type { DraftKey } from "./draft-key";
-import { describeCommandError } from "./environment";
+import { describeCommandError, describeStorageError } from "./environment";
 import { useServices, useStore } from "./hooks";
+import { historyTab, tabRoute } from "./tab-routes";
 import type {
   RemovalBlocker,
   RemovalProblem,
@@ -176,9 +178,90 @@ export function TrashPage() {
           </ul>
         </>
       )}
+      <DeletedWriting />
     </article>
   );
 }
+
+function HistoryLink({
+  documentId,
+  title,
+}: {
+  documentId: string;
+  title: string;
+}) {
+  return (
+    <span className="trash-history">
+      <Link
+        {...tabRoute(historyTab(documentId))}
+        className="ref"
+        aria-label={`History of ${title}`}
+      >
+        History
+      </Link>
+    </span>
+  );
+}
+
+/**
+ * Documents that are gone, which only the change log still knows. Reading it
+ * takes a while in a long history, so they come after the rest.
+ */
+function DeletedWriting() {
+  const { bible, workspace } = useServices();
+  const documents = useStore(workspace.documents);
+  const [found, setFound] = useState<readonly DeletedDocument[]>([]);
+  const [problem, setProblem] = useState<string | null>(null);
+  const id = useId();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a changed list is when to look again
+  useEffect(() => {
+    let current = true;
+    void loadDeleted(bible.storage).then((read) => {
+      if (!current) return;
+      if (read.isOk()) setFound(read.value);
+      setProblem(read.isErr() ? describeStorageError(read.error) : null);
+    });
+    return () => {
+      current = false;
+    };
+  }, [bible, documents]);
+  if (problem)
+    return (
+      <p className="save-problem" role="alert">
+        Deleted writing could not be read. {problem}
+      </p>
+    );
+  if (found.length === 0) return null;
+  return (
+    <section aria-labelledby={id} className="trash-deleted">
+      <h2 id={id}>Deleted writing</h2>
+      <p className="trash-note">
+        These documents are no longer in this world. Their history still has
+        what they said, to read and copy.
+      </p>
+      <ul className="trash-list">
+        {found.map((document) => (
+          <li className="trash-row" key={document.id}>
+            <span className="trash-kind">
+              Deleted {DELETED.format(document.at)}
+            </span>
+            <span className="trash-title">{document.title || "Untitled"}</span>
+            <HistoryLink
+              documentId={document.id}
+              title={document.title || "Untitled"}
+            />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const DELETED = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
 
 function TrashRow({
   entry,
@@ -202,6 +285,9 @@ function TrashRow({
         <span className="trash-note" id={noteId}>
           {entry.note}
         </span>
+      )}
+      {entry.documentId !== undefined && (
+        <HistoryLink documentId={entry.documentId} title={entry.title} />
       )}
       <button
         type="button"

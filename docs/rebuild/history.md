@@ -72,18 +72,17 @@ Wrap the storage: `recordedAs(storage, origin)` in `app/src/storage/origin.ts` g
 | `writer` | Typing, and commands such as `renameActor` or `acceptGeneration`, named by `label` | The request, when accepting its text |
 | `agent` | A run of a session, an accepted proposal, applied bookkeeping | The session, or for bookkeeping the receipt saved with it |
 | `generation` | Text a model wrote into a scene or a story tree | The request |
-| `device` | What a sync brought from another device | |
 | `app` | Repairs, migrations and anything unnamed | |
 
 An open document's save can hold several people's work. `document-session.ts` splits it: while a generation streams, its segment is recorded as the generation's and the rest as the writer's. Code that changes an open document for a command calls `mark()` first, so typing not yet saved stays separate.
 
 ### Entries and changes
 
-An **entry** is one storage transaction. It is never edited or removed. `device` and `seq` name it for good, and it also holds the time, the version of the world, the parts of each record that changed, and the keys of any requests or session records written with it.
+An **entry** is one storage transaction. It is never removed, and once another device could have it, it never changes. `device` and `seq` name it. Only an entry that sync hasn't sent yet can get a new name, when a copied browser profile turns out to use the same one ([sync](sync.md)). An entry also holds the time, the version of the world, the parts of each record that changed, and the keys of any requests or session records written with it.
 
 A **change** is every entry with the same change ID: one thing somebody did. An agent run is one change however many steps it takes, through failures, stops and resumes. Typing in one open document is one change until the writer pauses for a minute, five minutes pass, the document closes or someone else changes it.
 
-Entries are in the order that device committed them. Nothing orders the entries of two devices, so don't compare their `seq` or times.
+Entries are in the order that device committed them. Don't compare the `seq` or times of two devices' entries. In a world that syncs, the order of the whole log is the order of the server's revisions, which `storage.sync.revisions()` lists.
 
 `splitRecord` says what the parts are:
 
@@ -100,7 +99,7 @@ Stored requests and agent sessions are linked and never copied. A link must lead
 
 ### Reading it
 
-`storage.history` answers from indexes, without loading the whole log:
+`storage.history` answers from indexes, without loading the whole log. It lists what this device wrote. What sync brought from others is read with `storage.sync` until `worldcrafter-m2op`.
 
 - `changes({ document, block, before, limit })` lists changes, newest first, a page at a time.
 - `entries(change)` gives one change's entries.
@@ -135,6 +134,25 @@ An undo is a change of its own, `undo/<n>/<change>`, whose `why.undoes` names th
 - A paragraph that is gone goes back into its AI text, or where that stood if it is gone too.
 
 `app/src/undo/describe.ts` puts a change into words, and `app/src/app/undo.ts` with `run-change.tsx` shows them under the agent's turn ("Topic sheet" in `DESIGN.md`).
+
+### A document's history
+
+`app/src/app/document-history.ts` turns the log into the History page. It keeps nothing: each page of the list, each text and each wording is read when it is shown, and changes are found by their ID.
+
+- **A row is a change.** Typing that generated text ran through is several changes in the log, and one row where they are next to each other. A change is named by its `label` when `COMMANDS` words it, and otherwise only by who made it. That matters for a command that undoes another by hand, as the story tree page does: the log can't tell, so the list mustn't claim to.
+- **Marks are the change's own.** The text is `recordAt` of the change's last entry. What it is compared with is each part's `before`, not the text one entry earlier, so what someone else wrote in the middle of an agent's run isn't shown as the run's.
+- **A paragraph is its block ID.** Its wordings are the entries that wrote `block:<id>`, so they go on through a split, a join, a move and out of an AI segment. A paragraph that got a new ID starts a new history.
+- **The request behind a wording** is the change's `why`, or for an agent's run its turn. A version of a passage the writer switched to leads to the change that made that version. A wording that comes back is still the one the request wrote.
+- **Deleted documents** are found by reading the changes that aren't typing. Trash does it after showing its rows.
+
+`restoreMoment` in `undo.ts` takes a document or one paragraph back to a moment, through the same queues, checks and single write as undo and `putBack`:
+
+- The whole text goes back. A title goes back only with a loose document, since a scene's or article's name belongs to its story record.
+- A paragraph that comes back gets its beat back, if that beat still exists. AI text that comes back is waiting to be accepted again, with the record of its request.
+- Each passage points at the version that is in the text again. No version is removed, and neither is a beat.
+- Writing in Trash or deleted is refused.
+
+With 5,000 changes to a scene of 200 paragraphs, `bun run check:history` measured 82 to 90 ms to open the list and 281 to 399 ms to show the newest text, on 2026-12-23 and the desktop below.
 
 ### Writing under an open editor
 

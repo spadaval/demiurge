@@ -279,7 +279,7 @@ test("scene count follows rapid typing, selection, Undo, alternatives and both p
   const title = f.view.querySelector(".title-field");
   const tools = f.view.querySelector(".document-toolbar");
   assert(tools);
-  expect(tools.querySelectorAll("button")).toHaveLength(4);
+  expect(tools.querySelectorAll("button")).toHaveLength(6);
   const readBefore = reads;
   await act(async () => {
     session.editor.tf.select({ path: [0, 0], offset: 23 });
@@ -335,7 +335,7 @@ test("scene count follows rapid typing, selection, Undo, alternatives and both p
       (s) => s.textContent,
     ),
   ).toEqual(["Current scene · 1 word", "Current scene · 1 word"]);
-  expect(f.view.querySelectorAll(".document-toolbar > button")).toHaveLength(4);
+  expect(f.view.querySelectorAll(".document-toolbar > button")).toHaveLength(6);
   expect(f.requests()).toBe(0);
 });
 
@@ -508,7 +508,7 @@ test("a plan becomes prose once and counts its first character while its first l
   await until(
     () => local(f, "scene").textContent?.includes("2 words") === true,
   );
-  expect(f.view.querySelectorAll(".document-toolbar > button")).toHaveLength(4);
+  expect(f.view.querySelectorAll(".document-toolbar > button")).toHaveLength(6);
   hold = false;
   gate.resolve();
   await act(async () => f.services.manuscript.refresh());

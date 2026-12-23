@@ -22,7 +22,6 @@
  */
 
 import type { JsonValue, StoredTreeRecord } from "../storage/types";
-import { canonicalJson, hashRecord } from "../sync/state";
 
 export const TREE_RECORD_VERSION = 1;
 
@@ -64,7 +63,10 @@ export type MarkerData = {
   nodes: string[];
 };
 
-/** An edit that lost to another device's, kept whole. */
+/**
+ * An edit that lost to another device's, kept whole. Nothing makes these yet:
+ * the sync that did was never turned on.
+ */
 export type CopyData = {
   version: 1;
   /** The ID of the record edited on both devices. */
@@ -172,44 +174,6 @@ const idAfter = (prefix: string, id: string): string | null =>
   id.startsWith(prefix) && id.length > prefix.length
     ? id.slice(prefix.length)
     : null;
-
-/**
- * The record that keeps `local`, an edit about to be replaced by another
- * device's `server` revision (null when that is a delete), or null when
- * nothing the writer wrote would be lost. Its ID comes from its content, so
- * keeping the same edit twice, or on two devices, makes one copy.
- */
-export async function keptEdit(
-  local: StoredTreeRecord,
-  server: StoredTreeRecord | null,
-): Promise<StoredTreeRecord | null> {
-  const parsed = parseTreeRecord(local);
-  // A marker holds no writing, and a copy is never edited.
-  if (
-    parsed?.kind === "removed" ||
-    parsed?.kind === "pruned" ||
-    parsed?.kind === "copy"
-  ) {
-    return null;
-  }
-  const { id, treeId, kind, data, updatedAt } = local;
-  if (
-    server !== null &&
-    server.treeId === treeId &&
-    server.kind === kind &&
-    canonicalJson(server.data) === canonicalJson(data)
-  ) {
-    return null;
-  }
-  const kept = { version: 1, of: id, kind, data } satisfies CopyData;
-  return {
-    id: `${treeId}/copy/${await hashRecord(kept)}`,
-    treeId,
-    kind: "copy",
-    data: kept,
-    updatedAt,
-  };
-}
 
 // ----------------------------------------------------------------- reading
 

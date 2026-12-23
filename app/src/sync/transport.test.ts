@@ -1,100 +1,85 @@
 import { describe, expect, test } from "bun:test";
 import { createFetchTransport, type FetchLike } from "./transport";
 
-const transport = (fetch: FetchLike) =>
-  createFetchTransport({ worldId: "default", fetch });
+const list = (fetch: FetchLike) =>
+  createFetchTransport({ fetch }).send("list", {});
+const page = (status: number, body = "<html>Sign in</html>") =>
+  list(
+    async () =>
+      new Response(body, { status, headers: { "content-type": "text/html" } }),
+  );
 
 describe("fetch transport", () => {
-  test("posts to the world's route with the Access cookie", async () => {
+  test("posts to the operation's route with the Access cookie", async () => {
     const calls: [string, RequestInit][] = [];
-    const result = await transport(async (url, init) => {
-      calls.push([url, init]);
-      return Response.json({ changes: [], cursor: 0, more: false });
-    }).pull({ since: 0 });
-    expect(result._unsafeUnwrap()).toEqual({
-      changes: [],
-      cursor: 0,
-      more: false,
-    });
-    expect(calls[0]?.[0]).toBe("/api/sync/default/pull");
-    expect(calls[0]?.[1]).toMatchObject({
-      method: "POST",
-      credentials: "same-origin",
-      redirect: "manual",
-      body: '{"since":0}',
-    });
+    const result = await createFetchTransport({
+      fetch: async (url, init) => {
+        calls.push([url, init]);
+        return Response.json({ rev: 0, finished: null, held: 0 });
+      },
+    }).send("status", { world: "w", device: "d" });
+    expect(result._unsafeUnwrap()).toEqual({ rev: 0, finished: null, held: 0 });
+    expect(calls).toMatchObject([
+      [
+        "/api/sync/status",
+        {
+          method: "POST",
+          credentials: "same-origin",
+          redirect: "manual",
+          body: '{"world":"w","device":"d"}',
+        },
+      ],
+    ]);
   });
 
   test("reads an Access redirect or sign-in page as signed out", async () => {
-    const redirected = await transport(
-      async () =>
-        new Response(null, {
-          status: 302,
-          headers: { location: "/cdn-cgi/access/login" },
-        }),
-    ).pull({ since: 0 });
-    expect(redirected._unsafeUnwrapErr()).toEqual({ kind: "signed_out" });
-    const page = await transport(
-      async () =>
-        new Response("<html>Sign in</html>", {
-          headers: { "content-type": "text/html" },
-        }),
-    ).pull({ since: 0 });
-    expect(page._unsafeUnwrapErr()).toEqual({ kind: "signed_out" });
+    for (const status of [302, 200])
+      expect((await page(status))._unsafeUnwrapErr()).toEqual({
+        kind: "signed_out",
+      });
   });
 
-  test("reports the Worker's error message, a network failure, and a malformed answer", async () => {
-    const refused = await transport(async () =>
-      Response.json({ error: "no Access token" }, { status: 403 }),
-    ).pull({ since: 0 });
-    expect(refused._unsafeUnwrapErr()).toEqual({
+  test("tells a refused write from other errors, with the Worker's message", async () => {
+    const answering = (status: number) =>
+      list(async () => Response.json({ error: "because" }, { status }));
+    expect((await answering(409))._unsafeUnwrapErr()).toEqual({
+      kind: "refused",
+      message: "because",
+    });
+    expect((await answering(403))._unsafeUnwrapErr()).toEqual({
       kind: "http",
       status: 403,
-      message: "no Access token",
+      message: "because",
     });
-    const offline = await transport(async () => {
+    expect((await page(500, "Error 1101"))._unsafeUnwrapErr()).toEqual({
+      kind: "http",
+      status: 500,
+      message: "Error 1101",
+    });
+  });
+
+  test("reports a request that failed, an answer cut short and one of another shape", async () => {
+    const offline = await list(async () => {
       throw new TypeError("Failed to fetch");
-    }).pull({ since: 0 });
+    });
     expect(offline._unsafeUnwrapErr()).toEqual({
       kind: "network",
       message: "Failed to fetch",
     });
-    const malformed = await transport(async () =>
-      Response.json({ cursor: "x" }),
-    ).pull({
-      since: 0,
-    });
-    expect(malformed._unsafeUnwrapErr()).toMatchObject({ kind: "protocol" });
-  });
-
-  test("refuses push results that don't match what was pushed", async () => {
-    const result = await transport(async () =>
-      Response.json({
-        results: [
-          {
-            status: "accepted",
-            collection: "documents",
-            key: "other",
-            serverRev: 1,
-            syncedAt: 1,
-          },
-        ],
-      }),
-    ).push({
-      deviceId: "d",
-      changes: [
-        {
-          collection: "documents",
-          key: "d1",
-          baseRev: 0,
-          record: { id: "d1", title: "", content: [], updatedAt: 1 },
-          deletedAt: null,
-        },
-      ],
-    });
-    expect(result._unsafeUnwrapErr()).toMatchObject({
-      kind: "protocol",
-      error: { path: "results[0]" },
-    });
+    const cut = await list(
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(new TypeError("cut"));
+            },
+          }),
+        ),
+    );
+    expect(cut._unsafeUnwrapErr()).toEqual({ kind: "network", message: "cut" });
+    for (const body of [{ worlds: [{ world: 5 }] }, {}, null])
+      expect(
+        (await list(async () => Response.json(body)))._unsafeUnwrapErr().kind,
+      ).toBe("protocol");
   });
 });

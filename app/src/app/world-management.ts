@@ -8,7 +8,7 @@ import {
   type WorldRegistry,
   worldDatabaseName,
 } from "~/storage/world-registry";
-import { thisDevice } from "~/sync/state";
+import { thisDevice } from "~/sync/device";
 import {
   acquireWriterLease,
   type LockRequester,

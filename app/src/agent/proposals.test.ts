@@ -9,6 +9,7 @@ import {
   openRevisionStorage,
 } from "../storage/indexeddb";
 import { failure } from "../storage/internal";
+import { MAX_KEY_LENGTH, MAX_RECORD_BYTES } from "../storage/limits";
 import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter } from "../storage/types";
 import {
@@ -24,7 +25,6 @@ import {
   transactStory,
   updateStory,
 } from "../story/store";
-import { MAX_KEY_LENGTH, MAX_RECORD_BYTES } from "../sync/protocol";
 import { brokenLinks, changesOf } from "../test/change-log";
 import {
   createProposalService,

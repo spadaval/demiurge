@@ -19,7 +19,11 @@ export interface AccessConfig {
 }
 
 export type AccessResult =
-  | { readonly ok: true; readonly subject: string }
+  | {
+      readonly ok: true;
+      /** Whose request it is: the token's email, in lower case. */
+      readonly owner: string;
+    }
   | { readonly ok: false; readonly reason: string };
 
 /** Verifies a request's Access JWT. */
@@ -177,12 +181,10 @@ export function createAccessVerifier(
     if (typeof payload.nbf === "number" && payload.nbf > nowSeconds + 60) {
       return deny("Access token not valid yet");
     }
-    const subject =
-      typeof payload.email === "string"
-        ? payload.email
-        : typeof payload.sub === "string"
-          ? payload.sub
-          : "";
-    return { ok: true, subject };
+    // Without one, every such token would be the same owner of worlds.
+    if (typeof payload.email !== "string" || payload.email.trim() === "") {
+      return deny("Access token without an email");
+    }
+    return { ok: true, owner: payload.email.trim().toLowerCase() };
   };
 }

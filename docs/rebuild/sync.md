@@ -1,119 +1,157 @@
 # Sync between devices
 
-One writer moves between a laptop and a phone. Each device keeps the whole
-world in its own IndexedDB and works offline. Sync carries every change
-through a Cloudflare Worker so that a device coming back online can't
-overwrite newer work, and a document edit that loses is kept as a snapshot
-instead of vanishing (`worldcrafter-ji5d`).
+One writer moves between a laptop and a phone. Each device keeps the whole world in its own IndexedDB and works offline. A Cloudflare Worker keeps every synced world in one D1 database and passes on what each device wrote, with its history.
+
+**The app doesn't use this yet, and nothing is deployed.** So far a sync stops, changing nothing, when two devices both have unsent changes. The rest is mission `worldcrafter-ezlm`: combining (`worldcrafter-tpzx`), the screens (`worldcrafter-avfl`) and going live (`worldcrafter-zcsu`).
+
+An earlier design sent whole records with a revision each, to one Durable Object for each world. It never ran for anybody, and its code is gone. Only the empty `SyncWorld` class is left, bound in `wrangler.jsonc` and answering nothing, until `worldcrafter-zcsu` deletes it.
 
 ## Pieces
 
-- `app/src/sync/protocol.ts`: the messages and their checks, shared by both
-  sides.
-- `app/src/worker/`: the Worker. `index.ts` routes requests and serves the
-  static app; `access.ts` checks the Cloudflare Access token; `ledger.ts`
-  keeps one world's records in its Durable Object's SQLite.
-- `app/src/sync/client.ts`: `syncWorld`, one pull-then-push run over a
-  `StorageAdapter`. `transport.ts` reaches the Worker with `fetch`;
-  `state.ts` keeps the device ID and per-record sync state in localStorage.
-- `app/src/worker/proxy.ts` and `app/src/llm/proxy.ts`: the optional
-  inference proxy, below.
+- `app/src/sync/protocol.ts`: what a device and the Worker say to each other, with the checks both sides make.
+- `app/src/sync/client.ts`: `turnOn`, `openWorld`, `fetchLog` and `syncWorld`, over a `StorageAdapter`. `transport.ts` reaches the Worker with `fetch`, `bundle.ts` packs log entries, and `device.ts` keeps the browser profile's ID.
+- `app/src/storage/sync-store.ts`: what a device keeps for sync, and the writes that change it (`storage.sync`).
+- `app/src/worker/`: `index.ts` routes requests and serves the static app, `access.ts` checks the Cloudflare Access token, and `worlds.ts` holds all the SQL. The schema is `app/migrations/`.
+- `app/src/worker/proxy.ts` and `app/src/llm/proxy.ts`: the optional inference proxy, below.
 
-## What syncs
+## How a change travels
 
-Every `StorageAdapter` collection except snapshots, which are device-local
-history. A record is matched across devices by collection and key
-(`SYNC_FIELDS` in `storage/types.ts`), and a delete travels as the tombstone
-`worldcrafter-4t98` added.
+What travels is the change log ([history](history.md), "The change log"). Every write is already recorded there with who made it and why, and the other device keeps the entries as they were made.
 
-### Scratchpad ownership
+A world on the server has a **revision**, a number that goes up by one with each push. A **push** carries one device's next entries, and every record they changed as they left it. It names the revision it was built on.
 
-The document at `demiurge:world-scratchpad` carries the purpose
-`world-scratchpad`. The singleton story record `scratchpad` links it to the
-world. Push sends documents first. The Worker accepts this owner only if the
-marked document is present, even when an earlier change in the push met a
-conflict. A deletion or a change of purpose cannot replace the marked copy.
-Once a device has synced the deletion of an unrelated legacy document, it
-can create a Scratchpad at that revision. A device that missed the deletion
-keeps its legacy writing and reports the collision.
+1. **Pull** every push after the revision this device last agreed with. Apply them in one transaction.
+2. **Push** this device's unsent entries, built on that revision.
+3. If the server refuses, because another device pushed meanwhile, go back to 1.
 
-On pull, a later edit can put the owner ahead of the document. Check the local
-document before accepting the owner and check the owner before accepting
-unmarked prose. An incomplete pair stays out of Drafts and automatic requests.
-A collision stops sync for backup and repair. Two marked offline copies use
-the usual local conflict snapshot.
+The server takes a push only if its revision is still the newest and its first entry follows the last one the server holds for that device. The push then lands whole or not at all. So the server's log is one line, and no push was made without everything before it in view.
 
-## Revisions, not clocks
+D1 has no transaction that lasts over several round trips. Both conditions are therefore part of the SQL batch that writes the push: when one fails, the new row's revision is null, the column refuses it, and D1 takes the whole batch back.
 
-The Worker numbers every accepted write or delete with the next value of one
-counter per world, the record's `serverRev`, and stamps `syncedAt` by its own
-clock. Device clocks order nothing, so a phone whose clock runs fast or slow
-gets no advantage or penalty: `updatedAt` and `deletedAt` travel as data.
+For the same reason, everything one answer says is read in one batch. Read in two, a push landing between them could leave a record out of a page without anyone noticing.
 
-Because the counter is per world, the highest `serverRev` a device has pulled
-is its cursor, and a pull is "every record whose newest revision is above my
-cursor", in pages of at most 200 records and 8 MB of record JSON (a
-Worker has 128 MB of memory). A page always holds its first record, and the
-Worker refuses records over 1.9 MB (below the Durable Object row limit of
-8 MB), so every pull makes progress.
+The records a device sends and those it applies are both worked out by replaying log entries over the records it last agreed on (`advance` in `client.ts`). That is why the log and the records can't come to say different things.
 
-## Pull, then push
+**When an answer is lost**, the device doesn't know if its push landed, and doesn't guess. The next pull brings the push back, the device recognises its own entries, and counts them as sent. Until then nothing it keeps has moved.
 
-1. **Pull** every change since the cursor, writing each one locally.
-2. **Push** every local record whose content differs from what last synced,
-   with `baseRev`, the revision it was edited from (0 if the server has never
-   had it).
+**Clocks order nothing.** `at` in an entry and `updatedAt` in a record travel as data.
 
-The Worker takes a push only when `baseRev` is the record's current revision,
-in one SQLite transaction per push. Otherwise it answers `conflict` with the
-revision it holds, and the device pulls again to get it. The conflict carries
-no record, so a push's response stays small however large the newer records
-are. So a stale device can never overwrite a newer edit or delete; at worst
-its push is refused and it takes the newer revision.
+## What a device keeps
 
-A device knows a record is dirty by comparing a hash of its content with the
-hash it recorded when the record last synced (`state.ts`). Saving and
-deleting need no sync hook, and a record saved with the same content the
-server already holds isn't a conflict.
+All of it is in the world's own IndexedDB, so it moves in the same transaction as the records and the log.
 
-## Who wins
+| Kept | Moves when |
+|---|---|
+| The **agreed revision**, the newest whose changes are in this device's records | Received changes are applied, or a push of this device's is known to have landed |
+| The **agreed records**, as they were at that revision | With it |
+| **Sent up to**, the last of its own entries known to be on the server | A push is known to have landed |
+| Which entries each revision holds, for the order of the whole log | With the entries |
+| How far the first upload or the first download of the log has got | With each part of it |
 
-The first device to sync a change wins. When the other device then pulls (or
-has its push refused) and it had also changed the record:
+Entries from other devices are stored beside this device's own under their own device's ID. The readers in `storage.history` go on listing this device's changes only. `storage.sync` gives the others, until `worldcrafter-m2op` lists them together.
 
-- **Documents**: its content is saved as a `sync_conflict` snapshot, then the
-  server's revision (or delete) replaces it. Retention never thins
-  `sync_conflict` snapshots (`storage/retention.ts`).
-- **Story-tree records**: the server's revision replaces it, and in the same
-  write the local edit is kept as a copy record, which the next push sends to
-  the other devices ([story trees](story-trees.md)).
-- **Everything else**: the server's revision replaces it and the local edit
-  is dropped, reported in `SyncReport.conflicts`.
+If something is written on the device while a pull is on its way, storage refuses the pull's transaction and the sync starts again from what is there. If anything received can't be stored, none of it is.
 
-A delete is a revision like any other. A record edited on one device after
-another deleted it does not come back; saving it again after the delete has
-synced recreates it, because that save's `baseRev` is the tombstone's
-revision.
+## Turning sync on
 
-## Access
+The server gives the world a new ID. The local one can't be used, because every browser's first world is called `default`.
 
-Cloudflare Access sits in front of the whole hostname, and the Worker also
-checks Access's signed token itself (`Cf-Access-Jwt-Assertion`: RS256
-signature against the team's keys, audience, issuer, expiry), so the
-`*.workers.dev` URL can't be used to skip Access. Until `ACCESS_TEAM_DOMAIN`
-and `ACCESS_AUD` are set in `wrangler.jsonc` (or as Worker variables) the sync
-API refuses every request. One Durable Object per world ID holds its records;
-any user Access lets in can read and write them, which suits one writer.
+The device sends the whole log so far, including the full state each `start` entry keeps, and then the current records. The last request marks the upload as finished, and only then can other devices see the world. An upload can stop anywhere: turning sync on again asks what the server holds and goes on from there. The device's own token makes sure that it is the same world and not a second one.
+
+Writing can go on meanwhile. The upload is of the log as it stood at the start, and the rest goes with the next sync.
+
+## Opening a world on another device
+
+The current records come first, into a new local world, and the writer can write and sync from then on. The log follows, oldest first. Each page is stored as it arrives, so this can stop and go on later. Until it is complete, `storage.sync.state()` has a `log` place.
+
+If another device pushes while the records are downloading, the pages would mix two revisions, so the device starts them again.
+
+## A copied browser profile
+
+Copying a browser profile gives two devices one ID, and both number their next entry the same. The device that pulls second finds an entry with its own ID that it didn't make. It then takes a new ID for everything it hasn't sent. What it had sent keeps its name, because the server and other devices have it under that one. Numbers go on from where they were, so the entry after `old/41` is `new/42`, and its first push says which entry it follows.
+
+If both profiles have unsent work, the new ID is all that changes, and the sync then stops as it does for any two devices.
+
+A browser that opens a world whose entries on the server already carry its ID, for example after its storage was cleared, also takes a new ID for that world. It asks what the server holds after it has read the records, so that a push under its ID in between can't be missed.
+
+## On the server
+
+`app/migrations/0001_worlds.sql` is the schema and explains each column.
+
+| Table | One row for |
+|---|---|
+| `worlds` | A world: its owner, name and newest revision |
+| `pushes` | A push: its revision, the device, and its first and last entry |
+| `bundles` | The entries of a push, compressed. The server never opens them |
+| `records` | A current record, as plain JSON |
+
+### Reading the records
+
+Anything that reads `records` later, such as publishing or MCP, has to know two things.
+
+**A long record is in several rows.** D1 allows 2 MB in a row, so text longer than 500,000 UTF-16 units is cut into rows numbered by `part`, from 0. Join the `body` of all rows with the same `world`, `version`, `collection` and `key`, in the order of `part`, and only then parse it. One row alone may not be valid JSON. No cut falls inside a surrogate pair. `bundles` are cut the same way.
+
+```sql
+SELECT collection, key, body FROM records
+WHERE world = ? AND version = 'main'
+ORDER BY collection, key, part
+```
+
+**Pages can mix revisions.** Read `rev` from `worlds` in the same batch as each page, and start again if it changed.
+
+A deleted record has no rows. A world whose `finished` is null is still being uploaded and isn't complete. The records can always be made again by replaying the log. The tests compare the two, but no script does so for a real database yet.
+
+### What fits
+
+Nothing in a world is too long to sync. Pushes, pages and parts of the first upload are cut by size, and each holds at least one entry or record, however long. The one limit left is on a single entry with all the records it changed, which travel in one request: that has to fit in a Worker's 128 MB of memory, more than once over. A year's whole world is 4 MB. A batch counts as one query towards the 50 that plan allows a request.
+
+## Who can read a world
+
+Cloudflare Access sits in front of the whole hostname. The Worker also checks Access's signed token itself (`Cf-Access-Jwt-Assertion`: RS256 signature against the team's keys, audience, issuer, expiry), so the `*.workers.dev` URL can't be used to skip Access.
+
+A world belongs to the email address in the token of whoever made it, in lower case. For anyone else, every request about it answers 404, the same as for a world that doesn't exist. A token without an email, such as a service token's, is refused, for the inference proxy too.
+
+Until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, the API refuses every request. With those set and no database bound as `DB`, sync answers 503.
+
+## What it costs
+
+`bun run measure:sync` measures this. Pages in headless Chrome write three days of the heavy year that `measure:history` uses, and sync after every save, which is as often as a device could. The server is the Worker's own code over SQLite. The year is the average day times 300.
+
+| A year of heavy writing | |
+|---|---|
+| Server storage for the log and records | 112 MB, of the 500 MB D1's free plan allows |
+| Pushes | 86,000 |
+| Rows written on the busiest day | 2,100, of 100,000 a day. D1 counts index rows, and one save writes 7 |
+
+| One save | |
+|---|---|
+| Sent | 10 KB at the median, 16 KB at most. Most of it is the whole scene, about 2,000 words |
+| Time for the whole sync | 15 ms, with the server on the same machine |
+
+| A new device, at the end of that year | |
+|---|---|
+| Current records, before writing can start | 3.8 MB in 6 requests, or 0.9 MB as Cloudflare compresses it. 0.2 s here, and about 1 s at 10 Mbit/s |
+| The log, in the background | 70 MB. About 4 minutes here, and a minute of download at 10 Mbit/s |
+
+Stored requests and agent sessions aren't in these figures, because they don't sync yet (`worldcrafter-qzzq`). A `start` adds one compressed copy of its version's records.
+
+Most of the log's size is that each save is a bundle of its own. A day's entries compress about 17 times when taken together, and here the log is little more than half its size on the device, so syncing less often would shrink it.
+
+The free plan allows a Worker 10 ms of CPU for a request. Here the Worker's part of a push took 0.5 ms at the median, and the largest request of the first upload 11 ms, database included. Cloudflare's machines will differ, so `worldcrafter-zcsu` should look at the first upload of a real world.
+
+Figures from 2026-12-23, on a 12-core Linux desktop that was busy with other work, so the times are on the high side.
+
+## Tests
+
+`app/src/worker/testing.ts` runs the Worker in the test's own process, with `bun:sqlite` in place of D1, the real migrations, and D1's limits on row length and bound values. `app/src/sync/client.test.ts` carries worlds between devices through it.
+
+On 2026-12-23 the same Worker code, migration and client also ran against D1 in `workerd`, Cloudflare's own runtime, on this machine: a first upload with a record of 2.8 MB, 1,500 deletions in one push, five pushes racing for one revision, and a second identity. It behaved the same. That was tried by hand and isn't part of `bun run check`.
 
 ## Deploying (Sumeet)
 
-Nothing here has been deployed. To turn it on:
+This is `worldcrafter-zcsu`. Don't add a D1 binding to `wrangler.jsonc` before then: pushing `master` deploys, and a binding without a database ID makes `wrangler deploy` create a database in the account. Migrations are applied by a command of their own.
 
-1. Create an Access application for the Worker's hostname and note its AUD
-   tag and the team domain.
-2. Set `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `app/wrangler.jsonc`.
-3. `cd app && bun run build && bunx wrangler deploy`. The first deploy
-   creates the `SyncWorld` Durable Object namespace (migration `v1`).
+The Access application, its AUD tag and the team domain are needed for the inference proxy as well. They go in `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `app/wrangler.jsonc`.
 
 ## Inference proxy
 
@@ -144,7 +182,7 @@ failures and without a provider key in the browser.
   ends generation upstream. `enable_request_signal` in `wrangler.jsonc`
   turns the signal on for the current compatibility date.
 
-To turn it on (Sumeet), after the sync steps above:
+To turn it on (Sumeet), after setting up Access as above:
 
 1. For each provider, `bunx wrangler secret put OPENROUTER_API_KEY` (any
    name), and list it in `LLM_UPSTREAMS` in `app/wrangler.jsonc`:
@@ -158,15 +196,3 @@ To turn it on (Sumeet), after the sync steps above:
    `--api-key`, add `apiKeySecret` too.
 3. Deploy, then in the app's model settings set the profile's base URL to
    the listed one and choose "Through this app's server".
-
-## Not done yet
-
-- **The app doesn't call `syncWorld` yet.** An open document session holds
-  its content in memory and saves it over whatever sync wrote, which would
-  push stale prose as a fresh edit. Wiring sync into the app needs the
-  writer tab to run it, open sessions to flush before and reload after, and a
-  sync control and status. That is `worldcrafter-zvj0`.
-- Tombstones and sync state are never pruned.
-- A ledger that is reset (a new Durable Object) is not detected: devices
-  would keep their old cursors. Clearing a device's sync state
-  (`worldcrafter:<world>:sync`) makes it pull everything again.

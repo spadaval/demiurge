@@ -6,9 +6,11 @@ import {
   diffRecord,
   isLinked,
   type LinkChange,
+  LOGGED_COLLECTIONS,
   type LoggedCollectionName,
   type RecordChange,
   stateOf,
+  type WorldState,
 } from "./change-log";
 import {
   batchContext,
@@ -21,12 +23,23 @@ import {
   touchedBy,
 } from "./internal";
 import { createMemoryHistory, MEMORY_VERSION } from "./memory-history";
+import {
+  checkReceived,
+  type RecordKey,
+  type RecordWrite,
+  type StoredRevision,
+  type SyncMovedError,
+  type SyncState,
+  type SyncStore,
+  sameState,
+} from "./sync-store";
 import type {
   AgentRecordCollection,
   AnnotationCollection,
   AnnotationRecord,
   BatchWrite,
   Collection,
+  JsonValue,
   NewSnapshot,
   Snapshot,
   SnapshotCollection,
@@ -336,6 +349,141 @@ export function createMemoryStorage(): StorageAdapter {
       ),
   };
 
+  /** What sync keeps (`sync-store.ts`). */
+  function createSync(): SyncStore {
+    let state: SyncState | null = null;
+    const revisions = new Map<number, StoredRevision>();
+    const agreed = new Map<string, { write: RecordWrite; at: string }>();
+    const place = ({ collection, key }: RecordKey) => `${collection}/${key}`;
+    const live = () =>
+      stateOf(
+        Object.fromEntries(
+          LOGGED_COLLECTIONS.map((name) => [name, sorted<unknown>(maps[name])]),
+        ) as unknown as WorldState,
+      );
+    const writesOf = (records: WorldState): RecordWrite[] =>
+      LOGGED_COLLECTIONS.flatMap((collection) =>
+        records[collection].map((record) => ({
+          collection,
+          key: syncedKey(collection, record),
+          record: record as unknown as JsonValue,
+          deletedAt: 0,
+        })),
+      );
+    const keep = (write: RecordWrite) => {
+      const at = place(write);
+      if (write.record === null) agreed.delete(at);
+      else agreed.set(at, { write, at });
+    };
+    const writeLive = ({ collection, key, record, deletedAt }: RecordWrite) => {
+      const records: Map<string, unknown> = maps[collection];
+      if (record === null) remove(collection, records, key, deletedAt);
+      else put(collection, records, key, structuredClone(record));
+    };
+    const read = <T>(work: () => T) =>
+      run({ operation: "list" }, () => structuredClone(work()));
+    /**
+     * Copies `input` and has `check` pass it before `work` changes anything,
+     * so that nothing after that can fail.
+     */
+    const write = <I, T>(
+      input: I,
+      check: (input: I) => boolean,
+      work: (input: I) => T,
+    ): ResultAsync<T, StorageError | SyncMovedError> =>
+      run({ operation: "save" }, () => {
+        const copy = structuredClone(input);
+        return check(copy) ? { done: structuredClone(work(copy)) } : null;
+      }).andThen((result) =>
+        result
+          ? okAsync(result.done)
+          : errAsync<T, SyncMovedError>({ kind: "sync_moved" }),
+      );
+    return {
+      state: () => read(() => state),
+      place: () => read(() => history.place()),
+      begin: (token, name) =>
+        write(
+          { token, name },
+          () => state === null,
+          () => {
+            const { last, version } = history.place();
+            state = {
+              token,
+              world: null,
+              version,
+              agreed: 0,
+              sent: 0,
+              upload: { through: last, name },
+              log: null,
+            };
+            structuredClone(writesOf(live())).forEach(keep);
+            return state;
+          },
+        ),
+      open: (options) =>
+        write(
+          options,
+          ({ state: next }) =>
+            state === null &&
+            history.place().last === 1 &&
+            next.version === MEMORY_VERSION &&
+            writesOf(live()).length === 0,
+          ({ state: next, records, device }) => {
+            history.open(records, device);
+            state = next;
+            for (const record of writesOf(records)) {
+              keep(record);
+              writeLive(record);
+            }
+          },
+        ),
+      write: (input) =>
+        write(
+          input,
+          ({ from, live, received = [] }) => {
+            for (const part of received) {
+              checkReceived(part);
+              for (const { device, seq } of part.entries)
+                if (history.range({ device, first: seq, last: seq }).length > 0)
+                  throw new Error(`entry ${device}/${seq} is here already`);
+            }
+            return (
+              sameState(state, from) &&
+              (!live || live.last === history.place().last)
+            );
+          },
+          (next) => {
+            state = next.to;
+            for (const revision of next.revisions ?? [])
+              revisions.set(revision.rev, revision);
+            next.agreed?.forEach(keep);
+            next.received?.forEach(history.receive);
+            next.live?.records.forEach(writeLive);
+          },
+        ),
+      rename: (options) =>
+        write(
+          options,
+          ({ was }) => was === history.place().device,
+          ({ device, after }) => history.rename(device, after),
+        ),
+      agreed: (keys) =>
+        read(() =>
+          (keys
+            ? keys.flatMap((key) => agreed.get(place(key)) ?? [])
+            : [...agreed.values()].sort((a, b) => (a.at < b.at ? -1 : 1))
+          ).flatMap(({ write: { collection, record } }) =>
+            record === null ? [] : [{ collection, record }],
+          ),
+        ),
+      details: (entries) => read(() => history.details(entries)),
+      revisions: () =>
+        read(() => [...revisions.values()].sort((a, b) => a.rev - b.rev)),
+      entries: (range) => read(() => history.range(range)),
+    };
+  }
+
   const read = <T>(work: () => T) =>
     run({ operation: "list" }, () => structuredClone(work()));
 
@@ -541,6 +689,7 @@ export function createMemoryStorage(): StorageAdapter {
       recordAt: (entry, collection, key) =>
         read(() => history.recordAt(entry, collection, key)),
     },
+    sync: createSync(),
     close: () => {
       closed = true;
     },

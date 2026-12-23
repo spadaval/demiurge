@@ -444,3 +444,37 @@ test("won't take away an article with unsaved words about it", async () => {
   );
   expect((await story()).actors.some(({ id }) => id === "tam")).toBe(true);
 });
+
+test("History leads from an agent's wording to its turn and conversation", async () => {
+  const { path, session } = await ask(RENAME);
+  const scene = (await storage.documents.load("doc-arrival"))._unsafeUnwrap();
+  (
+    await storage.documents.save(
+      {
+        ...scene,
+        content: [{ type: "p", id: "new", children: [{ text: "Its words." }] }],
+      },
+      runOrigin(session, 1),
+    )
+  )._unsafeUnwrap();
+  await open("/history/doc-arrival?block=new");
+  const inPage = (name: string) =>
+    [
+      ...container.querySelectorAll<HTMLElement>(
+        ".history-sheet button, .history-sheet a",
+      ),
+    ].find((b) => b.textContent === name);
+  await until(() => inPage("Request") !== undefined, "the wording");
+  await act(async () => inPage("Request")?.click());
+  await until(
+    () => texts(".history-request")[0]?.includes("updateActor") === true,
+    "the turn",
+  );
+  await open("/history/doc-arrival");
+  await until(() => texts(".history-row").length > 0, "the list");
+  await act(async () =>
+    container.querySelector<HTMLElement>(".history-row")?.click(),
+  );
+  await until(() => inPage("Conversation") !== undefined, "the conversation");
+  expect(inPage("Conversation")?.getAttribute("href")).toContain(path);
+});
