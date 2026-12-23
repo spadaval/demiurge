@@ -2,18 +2,18 @@
 
 .composer {
   position: relative;
-  border: 1px solid var(--field-rule);
+  border: 1px solid transparent;
   border-radius: var(--radius-lg);
   background: var(--field);
   transition: border-color var(--fade) var(--ease-out);
 }
 
 .composer:hover {
-  border-color: var(--ink-3);
+  border-color: var(--rule);
 }
 
 .composer:has(.composer-text:focus-visible) {
-  border-color: var(--accent);
+  border-color: var(--rule-strong);
 }
 
 .composer-text,

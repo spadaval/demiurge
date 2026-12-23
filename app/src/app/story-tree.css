@@ -267,13 +267,13 @@ button.tree-asked:is(:hover, :focus-visible) > svg {
   gap: 4px;
   margin: -5px -9px 11px;
   padding: 0 4px 0 8px;
-  border: 1px solid var(--field-rule);
+  border: 1px solid transparent;
   border-radius: var(--radius);
   background: var(--field);
 }
 
 .tree-asking:focus-within {
-  border-color: var(--accent);
+  border-color: var(--rule-strong);
 }
 
 .tree-asking textarea {
@@ -340,9 +340,7 @@ button.tree-asked:is(:hover, :focus-visible) > svg {
   padding: 0 16px;
   border: 0;
   outline: 0;
-  box-shadow:
-    0 0 0 8px var(--field),
-    0 0 0 9px var(--field-rule);
+  box-shadow: 0 0 0 8px var(--field);
 }
 
 .tree-waiting {

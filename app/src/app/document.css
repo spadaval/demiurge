@@ -75,6 +75,7 @@ input.title-field:hover:where(:not(:read-only)) {
 }
 
 input.title-field:focus-visible {
+  border-color: transparent;
   background: var(--field);
 }
 

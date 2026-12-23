@@ -15,7 +15,7 @@
   --hover: #2d2f34;
   --selected: #2b2d32;
   --popover: #26282d;
-  --field: #111214;
+  --field: #212327;
   --scrim: rgb(6 6 8 / 0.66);
 
   /* Ink in three steps, all readable on every surface above. */
@@ -25,7 +25,7 @@
 
   --rule: #2b2d31;
   --rule-strong: #43464d;
-  /* 3:1 on the page, so a field's edge can be seen. */
+  /* 3:1 on the page: the edge of a switch, and of a choice that has focus. */
   --field-rule: #666a74;
 
   /* The current thing and the focus ring; never a fill, never a paragraph. */

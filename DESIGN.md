@@ -8,7 +8,7 @@ colors:
   hover: "#2d2f34"
   selected: "#2b2d32"
   popover: "#26282d"
-  field: "#111214"
+  field: "#212327"
   scrim: "rgb(6 6 8 / 0.66)"
   ink: "#f3f2ee"
   ink-2: "#c3c4c9"
@@ -223,13 +223,13 @@ Demiurge is a place to write for hours, so the writer's words are the brightest 
 ### Surfaces and ink
 
 - **`rail`** is the darkest surface: the sidebar and the tab strips. **`ground`** is the page. The page is lighter than its frame, so the eye goes to it.
-- **`raised`**, **`hover`** and **`selected`** are fills for controls and rows at rest, under the pointer and current. **`popover`** is for menus and anything else that floats. **`field`** is darker than the page, so an input reads as a place to put something.
+- **`raised`**, **`hover`** and **`selected`** are fills for controls and rows at rest, under the pointer and current. **`popover`** is for menus and anything else that floats. **`field`** is a small step up from the page: enough to find an input, too little to notice it.
 - **`ink`** is for writing, titles and what is current. **`ink-2`** is for ordinary interface text. **`ink-3`** is for metadata, icons and placeholders. All three are readable on every surface, so don't dim them further.
-- **`rule`** separates rows. **`rule-strong`** edges things that float. **`field-rule`** edges inputs, at 3:1 against the page so the field can be found.
+- **`rule`** separates rows. **`rule-strong`** edges things that float. **`field-rule`** edges switches and a focused `select`, at 3:1 against the page. Inputs have no edge at rest.
 
 ### Hues
 
-- **`accent`** marks the current thing and the focus ring: a small dot, a drop line, a focused field's border, the caret. It is never a fill behind text and never colours a paragraph. If it filled buttons, focus would stop standing out.
+- **`accent`** marks the current thing and the focus ring: a small dot, a drop line, the caret. It is never a fill behind text and never colours a paragraph. If it filled buttons, focus would stop standing out.
 - **`brass`** is for the emblem and the drawing on an empty planning page only.
 - **`ai`** marks text the model wrote, waiting for the writer's judgement: the segment in the prose, and the same draft in Write and in a comparison. Its fill is `ai-wash`.
 - **`time`** is story time wherever a date or a span appears. `time-band` is its highlight behind the words.
@@ -317,7 +317,7 @@ Don't put a shadow on anything that sits in the page, because the shadow is what
 
 ## Shapes
 
-Corners are 4px inside another control, 6px on controls and rows (`--radius`), 10px on things that hold other things (`--radius-lg`), and 12px on dialogs. Buttons have no border, and a border on a rectangle therefore means a field or something floating. Separate list items with a hairline and groups with space, not with boxes.
+Corners are 4px inside another control, 6px on controls and rows (`--radius`), 10px on things that hold other things (`--radius-lg`), and 12px on dialogs. Buttons have no border, and a border on a rectangle therefore means a field in use or something floating. Separate list items with a hairline and groups with space, not with boxes.
 
 Icons are Lucide at 16px with a 1.75 stroke. Each kind of thing has one icon, in `view-icons.tsx`, used in the sidebar, its tab and its menu.
 
@@ -335,11 +335,11 @@ Use these before writing a rule, and don't restyle one inside an area. If a shar
 
 ### Fields
 
-- `.bare-field` is writing on the page: a title, a summary, notes. Its box shows only while it is in use, and its placeholder is its prompt.
+- `.bare-field` is writing on the page: a title, a summary, notes. It has a fill under the pointer and while in use, never an edge, and its placeholder is its prompt.
 - `.field` is a setting: a label above, the control, and an optional `.field-hint` below.
 - `FieldProblem` goes right under a control whose value was refused, and `refused()` marks the control. Say it at the field, never at the end of the form.
 - `Segmented` picks one of a few choices that fit side by side.
-- Focus turns the border `accent`. Keep that one signal for every field.
+- A field never calls for attention. It is a quiet fill with no border. In use, the brass caret marks it and its edge firms up to `rule-strong`, never `accent`. A field for something optional, beside the text, has no fill either: only its placeholder shows.
 - **Names and titles** save on Enter or on leaving. An empty name keeps the old one, and Escape restores it. A refused name stays in its field with the reason. Use `InlineRename` for a row and `useTitleKeys` for a page.
 - **A record's text** (`RecordText`) also saves on Enter or on leaving. **Other page fields** (`PageFieldEditor`) show Save and Discard with the first edit.
 - **Unsaved text is never dropped.** It survives closing the tab, a failed save and its record disappearing, until the writer saves or discards it. Home lists it under Unfinished, and leaving the world or switching versions waits for it.

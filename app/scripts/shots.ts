@@ -416,7 +416,7 @@ const SHOTS: readonly Shot[] = [
   {
     name: "tree-deleted-list",
     ...PIECES,
-    act: `${openPiece("f")} ${press("Delete")} ${OUTLINE} document.querySelector(".tree-deleted summary").click();`,
+    act: `${openPiece("f")} ${press("Delete")} ${OUTLINE} for (let i = 0; i < 100 && !document.querySelector(".tree-deleted summary"); i++) await wait(20); document.querySelector(".tree-deleted summary").click();`,
   },
   { name: "tree-failed", ...PIECES, act: openPiece("g") + press("Regenerate") },
   {

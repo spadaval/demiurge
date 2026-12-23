@@ -161,7 +161,7 @@ button.passages-excerpt:hover {
 .passages-alt-surface {
   min-height: 96px;
   padding: 8px 12px;
-  border: 1px solid var(--field-rule);
+  border: 1px solid transparent;
   border-radius: var(--radius);
   background: var(--field);
   font: 400 var(--text-md) / 1.6 var(--font-prose);
@@ -171,7 +171,7 @@ button.passages-excerpt:hover {
 }
 
 .passages-alt-surface:focus-visible {
-  border-color: var(--accent);
+  border-color: var(--rule-strong);
 }
 
 .passages-alt-surface p + p {
