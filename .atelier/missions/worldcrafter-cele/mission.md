@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: worldcrafter-cele
 title: Every change is recorded and any one can be undone, in one history that replaces Git
-status: open
+status: done
 labels: []
 lead: mcp:launch:3227361d8fced228a9d007786d0efd976c6938679018995372f3e39e786c6735
 planners:
