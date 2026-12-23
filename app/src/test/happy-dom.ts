@@ -1,5 +1,4 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { IDBKeyRange } from "fake-indexeddb";
 
 // Plate's clipboard and HTML paste paths read `window` and `DOMParser`, so
 // tests run against a DOM shim. The shim also replaces the runtime's network,
@@ -34,5 +33,3 @@ const native = Object.fromEntries(
 
 GlobalRegistrator.register();
 Object.assign(globalThis, native);
-// Tests pass each store its own fake factory, but key ranges are a global.
-Object.assign(globalThis, { IDBKeyRange });

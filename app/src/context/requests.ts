@@ -130,17 +130,20 @@ export function createRequestStore(
   ): ResultAsync<T, RequestStoreError> {
     const { id, documentId, createdAt, madeFor, trashState, ...body } = record;
     return storage.requests
-      .save({
-        id,
-        documentId,
-        createdAt,
-        request: {
-          version: REQUEST_RECORD_VERSION,
-          ...body,
-          ...(madeFor ? { madeFor } : {}),
-          ...(trashState ? { trashState } : {}),
+      .save(
+        {
+          id,
+          documentId,
+          createdAt,
+          request: {
+            version: REQUEST_RECORD_VERSION,
+            ...body,
+            ...(madeFor ? { madeFor } : {}),
+            ...(trashState ? { trashState } : {}),
+          },
         },
-      })
+        { who: "generation", why: { request: id } },
+      )
       .map(() => record);
   }
 

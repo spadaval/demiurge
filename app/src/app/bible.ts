@@ -1,4 +1,5 @@
 import type { ResultAsync } from "neverthrow";
+import { recordedAs } from "~/storage/origin";
 import type {
   BatchWrite,
   CollectionName,
@@ -116,6 +117,8 @@ export function createBible(base: StorageAdapter): Bible {
     },
     () => error.get() !== null,
   );
+  const writing = (label: string) =>
+    recordedAs(storage, { who: "writer", label });
   return {
     state,
     committed,
@@ -124,10 +127,12 @@ export function createBible(base: StorageAdapter): Bible {
     storage,
     edits,
     execute: (command, now) =>
-      edits.track(executeStoryCommand(storage, command, now)),
+      edits.track(executeStoryCommand(writing(command.type), command, now)),
     edit: (command, now) =>
       edits.track(
-        runStoryCommand(storage, command, now).map(({ result }) => result),
+        runStoryCommand(writing(command.type), command, now).map(
+          ({ result }) => result,
+        ),
       ),
   };
 }

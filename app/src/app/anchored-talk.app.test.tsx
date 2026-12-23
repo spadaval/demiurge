@@ -1041,11 +1041,19 @@ async function prepareChapter() {
   (await saveStory(storage, story, 1001))._unsafeUnwrap();
 }
 
+/** Assigning `innerWidth` would keep it from following the viewport for good. */
+const viewport = (width: number) =>
+  (
+    window as unknown as {
+      happyDOM: { setViewport(size: { width: number; height: number }): void };
+    }
+  ).happyDOM.setViewport({ width, height: window.innerHeight });
+
 for (const width of [320, 860, 1400])
   test(`chapter Talk keeps complete IDs, focuses its composer and previews its request at ${width}px`, async () => {
     await prepareChapter();
     const before = window.innerWidth;
-    window.innerWidth = width;
+    viewport(width);
     try {
       const router = await render(
         `/chapter?id=${encodeURIComponent(discussionChapterId)}`,
@@ -1089,7 +1097,7 @@ for (const width of [320, 860, 1400])
       });
       expect(query(".collection-page")).not.toBeNull();
     } finally {
-      window.innerWidth = before;
+      viewport(before);
     }
   });
 

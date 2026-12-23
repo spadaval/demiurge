@@ -122,6 +122,7 @@ import type {
   ProfileTarget,
   TokenLogprob,
 } from "~/llm/types";
+import type { ChangeOrigin } from "~/storage/change-log";
 import type {
   AnnotationRecord,
   JsonValue,
@@ -578,6 +579,7 @@ export function createGenerator(options: GeneratorOptions): Generator {
         if (checked.isErr()) return refuseWith(checked.error);
         const placed = place(
           target ?? { kind: "after", blockId: record.after },
+          requestId,
         );
         if (placed.isErr()) return refuseWith(placed.error);
         const placement = placed.value;
@@ -590,6 +592,7 @@ export function createGenerator(options: GeneratorOptions): Generator {
             try {
               placement.generation.abandon();
             } finally {
+              placement.ended();
               release();
             }
             return {
@@ -608,10 +611,17 @@ export function createGenerator(options: GeneratorOptions): Generator {
     generation: SegmentGeneration;
     /** The segment this generation replaces, as it was. */
     replaced: { segmentId: string; node: TElement } | null;
+    /** What the generation writes is recorded as this. */
+    origin: ChangeOrigin;
+    /** Nothing more will be written as the generation's. */
+    ended: () => void;
   };
 
   /** Puts a generating segment where `target` says. */
-  function place(target: GenerationTarget): Result<Placement, GenerateError> {
+  function place(
+    target: GenerationTarget,
+    requestId: string,
+  ): Result<Placement, GenerateError> {
     const segmentId = newId();
     let placement: SegmentPlacement;
     if (target.kind === "replace") {
@@ -628,8 +638,19 @@ export function createGenerator(options: GeneratorOptions): Generator {
       }
       placement = { kind: "insert", index: at + 1 };
     }
+    const origin: ChangeOrigin = {
+      who: "generation",
+      change: `generation:${segmentId}`,
+      why: { request: requestId },
+    };
+    const ended = session.generating({
+      segmentId,
+      replaces: target.kind === "replace" ? target.segmentId : null,
+      origin,
+    });
     const started = startGeneration(editor, segmentId, placement);
     if (!started) {
+      ended();
       return err({
         kind: "segment_not_found",
         documentId,
@@ -639,6 +660,8 @@ export function createGenerator(options: GeneratorOptions): Generator {
     return ok({
       segmentId,
       generation: started.generation,
+      origin,
+      ended,
       replaced:
         target.kind === "replace" && started.replaced
           ? { segmentId: target.segmentId, node: started.replaced }
@@ -650,7 +673,7 @@ export function createGenerator(options: GeneratorOptions): Generator {
     profile: BackendProfile,
     requestId: string,
     request: LlmRequest,
-    { segmentId, generation, replaced }: Placement,
+    { segmentId, generation, replaced, origin, ended }: Placement,
     abort: AbortController,
     retargeted: boolean,
   ): Promise<GenerationResult> {
@@ -691,6 +714,9 @@ export function createGenerator(options: GeneratorOptions): Generator {
     };
     // The writer edited the segment: it was finished as shown; stop sending.
     generation.onStop = () => {
+      // Called before the edit lands: what follows is the writer's.
+      session.mark();
+      ended();
       cancelRender?.();
       cancelRender = null;
       abort.abort();
@@ -766,8 +792,11 @@ export function createGenerator(options: GeneratorOptions): Generator {
         if (archive) records.push(archive);
       }
       for (const record of records) written.set(record.id, record);
-      const save = await session.saveWith({ annotations: records });
-      return done(outcome, segmentId, save, llmError);
+      // Whatever changed since the writer stopped it is the writer's.
+      if (outcome === "stopped") session.mark();
+      const saving = session.saveWith({ annotations: records }, origin);
+      ended();
+      return done(outcome, segmentId, await saving, llmError);
     };
 
     const failed = (cause: unknown) =>
@@ -782,6 +811,7 @@ export function createGenerator(options: GeneratorOptions): Generator {
      */
     const removedByWriter = async (): Promise<GenerationResult> => {
       generation.abandon();
+      ended();
       if (replaced && segmentIndex(editor, replaced.segmentId) === -1) {
         const archive = await replacedArchive(replaced, null, now());
         if (archive) {
@@ -822,8 +852,11 @@ export function createGenerator(options: GeneratorOptions): Generator {
       const error = result.isErr() ? result.error : undefined;
       if (removed) return await removedByWriter();
       if (parser.finished.length === 0 && parser.tail().length === 0) {
+        session.mark();
+        ended();
         generation.discard();
-        return done(outcome, null, await session.flush(), error);
+        // Its segment may have been saved, and is taken out again.
+        return done(outcome, null, await session.saveWith({}, origin), error);
       }
       return await keep(outcome, error ? error.message : null, error);
     } catch (cause) {
@@ -909,6 +942,7 @@ export function createGenerator(options: GeneratorOptions): Generator {
         const still = readySegment(segmentId);
         if (still.isErr())
           return errAsync<AcceptResult, GenerateError>(still.error);
+        session.mark();
         const blocks = unwrapSegment(editor, segmentId) ?? [];
         const at = now();
         const annotations =
@@ -917,7 +951,16 @@ export function createGenerator(options: GeneratorOptions): Generator {
             : [];
         for (const record of annotations) written.set(record.id, record);
         return ResultAsync.fromSafePromise(
-          session.saveWith({ annotations, snapshot: "accepted_ai_change" }),
+          session.saveWith(
+            { annotations, snapshot: "accepted_ai_change" },
+            {
+              who: "writer",
+              label: "acceptGeneration",
+              ...(stored?.requestId
+                ? { why: { request: stored.requestId } }
+                : {}),
+            },
+          ),
         ).map((save) => ({ blocks, save }));
       });
     },

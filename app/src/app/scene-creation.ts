@@ -1,5 +1,6 @@
 import { err, errAsync, ok, ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
+import { recordedAs } from "~/storage/origin";
 import { addSceneWithDocument, type SceneDestination } from "~/story/store";
 import { createStore } from "~/workspace/store";
 import { paneOf } from "~/workspace/tabs";
@@ -108,7 +109,7 @@ export function createSceneCreation(
             updatedAt: Date.now(),
           };
           const result = await addSceneWithDocument(
-            bible.storage,
+            recordedAs(bible.storage, { who: "writer", label: "addScene" }),
             document,
             document.updatedAt,
             destination,

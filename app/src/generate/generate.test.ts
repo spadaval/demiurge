@@ -29,6 +29,7 @@ import type { BackendProfile } from "~/llm/types";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
+import { blockHistory, changesOf } from "~/test/change-log";
 import { createTimelineStore } from "~/time/store";
 import { createStorageConnection } from "~/workspace/connection";
 import {
@@ -1220,6 +1221,85 @@ for (const [name, open] of [
         },
       );
       await sending;
+    });
+
+    test("the change log follows a paragraph from the model through acceptance to the writer's edits", async () => {
+      const assembled = await prepare();
+      scripts.push(stream([chunk("Slow"), chunk(" text"), finish], 40));
+      const sending = generator.send(assembled.id, {
+        kind: "after",
+        blockId: "p2",
+      });
+      await until(() => (generator.active.get()?.segmentId ?? null) !== null);
+      // The writer types elsewhere, and saves, while it streams.
+      session.editor.tf.insertText(" Alone.", {
+        at: session.editor.api.end([1]) ?? [1],
+      });
+      await session.flush();
+      const sent = (await sending)._unsafeUnwrap();
+      const segmentId = sent.segmentId as string;
+      const accepted = (await generator.accept(segmentId))._unsafeUnwrap();
+      const [block] = accepted.blocks as [string];
+      session.editor.tf.insertText(" Mine.", {
+        at: session.editor.api.end([3]) ?? [3],
+      });
+      await session.flush();
+
+      const written = await blockHistory(storage, "doc1", block);
+      expect(written.at(-1)).toBe("writer: Slow text Mine.");
+      expect(written.at(-2)).toBe("generation: Slow text");
+      expect(
+        written.slice(0, -1).every((line) => line.startsWith("generation: ")),
+      ).toBe(true);
+      expect(await blockHistory(storage, "doc1", "p1")).toEqual([
+        "app: Mara crossed the flats.",
+        "writer: Mara crossed the flats. Alone.",
+      ]);
+      const changes = await changesOf(storage, { document: "doc1" });
+      const generated = changes.filter(({ who }) => who === "generation");
+      expect(generated).toHaveLength(1);
+      const accept = changes.find(({ label }) => label === "acceptGeneration");
+      expect(accept?.who).toBe("writer");
+      // Both lead to the request that was sent, which is stored once.
+      for (const change of [generated[0], accept])
+        expect(change?.why.request).toBe(sent.requestId);
+      expect(
+        (await storage.requests.load(sent.requestId as string)).isOk(),
+      ).toBe(true);
+      const log = JSON.stringify((await storage.history.log())._unsafeUnwrap());
+      expect(log).not.toContain("Make it windy.");
+    });
+
+    test("text the writer stops by editing it is the model's up to there", async () => {
+      const assembled = await prepare();
+      scripts.push(
+        stream([chunk("One two three."), chunk(" Four."), finish], 60),
+      );
+      const sending = generator.send(assembled.id, {
+        kind: "after",
+        blockId: "p2",
+      });
+      const { editor } = session;
+      const shown = () => (editor.children[3] ? editor.api.string([3]) : "");
+      await until(() => shown().startsWith("One two"));
+      const before = shown();
+      // An edit reaching into the segment from outside stops it.
+      editor.tf.insertNodes(
+        { type: "p", id: "p3", children: [{ text: "After." }] },
+        { at: [4] },
+      );
+      editor.tf.select({
+        anchor: { path: [3, 0, 0], offset: before.length },
+        focus: { path: [4, 0], offset: 5 },
+      });
+      editor.tf.insertText(" Stop");
+      const block = segmentAt(content(session), 3).children[0]?.id as string;
+      expect((await sending)._unsafeUnwrap().outcome).toBe("stopped");
+      await session.flush();
+      expect(await blockHistory(storage, "doc1", block)).toEqual([
+        `generation: ${before}`,
+        `writer: ${before} Stop.`,
+      ]);
     });
   });
 }
