@@ -78,3 +78,7 @@ There were no conflicts, and nothing here used the modules that moved.
 
 - The duplicated paragraph after a delete across a segment's edge, also noted on yx9v, isn't a lost request.
 - "Earlier regenerations" in Write & revise still lists what the old archive holds. worldcrafter-mnhn removes the archive.
+
+### Responses
+
+- 1-4erc.1: fixed in 08070f9f9e62d5db8fd3d234615441a7503d296e
