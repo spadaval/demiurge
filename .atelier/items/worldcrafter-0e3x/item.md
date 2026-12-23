@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-0e3x
 title: Run Versions on the new history, and put that history in backups
-status: open
+status: building
 mission: worldcrafter-cele
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-m1ro
 - worldcrafter-2zwj
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A31e28896-dc37-4481-b49c-86397fd85774%3Adelegate-task%3A99772b13-f399-492d-a584-164044d58668
 ready: null
 trivial: null
 caused_by: null
