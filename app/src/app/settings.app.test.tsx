@@ -80,8 +80,8 @@ const keyValue = (
     setItem: (key, value) => void data.set(key, value),
   };
 };
-const withProfile = () =>
-  keyValue({ "worldcrafter:w1:backend-profile": JSON.stringify(PROFILE) });
+const withProfile = (profile: object = PROFILE) =>
+  keyValue({ "worldcrafter:w1:backend-profile": JSON.stringify(profile) });
 
 async function until(condition: () => boolean, what = "condition") {
   for (let i = 0; i < 400 && !condition(); i++) {
@@ -583,7 +583,7 @@ test("choose a second provider for one role and remember both models on reload",
   expect(texts(".model-results button")).toEqual(["tools"]);
   await click(query(".model-results button"));
   await type(field("Temperature", agent), "0.4");
-  await type(field("Sampler JSON", agent), '{"top_p":0.6}');
+  await type(field("Top P", agent), "0.6");
   expect(services.models.agent.get()).toMatchObject({
     name: PROFILE.name,
     model: "tools",
@@ -711,11 +711,44 @@ test("role changes save as they are typed, and an invalid one waits and says why
   await click(query('[data-section="writing"] .role-toggle'));
   expect(field("Sampler JSON", writing)?.value).toBe("{");
   expect(services.generation.profile.get()?.sampler).toEqual(PROFILE.sampler);
-  await type(field("Sampler JSON", writing), '{"top_p":0.5}');
+  await type(field("Sampler JSON", writing), '{"seed":7}');
   expect(writing?.querySelector("[role=alert]")).toBeNull();
-  expect(services.generation.profile.get()?.sampler).toMatchObject({
-    top_p: 0.5,
+  expect(services.generation.profile.get()?.sampler).toEqual({
+    temperature: 0.8,
+    seed: 7,
   });
+});
+
+test("a llama.cpp role has XTC and DRY fields, and a saved JSON value moves into its field", async () => {
+  const provider = {
+    ...PROFILE,
+    kind: "llamacpp",
+    sampler: { temperature: 0.8, dry_multiplier: 0.8, seed: 7 },
+  };
+  const { services } = await render("/settings?section=writing", {
+    settings: withProfile(provider),
+  });
+  const writing = section("writing");
+  const sent = () => services.generation.profile.get()?.sampler;
+  expect(field("DRY multiplier", writing)?.value).toBe("0.8");
+  expect(JSON.parse(field("Sampler JSON", writing)?.value ?? "")).toEqual({
+    seed: 7,
+  });
+  await type(field("XTC probability", writing), "0.5");
+  await type(field("DRY multiplier", writing), "");
+  await type(field("Repetition penalty", writing), "1.1");
+  expect(sent()).toEqual({
+    temperature: 0.8,
+    seed: 7,
+    xtc_probability: 0.5,
+    repeat_penalty: 1.1,
+  });
+  await type(field("XTC probability", writing), "5");
+  await leave(field("XTC probability", writing));
+  expect(writing?.querySelector("[role=alert]")?.textContent).toBe(
+    "Not saved. Use a number from 0 to 1 for XTC probability.",
+  );
+  expect(sent()?.xtc_probability).toBe(0.5);
 });
 
 test("Import JSON… leaves the live app for the import page", async () => {

@@ -1,81 +1,202 @@
 import { err, ok, type Result } from "neverthrow";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { outputLimitProblem } from "~/llm/client";
-import type { JsonValue } from "~/llm/types";
+import type { BackendKind, JsonValue } from "~/llm/types";
 
+interface SamplerField {
+  key: string;
+  label: string;
+  min: number;
+  max?: number;
+  whole?: true;
+  /** Another name the server takes for the same value. */
+  alias?: string;
+}
+
+const COMMON: readonly SamplerField[] = [
+  { key: "temperature", label: "Temperature", min: 0 },
+  { key: "top_p", label: "Top P", min: 0, max: 1 },
+  { key: "top_k", label: "Top K", min: 0, whole: true },
+  { key: "min_p", label: "Min P", min: 0, max: 1 },
+];
+const REPETITION = { label: "Repetition penalty", min: 0, max: 2 };
+const XTC: readonly SamplerField[] = [
+  { key: "xtc_probability", label: "XTC probability", min: 0, max: 1 },
+  { key: "xtc_threshold", label: "XTC threshold", min: 0, max: 1 },
+];
+const DRY: readonly SamplerField[] = [
+  { key: "dry_multiplier", label: "DRY multiplier", min: 0 },
+  { key: "dry_base", label: "DRY base", min: 0 },
+  {
+    key: "dry_allowed_length",
+    label: "DRY allowed length",
+    min: 0,
+    whole: true,
+  },
+  { key: "dry_penalty_last_n", label: "DRY range", min: -1, whole: true },
+];
+
+/** The fields shown at once, by the kind of server that reads them. */
+const mainFields = (kind: BackendKind): readonly SamplerField[] => [
+  ...COMMON,
+  kind === "llamacpp"
+    ? { ...REPETITION, key: "repeat_penalty", alias: "repetition_penalty" }
+    : { ...REPETITION, key: "repetition_penalty" },
+];
+const fieldsFor = (kind: BackendKind): readonly SamplerField[] =>
+  kind === "llamacpp"
+    ? [...mainFields(kind), ...XTC, ...DRY]
+    : mainFields(kind);
+
+/** What was typed: a field's text by its key, and the JSON of the rest. */
 export interface SamplerDraft {
-  temperature?: string;
+  fields?: Readonly<Record<string, string>>;
   extra?: string;
 }
 
-function split(base: string) {
-  const {
-    temperature,
-    max_tokens: _,
-    ...extra
-  } = JSON.parse(base) as Record<string, JsonValue>;
-  return {
-    temperature: String(temperature ?? ""),
-    extra: JSON.stringify(extra, null, 2),
-  };
+/** A saved sampler as the form shows it. */
+function split(base: string, kind: BackendKind) {
+  const { max_tokens: _, ...extra } = JSON.parse(base) as Record<
+    string,
+    JsonValue
+  >;
+  const saved: Record<string, JsonValue> = {};
+  for (const { key, alias } of fieldsFor(kind)) {
+    const name = key in extra || alias === undefined ? key : alias;
+    const value = extra[name];
+    if (value === undefined) continue;
+    saved[key] = value;
+    delete extra[name];
+  }
+  return { saved, extra: JSON.stringify(extra, null, 2) };
 }
 
+const isNumber = (field: SamplerField, text: string) => {
+  const value = Number(text);
+  return (
+    Number.isFinite(value) &&
+    value >= field.min &&
+    value <= (field.max ?? Number.POSITIVE_INFINITY) &&
+    (!field.whole || Number.isInteger(value))
+  );
+};
+
+const rangeOf = ({ min, max, whole }: SamplerField) =>
+  `${whole ? "whole number" : "number"} ${
+    max === undefined ? `of ${min} or more` : `from ${min} to ${max}`
+  }`;
+
+/**
+ * `base`, a saved sampler, with what was typed into the fields for `kind`.
+ * A field that wasn't touched keeps its saved value whatever it is, so one
+ * saved before the field had a range never stops another from saving.
+ */
 export function samplerText(
   base: string,
   draft: SamplerDraft,
+  kind: BackendKind,
 ): Result<string, string> {
-  const values = split(base);
-  const temp = (draft.temperature ?? values.temperature).trim();
-  if (temp && (!Number.isFinite(Number(temp)) || Number(temp) < 0))
-    return err("Use a number of 0 or more for temperature.");
+  const fields = fieldsFor(kind);
+  const { saved, extra: rest } = split(base, kind);
+  const values = { ...saved };
+  for (const field of fields) {
+    const text = draft.fields?.[field.key]?.trim();
+    if (text === undefined) continue;
+    if (text === "") delete values[field.key];
+    else if (isNumber(field, text)) values[field.key] = Number(text);
+    else return err(`Use a ${rangeOf(field)} for ${field.label}.`);
+  }
   let extra: unknown;
   try {
     extra = JSON.parse(
-      draft.extra?.trim() || (draft.extra === undefined ? values.extra : "{}"),
+      draft.extra === undefined ? rest : draft.extra.trim() || "{}",
     );
   } catch {
     return err("Additional parameters must be valid JSON.");
   }
   if (!extra || typeof extra !== "object" || Array.isArray(extra))
     return err("Additional parameters must be a JSON object.");
-  if ("temperature" in extra)
-    return err("Use the Temperature field for temperature.");
+  for (const { key, alias, label } of fields) {
+    const name = [key, alias].find((n) => n !== undefined && n in extra);
+    if (name) return err(`Use the ${label} field for ${name}.`);
+  }
   const limit = outputLimitProblem(extra);
   if (limit) return err(limit);
-  return ok(
-    JSON.stringify({
-      ...extra,
-      ...(temp ? { temperature: Number(temp) } : {}),
-    }),
-  );
+  return ok(JSON.stringify({ ...extra, ...values }));
 }
 
-export function SamplerFields({
-  base,
-  draft,
-  change,
-}: {
+interface SamplerProps {
   base: string;
+  kind: BackendKind;
   draft: SamplerDraft;
   change: (patch: SamplerDraft) => void;
-}) {
+}
+
+function NumberFields({
+  fields,
+  base,
+  kind,
+  draft,
+  change,
+}: SamplerProps & { fields: readonly SamplerField[] }) {
   const id = useId();
-  const values = split(base);
+  const { saved } = split(base, kind);
+  return fields.map(({ key, label }) => (
+    <div className="settings-field" key={key}>
+      <label className="settings-label" htmlFor={id + key}>
+        {label}
+      </label>
+      <input
+        id={id + key}
+        inputMode="decimal"
+        value={draft.fields?.[key] ?? String(saved[key] ?? "")}
+        placeholder="Server default"
+        onChange={(e) =>
+          change({ fields: { ...draft.fields, [key]: e.target.value } })
+        }
+      />
+    </div>
+  ));
+}
+
+/** The samplers every server of this kind reads. */
+export const SamplerFields = (props: SamplerProps) => (
+  <NumberFields {...props} fields={mainFields(props.kind)} />
+);
+
+/** XTC and DRY where the server has them, and JSON for everything else. */
+export function MoreSamplers(props: SamplerProps) {
+  const { base, kind, draft, change } = props;
+  const id = useId();
+  const { saved, extra } = split(base, kind);
+  // Values already in use are in view; after that the writer decides.
+  const [open, setOpen] = useState(() =>
+    [...XTC, ...DRY].some(({ key }) => key in saved),
+  );
   return (
     <>
-      <div className="settings-field">
-        <label className="settings-label" htmlFor={`${id}temp`}>
-          Temperature
-        </label>
-        <input
-          id={`${id}temp`}
-          inputMode="decimal"
-          value={draft.temperature ?? values.temperature}
-          placeholder="Server default"
-          onChange={(e) => change({ temperature: e.target.value })}
-        />
-      </div>
-      <details className="settings-wide settings-parameters">
+      {kind === "llamacpp" && (
+        <details
+          className="settings-wide"
+          open={open}
+          onToggle={(e) => setOpen(e.currentTarget.open)}
+        >
+          <summary>XTC and DRY</summary>
+          <div className="settings-fields">
+            <NumberFields {...props} fields={XTC} />
+            <p className="settings-hint settings-wide">
+              XTC sometimes skips the likeliest words, for less predictable
+              prose. It is off at probability 0 or a threshold above 0.5.
+            </p>
+            <NumberFields {...props} fields={DRY} />
+            <p className="settings-hint settings-wide">
+              DRY discourages repeating a phrase longer than the allowed length.
+              It is off at multiplier 0. Range is how many tokens back it looks.
+            </p>
+          </div>
+        </details>
+      )}
+      <details className="settings-wide">
         <summary>Additional parameters</summary>
         <label className="settings-label" htmlFor={`${id}extra`}>
           Sampler JSON
@@ -85,11 +206,11 @@ export function SamplerFields({
           className="settings-code"
           rows={5}
           spellCheck={false}
-          value={draft.extra ?? values.extra}
+          value={draft.extra ?? extra}
           onChange={(e) => change({ extra: e.target.value })}
         />
         <span className="settings-hint">
-          Extra fields sent with each request, such as top_p or min_p.
+          Anything else the server reads, such as seed, sent with each request.
         </span>
       </details>
     </>

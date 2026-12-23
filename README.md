@@ -39,7 +39,7 @@ Under **Model roles**, click the model beside a role. Select a provider or **All
 
 Roles marked **Default** follow changes to the provider’s default model. To change that default, edit the provider and choose **Make default** beside any added model. Switch a role away from a specific model before removing that model. Existing role overrides appear in the provider’s list automatically.
 
-Expand a role to change its sampling settings or instructions. Changes save as you make them. Each role remembers its settings for each provider. Instructions stay with the role when you switch.
+Expand a role to change its sampling settings or instructions. Temperature, Top P, Top K, Min P and Repetition penalty have their own fields, and llama.cpp providers add XTC and DRY. **Additional parameters** takes anything else the server reads, as JSON. Changes save as you make them. Each role remembers its settings for each provider. Instructions stay with the role when you switch.
 
 - **Writing** controls drafting, revision and continuations. Choose chat or raw completion.
 - **Agent & Talk** controls discussion and bookkeeping. Choose a chat model that supports tools. Set the system prompt and step limit for new Talk sessions here, even before connecting a provider. Existing sessions keep their instructions. Model and sampler defaults saved from a Talk request take precedence until you clear them.
