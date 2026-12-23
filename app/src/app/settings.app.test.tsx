@@ -80,8 +80,8 @@ const keyValue = (
     setItem: (key, value) => void data.set(key, value),
   };
 };
-const withProfile = () =>
-  keyValue({ "worldcrafter:w1:backend-profile": JSON.stringify(PROFILE) });
+const withProfile = (profile: object = PROFILE) =>
+  keyValue({ "worldcrafter:w1:backend-profile": JSON.stringify(profile) });
 
 async function until(condition: () => boolean, what = "condition") {
   for (let i = 0; i < 400 && !condition(); i++) {
@@ -593,7 +593,7 @@ test("choose a second provider for one role and remember both models on reload",
   expect(texts(".model-results button")).toEqual(["tools"]);
   await click(query(".model-results button"));
   await type(field("Temperature", agent), "0.4");
-  await type(field("Sampler JSON", agent), '{"top_p":0.6}');
+  await type(field("Top P", agent), "0.6");
   expect(services.models.agent.get()).toMatchObject({
     name: PROFILE.name,
     model: "tools",
@@ -725,11 +725,49 @@ test("role changes save as they are typed, and an invalid one waits and says why
   await click(query('[data-section="writing"] .role-toggle'));
   expect(field("Sampler JSON", writing)?.value).toBe("{");
   expect(services.generation.profile.get()?.sampler).toEqual(PROFILE.sampler);
-  await type(field("Sampler JSON", writing), '{"top_p":0.5}');
+  await type(field("Sampler JSON", writing), '{"seed":7}');
   expect(writing?.querySelector("[role=alert]")).toBeNull();
-  expect(services.generation.profile.get()?.sampler).toMatchObject({
-    top_p: 0.5,
+  expect(services.generation.profile.get()?.sampler).toEqual({
+    temperature: 0.8,
+    seed: 7,
   });
+});
+
+test("a llama.cpp role has XTC and DRY fields, and a saved JSON value moves into its field", async () => {
+  const provider = {
+    ...PROFILE,
+    kind: "llamacpp",
+    sampler: { temperature: 0.8, dry_multiplier: 0.8, seed: 7 },
+  };
+  const { services } = await render("/settings?section=writing", {
+    settings: withProfile(provider),
+  });
+  const writing = section("writing");
+  const sent = () => services.generation.profile.get()?.sampler;
+  expect(field("DRY multiplier", writing)?.value).toBe("0.8");
+  expect(JSON.parse(field("Sampler JSON", writing)?.value ?? "")).toEqual({
+    seed: 7,
+  });
+  await type(field("XTC probability", writing), "0.5");
+  await type(field("DRY multiplier", writing), "");
+  await type(field("Repetition penalty", writing), "1.1");
+  expect(sent()).toEqual({
+    temperature: 0.8,
+    seed: 7,
+    xtc_probability: 0.5,
+    repeat_penalty: 1.1,
+  });
+  await type(field("XTC probability", writing), "5");
+  await leave(field("XTC probability", writing));
+  expect(writing?.querySelector("[role=alert]")?.textContent).toBe(
+    "Not saved. Use a number from 0 to 1 for XTC probability.",
+  );
+  expect(sent()?.xtc_probability).toBe(0.5);
+  // A bad sampler holds up no other one, and stays as it was typed.
+  await type(field("XTC threshold", writing), "0.1");
+  await leave(field("XTC threshold", writing));
+  expect(sent()).toMatchObject({ xtc_probability: 0.5, xtc_threshold: 0.1 });
+  expect(field("XTC probability", writing)?.value).toBe("5");
 });
 
 test("an unusable field holds up no other field, and stays said while another is typed in", async () => {
@@ -742,13 +780,13 @@ test("an unusable field holds up no other field, and stays said while another is
   await type(field("Temperature", writing), "warm");
   expect(alert()).toBeUndefined();
   await leave(field("Temperature", writing));
-  expect(alert()).toContain("temperature");
+  expect(alert()).toContain("for Temperature");
   await type(field("Context window", writing), "16384");
   expect(saved()).toMatchObject({
     contextTokens: 16384,
     sampler: PROFILE.sampler,
   });
-  expect(alert()).toContain("temperature");
+  expect(alert()).toContain("for Temperature");
   await leave(field("Context window", writing));
   expect(field("Temperature", writing)?.value).toBe("warm");
   await type(field("Temperature", writing), "0.5");
@@ -773,9 +811,9 @@ test("an unusable context window holds up no other field, nor a test of the conn
   await leave(field("Temperature", writing));
   await choose(writing?.querySelector("select"), "completion");
   await leave(writing?.querySelector("select") ?? null);
-  await type(field("Sampler JSON", writing), '{"top_p":0.9}');
+  await type(field("Sampler JSON", writing), '{"seed":7}');
   await leave(field("Sampler JSON", writing));
-  expect(saved()?.sampler).toEqual({ temperature: 0.5, top_p: 0.9 });
+  expect(saved()?.sampler).toEqual({ temperature: 0.5, seed: 7 });
   expect(saved()?.layout).toBe("completion");
   expect(saved()?.contextTokens).toBeUndefined();
   expect(field("Context window", writing)?.value).toBe("500");

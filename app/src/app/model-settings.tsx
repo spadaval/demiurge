@@ -37,11 +37,7 @@ import { useReloadGuard } from "~/workspace/reload-guard";
 import { useServices, useStore } from "./hooks";
 import { ModelPicker } from "./model-picker";
 import { type ModelRow, ProviderFields } from "./provider-fields";
-import {
-  type SamplerDraft,
-  SamplerFields,
-  samplerText,
-} from "./sampler-fields";
+import { type SamplerDraft, Samplers, samplerText } from "./sampler-fields";
 
 const labels = { prose: "Writing", agent: "Agent & Talk", ideas: "Brainstorm" };
 const descriptions = {
@@ -448,7 +444,7 @@ export function RoleSettings({
   // Checked against what is stored, not the rest of the draft, which may hold
   // another field's bad value.
   const validate = (next: ModelDraft) =>
-    samplerText(base.sampler, next).andThen((sampler) =>
+    samplerText(base.sampler, next, base.kind).andThen((sampler) =>
       profileFromForm({ ...stored, ...next, sampler }, profile),
     );
   /** Each field stands alone: a bad value never holds up a good one. */
@@ -657,7 +653,14 @@ export function RoleSettings({
             </div>
           )}
           {provider && (
-            <SamplerFields base={base.sampler} draft={draft} change={change} />
+            // Another provider starts with its own disclosures.
+            <Samplers
+              key={provider.name}
+              base={base.sampler}
+              kind={base.kind}
+              draft={draft}
+              change={change}
+            />
           )}
           <div className="field settings-prompt">
             <label htmlFor={`${id}-prompt`}>

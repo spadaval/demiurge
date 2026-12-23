@@ -299,6 +299,10 @@ test("an output limit saved by an older build is dropped, and none can be set", 
   for (const profile of [profiles.prose, profiles.agent, profiles.ideas])
     expect(profile.get()?.sampler).toEqual({ top_p: 0.9 });
   expect(
-    samplerText("{}", { extra: '{ "max_tokens": 50 }' })._unsafeUnwrapErr(),
+    samplerText(
+      "{}",
+      { extra: '{ "max_tokens": 50 }' },
+      "generic",
+    )._unsafeUnwrapErr(),
   ).toContain("doesn’t limit");
 });

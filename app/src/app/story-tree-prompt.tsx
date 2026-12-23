@@ -59,7 +59,7 @@ export function StoryTreePrompt({
             { value: "next", label: "Next request" },
           ] as const)
         : []),
-      ...(node ? ([{ value: "sent", label: "What was sent" }] as const) : []),
+      ...(node ? ([{ value: "sent", label: "Sent" }] as const) : []),
     ];
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: keeps the page's own keys (Escape, undo) from reaching through the dialog

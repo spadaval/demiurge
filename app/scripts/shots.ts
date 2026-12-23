@@ -456,6 +456,14 @@ const SHOTS: readonly Shot[] = [
   { name: "settings-file", at: "/settings?section=file" },
   { name: "settings-role", at: "/settings?section=writing" },
   {
+    // A llama.cpp server, with XTC and DRY open because one is in use.
+    name: "settings-samplers",
+    at: "/settings?section=writing",
+    empty: true,
+    seed: `localStorage.setItem("worldcrafter:" + new URLSearchParams(location.search).get("world") + ":backend-profile", ${JSON.stringify(JSON.stringify({ name: "Local", kind: "llamacpp", baseUrl: "http://localhost:8080/v1", model: "local", sampler: { temperature: 0.8, min_p: 0.05, dry_multiplier: 0.8 } }))})`,
+    act: `document.querySelector(".sampler-grid").scrollIntoView();`,
+  },
+  {
     name: "settings-role-changed",
     at: "/settings?section=defaults",
     act: typeIn("[data-section=defaults] input[inputmode=decimal]", "0.8"),

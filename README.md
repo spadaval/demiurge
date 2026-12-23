@@ -17,7 +17,7 @@ Four tools appear above the prose in scenes and articles.
 - **Links & citations** connects scenes and articles. Follow backlinks or confirm a mention. Select the passage a source bears on, then cite a URL, a World record or a note. Record the page, timecode or quotation and mark the source as support, dispute or inspiration.
 - **Bookkeeping** asks Pi to check active prose against the story bible. It can inspect story records and propose a summary, an inferred fact or a discrepancy. Inspect its calls and apply or dismiss each proposal. Automatic checks after a pause are opt-in. Talk remains available for directed work with the story tools.
 
-The browser saves each world locally. Install the web app from your browser after the first online load. Once the service worker finishes caching the shell, you can reload and edit offline. Model calls still need a reachable endpoint. Use **Settings → World File → Export as JSON** for backups. A new hostname, browser profile or local edition has its own storage. Use **Import JSON…** there before starting another world. Reconfigure model credentials separately.
+The browser saves each world locally. Install the web app from your browser after the first online load. Once the service worker finishes caching the shell, you can reload and edit offline. Model calls still need a reachable endpoint. Use **Settings → World file → Export as JSON** for backups. A new hostname, browser profile or local edition has its own storage. Use **Import JSON…** there before starting another world. Reconfigure model credentials separately.
 
 Demiurge checks for updates when you open it, return to it or reconnect. Once an update finishes downloading, new tabs use it. In an older tab, choose **Reload this tab** to save and update in place, or **Later** to keep working. If a save fails or a draft needs your attention, the tab stays open. [How offline updates work](docs/rebuild/offline-updates.md)
 
@@ -35,11 +35,11 @@ Open **Settings → Models** (`Ctrl+,` or `⌘,`) and choose **Add provider**. E
 
 For **NanoGPT**, choose the preset, paste your API key and choose **Save**. The preset uses OpenAI-compatible Chat Completions at `https://api.nano-gpt.com/api/v1` with Sable’s Flash 1214 (`deepseek/deepseek-v4.1-flash-1214-uncensored`). Routing stays on Auto. You can add other model IDs alongside the preset. Keep a tool-capable model for Agent & Talk.
 
-Under **Model roles**, click the model beside a role. Select a provider or **All providers**, search for a model and choose it. It applies at once. Writing, Agent & Talk and Brainstorm can each use a different model from the same provider. Choose **Off** to disconnect a role.
+Under **Roles**, click the model beside a role. Select a provider or **All providers**, search for a model and choose it. It applies at once. Writing, Agent & Talk and Brainstorm can each use a different model from the same provider. Choose **Off** to disconnect a role.
 
 Roles marked **Default** follow changes to the provider’s default model. To change that default, edit the provider and choose **Make default** beside any added model. Switch a role away from a specific model before removing that model. Existing role overrides appear in the provider’s list automatically.
 
-Expand a role to change its sampling settings or instructions. Changes save as you make them. Each role remembers its settings for each provider. Instructions stay with the role when you switch.
+Expand a role to change its sampling settings or instructions. Temperature, Top P, Top K, Min P and Repetition penalty have their own fields, and llama.cpp providers add XTC and DRY. **Additional parameters** takes anything else the server reads, as JSON. Changes save as you make them. Each role remembers its settings for each provider. Instructions stay with the role when you switch.
 
 - **Writing** controls drafting, revision and continuations. Choose chat or raw completion.
 - **Agent & Talk** controls discussion and bookkeeping. Choose a chat model that supports tools. Set the system prompt and step limit for new Talk sessions here, even before connecting a provider. Existing sessions keep their instructions. Model and sampler defaults saved from a Talk request take precedence until you clear them.
