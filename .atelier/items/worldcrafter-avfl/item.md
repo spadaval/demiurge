@@ -33,6 +33,8 @@ A writer turns on sync, opens the world on a second device and carries on, and d
 - [ ] A device whose storage was cleared, a copied browser profile and an expired sign-in each lead to a tested message and a way on.
 - [ ] Sync can be turned off on a device. The local world stays, and the app says that the server copy stays too.
 - [ ] Local Chromium trials pass at 320, 860 and 1,400 pixels with keyboard and simulated touch, with two browser profiles syncing through a local Worker started and stopped by the script. PRODUCT.md, DESIGN.md and `docs/rebuild/` describe it.
+- [ ] Applying what a sync received holds every queue an undo holds (trees, outlines, timelines, World entries and story), and an undo holds off a sync the same way. A test lands a sync in the middle of an undo, and one lands an undo in the middle of a sync, on memory and IndexedDB storage: no received text and no undone part is lost. Today the first loses the received text from the document (worldcrafter-jy7w's Report).
+- [ ] Two log fetches can't run at once on one world, or a second one does no harm: today two overlapping `fetchLog` calls on a bundle that spans pages make the first fail with a rolled-back storage error (worldcrafter-jy7w, finding `2-4ut6.3`).
 - [ ] `cd app && bun run check` passes.
 
 ## Scope
