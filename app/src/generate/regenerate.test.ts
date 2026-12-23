@@ -788,7 +788,7 @@ describe.each([
     expect(await requestOf()).toBe(first.requestId);
   });
 
-  test("editing AI text in Outline & versions keeps its request", async () => {
+  test("editing AI text in Outline keeps its request", async () => {
     const first = await write("One.");
     await again("Two.");
     const [branch] = branches();

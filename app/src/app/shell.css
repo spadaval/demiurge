@@ -1,0 +1,577 @@
+/*
+ * The sidebar (rail.tsx). Everything in it is one 28px row on one gutter: a
+ * 16px column for the chevron or icon, then the name, which gets all the
+ * width there is. A step into a tree is 16px. Its frame and drawer are in
+ * styles.css.
+ */
+.rail {
+  --row: 28px;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+/* ── Head and foot ────────────────────────────────────────────────────── */
+
+.rail-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: var(--header-height);
+  padding: 0 8px;
+}
+
+.rail-world {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: var(--control);
+  margin-right: auto;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font-weight: 600;
+  text-align: left;
+  color: var(--ink);
+}
+
+button.rail-world {
+  cursor: pointer;
+}
+
+button.rail-world:is(:hover, [aria-expanded="true"]) {
+  background: var(--raised);
+}
+
+.rail-world > .lucide {
+  margin-left: -4px;
+  color: var(--ink-3);
+}
+
+.emblem {
+  flex: none;
+  color: var(--brass);
+}
+
+.rail-foot {
+  display: flex;
+  flex: none;
+  /* What Versions has to say stands under its name, and the foot grows. */
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.rail-foot > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.rail-foot > .icon-button[aria-current="page"] {
+  background: var(--selected);
+  color: var(--ink);
+}
+
+.rail-demo,
+.rail-foot .versions-muted {
+  overflow: hidden;
+  padding: 0 4px;
+  background: none;
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+}
+
+.rail-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  height: var(--control-sm);
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  white-space: nowrap;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.rail-control > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-3);
+}
+
+.rail-control > .lucide {
+  color: var(--ink-3);
+}
+
+.rail-control:hover {
+  background: var(--raised);
+  color: var(--ink);
+}
+
+/* ── Rows ─────────────────────────────────────────────────────────────── */
+
+.rail-places {
+  margin: 0;
+  padding: 0 8px;
+  list-style: none;
+}
+
+.rail-head + .rail-places {
+  flex: none;
+  padding-block: 4px 8px;
+}
+
+.rail-place,
+.rail-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--row);
+  border-radius: var(--radius);
+}
+
+.rail-place {
+  gap: 8px;
+  width: 100%;
+  padding: 0 8px 0 4px;
+  border: 0;
+  background: none;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.rail-place > .lucide {
+  color: var(--ink-3);
+}
+
+.rail-place > .rail-title {
+  flex: 1;
+}
+
+.rail-title {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-count,
+.rail-key {
+  flex: none;
+  font: 400 var(--text-xs) / 1 var(--font-apparatus);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.rail-tree {
+  padding: 0 8px;
+}
+
+.rail-row {
+  padding-left: calc(var(--depth) * 16px);
+  padding-right: 4px;
+  outline-offset: -2px;
+}
+
+.rail-fold {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 100%;
+  color: var(--ink-3);
+}
+
+.rail-fold[data-open] .sidebar-chevron {
+  transform: rotate(90deg);
+}
+
+.rail-link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  outline: none;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.rail-position {
+  flex: none;
+  min-width: 20px;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+/* A scene with nothing written yet. */
+.rail-row[data-planned] .rail-title {
+  color: var(--ink-3);
+}
+
+.rail-row .rail-count {
+  padding: 0 4px;
+}
+
+.rail-row:has(.rail-link:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+
+.rail-row:is(:hover, [data-menu]),
+.rail-place:hover {
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.rail-row[aria-current="page"],
+.rail-place[aria-current="page"] {
+  background: var(--selected);
+  color: var(--ink);
+}
+
+:is(.rail-row, .rail-place)[aria-current="page"] :is(.rail-title, .lucide) {
+  color: var(--ink);
+}
+
+/* A row's own controls take no width until they show. */
+.rail-tools {
+  display: none;
+  flex: none;
+}
+
+.rail-tools .icon-button {
+  width: 24px;
+  height: 24px;
+}
+
+.rail-row:is(:hover, :focus-within, [data-menu]) .rail-tools,
+.rail-row:has([aria-expanded="true"].icon-button) .rail-tools {
+  display: flex;
+}
+
+.rail-row:is(:hover, :focus-within, [data-menu]) .rail-count {
+  display: none;
+}
+
+.rail-row > .inline-rename {
+  flex: 1;
+}
+
+.rail-row:has(> .rename-problem) {
+  flex-wrap: wrap;
+  height: auto;
+}
+
+.rail-row > .rename-problem {
+  padding-left: 24px;
+}
+
+/* ── Dragging ─────────────────────────────────────────────────────────── */
+
+[data-drop="inside"] {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+  background: var(--selected);
+}
+
+.rail-row:is([data-drop="before"], [data-drop="after"])::after {
+  content: "";
+  position: absolute;
+  left: calc(8px + var(--depth) * 16px);
+  right: 0;
+  top: -1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.rail-row[data-drop="after"]::after {
+  top: auto;
+  bottom: -1px;
+}
+
+/* ── Sections ─────────────────────────────────────────────────────────── */
+
+/* One scroll for all of them. The headings pile up at its edges instead of
+   leaving, so each section stays a click away. */
+.rail-sections {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.rail-section {
+  display: contents;
+}
+
+.rail-heading {
+  position: sticky;
+  top: calc(var(--index) * var(--row));
+  bottom: calc((var(--sections) - 1 - var(--index)) * var(--row));
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  height: var(--row);
+  padding: 0 12px 0 8px;
+  background: var(--rail);
+}
+
+.rail-heading > h2 {
+  flex: 1;
+  min-width: 0;
+}
+
+.rail-heading > h2 > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: var(--row);
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font: 600 var(--text-xs) / 1.4 var(--font-apparatus);
+  text-align: left;
+  color: var(--ink-3);
+  outline-offset: -2px;
+  cursor: pointer;
+}
+
+.rail-heading > h2 > button:hover {
+  color: var(--ink);
+}
+
+.rail-heading .sidebar-chevron {
+  opacity: 0;
+}
+
+.rail-heading button[aria-expanded="true"] .sidebar-chevron {
+  transform: rotate(90deg);
+}
+
+.rail-heading:is(:hover, :focus-within) .sidebar-chevron,
+.rail-heading button[aria-expanded="false"] .sidebar-chevron {
+  opacity: 1;
+}
+
+.rail-heading > .icon-button {
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+}
+
+.rail-heading:is(:hover, :focus-within, [data-empty]) > .icon-button,
+.rail-heading > .icon-button[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.rail-body {
+  padding-bottom: 16px;
+}
+
+.rail-body :is(.rail-row, .rail-place) {
+  scroll-margin-block: calc(var(--sections) * var(--row) + 4px);
+}
+
+.rail-note,
+.rail-body :is(.save-problem, .article-saved) {
+  padding: 4px 12px 8px;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+}
+
+.sidebar-chevron {
+  flex: none;
+  transition: transform var(--fade) var(--ease-out);
+}
+
+/* Too short to keep four headings in sight and still read a list. */
+@media (max-height: 480px) {
+  .rail-heading {
+    position: static;
+  }
+
+  .rail-body :is(.rail-row, .rail-place) {
+    scroll-margin-block: 4px;
+  }
+}
+
+/* ── The drawer, and fingers ──────────────────────────────────────────── */
+
+.drawer-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  border: 0;
+  background: var(--scrim);
+}
+
+@media (pointer: coarse) {
+  .rail {
+    --row: 44px;
+    font-size: var(--text-base);
+  }
+
+  .rail-world,
+  .rail-control {
+    height: 44px;
+  }
+
+  .rail-foot {
+    min-height: 52px;
+    padding-block: 4px;
+  }
+
+  .rail-fold {
+    width: 32px;
+  }
+
+  .rail-heading > .icon-button {
+    width: 44px;
+    height: 44px;
+    opacity: 1;
+  }
+
+  .rail-heading {
+    padding-right: 8px;
+  }
+
+  .rail-row {
+    padding-right: 0;
+  }
+
+  .rail-row .rail-tools {
+    display: flex;
+  }
+
+  .rail-tools .icon-button {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* The menu has everything its "+" would, and the name needs the room. */
+  .rail-tools .rail-row-add {
+    display: none;
+  }
+
+  .rail-row > .inline-rename {
+    height: 36px;
+    min-height: 36px;
+  }
+}
+
+/* ── What an action says back (objects-host.tsx) ──────────────────────── */
+
+.toasts {
+  position: fixed;
+  display: grid;
+  gap: 8px;
+  bottom: 48px;
+  left: 8px;
+  z-index: 50;
+  max-width: min(400px, calc(100vw - 16px));
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+
+.toast > p {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.confirm {
+  width: min(400px, calc(100vw - 32px));
+}
+
+.confirm-text {
+  color: var(--ink-2);
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+/* ── Drawn elsewhere, kept here until their pages take them ───────────── */
+
+/* The request's column beside the prose (generation-ui.tsx, slip.css). */
+.request-slip {
+  position: absolute;
+  left: var(--gutter-width);
+  right: 0;
+  padding-bottom: 24px;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.request-slip:focus {
+  outline: none;
+}
+
+/* Scene order (inspector.tsx). */
+.reader-order {
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: start;
+}
+
+@container pane (max-width: 959px) {
+  .request-slip {
+    position: static;
+  }
+
+  .reader-order {
+    display: block;
+  }
+}
+
+.report-mark {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto 32px;
+  color: var(--brass);
+}
+
+.report-mark .lucide {
+  stroke-width: 1.2;
+}
+
+/* A finger has no keyboard shortcut to learn. */
+@media (hover: none) and (pointer: coarse) {
+  .rail-key {
+    display: none;
+  }
+}

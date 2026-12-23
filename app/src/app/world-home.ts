@@ -3,7 +3,7 @@ import type { CraftMetadata } from "~/story/metadata";
 import type { Story } from "~/story/story";
 import { createStore } from "~/workspace/store";
 import type { Bible } from "./bible";
-import { describeStorageError } from "./environment";
+import { describeRefusal } from "./environment";
 import { createPageField } from "./page-field";
 import { describeImportError } from "./world-file";
 import type { WorldManagement } from "./world-management";
@@ -83,9 +83,7 @@ export function createWorldHome(options: {
         );
         if (result.isErr()) {
           const error = result.error;
-          return err(
-            "message" in error ? error.message : describeStorageError(error),
-          );
+          return err(describeRefusal(error));
         }
         await bible.refresh();
         return ok(bible.error.get() === null);

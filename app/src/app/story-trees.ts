@@ -159,7 +159,12 @@ export interface AppTrees {
   /** Makes an empty tree and answers its ID, or null when it can't be saved. */
   create(): Promise<string | null>;
   /** These answer null once done, or why not. */
-  rename(tree: string, title: string): Promise<string | null>;
+  /** `over` is the title the writer saw; another one now is refused. */
+  rename(
+    tree: string,
+    title: string,
+    over?: string | null,
+  ): Promise<string | null>;
   remove(tree: string): Promise<string | null>;
   restore(tree: string): Promise<string | null>;
   /** Names a node; empty goes back to the name it has by itself. */
@@ -821,12 +826,13 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       const made = await run({ type: "createTree", tree, title: "" });
       return made.isOk() ? tree : null;
     },
-    async rename(id, title) {
+    async rename(id, title, over) {
       const tree = treeOf(id);
       if (!tree) return "That story tree is no longer here.";
-      const from = tree.title;
+      // The title the writer saw; another one now is refused.
+      const from = over === undefined ? tree.title : over;
       const to = title.trim();
-      if (to === from) return null;
+      if (to === tree.title) return null;
       const name = (next: string, expected: string | null) =>
         run({ type: "renameTree", tree: id, title: next, expected });
       const result = await name(to, from);

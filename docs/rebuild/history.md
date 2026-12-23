@@ -1,6 +1,6 @@
 # History and versions
 
-Every save is kept, so a writer can look at the world as it was at any moment, go back to it, or try a different direction beside it. To try a new ending that changes a character's motives, start another version of the whole world. To compare two ways of writing one paragraph, use **Outline & versions** in the editor: those alternatives travel with the world.
+Every save is kept, so a writer can look at the world as it was at any moment, go back to it, or try a different direction beside it. To try a new ending that changes a character's motives, start another version of the whole world. To compare two ways of writing one paragraph, use **Outline** in the editor: those alternatives travel with the world.
 
 ## Working and recovering
 

@@ -123,7 +123,16 @@ async function click(scope: ParentNode, text: string, nth = 0) {
     (b) => (b.getAttribute("aria-label") ?? b.textContent)?.trim() === text,
   )[nth];
   if (!found) throw new Error(`Missing ${text}: ${scope.textContent}`);
-  await act(async () => found.click());
+  // A browser focuses what is pressed.
+  await act(async () => {
+    found.focus();
+    found.click();
+  });
+}
+/** An item of a "⋯". */
+async function choose(scope: ParentNode, menu: string, item: string) {
+  await click(scope, `Actions for ${menu}`);
+  await click(scope, item);
 }
 async function submit(dialog: HTMLElement, name: string) {
   const input = dialog.querySelector<HTMLInputElement>('input[name="name"]');
@@ -236,12 +245,12 @@ test("from one place: read a moment, name it, restore it as one change, and undo
   );
   expect(await prose(storage)).toContain("Snow on the quay.");
 
-  await click(dialog, "Rename: First rain");
+  await choose(dialog, "First rain", "Rename");
   await submit(dialog, "The rain");
   expect(dialog.querySelector(".versions-moments")?.textContent).toContain(
     "The rain",
   );
-  await click(dialog, "Remove name: The rain");
+  await choose(dialog, "The rain", "Remove name");
   await idle();
   expect(dialog.querySelector(".versions-moments")).toBeNull();
 });
@@ -292,7 +301,10 @@ test("start a version from a moment, compare, rename, archive, and use it as Mai
     "Version 2",
   );
 
-  await click(dialog, "Rename");
+  // The form is gone, so the version's own actions have focus.
+  expect(document.activeElement?.closest(".versions-head")).not.toBeNull();
+
+  await choose(dialog, "Version 2", "Rename");
   await submit(dialog, "Wetter");
   expect(dialog.querySelector(".versions-summary h2")?.textContent).toBe(
     "Wetter",
@@ -303,27 +315,27 @@ test("start a version from a moment, compare, rename, archive, and use it as Mai
     dialog.querySelector('.versions-kind[aria-label="Scene"]')?.textContent,
   ).toContain("Harbour Changed");
   await click(dialog, "Changes");
-  await click(dialog, "Archive");
+  await choose(dialog, "Wetter", "Archive");
   await idle();
   expect(dialog.querySelector(".versions-status")?.textContent).toBe(
     "Archived version",
   );
-  await click(dialog, "Reopen");
+  await choose(dialog, "Wetter", "Reopen");
   await idle();
 
-  await click(dialog, "Use this version as Main");
+  await choose(dialog, "Wetter", "Use this version as Main…");
   await idle();
   const question = () => dialog.querySelector(".versions-question");
   expect(question()?.textContent).toContain("Main has changed once since");
   await click(dialog, "Cancel");
-  await click(dialog, "Use this version as Main");
+  await choose(dialog, "Wetter", "Use this version as Main…");
   await idle();
   await click(dialog, "Use as Main");
   await idle();
   expect(await prose(storage)).not.toContain("Snow");
   expect(dialog.querySelector(".versions-output")?.textContent).not.toBe("");
   // They agree as of now, so counting starts again.
-  await click(dialog, "Use this version as Main");
+  await choose(dialog, "Wetter", "Use this version as Main…");
   await idle();
   expect(question()?.textContent).toContain("Main hasn't changed");
   await click(dialog, "Cancel");
@@ -389,7 +401,7 @@ test("what is no longer kept is said once, and an older version says what it can
   expect(dialog.querySelector(".versions-dropped")).toBeNull();
   await click(dialog, "Older");
   await idle();
-  await click(dialog, "Use this version as Main");
+  await choose(dialog, "Older", "Use this version as Main…");
   await idle();
   expect(dialog.querySelector(".versions-question")?.textContent).toContain(
     "can't count what Main has changed since",

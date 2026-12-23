@@ -1,316 +1,373 @@
 /* History: a list of changes, and the text as one of them left it. */
-/* Two classes, to win over the columns `.sheet` has in a wide pane. */
-.sheet.history-sheet {
-  display: block;
-  max-width: 1180px;
-  padding: 52px 40px 120px;
+.history-sheet {
   overflow-wrap: anywhere;
 }
-.history-sheet p {
-  margin: 0;
-}
-.history-sheet .history-lede {
-  max-width: 60ch;
-  margin-top: 8px;
-  color: var(--ink-2);
-}
+
 .history-note:not(:empty) {
   display: block;
-  margin-top: 12px;
+  flex-basis: 100%;
+  font-size: var(--text-sm);
   color: var(--ink-2);
 }
-.history-sheet :focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-.history-sheet .text-action[aria-disabled="true"],
-.history-sheet .button[aria-disabled="true"] {
-  color: var(--ink-3);
-  cursor: default;
-  text-decoration: none;
-}
+
 .history-body {
   display: grid;
-  grid-template-columns: minmax(230px, 300px) minmax(0, var(--prose-width));
+  grid-template-columns: minmax(220px, 264px) minmax(0, var(--prose-width));
   gap: 0 48px;
   align-items: start;
 }
-/* The list keeps its place while a long text beside it scrolls. */
+
+/* The list keeps its place while a long text beside it scrolls. Its rows'
+   fill hangs outside the page's edge. */
 .history-list {
   position: sticky;
   top: 16px;
   max-height: calc(100dvh - 140px);
+  margin-left: -8px;
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
+
 .history-list > .button {
-  margin: 12px 0 4px 4px;
+  margin-top: 8px;
 }
+
 .history-day {
-  margin: 18px 0 4px;
-  padding-left: 10px;
-  font: 600 12.5px / 1.4 var(--font-apparatus);
+  margin: 16px 0 4px;
+  padding-left: 8px;
+  font-size: var(--text-xs);
   color: var(--ink-3);
 }
+
 .history-list > section:first-child .history-day {
   margin-top: 0;
 }
+
 .history-rows,
 .history-wordings ol {
   margin: 0;
   padding: 0;
   list-style: none;
 }
+
 .history-row {
   display: grid;
-  gap: 1px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 8px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius);
   background: none;
+  font-size: var(--text-sm);
   text-align: left;
-  line-height: 1.4;
   cursor: pointer;
 }
+
+/* The scrolling list would cut the ring. */
 .history-row:focus-visible {
   outline-offset: -2px;
 }
+
 .history-row:hover {
-  background: var(--rail);
-}
-.history-row[aria-current] {
   background: var(--raised);
 }
+
+.history-row[aria-current] {
+  background: var(--selected);
+}
+
 .history-row-title {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink);
 }
+
 .history-row-who,
 .history-row-detail {
-  font-size: 12.5px;
+  font-size: var(--text-xs);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   color: var(--ink-3);
 }
+
 .history-row-detail {
   color: var(--ink-2);
 }
+
 .history-none {
-  padding-top: 26px;
+  padding-top: 24px;
   color: var(--ink-3);
 }
-.history-moment-title {
-  margin: 0;
-  font: 400 25px / 1.25 var(--font-prose);
+
+/* ── The text then ────────────────────────────────────────────────────── */
+
+.history-moment-title,
+.history-text-title {
+  font: 500 var(--text-lg) / 1.4 var(--font-prose);
 }
+
 .history-moment-title:focus {
   outline: none;
 }
+
 .history-moment-when {
+  font-size: var(--text-sm);
   color: var(--ink-3);
 }
-.history-back {
+
+/* Only where the text takes the list's place. */
+.history-sheet .history-back {
   display: none;
 }
+
 .history-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 4px 16px;
   margin: 8px 0;
+  font-size: var(--text-sm);
   color: var(--ink-3);
 }
+
 .history-said:empty {
   display: none;
 }
+
 .history-request {
   flex-basis: 100%;
   min-width: 0;
-  padding: 12px 0;
-  border-block: 1px solid var(--rule);
 }
+
 .history-text {
-  margin-top: 20px;
-  padding-top: 20px;
+  margin-top: 16px;
+  padding-top: 24px;
   border-top: 1px solid var(--rule);
 }
+
 .history-text-title {
-  padding-bottom: 14px;
-  font: 400 25px / 1.25 var(--font-prose);
+  padding-bottom: 12px;
 }
+
+/* A paragraph the change touched has a rule in the margin and a word above it;
+   both hang outside the text, which keeps one edge. */
 .history-block {
   position: relative;
-  margin-bottom: 14px;
-  padding-left: 14px;
-  border-left: 2px solid transparent;
+  margin: 0 0 20px -16px;
+  padding-left: 16px;
 }
+
 .history-block[data-mark] {
-  border-left-color: var(--accent);
+  box-shadow: inset 2px 0 var(--ink-3);
 }
+
 .history-block[data-ai]:not([data-mark]) {
-  border-left-color: var(--ai);
+  box-shadow: inset 2px 0 var(--ai);
 }
+
 .history-label {
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: var(--text-xs);
+  font-weight: 500;
   color: var(--ink-2);
 }
+
 .history-line {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
 }
-.history-line hr {
-  width: 100%;
+
+.history-line > hr {
+  width: 64px;
+  margin: 12px auto;
   border: 0;
   border-top: 1px solid var(--rule-strong);
 }
+
 .history-prose {
   min-width: 0;
-  font: 400 18px / 1.6 var(--font-prose);
+  font: 400 var(--text-prose) / 1.7 var(--font-prose);
   white-space: pre-wrap;
 }
+
+/* The sizes headings have on the page itself (document.css). */
+.history-prose:is([data-type="h1"], [data-type="h2"], [data-type="h3"]) {
+  font-weight: 500;
+  line-height: 1.3;
+}
+
 .history-prose[data-type="h1"] {
-  font-size: 27px;
+  font-size: calc(var(--text-prose) * 1.45);
 }
+
 .history-prose[data-type="h2"] {
-  font-size: 23px;
+  font-size: calc(var(--text-prose) * 1.2);
 }
+
 .history-prose[data-type="h3"] {
-  font-size: 20px;
+  font-size: var(--text-lg);
 }
+
 .history-prose[data-type="blockquote"] {
-  padding-left: 1em;
+  padding-left: 16px;
   border-left: 1px solid var(--rule-strong);
   color: var(--ink-2);
 }
+
 .history-prose[data-list]::before {
   content: "• ";
   color: var(--ink-3);
 }
+
+/* As in a comparison (text-comparison.css). */
 .history-prose ins {
-  background: var(--rail);
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.08);
   text-decoration: underline double;
+  text-decoration-color: var(--ink-3);
   text-underline-offset: 4px;
 }
+
 .history-prose del {
-  background: var(--rail);
-  color: var(--ink-2);
-  text-decoration-thickness: 2px;
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-3);
+  color: var(--ink-3);
 }
+
 /* What came stands clear of what it replaced, which may end mid-line. */
 .history-prose del + ins {
   margin-inline-start: 0.25em;
 }
+
 /* A whole paragraph says so in its label, so its words stay easy to read. */
-.history-block[data-mark="added"] .history-prose > ins,
-.history-block[data-mark="removed"] .history-prose > del {
+.history-block[data-mark="added"] .history-prose > ins {
   background: none;
-  text-decoration-thickness: 1px;
-  text-decoration-color: var(--ink-3);
 }
+
 .history-link {
   text-decoration: underline;
   text-decoration-color: var(--ink-3);
   text-underline-offset: 4px;
 }
+
 .history-empty {
-  font: italic 400 13.5px / 1.6 var(--font-apparatus);
+  font: italic 400 var(--text-sm) / 1.6 var(--font-apparatus);
   color: var(--ink-3);
 }
-.history-more {
-  align-self: start;
-  min-width: 28px;
-  min-height: 28px;
-  border: 0;
-  border-radius: 5px;
-  background: none;
-  color: var(--ink-3);
-  cursor: pointer;
-}
-.history-more:hover,
-.history-more[aria-expanded="true"] {
-  background: var(--raised);
-  color: var(--ink);
-}
+
+/* ── One paragraph's wordings ─────────────────────────────────────────── */
+
 .history-wordings {
   max-width: var(--prose-width);
 }
+
 .history-wordings li {
-  padding: 16px 0 10px;
+  padding: 16px 0 8px;
   border-top: 1px solid var(--rule);
 }
+
 .history-wording-title {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 12px;
-  padding-bottom: 6px;
-  font-weight: 600;
+  padding-bottom: 4px;
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
-.history-wording-title .history-row-who {
-  font-weight: 400;
+
+/* ── The ways in, from an open document ───────────────────────────────── */
+
+.history-ways {
+  position: relative;
+  display: flex;
 }
+
+/* Over the page, so that saying it moves nothing. */
 .history-asked {
-  align-self: center;
-  color: var(--ink-3);
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 1;
+  padding: 8px 12px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  color: var(--ink-2);
 }
-.trash-history {
-  grid-area: history;
+
+/* In the row of tools they are two icons at its end: words would not fit. */
+.document-toolbar .history-ways button {
+  display: inline-grid;
+  width: var(--control-sm);
+  padding: 0;
 }
-.trash-deleted {
-  margin-top: 36px;
+
+.document-toolbar .history-ways svg {
+  display: block;
 }
-.trash-deleted h2 {
-  margin: 0;
-  font: 400 22px / 1.3 var(--font-prose);
-}
-@container pane (max-width: 819px) {
-  .sheet.history-sheet {
-    padding: 28px 20px 96px;
+
+@container pane (max-width: 1139px) {
+  .history-body {
+    gap: 0 32px;
   }
+}
+
+/* The tools are a bar along the bottom here. */
+@container pane (max-width: 1059px) {
+  .document-toolbar .history-ways button {
+    flex: none;
+    width: 40px;
+  }
+
+  .document-toolbar .history-asked {
+    top: auto;
+    bottom: calc(100% + 8px);
+  }
+}
+
+@container pane (max-width: 819px) {
   .history-body {
     display: block;
   }
+
   .history-list {
     position: static;
     max-height: none;
+    margin-right: -8px;
     overflow: visible;
   }
+
   /* The text takes the list's place. */
   .history-body[data-chosen] .history-list,
   .history-none {
     display: none;
   }
-  .history-back {
-    display: inline-flex;
-    margin-bottom: 8px;
-  }
-  .history-block {
-    padding-left: 10px;
-  }
-}
-@media (max-width: 860px), (any-pointer: coarse) {
-  .history-sheet .text-action,
-  .history-sheet .button,
-  .history-actions .ref,
-  .trash-history .ref {
-    display: inline-flex;
-    align-items: center;
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .history-actions {
-    align-items: center;
-  }
-  .history-more {
-    min-width: 44px;
-    min-height: 44px;
-  }
-}
-/* The rule above must not bring Back where the list is still there. */
-@container pane (min-width: 820px) {
+
   .history-sheet .history-back {
-    display: none;
+    display: inline-flex;
+    margin: 0 0 8px -8px;
+  }
+}
+
+/* Its rule stays inside the page. */
+@container pane (max-width: 540px) {
+  .history-block {
+    margin-left: -12px;
+    padding-left: 12px;
+  }
+}
+
+@media (pointer: coarse) {
+  :is(.history-sheet .text-action, .history-actions .ref) {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .document-toolbar .history-ways button {
+    width: 44px;
   }
 }

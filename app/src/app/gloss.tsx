@@ -35,7 +35,6 @@ import {
 } from "~/layers/bible";
 import {
   type GlossNote,
-  LAYER_LABELS,
   type LayerId,
   layersForScene,
   mergeLayers,
@@ -46,11 +45,12 @@ import { sameTalkLayers, talkLayers, talkNotes } from "~/layers/talk";
 import { openTopicsOn } from "~/talk/scope";
 import type { DocumentSession } from "~/workspace/document-session";
 import { AgentMarks } from "./agent-mark-view";
-import { TalkAboutSelection, useShowTopic } from "./anchored-talk";
+import { SelectionToolbar, useShowTopic } from "./anchored-talk";
 import type { Slip } from "./generation";
 import { InlineGenerate, RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
 import type { NoteResolution } from "./layers";
+import { backToProse } from "./prose-focus";
 import { entryNames } from "./world";
 
 const NO_BIBLE_NOTES: readonly BibleNote[] = [];
@@ -58,7 +58,11 @@ const NO_BIBLE_NOTES: readonly BibleNote[] = [];
 /** Space between stacked notes in the gloss column. */
 const NOTE_GAP = 14;
 
-/** One line of prose (19px at 1.62), to align the slip with a block's last line. */
+/** Kept above the request slip, for the tools on the title's line, and below it. */
+const SLIP_ABOVE = 100;
+const SLIP_BELOW = 16;
+
+/** One line of prose (18px at 1.7), to align the slip with a block's last line. */
 const PROSE_LINE = 31;
 
 const sameKeys = (
@@ -84,10 +88,13 @@ const sameKeys = (
 export function Sheet({
   session,
   head,
+  tools,
   readOnly = session.readOnly,
 }: {
   session: DocumentSession;
   head: ReactNode;
+  /** Placed on the page's frame, so outside the head and the columns. */
+  tools?: ReactNode;
   /** Read-only for longer than the session: held by a removal to Trash. */
   readOnly?: boolean;
 }) {
@@ -200,7 +207,7 @@ export function Sheet({
   const hadSlip = useRef(false);
   useEffect(() => {
     if (hadSlip.current && !slip && document.activeElement === document.body) {
-      session.editor.tf.focus();
+      backToProse(session.editor);
     }
     hadSlip.current = slip !== null;
   }, [slip, session]);
@@ -235,23 +242,19 @@ export function Sheet({
         <div className="sheet" ref={sheetRef} {...layerAttributes}>
           <div className="sheet-head">{head}</div>
           <AgentMarks documentId={documentId} />
+          {tools}
           <Prose readOnly={readOnly} />
           <InlineGenerate documentId={documentId} readOnly={readOnly} />
-          <TalkAboutSelection documentId={documentId} readOnly={readOnly} />
+          <SelectionToolbar session={session} readOnly={readOnly} />
           <Gloss
             sheetRef={sheetRef}
             editor={session.editor}
             slip={slip}
             onCloseSlip={() => {
               generation.closeSlip();
-              session.editor.tf.focus();
+              backToProse(session.editor);
             }}
             notes={sceneLayers.notes}
-            marked={
-              sceneLayers.notes.length > 0 ||
-              sceneLayers.marks.length > 0 ||
-              sceneLayers.speakers.length > 0
-            }
             keys={keys}
             on={on}
             resolutions={resolutions}
@@ -279,9 +282,16 @@ interface Layout {
   readonly height: number;
   /** Where the request slip sits, when it is open. */
   readonly slip: number | null;
+  /** The tallest it can be and still be seen whole; past that it scrolls. */
+  readonly slipRoom: number | null;
 }
 
-const EMPTY_LAYOUT: Layout = { tops: new Map(), height: 0, slip: null };
+const EMPTY_LAYOUT: Layout = {
+  tops: new Map(),
+  height: 0,
+  slip: null,
+  slipRoom: null,
+};
 
 /**
  * The block a slip is beside: the segment it regenerates, else the block
@@ -323,7 +333,6 @@ function Gloss({
   slip,
   onCloseSlip,
   notes,
-  marked,
   keys,
   on,
   resolutions,
@@ -334,8 +343,6 @@ function Gloss({
   slip: Slip | null;
   onCloseSlip: () => void;
   notes: readonly GlossNote[];
-  /** Whether the bookkeeping has marked this document at all. */
-  marked: boolean;
   keys: ReadonlyMap<string, NoteKey>;
   on: ReadonlySet<LayerId>;
   resolutions: ReadonlyMap<string, NoteResolution>;
@@ -411,6 +418,7 @@ function Gloss({
       );
     }
     let slipTop: number | null = null;
+    let slipRoom: number | null = null;
     if (slip && slipRef.current) {
       const anchor = slipAnchor(editor, slip);
       const rect = anchor?.element.getBoundingClientRect();
@@ -424,9 +432,17 @@ function Gloss({
               ),
             )
           : 0;
+      // Kept where it can be seen: opening it never scrolls the page.
+      const page = sheet.closest(".page")?.getBoundingClientRect();
+      if (page && page.height > 0) {
+        slipRoom = Math.round(page.height - SLIP_ABOVE - SLIP_BELOW);
+        const from = Math.round(page.top - base) + SLIP_ABOVE;
+        const tall = Math.min(slipRoom, slipRef.current.scrollHeight + 2);
+        slipTop = Math.max(from, Math.min(slipTop, from + slipRoom - tall));
+      }
       height = Math.max(height, slipTop + slipRef.current.offsetHeight);
     }
-    const next = { tops, height, slip: slipTop };
+    const next = { tops, height, slip: slipTop, slipRoom };
     setLayout((previous) => (sameLayout(previous, next) ? previous : next));
   };
 
@@ -449,7 +465,6 @@ function Gloss({
     const opener = document.activeElement;
     const frame = requestAnimationFrame(() => {
       if (document.activeElement !== opener || element.contains(opener)) return;
-      element.scrollIntoView?.({ block: "nearest" });
       // Ready to send with Enter, but only if Send can be seen.
       const send = element.querySelector<HTMLElement>(".context-viewer-send");
       const box = send?.getBoundingClientRect();
@@ -480,12 +495,6 @@ function Gloss({
     return () => observer.disconnect();
   }, [sheetRef]);
 
-  const shown = [...visible].filter((id) => layout.tops.has(id)).length;
-  const hint = slip
-    ? null
-    : marked
-      ? glossHint(on, shown)
-      : "No notes in this document yet. Notes attach to the words they're about.";
   return (
     <aside
       className="gloss-column"
@@ -531,11 +540,11 @@ function Gloss({
         <RequestSlip
           ref={slipRef}
           slip={slip}
-          style={layout.slip === null ? undefined : { top: layout.slip }}
+          top={layout.slip}
+          room={layout.slipRoom}
           onClose={onCloseSlip}
         />
       )}
-      {hint && <p className="gloss-hint">{hint}</p>}
       {keyed.map((note) => {
         const key = keys.get(note.id);
         const isVisible = visible.has(note.id);
@@ -564,27 +573,11 @@ function sameLayout(a: Layout, b: Layout) {
     x: ReadonlyMap<string, number>,
     y: ReadonlyMap<string, number>,
   ) => x.size === y.size && [...x].every(([id, value]) => y.get(id) === value);
-  return a.height === b.height && a.slip === b.slip && same(a.tops, b.tops);
-}
-
-function glossHint(on: ReadonlySet<LayerId>, shown: number): ReactNode {
-  if (shown > 0) return null;
-  const noteLayers = (["world", "subtext", "time"] as const).filter((layer) =>
-    on.has(layer),
-  );
-  if (noteLayers.length > 0) {
-    return `Nothing to note on ${noteLayers.map((layer) => LAYER_LABELS[layer]).join(", ")} in this scene.`;
-  }
-  if (on.size === 0) {
-    return "All layers are off. Turn one on to see it marked around the text.";
-  }
   return (
-    <>
-      <b>{[...on].map((layer) => LAYER_LABELS[layer]).join(" and ")}</b>{" "}
-      {on.size === 1 ? "layer" : "layers"} on. Turn on more layers to see the
-      world, subtext and time marked around the text. Notes attach to the words
-      they're about.
-    </>
+    a.height === b.height &&
+    a.slip === b.slip &&
+    a.slipRoom === b.slipRoom &&
+    same(a.tops, b.tops)
   );
 }
 

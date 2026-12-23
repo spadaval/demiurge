@@ -1,4 +1,5 @@
-/** The ways into History from an open document (DESIGN.md, History). */
+/** The ways into History from an open document (DESIGN.md, History): two
+ * icons, as the tools' four words fill the room there is for a line. */
 import { History, Pilcrow } from "lucide-react";
 import { ElementApi } from "platejs";
 import { useState } from "react";
@@ -23,16 +24,22 @@ export function HistoryLinks({ session }: { session: DocumentSession }) {
   const { commands } = useWorkspace();
   const [asked, setAsked] = useState(false);
   return (
-    <>
+    <span className="history-ways">
       <button
         type="button"
+        className="icon-button"
+        aria-label="History"
+        title="History"
         onClick={() => commands.showTab(historyTab(session.documentId))}
       >
-        <History size={15} aria-hidden="true" />
-        History
+        <History size={16} aria-hidden="true" />
       </button>
       <button
         type="button"
+        className="icon-button"
+        aria-label="Paragraph history"
+        title="Paragraph history"
+        onBlur={() => setAsked(false)}
         onClick={() => {
           // Read when it is pressed: following the caret would render the
           // toolbar with every key.
@@ -42,14 +49,13 @@ export function HistoryLinks({ session }: { session: DocumentSession }) {
             commands.showTab(historyTab(session.documentId, block));
         }}
       >
-        <Pilcrow size={15} aria-hidden="true" />
-        Paragraph history
+        <Pilcrow size={16} aria-hidden="true" />
       </button>
       {asked && (
         <output className="history-asked">
           Put the caret in a paragraph first.
         </output>
       )}
-    </>
+    </span>
   );
 }

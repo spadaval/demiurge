@@ -161,11 +161,11 @@ export function Choice({
     <div className="story-tree-note tree-kept">
       {children}
       {!trees.readOnly && (
-        <div className="tree-buttons">
+        <div className="actions">
           {current && (
             <button
               type="button"
-              className="button"
+              className="button button-small"
               disabled={blocked}
               onClick={() => void settle(current)}
             >
@@ -174,7 +174,7 @@ export function Choice({
           )}
           <button
             type="button"
-            className="button"
+            className="button button-small"
             disabled={blocked}
             onClick={() => void settle(other)}
           >

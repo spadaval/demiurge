@@ -1,0 +1,502 @@
+/*
+ * Pages that gather things: the world's home, a book or chapter, a folder,
+ * Trash and the Scratchpad. The scaffold, rows and fields are controls.css's;
+ * this file adds the row that carries a menu and what only one page has.
+ */
+
+/* ── A title with its menu ────────────────────────────────────────────── */
+
+.page-head > .page-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.page-title > .bare-field {
+  /* The prose face's tall glyphs would otherwise ask for a scrollbar. */
+  overflow: hidden;
+  /* Takes back its padding and border, so every title has one baseline. */
+  margin-block: -5px;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+/* Things named in the meta line are links only when looked for. */
+.page-meta a {
+  text-decoration: none;
+}
+
+.page-meta a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--ink);
+}
+
+.page-meta > nav {
+  display: inline;
+}
+
+.page-note {
+  margin: 8px 0;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+/* Unsaved text of a page whose subject is gone. */
+.page-kept {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.page-kept > .field {
+  width: 100%;
+}
+
+/* ── Fields on a page ─────────────────────────────────────────────────── */
+
+.page-field[data-blank] {
+  display: none;
+}
+
+.page-field[data-kind="passage"] .bare-field {
+  font-size: var(--text-md);
+  line-height: 1.6;
+}
+
+.page-field-actions {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0 8px;
+}
+
+.properties > .page-field[data-kind="property"]:not([data-blank]) {
+  display: contents;
+}
+
+.properties > .page-field > label {
+  padding: 5px 0;
+  color: var(--ink-3);
+}
+
+.properties .bare-field {
+  min-height: var(--control-sm);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.page-details {
+  margin-top: 40px;
+}
+
+.page-details > .properties {
+  margin-top: 8px;
+  row-gap: 4px;
+}
+
+/* ── A row with a menu ────────────────────────────────────────────────── */
+
+.object-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 8px 0;
+}
+
+/* The hover ground reaches past the text, which keeps the page's edge. */
+.object-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 -12px;
+  z-index: -1;
+  border-radius: var(--radius);
+}
+
+.object-row:is(:hover, [data-open])::before {
+  background: var(--raised);
+}
+
+.rows:has(.object-row) {
+  isolation: isolate;
+}
+
+.object-lead {
+  display: grid;
+  flex: none;
+  place-items: center start;
+  min-width: 16px;
+  color: var(--ink-3);
+}
+
+.object-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-base);
+}
+
+.object-name > a {
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+/* The whole row opens it; its buttons stand above this. */
+.object-name > a::after {
+  content: "";
+  position: absolute;
+  inset: 0 -12px;
+  border-radius: var(--radius);
+}
+
+.object-name > a:focus-visible {
+  outline: none;
+}
+
+.object-name > a:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.object-name > p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.object-name > .object-problem {
+  white-space: normal;
+  color: var(--danger);
+}
+
+.object-detail {
+  display: flex;
+  flex: none;
+  gap: 16px;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+.object-row[data-strong] .object-name > a {
+  font-weight: 600;
+}
+
+.object-row[data-quiet] .object-name > a {
+  color: var(--ink-3);
+}
+
+.object-row > :is(.icon-button, .object-action) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Out of the way until the row is in use, but still there for the keyboard. */
+@media not (pointer: coarse) {
+  .object-row > .icon-button,
+  .object-action {
+    opacity: 0;
+  }
+
+  .object-row:is(:hover, :focus-within, [data-open]) > .icon-button,
+  .object-row:is(:hover, :focus-within, [data-open]) > .object-action {
+    opacity: 1;
+  }
+
+  /* They stand over the row's last words, which reach the rule's end while
+     nothing covers them. */
+  .object-row > :is(.icon-button, .object-action) {
+    position: absolute;
+    right: 0;
+  }
+
+  .object-row > .icon-button ~ .object-action,
+  .object-row > .object-action:has(~ .icon-button) {
+    right: 36px;
+  }
+
+  .object-row:not(:has(> .object-detail)) {
+    padding-right: 40px;
+  }
+
+  .object-row:is(:hover, :focus-within, [data-open]) > .object-detail {
+    visibility: hidden;
+  }
+}
+
+/* ── Home ─────────────────────────────────────────────────────────────── */
+
+.home {
+  position: relative;
+  isolation: isolate;
+}
+
+/* The nightscape, as wide as the page and gone before the words begin. */
+.home-sky {
+  height: 288px;
+  background: url("./nightscape.svg") center 22% / cover no-repeat;
+  mask-image: linear-gradient(#000 40%, transparent 96%);
+}
+
+/* Over the picture, which its mask would otherwise put on top of it. */
+.home > .page-sheet {
+  position: relative;
+  margin-top: -56px;
+  padding-top: 0;
+}
+
+.home-title {
+  font-size: var(--text-display);
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+}
+
+.home-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 24px;
+}
+
+.home-next > .button {
+  max-width: 100%;
+  min-height: 40px;
+  padding-inline: 16px;
+  font-size: var(--text-base);
+}
+
+.home-next > .button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-state {
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.home-first {
+  margin-top: 24px;
+}
+
+.home-first > p {
+  margin-bottom: 16px;
+  color: var(--ink-2);
+}
+
+.home-model {
+  margin-top: 32px;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.recent-place {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.object-detail > time {
+  min-width: 88px;
+  text-align: right;
+}
+
+.unfinished-row {
+  flex-wrap: wrap;
+}
+
+.unfinished-name {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.unfinished-name > a {
+  text-decoration: none;
+}
+
+.unfinished-name > a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.unfinished-name > p {
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+/* ── How much is written ──────────────────────────────────────────────── */
+
+.manuscript-count {
+  display: inline;
+  outline: none;
+}
+
+.count-problem {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--ink-2);
+}
+
+.count-problem > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ── A book's contents ────────────────────────────────────────────────── */
+
+.scene-position {
+  min-width: 28px;
+  font-size: var(--text-xs);
+}
+
+/* Chapters are set apart by space; lines are only between their scenes. */
+.contents > li:has(> .rows) {
+  padding-bottom: 16px;
+  border-top: 0;
+}
+
+.contents > li:has(> .rows) + li {
+  border-top: 0;
+}
+
+/* ── Manuscript download ──────────────────────────────────────────────── */
+
+.manuscript-download {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  color: var(--ink-2);
+}
+
+.manuscript-download > .button {
+  margin-top: 8px;
+}
+
+.manuscript-download > :is(output, div) {
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+/* ── Trash ────────────────────────────────────────────────────────────── */
+
+.trash-title {
+  overflow-wrap: anywhere;
+}
+
+.trash-row .trash-note {
+  white-space: normal;
+}
+
+.trash-outcome {
+  margin-bottom: 16px;
+  outline: none;
+  color: var(--ink-2);
+}
+
+.trash-confirm {
+  display: grid;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--raised);
+  font-size: var(--text-sm);
+}
+
+.trash-confirm .save-problem {
+  margin: 0;
+  padding: 0;
+}
+
+.trash-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.trash-confirm-actions > .save-problem {
+  flex-basis: 100%;
+}
+
+.trash-confirm [aria-disabled="true"] {
+  opacity: 0.7;
+}
+
+.in-trash p + p {
+  margin-top: 8px;
+}
+
+/* ── Phones ───────────────────────────────────────────────────────────── */
+
+@container pane (max-width: 540px) {
+  .home-sky {
+    height: 208px;
+  }
+
+  .home > .page-sheet {
+    margin-top: -40px;
+  }
+
+  .home-title {
+    font-size: var(--text-title);
+  }
+
+  .home-next > .button {
+    width: 100%;
+  }
+
+  .recent-place {
+    display: none;
+  }
+
+  .object-detail > time {
+    min-width: 0;
+  }
+
+  .properties {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .properties > .page-field > label {
+    padding: 8px 0 0;
+  }
+}
+
+/* ── Borrowed ─────────────────────────────────────────────────────────── */
+
+/* Classes other areas still use. Each goes when its area stops using it. */
+.inspector-sheet[data-view] {
+  width: 100%;
+  max-width: calc(var(--margin-width) * 2 + var(--wide-width));
+  padding: var(--page-top) var(--margin-width) 96px;
+}
+
+.ledger-empty {
+  margin: 8px 0 0;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.article-prose {
+  grid-column: 2;
+  grid-row: 2;
+  position: relative;
+  min-height: 3.2em;
+}
+
+.article-status:empty {
+  display: none;
+}

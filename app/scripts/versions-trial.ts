@@ -286,7 +286,8 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
         `document.querySelector(".versions-summary h2").textContent`,
       )) === "Without the typing",
     );
-    await tap(named("Use this version as Main"));
+    await tap(named("Actions for Without the typing"));
+    await tap(named("Use this version as Main…"));
     await page.until(
       `(${TEXT}).includes("Main has changed")`,
       "how much Main changed",

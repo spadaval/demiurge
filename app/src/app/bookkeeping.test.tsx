@@ -663,7 +663,7 @@ describe("<Bookkeeping />", () => {
     const callsAfterFirstAuto = scripted.calls.length;
     expect(callsAfterFirstAuto).toBe(2);
     expect(el.textContent).toContain("Auto on idle (1/1)");
-    expect(el.textContent).toContain("setArticleMetadata");
+    expect(el.textContent).toContain("Article summary");
 
     // Further writing respects maxAutoRuns=1 and makes zero additional auto calls.
     await act(async () => {
@@ -1361,7 +1361,8 @@ for (const failureKind of ["unexpected read", "unrelated Trash"] as const)
 
 function clickReview(el: HTMLElement, label: string) {
   const button = [...el.querySelectorAll("button")].find(
-    (b) => b.textContent?.trim() === label,
+    (b) =>
+      b.textContent?.trim() === label || b.getAttribute("aria-label") === label,
   );
   if (!button) throw Error(`Missing ${label}: ${el.textContent}`);
   button.click();
@@ -1698,12 +1699,10 @@ for (const article of [false, true]) {
         </AppProviders>,
       ),
     );
-    await waitFor(
-      () => !!el.querySelector('[aria-label="Pending document work"]'),
-    );
+    await waitFor(() => !!el.querySelector('[aria-label="Unfinished"]'));
     expect(el.textContent).toContain(article ? "Mara Vance" : "At the Dock");
     await act(() => clickReview(el, "Return to Bookkeeping"));
-    await waitFor(() => !!el.querySelector(".bookkeeping-list"));
+    await waitFor(() => !!el.querySelector(".bookkeeping-row"));
     expect(
       el.querySelector('.document-toolbar [aria-expanded="true"]')?.textContent,
     ).toContain("Bookkeeping");
@@ -1717,14 +1716,12 @@ for (const article of [false, true]) {
     expect(el.querySelector(".bookkeeping")?.parentElement?.hidden).toBe(true);
     expect(departureBlocked(f.services)).toBe(true);
     await act(() => router.navigate({ to: "/overview" }));
-    await waitFor(
-      () => !!el.querySelector('[aria-label="Pending document work"]'),
-    );
+    await waitFor(() => !!el.querySelector('[aria-label="Unfinished"]'));
     await act(() => clickReview(el, "Discard Bookkeeping"));
     expect(review.pending()).toBe(false);
     expect(writing.pending()).toBe(true);
     expect(preventDeparture(f.services, "switching versions")).not.toBeNull();
-    await act(() => clickReview(el, "Return to Write & revise"));
+    await act(() => clickReview(el, "Return to Write"));
     await waitFor(() => !!el.querySelector(".writing-body"));
     expect(el.querySelector(".writing-body textarea")?.textContent).toBe(
       "Independent direction",
@@ -1776,9 +1773,9 @@ test("Home returns to the same Stop control after closing the last tab during co
     ),
   );
   await waitFor(
-    () => el.textContent?.includes("Return to Bookkeeping · Running") === true,
+    () => !!el.querySelector('[aria-label="Return to Bookkeeping, running"]'),
   );
-  await act(() => clickReview(el, "Return to Bookkeeping · Running"));
+  await act(() => clickReview(el, "Return to Bookkeeping, running"));
   await waitFor(() => !!el.querySelector(".bookkeeping"));
   await act(() => clickReview(el, "Stop"));
   await run;
@@ -2088,7 +2085,8 @@ function publishTestState<T>(store: Store<T>, value: T) {
 }
 function reviewButton(el: HTMLElement, label: string) {
   const button = [...el.querySelectorAll("button")].find(
-    (b) => b.textContent?.trim() === label,
+    (b) =>
+      b.textContent?.trim() === label || b.getAttribute("aria-label") === label,
   );
   if (!button) throw Error(`Missing ${label}: ${el.textContent}`);
   return button;
@@ -2224,7 +2222,7 @@ for (const indexeddb of [false, true]) {
         if (outcome === "failed" || outcome === "unreadable") {
           expect(reviewButton(view.container, "Apply").disabled).toBe(true);
           expect(reviewButton(view.container, "Re-review").disabled).toBe(true);
-          expect(view.container.textContent).toContain("Outline & versions");
+          expect(view.container.textContent).toContain("Outline");
           await act(async () => {
             await collectBookkeeping(
               f.services,
@@ -2580,7 +2578,7 @@ for (const boundary of ["preparation", "reconnect"] as const) {
       expect(view.container.textContent).toContain(
         unavailable === "loading"
           ? "Passage alternatives are loading"
-          : "Outline & versions",
+          : "Outline",
       );
       await act(() => publishTestState(passages, ready));
       await act(() => clickReview(view.container, "Apply"));

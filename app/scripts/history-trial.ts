@@ -156,8 +156,8 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
   const textShown = `document.querySelectorAll(".history-block").length > 0`;
   /** Back to the list, where the text took its place. */
   const toList = async () => {
-    if (await page.evaluate(`!!(${named("← All changes")})`)) {
-      await enter(named("← All changes"));
+    if (await page.evaluate(`!!(${named("All changes")})`)) {
+      await enter(named("All changes"));
       await page.until(
         `document.activeElement?.classList.contains("history-row") === true`,
         "focus to go back to the row",

@@ -220,7 +220,7 @@ For the mission lead's independent Chromium trials:
 - Up/down in the field or rows selects and scrolls. Enter in the field opens.
   Focused result buttons use native Enter/Space. Tab reaches every result and
   action. Command/Control+Enter in the field or a focused result, or a modified
-  row click, opens beside; Open beside provides a touch action. Modified Enter
+  row click, opens beside; Open to the side provides a touch action. Modified Enter
   suppresses a second native click; composition cannot activate a row.
 - Previous/Next in `nav[aria-label="Result pages"]` reaches later pages and
   returns focus to the query. Query or shared-state changes reset pagination.

@@ -25,6 +25,9 @@ import {
   loadStory,
 } from "~/story/store";
 import { activeStory, inTrash } from "~/story/trash";
+import { pickMenu } from "~/test/menu";
+
+import { railLines, railRow, rowMenu } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import { type KeyValueStore, worldTab } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -217,11 +220,12 @@ const click = (element: HTMLElement) =>
 
 const trashLink = (view: HTMLElement) => {
   const link = view.querySelector<HTMLAnchorElement>(
-    '.workspace-controls a[href$="/trash"]',
+    '.rail-foot a[href$="/trash"]',
   );
-  if (!link) throw new Error("No Trash link in the workspace controls");
+  if (!link) throw new Error("No Trash link in the sidebar");
   return link;
 };
+const manuscript = (view: HTMLElement) => railLines(view, "Manuscript");
 const rows = (view: HTMLElement) =>
   [...view.querySelectorAll(".trash-row")].map(
     (row) =>
@@ -233,17 +237,17 @@ const stored = async (storage: StorageAdapter) =>
 async function openTrash(view: HTMLElement) {
   await click(trashLink(view));
   await until(
-    () => view.querySelector(".trash-sheet .sheet-title") !== null,
+    () => view.querySelector(".trash-sheet .page-title") !== null,
     "the Trash sheet",
   );
   await until(
-    () => view.querySelector(".trash-sheet output.ledger-empty") === null,
+    () => view.querySelector(".trash-sheet output.empty") === null,
     "Trash read",
   );
 }
 
 /** Confirms the open Move to Trash confirmation. */
-async function confirmRemoval(view: HTMLElement, name: string) {
+async function _confirmRemoval(view: HTMLElement, name: string) {
   await click(labelled(view, `Move ${name} to Trash`));
 }
 
@@ -338,16 +342,56 @@ function heldAfterMarker(
   };
 }
 
+test("Undo from the toast brings the thing and its tab back, and one restored elsewhere takes its toast away", async () => {
+  const storage = createMemoryStorage();
+  await seed(storage);
+  const { view, services, router } = await renderWorld(storage);
+  await act(() =>
+    router.navigate({
+      to: "/doc/$documentId",
+      params: { documentId: "harbour" },
+    }),
+  );
+  await until(() => titleOf(view)?.value === "Harbour", "the scene");
+  const target = { kind: "scene", id: "harbour" } as const;
+  const open = () =>
+    services.workspace.tabs.get().panes[0]?.open.includes("harbour");
+  const toast = () => document.querySelector<HTMLElement>(".toast");
+  const remove = async () => {
+    await act(async () => {
+      await services.trash.remove(target, "Harbour");
+    });
+    await until(() => !open() && toast() !== null, "the removal");
+  };
+
+  await remove();
+  const undo = [...(toast()?.querySelectorAll("button") ?? [])].find(
+    (b) => b.textContent === "Undo",
+  );
+  undo?.focus();
+  await act(async () => undo?.click());
+  await until(() => open() === true && toast() === null, "the tab back");
+  expect(inTrash(await stored(storage), target)).toBe(false);
+  await until(() => titleOf(view)?.value === "Harbour", "the scene again");
+  expect(document.activeElement).not.toBe(document.body);
+
+  await remove();
+  await openTrash(view);
+  await click(labelled(view, "Restore Harbour"));
+  await until(() => toast() === null, "the toast to go");
+  expect(inTrash(await stored(storage), target)).toBe(false);
+});
+
 test("Trash is a permanent workspace control: remove a scene, close Trash, reload and restore it from the link", async () => {
   const storage = createMemoryStorage();
   await seed(storage);
   const tabs = keyValue();
   let { view, services, router } = await renderWorld(storage, { tabs });
   // There while Trash is empty, as a link a keyboard reaches.
-  expect(trashLink(view).textContent).toBe("Trash");
+  expect(trashLink(view).getAttribute("aria-label")).toBe("Trash");
   expect(trashLink(view).tabIndex).toBe(0);
   await openTrash(view);
-  expect(view.textContent).toContain("Trash is empty");
+  expect(view.textContent).toContain("Nothing here.");
 
   await act(() =>
     router.navigate({
@@ -356,29 +400,14 @@ test("Trash is a permanent workspace control: remove a scene, close Trash, reloa
     }),
   );
   await until(() => titleOf(view)?.value === "Harbour", "the scene");
-  await click(button(view, "Move scene to Trash"));
-  // Cancel first: nothing changes, and focus goes back to the action.
-  await click(button(view, "Cancel"));
-  await settle();
-  expect(document.activeElement?.textContent).toContain("Move scene to Trash");
-  // Escape cancels from the keyboard too.
-  await click(button(view, "Move scene to Trash"));
   await act(async () => {
-    document.activeElement?.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    );
+    await services.trash.remove({ kind: "scene", id: "harbour" }, "Harbour");
   });
-  await settle();
-  expect(view.querySelector(".trash-confirm")).toBeNull();
-  expect(document.activeElement?.textContent).toContain("Move scene to Trash");
-  await click(button(view, "Move scene to Trash"));
-  expect(document.activeElement).toBe(labelled(view, "Move Harbour to Trash"));
-  await confirmRemoval(view, "Harbour");
   await until(
     () => !services.workspace.tabs.get().panes[0]?.open.includes("harbour"),
     "the scene's tab to close",
   );
-  expect(view.querySelector(".notices")?.textContent).toContain(
+  expect(document.querySelector(".toasts")?.textContent).toContain(
     "Moved “Harbour” to Trash.",
   );
   expect(inTrash(await stored(storage), { kind: "scene", id: "harbour" })).toBe(
@@ -390,6 +419,9 @@ test("Trash is a permanent workspace control: remove a scene, close Trash, reloa
 
   await openTrash(view);
   expect(rows(view)).toEqual(["Scene Harbour"]);
+  expect(view.querySelector(".trash-sheet .page-meta")?.textContent).toBe(
+    "1 item",
+  );
   await click(labelled(view, "Close Trash"));
   await until(
     () =>
@@ -409,7 +441,7 @@ test("Trash is a permanent workspace control: remove a scene, close Trash, reloa
   await click(labelled(view, "Restore Harbour"));
   await until(() => rows(view).length === 0, "the scene to leave Trash");
   expect(view.querySelector(".trash-outcome")?.textContent).toContain(
-    "Restored “Harbour” where it was.",
+    "Restored “Harbour”.",
   );
   const after = activeStory(await stored(storage));
   expect(after.scenes.map((s) => s.id)).toEqual(["harbour", "storm"]);
@@ -488,7 +520,7 @@ test("the Trash sheet keeps its saved tab and covers loading, failure, missing o
   await until(() => rows(view).length === 5, "the list");
   expect(rows(view)).toEqual([
     "Draft Loose notes",
-    "Character Mara",
+    "Person Mara",
     "Place Saltcombe",
     "Draft Unknown draft",
     "Scene Unknown scene",
@@ -569,12 +601,12 @@ test("the Trash sheet keeps its saved tab and covers loading, failure, missing o
 });
 
 for (const [subject, name, label] of [
-  [MARA, "Mara", "Character"],
-  [GUILD, "Salt Guild", "Organisation"],
+  [MARA, "Mara", "Person"],
+  [GUILD, "Salt Guild", "Organization"],
   [LAMP, "Brass lamp", "Object"],
   [PLACE, "Saltcombe", "Place"],
 ] as const)
-  test(`a ${label.toLowerCase()} article moves to Trash from its sheet and back, keeping prose, links and folder`, async () => {
+  test(`a ${label.toLowerCase()} article open on its sheet moves to Trash and back, keeping prose, links and folder`, async () => {
     const storage = createMemoryStorage();
     await seed(storage);
     const before = await stored(storage);
@@ -590,8 +622,9 @@ for (const [subject, name, label] of [
         view.querySelector<HTMLInputElement>(".article-title")?.value === name,
       "the article",
     );
-    await click(button(view, "Move article to Trash"));
-    await confirmRemoval(view, name);
+    await act(async () => {
+      expect((await services.trash.remove(subject, name)).ok).toBe(true);
+    });
     await until(
       () =>
         view
@@ -630,11 +663,16 @@ test("a planned scene and a loose draft move to Trash from their pages; Scratchp
     router.navigate({ to: "/world", search: { at: "scene:storm" } }),
   );
   await until(
-    () => buttons(view).some((b) => b.textContent === "Move scene to Trash"),
+    () => buttons(view).some((b) => b.textContent === "Start writing"),
     "the planned scene",
   );
-  await click(button(view, "Move scene to Trash"));
-  await confirmRemoval(view, "Storm");
+  await act(async () => {
+    const removed = await services.trash.remove(
+      { kind: "scene", id: "storm" },
+      "Storm",
+    );
+    expect(removed.ok).toBe(true);
+  });
   await until(
     () =>
       view
@@ -650,13 +688,9 @@ test("a planned scene and a loose draft move to Trash from their pages; Scratchp
     }),
   );
   await until(() => titleOf(view)?.value === "Loose notes", "the draft");
-  expect(view.querySelector("#sidebar-drafts")).not.toBeNull();
-  await click(button(view, "Move draft to Trash"));
-  await confirmRemoval(view, "Loose notes");
-  await until(
-    () => view.querySelector("#sidebar-drafts") === null,
-    "Drafts to drop it",
-  );
+  expect(manuscript(view)).toContain("  Loose notes");
+  await pickMenu(view, "Draft actions", "Move to Trash");
+  await until(() => !manuscript(view).includes("Drafts"), "Drafts to drop it");
 
   // An article's own document offers its article, never a loose removal.
   await act(() =>
@@ -666,12 +700,8 @@ test("a planned scene and a loose draft move to Trash from their pages; Scratchp
     }),
   );
   await until(() => titleOf(view)?.value === "Mara", "the article's document");
-  expect(
-    buttons(view).some((b) => b.textContent === "Move article to Trash"),
-  ).toBe(true);
-  expect(
-    buttons(view).some((b) => b.textContent === "Move draft to Trash"),
-  ).toBe(false);
+  expect(view.querySelector('[aria-label="Article actions"]')).not.toBeNull();
+  expect(view.querySelector('[aria-label="Draft actions"]')).toBeNull();
   await act(() => router.navigate({ to: "/scratchpad" }));
   await settle();
   expect(buttons(view).some((b) => b.textContent?.includes("to Trash"))).toBe(
@@ -682,17 +712,17 @@ test("a planned scene and a loose draft move to Trash from their pages; Scratchp
   expect(rows(view)).toEqual(["Draft Loose notes", "Planned scene Storm"]);
   await click(labelled(view, "Restore Loose notes"));
   await until(
-    () =>
-      view
-        .querySelector("#sidebar-drafts")
-        ?.parentElement?.textContent?.includes("Loose notes") ?? false,
+    () => manuscript(view).includes("  Loose notes"),
     "the draft back in Drafts",
   );
   await click(labelled(view, "Restore Storm"));
   await until(() => rows(view).length === 0, "Trash empty");
   // Only the loose document returned to Drafts.
-  const drafts = view.querySelector("#sidebar-drafts")?.parentElement;
-  expect(drafts?.textContent).not.toContain("Storm");
+  const lines = manuscript(view);
+  expect(lines.slice(lines.indexOf("Drafts"))).toEqual([
+    "Drafts",
+    "  Loose notes",
+  ]);
   expect(activeStory(await stored(storage)).scenes.map((s) => s.id)).toEqual([
     "harbour",
     "storm",
@@ -739,22 +769,19 @@ for (const resolution of ["save", "discard"] as const)
     );
 
     // From the Wiki tree, with nothing of the article open.
-    await until(() => view.querySelector(".wiki-tree") !== null, "the tree");
-    await click(labelled(view, "More actions for Saltcombe"));
-    await click(labelled(view, "Move to Trash Saltcombe"));
-    await confirmRemoval(view, "Saltcombe");
-    await until(
-      () => view.querySelector(".trash-confirm .save-problem") !== null,
-      "the refusal",
+    await until(() => railLines(view, "World").length > 0, "the tree");
+    await rowMenu(view, "Saltcombe", "Move to Trash");
+    // What blocks it is asked about in a dialog, and settled there.
+    const form = document.querySelector<HTMLElement>(
+      "dialog.confirm .trash-confirm",
     );
-    expect(
-      view.querySelector(".trash-confirm .save-problem")?.textContent,
-    ).toContain("summary rejected");
+    if (!form) throw new Error("No question");
+    expect(form.querySelector(".save-problem")?.textContent).toContain(
+      "summary rejected",
+    );
     expect(inTrash(await stored(memory), PLACE)).toBe(false);
     // Focus stays on the confirmation, now Try again.
     expect(document.activeElement?.textContent).toBe("Try again");
-    const form = view.querySelector(".trash-confirm");
-    if (!form) throw new Error("No confirmation");
     const gate = Promise.withResolvers<void>();
     memory.batch = () =>
       ResultAsync.fromSafePromise(gate.promise).andThen(() =>
@@ -785,14 +812,15 @@ for (const resolution of ["save", "discard"] as const)
         ?.summary,
     ).toBe(resolution === "save" ? "A harbour town" : undefined);
     expect(services.articles.hasPending()).toBe(false);
-    await click(button(view, "Try again"));
+    await click(button(form, "Try again"));
     await until(
       () =>
-        view
-          .querySelector(".wiki-outcome")
+        document
+          .querySelector(".toasts")
           ?.textContent?.includes("Moved “Saltcombe” to Trash") ?? false,
       "the removal",
     );
+    expect(document.querySelector("dialog.confirm")).toBeNull();
     expect(inTrash(await stored(memory), PLACE)).toBe(true);
     expect(preventSwitch(services)).toBeNull();
     expect(services.workspace.hasUnsavedChanges()).toBe(false);
@@ -908,7 +936,7 @@ test("after a failed marker read, a restore elsewhere releases both the held edi
   await act(() => bible.refresh());
   expect(trash.suspended.get().size).toBe(0);
   expect(isEditorSuspended(original.editor)).toBe(false);
-  expect(trash.notice.get()).toBeNull();
+  expect(services.objects.undos.get()).toEqual([]);
   await act(() => lease.release());
   await act(async () => {
     const current = (
@@ -925,44 +953,6 @@ test("after a failed marker read, a restore elsewhere releases both the held edi
   ).toEqual(paragraph("Back. A ferrywoman."));
 });
 
-test("Escape during a Wiki removal preserves its error, retry and focus", async () => {
-  const memory = reopenable();
-  await seed(memory);
-  const { view } = await renderWorld(memory);
-  await until(() => !!view.querySelector(".wiki-tree"), "the tree");
-  await click(labelled(view, "More actions for Mara"));
-  await click(labelled(view, "Move to Trash Mara"));
-  const gate = Promise.withResolvers<void>();
-  const batch = memory.batch;
-  memory.batch = (writes) =>
-    writesMarker(writes)
-      ? ResultAsync.fromSafePromise(gate.promise).andThen(() =>
-          failure("marker denied"),
-        )
-      : batch(writes);
-  await confirmRemoval(view, "Mara");
-  const pending = button(view, "Moving…");
-  const escapeKey = new KeyboardEvent("keydown", {
-    key: "Escape",
-    bubbles: true,
-    cancelable: true,
-  });
-  await act(async () => {
-    pending.dispatchEvent(escapeKey);
-  });
-  gate.resolve();
-  expect(escapeKey.defaultPrevented).toBe(true);
-  expect(pending.isConnected).toBe(true);
-  await until(
-    () =>
-      view
-        .querySelector(".trash-confirm")
-        ?.textContent?.includes("marker denied") ?? false,
-    "rollback error",
-  );
-  expect(document.activeElement).toBe(button(view, "Try again"));
-});
-
 test("a failed removal rolls back with the kept article tab, its selected document preview, content, editing and focus", async () => {
   const memory = reopenable();
   await seed(memory);
@@ -976,12 +966,13 @@ test("a failed removal rolls back with the kept article tab, its selected docume
     "the article",
   );
   await act(async () => workspace.commands.keepTab(worldTab("actor:mara")));
-  // Its direct document link opens a preview, selected in the same pane.
-  const open = [...view.querySelectorAll<HTMLAnchorElement>("a")].find(
-    (a) => a.textContent === "Open the article in its own tab",
+  // Its document opens as a preview, selected in the same pane.
+  await act(() =>
+    router.navigate({
+      to: "/doc/$documentId",
+      params: { documentId: "doc-mara" },
+    }),
   );
-  if (!open) throw new Error("No document link");
-  await click(open);
   await until(() => titleOf(view)?.value === "Mara", "the document preview");
   const before = workspace.tabs.get();
   expect(before.panes[0]?.active).toBe("doc-mara");
@@ -996,19 +987,15 @@ test("a failed removal rolls back with the kept article tab, its selected docume
     record.kind === "trash" ? failure("marker refused") : save(record);
 
   // From the Wiki tree, with the preview still selected in the page.
-  await until(() => view.querySelector(".wiki-tree") !== null, "the tree");
-  await click(labelled(view, "More actions for Mara"));
-  await click(labelled(view, "Move to Trash Mara"));
-  await confirmRemoval(view, "Mara");
-  await until(
-    () => view.querySelector(".trash-confirm .save-problem") !== null,
-    "the refusal",
-  );
-  expect(
-    view.querySelector(".trash-confirm .save-problem")?.textContent,
-  ).toContain("marker refused");
+  await until(() => railLines(view, "World").length > 0, "the tree");
+  await rowMenu(view, "Mara", "Move to Trash");
+  const toast = () => document.querySelector(".toast")?.textContent ?? "";
+  await until(() => toast() !== "", "the refusal");
+  expect(toast()).toContain("“Mara” was not moved.");
+  expect(toast()).toContain("marker refused");
   expect(workspace.tabs.get()).toEqual(before);
-  expect(document.activeElement?.textContent).toBe("Try again");
+  // Back on the row's menu, where it was asked for.
+  expect(railRow(view, "Mara").contains(document.activeElement)).toBe(true);
   const session = workspace.session("doc-mara");
   if (!session) throw new Error("No session");
   expect(isEditorSuspended(session.editor)).toBe(false);
@@ -1027,9 +1014,7 @@ test("a failed removal rolls back with the kept article tab, its selected docume
 
   memory.batch = batch;
   memory.storyRecords.save = save;
-  await click(
-    button(view.querySelector(".trash-confirm") ?? view, "Try again"),
-  );
+  await rowMenu(view, "Mara", "Move to Trash");
   await until(
     () => !workspace.tabs.get().panes[0]?.open.includes("doc-mara"),
     "the removal",
@@ -1059,7 +1044,7 @@ test("competing work refuses a removal without counting the removal itself, then
   };
   running.set(new Map([["topic", {}]]));
   expect(await refused()).toBe(
-    "Wait for the Talk turn to finish, or stop it, first.",
+    "Wait for the answer in the discussion, or stop it, first.",
   );
   running.set(new Map());
   const talk = services.talk as { hasPendingEdits(): boolean };
@@ -1115,7 +1100,7 @@ test("competing work refuses a removal without counting the removal itself, then
 });
 
 test("an article's first prose is saved before its removal, and an unsaved title refuses it until discarded", async () => {
-  const memory = createMemoryStorage();
+  const memory = reopenable();
   await seed(memory);
   const { view, services, router } = await renderWorld(memory);
   await act(() =>
@@ -1151,15 +1136,45 @@ test("an article's first prose is saved before its removal, and an unsaved title
       { kind: "title", key: articleDraftKey(LAMP) },
     ]);
   }
-  await click(button(view, "Move article to Trash"));
-  await confirmRemoval(view, "Brass lamp");
+  await rowMenu(view, "Brass lamp", "Move to Trash");
+  // The refusal opens as a question, over the whole page.
+  const { body } = document;
   await until(
-    () => view.textContent?.includes("Discard edited title") ?? false,
+    () => body.textContent?.includes("Discard edited title") ?? false,
     "title refusal",
   );
-  await click(button(view, "Discard edited title"));
-  expect(view.querySelector(".trash-confirm [role=alert]")).toBeNull();
-  expect(view.textContent).not.toContain("Discard edited title");
+  await click(button(body, "Discard edited title"));
+  expect(body.querySelector(".trash-confirm [role=alert]")).toBeNull();
+  expect(body.textContent).not.toContain("Discard edited title");
+  // Escape while it moves keeps the question; a failure offers the retry.
+  const gate = Promise.withResolvers<void>();
+  const batch = memory.batch;
+  memory.batch = (writes) =>
+    writesMarker(writes)
+      ? ResultAsync.fromSafePromise(gate.promise).andThen(() =>
+          failure("marker denied"),
+        )
+      : batch(writes);
+  await click(button(body, "Try again"));
+  const escapeKey = new KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => {
+    button(body, "Moving…").dispatchEvent(escapeKey);
+  });
+  expect(escapeKey.defaultPrevented).toBe(true);
+  gate.resolve();
+  await until(
+    () =>
+      body
+        .querySelector(".trash-confirm")
+        ?.textContent?.includes("marker denied") ?? false,
+    "rollback error",
+  );
+  expect(document.activeElement).toBe(button(body, "Try again"));
+  memory.batch = batch;
   await act(async () => {
     expect((await services.trash.remove(LAMP, "Brass lamp")).ok).toBe(true);
   });
@@ -1286,8 +1301,7 @@ test("removed writing leaves stale links, Drafts, recents, folder and chapter pa
       lookup: entryNames(story).map((n) => n.name),
       recents,
       context: JSON.stringify(context._unsafeUnwrap()),
-      drafts:
-        view.querySelector("#sidebar-drafts")?.parentElement?.textContent ?? "",
+      drafts: manuscript(view).join("\n"),
     };
   };
   const people = (await stored(memory)).folders.find(
@@ -1560,4 +1574,40 @@ test("a Trash hold blocks document tools only on its own prose until rollback", 
     }
     expect(await allowed("doc-mara")).toBe("doc-mara");
   });
+});
+
+test("a removed story tree waits in Trash with the writing, and right-click restores it too", async () => {
+  const storage = createMemoryStorage();
+  await seed(storage);
+  const { view, services } = await renderWorld(storage);
+  let id: string | null = null;
+  await act(async () => {
+    id = await services.trees.create();
+  });
+  if (!id) throw new Error("No tree");
+  const tree: string = id;
+  await act(async () => {
+    expect(await services.trees.remove(tree)).toBeNull();
+  });
+  await openTrash(view);
+  const kinds = () =>
+    [...view.querySelectorAll(".trash-kind")].map((k) => k.textContent);
+  expect(kinds()).toEqual(["Story tree"]);
+  const row = view.querySelector<HTMLElement>(".trash-row");
+  await act(async () => {
+    row?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+  });
+  const restore = document.querySelector<HTMLElement>(".menu .menu-item");
+  if (!restore) throw new Error("No menu");
+  expect(restore.textContent).toBe("Restore");
+  await click(restore);
+  await until(() => kinds().length === 0, "the tree to leave Trash");
+  const state = services.trees.state.get();
+  expect(
+    state.kind === "ready" &&
+      state.trees.trees.find((t) => t.id === tree)?.removed,
+  ).toBe(false);
+  expect(view.querySelector(".trash-outcome a")?.textContent).toBe("Open it");
 });

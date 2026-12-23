@@ -223,41 +223,26 @@ export function ScratchpadPage({ live }: { live: boolean }) {
   useEffect(() => {
     void scratchpad.open();
   }, [scratchpad]);
+  const tools =
+    editor && live && !workspace.readOnly && !session?.readOnly && !problem;
   return (
-    <section className="sheet inspector-sheet">
-      <div className="sheet-head inspector-head">
-        <header>
-          <h1 className="sheet-title">World Scratchpad</h1>
-          <p className="inspector-lede">
-            Ideas kept outside the manuscript and automatic model context.
-          </p>
-        </header>
-        {session && (
-          <div className="document-toolbar">
-            <HistoryLinks session={session} />
-          </div>
-        )}
-        <SavedStoryReviews />
-        {editor &&
-          live &&
-          !workspace.readOnly &&
-          !session?.readOnly &&
-          !problem && (
-            <>
-              <ScratchpadProcess editor={editor} />
-              <ScratchpadDiscussion editor={editor} />
-            </>
-          )}
-      </div>
-      <div className="article-prose">
-        {session && !problem && (
+    <section className="page-sheet scratchpad">
+      <header className="page-head">
+        <h1 className="page-title">Scratchpad</h1>
+        {session && <HistoryLinks session={session} />}
+        {tools && (
           <>
-            <p className="article-status">
-              <SaveStatusLine session={session} />
-            </p>
-            <SaveProblem session={session} />
+            <ScratchpadProcess editor={editor} />
+            <ScratchpadDiscussion editor={editor} />
           </>
         )}
+        <div className="page-meta document-meta">
+          <span>Kept out of the book and out of what models read</span>
+          {session && !problem && <SaveStatusLine session={session} />}
+        </div>
+      </header>
+      <div className="article-prose">
+        {session && !problem && <SaveProblem session={session} />}
         {editor &&
           (live ? (
             <Plate
@@ -274,7 +259,7 @@ export function ScratchpadPage({ live }: { live: boolean }) {
           ) : (
             <section className="mirror-prose" aria-label="Scratchpad mirror">
               {mirrorBlocks(editor.children).map((block) => (
-                <p key={block.id}>{block.text || " "}</p>
+                <p key={block.id}>{block.text || " "}</p>
               ))}
             </section>
           ))}
@@ -283,7 +268,7 @@ export function ScratchpadPage({ live }: { live: boolean }) {
             {problem}{" "}
             <button
               type="button"
-              className="button scratchpad-retry"
+              className="text-action"
               onClick={() => {
                 void (editor ? scratchpad.save() : scratchpad.open());
               }}
@@ -293,6 +278,7 @@ export function ScratchpadPage({ live }: { live: boolean }) {
           </p>
         )}
       </div>
+      <SavedStoryReviews />
     </section>
   );
 }

@@ -1,5 +1,6 @@
 import { Plate } from "platejs/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { bibleScene } from "~/layers/bible";
 import { sceneOfDocument } from "~/story/scenes";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import { articleOfDocument } from "~/story/store";
@@ -9,13 +10,15 @@ import type { CommandError } from "~/workspace/workspace";
 import { articleDraftKey } from "./article-drafts";
 import { DocumentTools } from "./document-tools";
 import { documentDraftKey } from "./draft-key";
+import { DraftTitle } from "./draft-title";
 import { describeCommandError, describeSaveStatus } from "./environment";
 import { Sheet } from "./gloss";
 import { useServices, useStore, useWorkspace } from "./hooks";
+import { formatStoryTime } from "./manuscript";
+import { MenuButton } from "./menu";
 import { useArticleOwner, useSessionName } from "./names";
-import { SceneCheckLink } from "./scene-check";
-import type { TrashIdentity } from "./trash";
-import { InTrash, MoveToTrash, useSuspended } from "./trash-page";
+import { useObjectMenu } from "./object-menus";
+import { InTrash, useSuspended } from "./trash-page";
 import { SceneWritingCount } from "./writing-count";
 
 export { HomePage } from "./world-home-page";
@@ -130,8 +133,10 @@ function DocumentMirror({ session }: { session: DocumentSession }) {
       <div className="sheet-head">
         <div className="document-head">
           <p className="title-field mirror-title">{title}</p>
-          <SceneCheckLink documentId={session.documentId} />
-          <SceneWritingCount documentId={session.documentId} />
+          <div className="page-meta document-meta">
+            <StoryTimeStamp active={session.documentId} />
+            <SceneWritingCount documentId={session.documentId} />
+          </div>
           <p className="mirror-note">
             Open in another pane too. Click here to edit it in this pane.
           </p>
@@ -167,95 +172,124 @@ function DocumentView({ session }: { session: DocumentSession }) {
         readOnly={readOnly}
         head={
           <div className="document-head">
-            <div className="head-margin">
+            <div className="document-title">
               {scene && (
-                <span className="scene-number" aria-hidden="true">
+                <span
+                  className="scene-number"
+                  title={`Scene ${scene.position}`}
+                >
                   {scene.position}
                 </span>
               )}
+              <TitleField session={session} readOnly={readOnly} />
+              {/* Kept while held, so its confirmation can report a rollback. */}
+              <DocumentMenu documentId={session.documentId} />
+            </div>
+            <div className="page-meta document-meta">
+              <StoryTimeStamp active={session.documentId} />
+              <SceneWritingCount documentId={session.documentId} />
               <SaveStatusLine session={session} />
             </div>
-            <TitleField session={session} readOnly={readOnly} />
-            <SceneCheckLink documentId={session.documentId} />
-            <SceneWritingCount documentId={session.documentId} />
-            <DocumentTools session={session} />
             <SaveProblem session={session} />
             {suspended && (
               <output className="trash-held">
                 Moving to Trash. Nothing more can be written here.
               </output>
             )}
-            {/* Kept while held, so its confirmation can report a rollback. */}
-            {!session.readOnly && (
-              <DocumentRemoval documentId={session.documentId} />
-            )}
           </div>
         }
+        tools={<DocumentTools session={session} />}
       />
     </Plate>
   );
 }
 
 /**
- * Move to Trash for what a document tab shows: its scene, its article, or
- * the loose draft itself. The Scratchpad has none.
+ * When the scene is: from the story bible when the document is a bible
+ * scene's prose and the bible places it, else from the outline's timeline.
  */
-function DocumentRemoval({ documentId }: { documentId: string }) {
-  const { bible, articleDrafts, workspace, manuscript } = useServices();
+export function StoryTimeStamp({ active }: { active: string | null }) {
+  const { manuscript, bible } = useServices();
+  const state = useStore(manuscript.state);
+  const bibleState = useStore(bible.state);
+  const fromBible = useMemo(
+    () =>
+      active !== null && bibleState.kind === "ready"
+        ? bibleScene(bibleState.story, active)
+        : null,
+    [bibleState, active],
+  );
+  if (!active) return null;
+  const scene =
+    state.kind === "ready" ? state.view.scenes.get(active) : undefined;
+  const time = fromBible?.stamp ?? null;
+  if (!time && !fromBible && !scene) return null;
+  const placed = time
+    ? { text: time.text, inferred: time.inferred }
+    : scene?.time
+      ? {
+          text: formatStoryTime(scene.time),
+          inferred: scene.time.authority.level === "inferred",
+        }
+      : null;
+  if (!placed)
+    return (
+      <p className="stamp stamp-undated">
+        <span className="visually-hidden">Story time: </span>No date
+      </p>
+    );
+  return (
+    <p className="stamp">
+      <span className="visually-hidden">Story time: </span>
+      {placed.text}
+      {placed.inferred && <span className="stamp-inferred">inferred</span>}
+    </p>
+  );
+}
+
+/**
+ * The "⋯" at the title: what can be done to the scene or the article this
+ * document is, or to a loose draft. The Scratchpad has none.
+ */
+function DocumentMenu({ documentId }: { documentId: string }) {
+  const { bible, articleDrafts, manuscript, workspace } = useServices();
   const problem = useStore(bible.error);
   const reading = useStore(bible.state);
   const links = useStore(articleDrafts.links);
-  const documents = useStore(workspace.documents);
+  const objectMenu = useObjectMenu();
   if (reading.kind !== "ready" || isScratchpadId(documentId)) return null;
   const story = reading.story;
   const scene = sceneOfDocument(story, documentId);
   const article = articleOfDocument(story, documentId);
-  const pendingOwner = links.get(documentId);
-  let target: TrashIdentity;
-  let name: string;
-  let what: string;
-  if (scene) {
-    target = { kind: "scene", id: scene.id };
-    name = scene.title || "Untitled scene";
-    what = "scene";
-  } else if (article) {
-    target = article.ref;
-    name = article.name || "Untitled article";
-    what = "article";
-  } else if (
-    problem ||
-    pendingOwner ||
-    manuscript.pendingSceneId(documentId) !== undefined ||
-    ownedDocuments(story).has(documentId)
-  ) {
+  const loose =
+    !scene &&
+    !article &&
     // Its owner's first link isn't read back yet: no loose action on it.
-    return null;
-  } else {
-    target = { kind: "document", id: documentId };
-    name = documents.find((d) => d.id === documentId)?.title || "Untitled";
-    what = "draft";
-  }
+    !problem &&
+    !links.get(documentId) &&
+    manuscript.pendingSceneId(documentId) === undefined &&
+    !ownedDocuments(story).has(documentId);
+  if (!scene && !article && !loose) return null;
+  // A reader has only the way to a scene's details.
+  if (workspace.readOnly && !scene) return null;
+  const [label, target] = scene
+    ? ["Scene actions", { kind: "scene", id: scene.id } as const]
+    : article
+      ? ["Article actions", { kind: "article", ref: article.ref } as const]
+      : ["Draft actions", { kind: "draft", id: documentId } as const];
   return (
-    <div className="document-removal">
-      <MoveToTrash
-        key={`${target.kind}:${target.id}`}
-        target={target}
-        name={name}
-      >
-        {what}
-      </MoveToTrash>
+    <div className="document-menu">
+      <MenuButton
+        label={label}
+        items={() => objectMenu(target, { at: "page" })}
+      />
     </div>
   );
 }
 
 /**
- * The document's name, committed on Enter, when focus leaves, or when the
- * field goes away before either (focusing another pane moves the editor
- * there, which unmounts this field before the browser blurs it). A scene's
- * prose shows and renames the scene (its name is stored once, on the
- * scene); a loose document, itself. What was typed, a rename on its way and
- * a refused one are kept per document (`TitleDrafts`), so the field that
- * mounts in the other pane carries on with them. A refusal is shown under it.
+ * The document's name. A scene's prose shows and renames the scene (its name
+ * is stored once, on the scene); a loose document, itself.
  */
 function TitleField({
   session,
@@ -264,7 +298,7 @@ function TitleField({
   session: DocumentSession;
   readOnly: boolean;
 }) {
-  const { manuscript, bible, titleDrafts, workspace } = useServices();
+  const { manuscript, titleDrafts, workspace } = useServices();
   const title = useRef<HTMLInputElement>(null);
   const focus = useStore(manuscript.titleFocus);
   const panes = useStore(workspace.tabs);
@@ -291,39 +325,20 @@ function TitleField({
       ? documentDraftKey(session.documentId)
       : articleDraftKey(article),
   );
-  const { text, problem } = useStore(draft.state);
-  // Each read of the bible, even one showing the same name.
-  const reading = useStore(bible.state);
-  useEffect(() => draft.observe(reading), [draft, reading]);
-  const commit = () =>
-    draft.commit((title) =>
-      article === undefined
-        ? manuscript.rename(session.documentId, title)
-        : manuscript.renameArticle(article, title),
-    );
-  const latestCommit = useRef(commit);
-  latestCommit.current = commit;
-  useEffect(() => () => latestCommit.current(), []);
   return (
-    <>
-      <input
-        ref={title}
-        className="title-field"
-        aria-label="Title"
-        value={text ?? name}
-        readOnly={readOnly}
-        onChange={(event) => draft.type(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
-        }}
-      />
-      {problem !== null && (
-        <p className="save-problem" role="alert">
-          The name was not saved. {describeCommandError(problem)}
-        </p>
-      )}
-    </>
+    <DraftTitle
+      ref={title}
+      draft={draft}
+      name={name}
+      className="title-field"
+      readOnly={readOnly}
+      rename={(title) =>
+        article === undefined
+          ? manuscript.rename(session.documentId, title)
+          : manuscript.renameArticle(article, title)
+      }
+      prose={() => session.editor}
+    />
   );
 }
 

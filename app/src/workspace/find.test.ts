@@ -9,7 +9,7 @@ import { articleDraftKey, documentDraftKey } from "~/app/draft-key";
 import { createFolders } from "~/app/folders";
 import { createManuscriptPages } from "~/app/manuscript-pages";
 import { getPassagesController } from "~/app/passages-controller";
-import { createSidebarStore } from "~/app/sidebar";
+import { createRenames } from "~/app/renames";
 import { createTitleDrafts } from "~/app/title-drafts";
 import { createWritingMetadata } from "~/app/writing-metadata";
 import { countWords } from "~/manuscript/words";
@@ -90,13 +90,13 @@ async function fixture(
   const articleDrafts = createArticleDrafts(bible, workspace);
   const titleDrafts = createTitleDrafts();
   const manuscriptPages = createManuscriptPages(bible, workspace);
-  const sidebar = createSidebarStore(tabStore, workspace.worldId);
+  const renames = createRenames();
   const articles = createArticles(bible, workspace);
   const folders = createFolders(bible, workspace);
   const metadata = createWritingMetadata({
     titleDrafts,
     manuscriptPages,
-    sidebar,
+    renames,
     articles,
     folders,
   });
@@ -119,7 +119,7 @@ async function fixture(
     articleDrafts,
     titleDrafts,
     manuscriptPages,
-    sidebar,
+    renames,
     articles,
     folders,
     writing,
@@ -494,9 +494,7 @@ test("metadata drafts include both visible competing names and only authorized f
   const f = await fixture(base);
   const reader = await fixture(base, { readOnly: true });
   f.titleDrafts.of(documentDraftKey("doc")).type("Page title draft");
-  f.sidebar.planDrafts
-    .of({ kind: "scene", id: "one" })
-    .type("Same title", "Sidebar title draft");
+  f.renames.of("scene:one").type("Sidebar title draft");
   f.manuscriptPages.field("book", "book", "title").type("Book title draft");
   f.manuscriptPages
     .field("book", "book", "synopsis")
@@ -560,7 +558,7 @@ test("metadata drafts include both visible competing names and only authorized f
       throw Error("Stale title opened");
     }),
   ).toBe(false);
-  f.sidebar.planDrafts.of({ kind: "scene", id: "one" }).discard();
+  f.renames.of("scene:one").discard();
   await tick();
   expect(hit(f.find, "Same title").title).toBe("Same title");
 });

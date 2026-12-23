@@ -4,6 +4,7 @@
  * ordinary change (`undo.ts`).
  */
 import { Link } from "@tanstack/react-router";
+import { ArrowLeft, Ellipsis } from "lucide-react";
 import {
   type ReactNode,
   useEffect,
@@ -484,12 +485,15 @@ function WholeHistory({ documentId }: { documentId: string }) {
     subject.name ??
     (ready && !subject.exists ? "a deleted document" : undefined);
   return (
-    <article className="sheet history-sheet" aria-labelledby={titleId}>
-      <header className="sheet-head history-head">
-        <h1 className="sheet-title" id={titleId}>
+    <article
+      className="page-sheet page-sheet-wide history-sheet"
+      aria-labelledby={titleId}
+    >
+      <header className="page-head history-head">
+        <h1 className="page-title" id={titleId}>
           History{name !== undefined && ` of ${name || "Untitled"}`}
         </h1>
-        <p className="history-lede">
+        <p className="page-meta history-lede">
           {subject.trashed
             ? "This is in Trash. Restore it there before you put an older text back."
             : ready && !subject.exists
@@ -512,7 +516,7 @@ function WholeHistory({ documentId }: { documentId: string }) {
         <Problem text={state.message} retry={() => setAgain(again + 1)} />
       )}
       {ready && ready.rows.length === 0 && ready.beginning === null && (
-        <p className="ledger-empty">
+        <p className="empty">
           Nothing has been recorded about this document yet.
         </p>
       )}
@@ -528,7 +532,7 @@ function WholeHistory({ documentId }: { documentId: string }) {
             {ready.next !== null && (
               <button
                 type="button"
-                className="button"
+                className="button button-ghost button-small"
                 onClick={() => setPages(pages + 1)}
               >
                 Show older changes
@@ -715,10 +719,11 @@ function Moment({
     <section className="history-moment" aria-labelledby={titleId}>
       <button
         type="button"
-        className="text-action history-back"
+        className="button button-ghost button-small history-back"
         onClick={onBack}
       >
-        ← All changes
+        <ArrowLeft size={16} aria-hidden="true" />
+        All changes
       </button>
       <h2
         id={titleId}
@@ -744,7 +749,7 @@ function Moment({
         {shown?.now === "differs" && subject.writable && (
           <button
             type="button"
-            className="button"
+            className="button button-primary"
             aria-disabled={busy}
             onClick={async () => {
               if (busy) return;
@@ -828,9 +833,7 @@ function Text({
   return (
     <div className="history-text">
       {view.title && <p className="history-text-title">{view.title}</p>}
-      {view.blocks.length === 0 && (
-        <p className="ledger-empty">The text was empty.</p>
-      )}
+      {view.blocks.length === 0 && <p className="empty">The text was empty.</p>}
       {view.blocks.map((block, i) => (
         <Block
           key={block.id}
@@ -907,13 +910,14 @@ function Block({
         )}
         <button
           type="button"
-          className="history-more"
+          className="icon-button history-more"
           aria-expanded={open}
           aria-controls={open ? id : undefined}
           aria-label={`More for the paragraph “${start}”`}
+          title="More"
           onClick={() => setOpen(!open)}
         >
-          …
+          <Ellipsis size={16} aria-hidden="true" />
         </button>
       </div>
       {open && (
@@ -988,12 +992,15 @@ function ParagraphHistory({
   }, [storage, documentId, block, tick, pages, again]);
   const paragraph = read?.ok ? read.paragraph : null;
   return (
-    <article className="sheet history-sheet" aria-labelledby={titleId}>
-      <header className="sheet-head history-head">
-        <h1 className="sheet-title" id={titleId}>
+    <article
+      className="page-sheet page-sheet-wide history-sheet"
+      aria-labelledby={titleId}
+    >
+      <header className="page-head history-head">
+        <h1 className="page-title" id={titleId}>
           Paragraph history
         </h1>
-        <p className="history-lede">
+        <p className="page-meta history-lede">
           What one paragraph
           {subject.name !== undefined && ` of ${subject.name || "Untitled"}`}{" "}
           has said, newest first.{" "}
@@ -1013,7 +1020,7 @@ function ParagraphHistory({
             <p>This paragraph isn't in the document now.</p>
           )}
           {paragraph.wordings.length === 0 && paragraph.earliest === null && (
-            <p className="ledger-empty">
+            <p className="empty">
               {paragraph.text === null
                 ? "Nothing is recorded about this paragraph."
                 : "This paragraph hasn't changed since recording began."}
@@ -1066,7 +1073,7 @@ function ParagraphHistory({
           {paragraph.more !== null && (
             <button
               type="button"
-              className="button"
+              className="button button-ghost button-small"
               onClick={() => setPages(pages + 1)}
             >
               Show earlier wordings

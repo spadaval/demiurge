@@ -2,15 +2,21 @@ import {
   defaultParseSearch,
   Link,
   useNavigate,
-  useParams,
   useRouterState,
 } from "@tanstack/react-router";
 import {
+  ArrowRightLeft,
+  ArrowRightToLine,
+  ChevronsUpDown,
+  CircleX,
   Columns2,
   Download,
   House,
   Layers,
+  MessageSquare,
   PanelLeftOpen,
+  Pin,
+  Search,
   TriangleAlert,
   X,
 } from "lucide-react";
@@ -25,13 +31,11 @@ import {
   useContext,
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
 } from "react";
 import { flushSync } from "react-dom";
 import { shortcutOf } from "~/generate/shortcuts";
-import { bibleScene } from "~/layers/bible";
 import {
   LAYER_LABELS,
   type LayerId,
@@ -60,22 +64,30 @@ import type { CommandError } from "~/workspace/workspace";
 import { TalkAction } from "./anchored-talk";
 import { editorKeyOf } from "./article";
 import type { ArticleSubject } from "./article-drafts";
-import { type Beside, BesideContext, PaneIdContext } from "./beside";
+import {
+  type Beside,
+  BesideContext,
+  PaneIdContext,
+  useOpenBeside,
+} from "./beside";
 import { ContainerPage } from "./container-page";
 import { DocumentHistoryPage } from "./document-history-page";
 import type { DraftKey } from "./draft-key";
 import { useRowDrag } from "./drag";
 import { describeCommandError } from "./environment";
 import { FindButton, FindControl } from "./find-dialog";
+import { keepFocus } from "./focus-keeper";
 import { FolderPage } from "./folder-page";
+import { SheetTab } from "./form-drafts";
 import { useGenerateActions } from "./generation-ui";
 import { HistoryControl } from "./history-control";
 import { useEnvironment, useServices, useStore, useWorkspace } from "./hooks";
 import { articleKindLabel, WorldPage, worldTabTitle } from "./inspector";
 import { parseAt } from "./inspector-model";
-import { formatStoryTime } from "./manuscript";
 import { useMediaQuery } from "./media";
+import { keys, MenuButton, menuItems, SEPARATOR, useMenu } from "./menu";
 import { useDocumentName } from "./names";
+import { PageFrameContext } from "./page-frame";
 import { DocumentPage, HomePage } from "./pages";
 import { Rail } from "./rail";
 import { SceneCreationProblem } from "./scene-create";
@@ -99,8 +111,8 @@ import {
   useActiveTab,
   worldTabAt,
 } from "./tab-routes";
-import { NextTurnAction, TalkPage, TopicPage, talkPageTitle } from "./topics";
-import { TrashNotice, TrashPage } from "./trash-page";
+import { TalkPage, TopicPage, talkPageTitle } from "./topics";
+import { TrashPage } from "./trash-page";
 import { TabIcon } from "./view-icons";
 
 /** A message for the writer: an error, or a note about what isn't built yet. */
@@ -111,48 +123,42 @@ type Message =
 type SetMessage = Dispatch<SetStateAction<Message | null>>;
 
 /**
- * The workspace frame, to the Night Edition direction
+ * The workspace frame
  * (.impeccable/surfaces/writing-workspace.md) and DESIGN.md's Panes: a
- * 280px left rail beside the main area, which holds one or more panes side
+ * The sidebar beside the main area, which holds one or more panes side
  * by side. Each pane is a tab group: a tab strip, the
- * active sheet's controls and "Split right", the notices (in the focused
+ * active sheet's controls and "Open to the side", the notices (in the focused
  * pane), and its page.
  */
 export function Shell() {
   const [message, setMessage] = useState<Message | null>(null);
   const { sidebar, appUpdate } = useServices();
   const departing = useStore(appUpdate.state).reloading;
-  const { collapsed, folderAction, planTarget } = useStore(sidebar);
+  const { collapsed } = useStore(sidebar);
   // Narrow screens only: the rail opens over the page.
-  const [railOpen, setRailOpen] = useState(false);
+  const railOpen = useStore(sidebar.drawer) === true;
+  const setRailOpen = sidebar.drawer.set;
   const narrow = useMediaQuery(DRAWER_QUERY);
-  const active = useActiveDocumentId();
   // Any navigation (a document, an inspector view or record) closes it.
   const href = useRouterState({ select: (router) => router.location.href });
   // biome-ignore lint/correctness/useExhaustiveDependencies: following a link closes the rail
-  useEffect(() => setRailOpen(false), [href]);
   useEffect(() => {
-    if (!narrow) setRailOpen(false);
-    else if (folderAction || planTarget) setRailOpen(true);
-  }, [folderAction, planTarget, narrow]);
+    if (sidebar.drawer.get()) sidebar.drawer.set(false);
+  }, [href]);
+  useEffect(() => sidebar.drawer.set(narrow ? false : null), [narrow, sidebar]);
   useUrlSync();
+  useEffect(keepFocus, []);
+  usePaneFocus();
   useSplitShortcut();
   /** `⌘B` and the toggles: collapse on a wide screen, the drawer on a narrow. */
+  const toggled = useRef(false);
   const toggleSidebar = () => {
-    if (narrow) setRailOpen((open) => !open);
+    toggled.current = true;
+    if (narrow) setRailOpen(!railOpen);
     else sidebar.setCollapsed(!sidebar.get().collapsed);
   };
   useSidebarShortcut(toggleSidebar);
   const shown = narrow ? railOpen : !collapsed;
-  // A form mounted in a closed drawer cannot take keyboard focus until
-  // the drawer itself becomes visible. Also focus a resumed plan.
-  useEffect(() => {
-    if (shown && planTarget) {
-      document
-        .querySelector<HTMLInputElement>("#sidebar .manuscript-plan input")
-        ?.focus();
-    }
-  }, [shown, planTarget]);
   const railToggle = useRef<HTMLButtonElement>(null);
   const focusPage = useRef(false);
   const followRailLink = () => {
@@ -164,6 +170,16 @@ export function Shell() {
     focusPage.current = false;
     document.querySelector<HTMLElement>('.pane[data-focused="true"]')?.focus();
   }, [railOpen]);
+  // The button that was pressed goes with what it hid: focus its other half.
+  useEffect(() => {
+    if (!toggled.current) return;
+    toggled.current = false;
+    const at = document.activeElement;
+    if (shown && at === railToggle.current)
+      document.querySelector<HTMLElement>("#sidebar .rail-hide")?.focus();
+    else if (!shown && (at === document.body || at?.closest("#sidebar")))
+      railToggle.current?.focus();
+  }, [shown]);
   useEffect(() => {
     if (!narrow || !railOpen) return;
     const onEscape = (e: KeyboardEvent) => {
@@ -180,7 +196,7 @@ export function Shell() {
     };
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
-  }, [railOpen, narrow]);
+  }, [railOpen, narrow, setRailOpen]);
   return (
     <HistoryControl>
       <div
@@ -197,27 +213,30 @@ export function Shell() {
             onClick={toggleSidebar}
           />
         )}
-        <Rail
-          active={active}
-          onCollapse={toggleSidebar}
-          onNavigate={narrow ? followRailLink : undefined}
-        />
         <Panes
           message={message}
           setMessage={setMessage}
-          closeDrawer={() => setRailOpen(false)}
+          closeDrawer={() => {
+            if (sidebar.drawer.get()) setRailOpen(false);
+          }}
+          rail={
+            <Rail
+              onCollapse={toggleSidebar}
+              onNavigate={narrow ? followRailLink : undefined}
+            />
+          }
           railToggle={
             <button
               type="button"
               ref={railToggle}
-              className="rail-toggle"
+              className="icon-button rail-toggle"
               aria-expanded={shown}
               aria-controls="sidebar"
               aria-label="Story and world"
-              title="Show the sidebar (⌘B)"
+              title={`Show the sidebar (${keys("⌘B", "Ctrl+B")})`}
               onClick={toggleSidebar}
             >
-              <PanelLeftOpen size={18} aria-hidden="true" />
+              <PanelLeftOpen size={16} aria-hidden="true" />
             </button>
           }
         />
@@ -252,9 +271,6 @@ function useSidebarShortcut(toggle: () => void) {
       document.removeEventListener("keydown", onKeyDown, { capture: true });
   }, []);
 }
-
-const useActiveDocumentId = () =>
-  useParams({ strict: false }).documentId ?? null;
 
 /**
  * Keeps the URL and the focused pane's active tab in step. A new URL (a
@@ -349,7 +365,10 @@ function Panes({
   setMessage,
   railToggle,
   closeDrawer,
+  rail,
 }: {
+  /** Drawn in here so its rows can open to the side and open Find. */
+  rail: ReactNode;
   closeDrawer: () => void;
   message: Message | null;
   setMessage: SetMessage;
@@ -384,6 +403,7 @@ function Panes({
     fit();
   };
   const beside: Beside = {
+    side: !merged && (state.panes.length > 1 || canSplit),
     open(tab, { paneId, same = false }) {
       // One strip (merged, or a narrow window): a tab in that strip.
       if (same || merged || paneId === undefined) {
@@ -425,6 +445,7 @@ function Panes({
     <TabDrags value={tabDrags}>
       <BesideContext value={beside}>
         <FindControl key={workspace.worldId} closeDrawer={closeDrawer}>
+          {rail}
           <div
             className="panes"
             ref={main}
@@ -465,7 +486,7 @@ function Panes({
                       })}
                     >
                       <Columns2 size={19} />
-                      Split right
+                      Open to the side
                     </div>
                   ) : null
                 }
@@ -671,7 +692,6 @@ function Pane({
   const focused = merged || pane.id === state.activePaneId;
   const tab = group.active;
   const documentId = tab !== null && !isSheetTab(tab) ? tab : null;
-  const topic = tab !== null ? topicOfTab(tab) : null;
   const editorKey = tabEditorKey(story, tab, links);
   const live =
     editorKey === null ||
@@ -702,18 +722,16 @@ function Pane({
   };
   const info = (text: string) => setMessage({ kind: "info", text });
   const focus = (event: { target: EventTarget }) => {
-    // Mirror inspection must stay mounted through pointerup and keyboard
-    // activation. Links focus their destination when followed; counts and
-    // their actions can be inspected without transferring the editor.
+    // A mirror's counts and their actions can be inspected without
+    // transferring the editor.
     if (
       event.target instanceof Element &&
-      event.target.closest(
-        ".document-mirror a[href], .document-mirror .writing-count",
-      )
+      event.target.closest(".document-mirror .writing-count")
     )
       return;
     if (!merged) workspace.commands.focusPane(pane.id);
   };
+  const [frame, setFrame] = useState<HTMLElement | null>(null);
   return (
     <PaneIdContext value={merged ? undefined : pane.id}>
       <section
@@ -735,32 +753,31 @@ function Pane({
             focused={focused}
             onMessage={setMessage}
           />
-          <FindButton />
-          {documentId && <StoryTimeStamp active={documentId} />}
           <div className="masthead-controls" onClickCapture={keep}>
-            {topic && <NextTurnAction id={topic} className="button" />}
             <TalkAction tab={tab} />
             {documentId && live && <LayersControl documentId={documentId} />}
             {documentId && live && focused && (
               <GenerationShortcuts active={documentId} onInfo={info} />
             )}
+            <FindButton />
+            <PaneMenu />
             {!merged && (
               <button
                 type="button"
-                className="split-right"
+                className="icon-button split-right"
                 aria-keyshortcuts="Meta+\ Control+\"
                 title={
                   tab === null
                     ? "Open a sheet to split it"
                     : canSplit
-                      ? "Open this sheet again in a new pane to the right (⌘\\)"
+                      ? `Open to the side (${keys("⌘\\", "Ctrl+\\")})`
                       : "There isn't room for another pane"
                 }
                 disabled={tab === null || !canSplit}
                 onClick={() => onSplit(pane.id)}
               >
-                <Columns2 size={17} aria-hidden="true" />
-                <span className="visually-hidden">Split right</span>
+                <Columns2 size={16} aria-hidden="true" />
+                <span className="visually-hidden">Open to the side</span>
               </button>
             )}
           </div>
@@ -769,7 +786,6 @@ function Pane({
           <div className="notices" aria-live="polite">
             <SceneCreationProblem />
             <UpdateNotice />
-            <TrashNotice />
             <Notices />
             {tab !== OVERVIEW_TAB && tab !== null && <BibleNotice />}
             <GenerationNotice />
@@ -794,23 +810,32 @@ function Pane({
             )}
           </div>
         )}
-        <div
-          className="page"
-          onPointerDownCapture={(event) => {
-            // A touch may turn into a scroll. Wait for a tap's click.
-            if (event.pointerType !== "touch") interact(event);
-          }}
-          onClickCapture={interact}
-          // A capture-phase tab update can re-render a controlled input
-          // before React reads its new value, dropping the first edit.
-          onInput={keep}
-          onChange={keep}
-        >
-          <SheetView
-            tab={tab}
-            paneId={merged ? undefined : pane.id}
-            live={live}
-          />
+        {/* The page scrolls inside a frame that doesn't: the document tools
+            and the request sheet are placed on the frame, so opening one
+            can't move the prose. */}
+        <div className="page-frame" ref={setFrame}>
+          <PageFrameContext value={frame}>
+            <div
+              className="page"
+              onPointerDownCapture={(event) => {
+                // A touch may turn into a scroll. Wait for a tap's click.
+                if (event.pointerType !== "touch") interact(event);
+              }}
+              onClickCapture={interact}
+              // A capture-phase tab update can re-render a controlled input
+              // before React reads its new value, dropping the first edit.
+              onInput={keep}
+              onChange={keep}
+            >
+              <SheetTab value={tab}>
+                <SheetView
+                  tab={tab}
+                  paneId={merged ? undefined : pane.id}
+                  live={live}
+                />
+              </SheetTab>
+            </div>
+          </PageFrameContext>
         </div>
       </section>
     </PaneIdContext>
@@ -863,6 +888,29 @@ const isFailedClose = (message: Message | null, id: string) =>
   message?.kind === "error" &&
   message.error.kind === "unsaved" &&
   message.error.documentId === id;
+
+/**
+ * When a pane opens or goes, what was pressed often goes with it (the button
+ * that splits has no more room, a closed pane takes its tabs). Focus with
+ * nowhere left to be goes to the pane now in use.
+ */
+function usePaneFocus() {
+  const count = useStore(useWorkspace().tabs).panes.length;
+  const before = useRef(count);
+  useEffect(() => {
+    if (before.current === count) return;
+    before.current = count;
+    // The browser lets go of a disabled button only once it has drawn it.
+    const timer = setTimeout(() => {
+      const at = document.activeElement;
+      if (at && at !== document.body && !at.matches(":disabled")) return;
+      document
+        .querySelector<HTMLElement>('.pane[data-focused="true"]')
+        ?.focus({ preventScroll: true });
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [count]);
+}
 
 /**
  * A pane's tab strip. `paneId` is the pane whose tabs these are; with none
@@ -919,7 +967,7 @@ function TabStrip({
     }
     const topic = topicOfTab(id);
     if (topic !== null) {
-      return topics.find((t) => t.id === topic)?.title ?? "New topic";
+      return topics.find((t) => t.id === topic)?.title ?? "New discussion";
     }
     const container = containerOfTab(id);
     if (container) {
@@ -1000,6 +1048,61 @@ function TabStrip({
     onMessage((current) => (isFailedClose(current, id) ? null : current));
   };
 
+  /** Closes tabs one at a time, stopping at the first that can't be saved. */
+  const closeAll = async (ids: readonly string[]) => {
+    for (const id of ids) {
+      await close(id);
+      if (failedCloses.current.has(id)) return;
+    }
+  };
+  const menu = useMenu();
+  const openBeside = useOpenBeside();
+  const side = useContext(BesideContext)?.side ?? false;
+  /** What a tab's right-click offers; closing always goes through `close`. */
+  const tabMenu = (id: string, index: number, preview: boolean) => {
+    const other = panes.find((p) => p.id !== paneId);
+    return menuItems(
+      preview && {
+        label: "Keep open",
+        icon: Pin,
+        run: () => workspace.commands.keepTab(id, paneId),
+      },
+      paneId !== undefined &&
+        panes.length === 1 &&
+        side && {
+          label: "Open to the side",
+          icon: Columns2,
+          run: () => openBeside(id),
+        },
+      paneId !== undefined &&
+        other !== undefined && {
+          label: "Move to the other pane",
+          icon: ArrowRightLeft,
+          run: () =>
+            workspace.commands.transferTab({
+              from: paneId,
+              id,
+              to: other.id,
+              slot: other.open.length,
+            }),
+        },
+      SEPARATOR,
+      { label: "Close", icon: X, run: () => void close(id) },
+      {
+        label: "Close others",
+        icon: CircleX,
+        disabled: group.open.length < 2,
+        run: () => void closeAll(group.open.filter((other) => other !== id)),
+      },
+      {
+        label: "Close to the right",
+        icon: ArrowRightToLine,
+        disabled: index === group.open.length - 1,
+        run: () => void closeAll(group.open.slice(index + 1)),
+      },
+    );
+  };
+
   const dnd = useContext(TabDrags);
   const strip = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -1016,219 +1119,245 @@ function TabStrip({
     return () => observer.disconnect();
   }, [group.active]);
   return (
-    <nav
-      className="tab-strip"
-      aria-label="Open tabs"
-      ref={strip}
-      {...(dnd && paneId
-        ? dnd.drop("inside", (item) =>
-            workspace.commands.transferTab({
-              ...item,
-              to: paneId,
-              slot: group.open.length,
-            }),
+    <>
+      <nav
+        className="tab-strip"
+        aria-label="Open tabs"
+        ref={strip}
+        {...(dnd && paneId
+          ? dnd.drop("inside", (item) =>
+              workspace.commands.transferTab({
+                ...item,
+                to: paneId,
+                slot: group.open.length,
+              }),
+            )
+          : {})}
+        onWheel={(e) => {
+          const bar = e.currentTarget;
+          if (
+            !e.ctrlKey &&
+            !e.shiftKey &&
+            Math.abs(e.deltaY) > Math.abs(e.deltaX) &&
+            bar.scrollWidth > bar.clientWidth
           )
-        : {})}
-      onWheel={(e) => {
-        const bar = e.currentTarget;
-        if (
-          !e.ctrlKey &&
-          !e.shiftKey &&
-          Math.abs(e.deltaY) > Math.abs(e.deltaX) &&
-          bar.scrollWidth > bar.clientWidth
-        )
-          bar.scrollLeft += e.deltaY;
-      }}
-    >
-      {!group.open.length && (
-        <span className="overview-tab">
-          <House size={16} aria-hidden="true" />
-          <span className="tab-title" title={worldName}>
-            {worldName}
+            bar.scrollLeft += e.deltaY;
+        }}
+      >
+        {!group.open.length && (
+          <span className="overview-tab">
+            <House size={16} aria-hidden="true" />
+            <span className="tab-title" title={worldName}>
+              {worldName}
+            </span>
           </span>
-        </span>
-      )}
-      {group.open.map((id, index) => {
-        const scene = sceneOf(id);
-        const isActive = id === group.active;
-        const article =
-          story.kind === "ready"
-            ? articleOfDocument(story.story, id)
+        )}
+        {group.open.map((id, index) => {
+          const scene = sceneOf(id);
+          const isActive = id === group.active;
+          const article =
+            story.kind === "ready"
+              ? articleOfDocument(story.story, id)
+              : undefined;
+          const crumb = containerOfTab(id)
+            ? "Manuscript"
+            : treeOfTab(id) !== null
+              ? "Story trees"
+              : worldTabAt(id) !== null || folderOfTab(id) !== null
+                ? "World"
+                : id === TRASH_TAB ||
+                    historyOfTab(id) !== null ||
+                    id === OVERVIEW_TAB ||
+                    talkSubjectOfTab(id) !== null
+                  ? ""
+                  : isSheetTab(id)
+                    ? "Discussions"
+                    : scene
+                      ? scene.chapterTitle
+                      : article && story.kind === "ready"
+                        ? `World › ${articleKindLabel(story.story, article.ref)}`
+                        : "";
+          const current = isActive && focused;
+          const preview = panes.some(
+            (p) =>
+              p.preview === id && (paneId === undefined || p.id === paneId),
+          );
+          const keep = () => workspace.commands.keepTab(id, paneId);
+          const hint = preview
+            ? "Preview. Double-click or press Enter on the active tab to keep open."
             : undefined;
-        const crumb = containerOfTab(id)
-          ? "Manuscript"
-          : treeOfTab(id) !== null
-            ? "Story trees"
-            : worldTabAt(id) !== null || folderOfTab(id) !== null
-              ? "World"
-              : id === TRASH_TAB ||
-                  historyOfTab(id) !== null ||
-                  id === OVERVIEW_TAB ||
-                  talkSubjectOfTab(id) !== null
-                ? ""
-                : isSheetTab(id)
-                  ? "Talk"
-                  : scene
-                    ? scene.chapterTitle
-                    : article && story.kind === "ready"
-                      ? `World › ${articleKindLabel(story.story, article.ref)}`
-                      : "";
-        const current = isActive && focused;
-        const preview = panes.some(
-          (p) => p.preview === id && (paneId === undefined || p.id === paneId),
-        );
-        const keep = () => workspace.commands.keepTab(id, paneId);
-        const hint = preview
-          ? "Preview. Double-click or press Enter on the active tab to keep open."
-          : undefined;
-        return (
-          <div
-            key={id}
-            className="tab"
-            {...(dnd && paneId
-              ? dnd.drop("x", (item, after) =>
-                  workspace.commands.transferTab({
-                    ...item,
-                    to: paneId,
-                    slot: index + Number(after),
-                  }),
-                )
-              : {})}
-            data-active={isActive}
-            data-preview={preview ? "" : undefined}
-            data-current={current ? "" : undefined}
-          >
-            <Link
-              {...tabRoute(id)}
-              {...(!paneId || !dnd
-                ? { draggable: false }
-                : dnd.drag({ id, from: paneId }))}
-              onDoubleClick={preview ? keep : undefined}
-              aria-description={hint}
-              title={
-                [crumb, titleOf(id)].filter(Boolean).join(" › ") +
-                (hint ? ` · ${hint}` : "") +
-                (paneId
-                  ? " · Drag or use Alt + ← / → to reorder. Add Shift to move between panes."
-                  : "")
-              }
-              onKeyDown={(e) => {
-                if (preview && isActive && e.key === "Enter" && !e.repeat)
-                  keep();
-                if (
-                  !paneId ||
-                  !e.altKey ||
-                  (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
-                )
-                  return;
-                e.preventDefault();
-                if (e.shiftKey) {
-                  const panes = workspace.tabs.get().panes;
-                  const dest =
-                    panes[
-                      panes.findIndex((p) => p.id === paneId) +
-                        (e.key === "ArrowLeft" ? -1 : 1)
-                    ];
-                  if (!dest) return;
-                  // The source link (or its entire pane) unmounts. Focus the
-                  // new link once React has committed the move.
-                  const area = e.currentTarget.closest(".panes");
-                  flushSync(() => {
-                    workspace.commands.transferTab({
-                      from: paneId,
-                      id,
-                      to: dest.id,
-                      slot: dest.open.length,
-                    });
-                  });
-                  area
-                    ?.querySelector<HTMLElement>(".tab[data-current] > a")
-                    ?.focus();
-                  return;
-                }
-                workspace.commands.moveTab(
-                  paneId,
-                  id,
-                  index + (e.key === "ArrowLeft" ? -1 : 1),
-                );
-                const link = e.currentTarget;
-                requestAnimationFrame(() =>
-                  link.scrollIntoView?.({
-                    inline: "nearest",
-                    block: "nearest",
-                  }),
-                );
+          return (
+            <div
+              key={id}
+              className="tab"
+              {...menu.context(titleOf(id), () => tabMenu(id, index, preview))}
+              onAuxClick={(event) => {
+                if (event.button !== 1) return;
+                event.preventDefault();
+                void close(id);
               }}
-              aria-current={current ? "page" : undefined}
-              onClick={() => workspace.commands.selectTab(id)}
+              {...(dnd && paneId
+                ? dnd.drop("x", (item, after) =>
+                    workspace.commands.transferTab({
+                      ...item,
+                      to: paneId,
+                      slot: index + Number(after),
+                    }),
+                  )
+                : {})}
+              data-active={isActive}
+              data-preview={preview ? "" : undefined}
+              data-current={current ? "" : undefined}
             >
-              <TabIcon tab={id} />
-              <span className="tab-title">
-                {scene && isActive ? `${scene.position} ` : ""}
-                {titleOf(id)}
-              </span>
-            </Link>
-            <button
-              type="button"
-              className="tab-close"
-              aria-label={`Close ${titleOf(id)}`}
-              onClick={() => void close(id)}
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          </div>
-        );
-      })}
-    </nav>
+              <Link
+                {...tabRoute(id)}
+                {...(!paneId || !dnd
+                  ? { draggable: false }
+                  : dnd.drag({ id, from: paneId }))}
+                onDoubleClick={preview ? keep : undefined}
+                aria-description={hint}
+                title={
+                  [crumb, titleOf(id)].filter(Boolean).join(" › ") +
+                  (hint ? ` · ${hint}` : "") +
+                  (paneId
+                    ? " · Drag or use Alt + ← / → to reorder. Add Shift to move between panes."
+                    : "")
+                }
+                onKeyDown={(e) => {
+                  if (preview && isActive && e.key === "Enter" && !e.repeat)
+                    keep();
+                  if (
+                    !paneId ||
+                    !e.altKey ||
+                    (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
+                  )
+                    return;
+                  e.preventDefault();
+                  if (e.shiftKey) {
+                    const panes = workspace.tabs.get().panes;
+                    const dest =
+                      panes[
+                        panes.findIndex((p) => p.id === paneId) +
+                          (e.key === "ArrowLeft" ? -1 : 1)
+                      ];
+                    if (!dest) return;
+                    // The source link (or its entire pane) unmounts. Focus the
+                    // new link once React has committed the move.
+                    const area = e.currentTarget.closest(".panes");
+                    flushSync(() => {
+                      workspace.commands.transferTab({
+                        from: paneId,
+                        id,
+                        to: dest.id,
+                        slot: dest.open.length,
+                      });
+                    });
+                    area
+                      ?.querySelector<HTMLElement>(".tab[data-current] > a")
+                      ?.focus();
+                    return;
+                  }
+                  workspace.commands.moveTab(
+                    paneId,
+                    id,
+                    index + (e.key === "ArrowLeft" ? -1 : 1),
+                  );
+                  const link = e.currentTarget;
+                  requestAnimationFrame(() =>
+                    link.scrollIntoView?.({
+                      inline: "nearest",
+                      block: "nearest",
+                    }),
+                  );
+                }}
+                aria-current={current ? "page" : undefined}
+                onClick={() => workspace.commands.selectTab(id)}
+              >
+                <TabIcon tab={id} />
+                <span className="tab-title">
+                  {scene ? `${scene.position} ` : ""}
+                  {titleOf(id)}
+                </span>
+              </Link>
+              <button
+                type="button"
+                className="tab-close"
+                aria-label={`Close ${titleOf(id)}`}
+                onClick={() => void close(id)}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          );
+        })}
+        {menu.node}
+      </nav>
+      {/* A phone's or a narrow pane's strip shows the active tab alone. */}
+      {group.open.length > 1 && (
+        <MenuButton
+          label={`Open tabs (${group.open.length})`}
+          className="button button-ghost button-small tabs-button"
+          icon={ChevronsUpDown}
+          items={() =>
+            group.open.map((id, i) => ({
+              label: titleOf(id),
+              checked: id === group.active,
+              // The tab's own link, so a choice here is that tab's click.
+              run: () =>
+                strip.current
+                  ?.querySelectorAll<HTMLElement>(".tab > a")
+                  [i]?.click(),
+            }))
+          }
+        >
+          <span className="count">{group.open.length}</span>
+        </MenuButton>
+      )}
+    </>
   );
 }
 
 /**
- * When the scene is: from the story bible when the document is a bible
- * scene's prose and the bible places it, else from the outline's timeline.
+ * The head's controls as one "⋯", where a pane is too narrow to show them.
+ * Each item presses the control it stands for, which stays in the page:
+ * its state, its shortcut and what it may do are its own.
  */
-function StoryTimeStamp({ active }: { active: string | null }) {
-  const { manuscript, bible } = useServices();
-  const state = useStore(manuscript.state);
-  const bibleState = useStore(bible.state);
-  const fromBible = useMemo(
-    () =>
-      active !== null && bibleState.kind === "ready"
-        ? bibleScene(bibleState.story, active)
-        : null,
-    [bibleState, active],
-  );
-  if (!active) return null;
-  const scene =
-    state.kind === "ready" ? state.view.scenes.get(active) : undefined;
-  if (fromBible?.stamp) {
-    return (
-      <p className="stamp">
-        <span className="visually-hidden">Story time: </span>
-        {fromBible.stamp.text}
-        {fromBible.stamp.inferred && (
-          <span className="stamp-inferred">inferred</span>
-        )}
-      </p>
-    );
-  }
-  if (!fromBible && !scene) return null;
-  if (!scene?.time) {
-    return (
-      <p className="stamp stamp-undated">
-        <span className="visually-hidden">Story time: </span>Not yet placed in
-        time
-      </p>
-    );
-  }
+function PaneMenu() {
+  const wrap = useRef<HTMLSpanElement>(null);
+  const press = (selector: string) => {
+    const control = wrap.current
+      ?.closest(".masthead-controls")
+      ?.querySelector<HTMLButtonElement>(selector);
+    return control && !control.disabled ? () => control.click() : null;
+  };
+  const item = (
+    label: string,
+    icon: typeof Layers,
+    selector: string,
+    shortcut?: string,
+  ) => {
+    const run = press(selector);
+    return run && { label, icon, run, ...(shortcut ? { shortcut } : {}) };
+  };
   return (
-    <p className="stamp">
-      <span className="visually-hidden">Story time: </span>
-      {formatStoryTime(scene.time)}
-      {scene.time.authority.level === "inferred" && (
-        <span className="stamp-inferred">inferred</span>
-      )}
-    </p>
+    <span className="pane-menu" ref={wrap}>
+      <MenuButton
+        label="Page actions"
+        items={() =>
+          menuItems(
+            item("Discuss", MessageSquare, ".talk-action"),
+            item("Layers", Layers, ".layers-button", "L"),
+            item("Find", Search, "[aria-label=Find]", keys("⌘K", "Ctrl+K")),
+            item(
+              "Open to the side",
+              Columns2,
+              ".split-right",
+              keys("⌘\\", "Ctrl+\\"),
+            ),
+          )
+        }
+      />
+    </span>
   );
 }
 
@@ -1272,7 +1401,14 @@ function LayersControl({ documentId }: { documentId: string }) {
   ];
   const close = (refocus: boolean) => {
     setOpen(false);
-    if (refocus) buttonRef.current?.focus();
+    if (!refocus) return;
+    buttonRef.current?.focus();
+    // In a narrow pane the button is folded into the head's "⋯".
+    if (document.activeElement !== buttonRef.current)
+      wrapRef.current
+        ?.closest(".masthead-controls")
+        ?.querySelector<HTMLElement>(".pane-menu button")
+        ?.focus();
   };
 
   // Opened: focus goes to the first row.
@@ -1329,7 +1465,7 @@ function LayersControl({ documentId }: { documentId: string }) {
       <button
         ref={buttonRef}
         type="button"
-        className="layers-button"
+        className="button button-ghost button-small layers-button"
         aria-haspopup="true"
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
@@ -1346,9 +1482,6 @@ function LayersControl({ documentId }: { documentId: string }) {
             aria-hidden="true"
           />
         ))}
-        <span className="layers-caret" aria-hidden="true">
-          ▾
-        </span>
       </button>
       {open && (
         <fieldset
@@ -1438,7 +1571,7 @@ function GenerationShortcuts({
   active: string;
   onInfo: (text: string) => void;
 }) {
-  const { generation, workspace } = useServices();
+  const { generation, workspace, documentWork } = useServices();
   const { fire, unavailable } = useGenerateActions(active);
   // The listener stays; what it acts on is read when a key is pressed.
   const latest = useRef({ fire, unavailable, onInfo });
@@ -1447,8 +1580,11 @@ function GenerationShortcuts({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const shortcut = shortcutOf(event);
+      // The page, or a tool or request placed over it.
       const sheet =
-        event.target instanceof Element ? event.target.closest(".sheet") : null;
+        event.target instanceof Element
+          ? event.target.closest(".page-frame")
+          : null;
       if (!shortcut || !sheet) return;
       const { fire, unavailable, onInfo } = latest.current;
       const slip = generation.slip.get();
@@ -1456,6 +1592,13 @@ function GenerationShortcuts({
       switch (shortcut) {
         case "generate": {
           event.preventDefault();
+          if (slipShown && documentWork.panels.get().get(active) != null) {
+            // A tool covers the request. Show it: nothing is sent unseen.
+            documentWork.panels.set(
+              new Map(documentWork.panels.get()).set(active, null),
+            );
+            return;
+          }
           if (slipShown) {
             // Send it as shown, edits included, as Send would.
             if (!slip.sending) {
@@ -1492,7 +1635,7 @@ function GenerationShortcuts({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [generation, active, workspace]);
+  }, [generation, active, workspace, documentWork]);
   return null;
 }
 
@@ -1556,8 +1699,7 @@ function BibleNotice() {
   return (
     <p className="notice notice-error" role="alert">
       {error}
-      {state.kind === "ready" &&
-        " The World inspector shows the bible as last read."}{" "}
+      {state.kind === "ready" && " Showing the world as last read."}{" "}
       <button
         type="button"
         className="notice-dismiss"
@@ -1625,7 +1767,9 @@ function Notices() {
                 ? "The browser refused persistent storage."
                 : "This browser doesn't offer persistent storage."}{" "}
             </span>
-            Your browser may remove this world if disk space runs low.
+            <span className="storage-why">
+              Your browser may remove this world if disk space runs low.
+            </span>
           </span>
           <Link to="/settings" search={{ section: "file" }}>
             <Download size={15} aria-hidden="true" />

@@ -15,7 +15,7 @@ const changed = () =>
   ]);
 const unsettledTitle = () =>
   err([
-    "An included manuscript title is unfinished, saving, failed, or changed during preparation. In the sidebar, reopen Manuscript if hidden, then Save plan or Cancel the title edit; wait for a pending save and retry a failed save. On its page, finish or retry the scene title with Enter, or save or discard the book/chapter title. Reopen a closed page if needed. Then download manuscript again.",
+    "An included manuscript title is unfinished, saving, failed, or changed during preparation. Where a name is being edited, in the sidebar or a list, press Enter to save it, or Escape to put it back; wait for a pending save and retry a failed save. On its page, finish or retry the scene title with Enter, or save or discard the book/chapter title. Reopen a closed page if needed. Then download manuscript again.",
   ]);
 // Only metadata that determines this manuscript belongs in the comparison.
 const placement = (view: SavedWriting) =>
@@ -71,9 +71,7 @@ export async function deliverManuscript({
   const initial = await readSavedWriting(storage);
   if (!valid()) return changed();
   if (initial.isErr())
-    return err([
-      "The manuscript could not be read. Refresh, then download again.",
-    ]);
+    return err(["The manuscript could not be read. Try the download again."]);
   const headings = manuscriptMarkdown(initial.value);
   const titleChanged = () =>
     !workspace.readOnly &&
@@ -122,7 +120,7 @@ export async function deliverManuscript({
   if (!unchanged() || !(await currentVersion()) || !unchanged()) return stale();
   if (confirmed.isErr())
     return err([
-      "The saved manuscript could not be confirmed. Refresh, then download again.",
+      "The saved manuscript could not be confirmed. Try the download again.",
     ]);
   if (placement(initial.value) !== placement(confirmed.value)) return stale();
   const originalScenes = new Map(

@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
+import { Sparkles, X } from "lucide-react";
 import { ElementApi, NodeApi, RangeApi } from "platejs";
 import {
   useEditorRef,
@@ -26,6 +27,7 @@ import type { Slip } from "./generation";
 import { useServices, useStore } from "./hooks";
 import { getPassagesController } from "./passages-controller";
 import { branchOfSegment } from "./passages-model";
+import { backToProse } from "./prose-focus";
 
 /**
  * What the writer can do to generate in a document, and why not, if they
@@ -213,14 +215,12 @@ export function InlineGenerate({
               if (!unavailable) void fire();
             }}
           >
+            <Sparkles size={14} aria-hidden="true" />
             Generate next
             <span className="inline-generate-key" aria-hidden="true">
               {hint}
             </span>
           </button>
-          <span className="inline-generate-dot" aria-hidden="true">
-            ·
-          </span>
           <button
             type="button"
             className="inline-generate-prompt"
@@ -273,12 +273,25 @@ export function SegmentActions({
       const next = running.get()?.segmentId ?? null;
       if (next === null || next === placed) return;
       placed = next;
-      void keepFocus(prose, [next], "Stop");
+      void keepFocus(prose, [next], null);
     });
     await generation.regenerate(documentId, id);
     stopWatching();
     // Without a result this segment is back.
     await keepFocus(prose, [placed ?? id, id], "Regenerate");
+  };
+  /** The controls go with the segment: carry on after its last word. */
+  const accept = async () => {
+    const editor = workspace.session(documentId)?.editor;
+    const index =
+      editor?.children.findIndex(
+        (block) => ElementApi.isElement(block) && block.id === id,
+      ) ?? -1;
+    const made = editor?.children[index];
+    const blocks = ElementApi.isElement(made) ? made.children.length : 0;
+    await generation.accept(documentId, id);
+    if (!editor || editor.children[index] === made) return;
+    backToProse(editor, editor.api.end([index + blocks - 1]));
   };
   return (
     <span ref={here}>
@@ -292,7 +305,7 @@ export function SegmentActions({
         status={status}
         // One generation at a time: the others wait for it.
         disabled={active !== null || workspace.readOnly}
-        onAccept={() => void generation.accept(documentId, id)}
+        onAccept={() => void accept()}
         onRegenerate={() => void regenerate()}
         onStop={() => void generation.stop(documentId)}
         onShowRequest={() => void generation.showSegmentRequest(documentId, id)}
@@ -325,32 +338,41 @@ const never = () => () => {};
  * Each version is a segment of its own, so an action that shows another takes
  * its button off the page. This focuses the same one on what is there now, the
  * first of `segmentIds` that is, unless focus has gone somewhere else meanwhile.
+ * Without a `name` it is the toolbar itself, one Tab before its buttons: on
+ * Stop, the next space would cancel the draft.
  */
 async function keepFocus(
   prose: HTMLElement | null,
   segmentIds: readonly string[],
-  name: string,
+  name: string | null,
 ) {
   const find = () =>
     segmentIds
       .flatMap((id) => [
-        ...(prose?.querySelectorAll<HTMLButtonElement>(
-          `[data-ai-segment="${CSS.escape(id)}"] .ai-segment-controls button`,
+        ...(prose?.querySelectorAll<HTMLElement>(
+          `[data-ai-segment="${CSS.escape(id)}"] .ai-segment-controls${name === null ? "" : " button"}`,
         ) ?? []),
       ])
-      .find((button) =>
-        (button.getAttribute("aria-label") ?? button.textContent)?.startsWith(
-          name,
-        ),
+      .find(
+        (control) =>
+          name === null ||
+          (
+            control.getAttribute("aria-label") ?? control.textContent
+          )?.startsWith(name),
       );
   // React draws it a moment after the document changes, or never, if the
   // segment is already gone again.
   for (let i = 0; i < 10; i++) {
     await new Promise((resolve) => setTimeout(resolve, i * 5));
     const { activeElement } = document;
-    if (activeElement?.isConnected && activeElement !== document.body) return;
-    const button = find();
-    if (button) return button.focus({ preventScroll: true });
+    if (
+      activeElement?.isConnected &&
+      activeElement !== document.body &&
+      !activeElement.matches(".ai-segment-controls")
+    )
+      return;
+    const control = find();
+    if (control) return control.focus({ preventScroll: true });
   }
 }
 
@@ -361,12 +383,19 @@ async function keepFocus(
  */
 export function RequestSlip({
   slip,
-  style,
+  top = null,
+  room = null,
+  docked = false,
   ref,
   onClose,
 }: {
   slip: Slip;
-  style: CSSProperties | undefined;
+  /** Where it sits in the notes' column, once that is known. */
+  top?: number | null;
+  /** The tallest it can be there. */
+  room?: number | null;
+  /** On a page with no notes' column: docked where the tools are. */
+  docked?: boolean;
   ref: Ref<HTMLElement>;
   onClose: () => void;
 }) {
@@ -399,7 +428,16 @@ export function RequestSlip({
       ref={ref}
       tabIndex={-1}
       className="request-slip"
-      style={style}
+      data-docked={docked ? "" : undefined}
+      // A property, not `top`: a narrow pane shows it as a sheet instead.
+      style={
+        top === null
+          ? undefined
+          : ({
+              "--slip-top": `${top}px`,
+              ...(room === null ? {} : { "--slip-room": `${room}px` }),
+            } as CSSProperties)
+      }
       aria-labelledby="request-slip-title"
       onKeyDown={(event) => {
         // Not from a field: Escape there mustn't throw away an edit.
@@ -420,23 +458,25 @@ export function RequestSlip({
         {!slip.sending && (
           <button
             type="button"
-            className="request-slip-close"
+            className="icon-button request-slip-close"
+            title="Close (Esc)"
             onClick={onClose}
           >
-            Close
+            <X size={16} aria-hidden="true" />
+            <span className="visually-hidden">Close</span>
           </button>
         )}
       </header>
       <p className="request-slip-where">
         {slip.replaces
-          ? "This made the AI text beside it. Sending it again writes another version in its place."
+          ? "This made the AI text. Sending it again writes another version in its place."
           : placeGone
             ? "The text this request continues from is no longer in the document."
             : after === null
-              ? "Sending it continues the text at the end."
+              ? "Continues at the end."
               : after?.trim()
-                ? `Sending it continues the text after “${excerpt(after)}”.`
-                : "Sending it continues the text after an empty paragraph."}
+                ? `Continues after “${excerpt(after)}”.`
+                : "Continues after an empty paragraph."}
       </p>
       {placeGone && !slip.sending && (
         <p className="request-slip-stale">

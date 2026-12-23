@@ -1,14 +1,16 @@
 import { errAsync, ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
+import { describeStorageError } from "~/storage/describe";
 import { recordedAs } from "~/storage/origin";
 import type { StorageError, StoredDocument } from "~/storage/types";
 import type { ArticleRef, StoryCommand } from "~/story/commands";
 import {
-  containerPosition,
   containerProblem,
-  containersInOrder,
+  type Placed,
+  siblingsInOrder,
 } from "~/story/containers";
 import { sceneNow } from "~/story/learning";
+import { storyNumbers } from "~/story/scene-numbers";
 import { sceneOfDocument } from "~/story/scenes";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import {
@@ -372,74 +374,17 @@ export function manuscriptView(
   // gather scenes by those IDs: that can reorder, omit or repeat a scene.
   // Render the original sequence until the memberships agree again.
   const ungrouped = containerProblem(story) !== undefined;
-  type Node = {
-    kind: "book" | "chapter" | "scene";
-    id: string;
-    position: number;
-    order: number;
-    empty: boolean;
-  };
-  const nodes = (bookId?: string): Node[] => {
-    const chapters = containersInOrder(story, "chapter", bookId);
-    return [
-      ...chapters.map(
-        (c): Node => ({
-          kind: "chapter",
-          id: c.id,
-          position: containerPosition(story, c, "chapter"),
-          order: c.order,
-          empty: !story.scenes.some((s) => s.chapterId === c.id),
-        }),
-      ),
-      ...story.scenes.flatMap((s, i): Node[] =>
-        s.bookId === bookId &&
-        (s.chapterId === undefined ||
-          !story.chapters.some((c) => c.id === s.chapterId))
-          ? [{ kind: "scene", id: s.id, position: i, order: 0, empty: false }]
-          : [],
-      ),
-    ];
-  };
-  const sort = (a: Node, b: Node) =>
-    a.position - b.position ||
-    Number(b.empty) - Number(a.empty) ||
-    (a.empty ? a.order - b.order : 0) ||
-    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  type Group = { id: string; title: string | null; nodes: Node[] };
+  type Group = { id: string; title: string | null; nodes: Placed[] };
   const grouped = (): Group[] => {
-    const roots: Node[] = [
-      ...nodes(),
-      ...containersInOrder(story, "book").map(
-        (b): Node => ({
-          kind: "book",
-          id: b.id,
-          position: containerPosition(story, b, "book"),
-          order: b.order,
-          empty: !story.scenes.some((s) => s.bookId === b.id),
-        }),
-      ),
-    ];
-    // Missing parents are shown in place while sync delivers their records.
-    for (const [i, s] of story.scenes.entries()) {
-      if (s.bookId && !story.books.some((b) => b.id === s.bookId))
-        roots.push({
-          kind: "scene",
-          id: s.id,
-          position: i,
-          order: 0,
-          empty: false,
-        });
-    }
-    roots.sort(sort);
     const groups: Group[] = [];
-    for (const node of roots) {
+    for (const node of siblingsInOrder(story)) {
       if (node.kind === "book") {
         const book = story.books.find((b) => b.id === node.id);
         if (!book) throw new Error(`Missing book ${node.id}`);
         groups.push({
           id: book.id,
           title: book.title,
-          nodes: nodes(book.id).sort(sort),
+          nodes: siblingsInOrder(story, book.id),
         });
       } else {
         let last = groups.at(-1);
@@ -470,11 +415,8 @@ export function manuscriptView(
   const allScenes = new Map<string, SceneRow>();
   const scenes = new Map<string, SceneRow>();
   let previous: Position | null = null;
+  const numbers = storyNumbers(story);
   const books = groups.map((group): ManuscriptBook => {
-    const chaptered = group.nodes.some((n) => n.kind === "chapter");
-    let chapter = 0;
-    let inChapter = 0;
-    let direct = false;
     const rows: SceneRow[] = [];
     const row = (id: string): SceneRow => {
       const scene = story.scenes.find((s) => s.id === id);
@@ -486,9 +428,7 @@ export function manuscriptView(
         ...(scene.documentId && !isScratchpadId(scene.documentId)
           ? { documentId: scene.documentId }
           : {}),
-        position: chaptered
-          ? `${chapter}.${++inChapter}`
-          : String(rows.length + 1),
+        position: numbers.scenes.get(id) ?? "",
         bookTitle: group.title ?? "",
         chapterTitle:
           story.chapters.find((c) => c.id === scene.chapterId)?.title ?? "",
@@ -504,23 +444,15 @@ export function manuscriptView(
     };
     const entries = group.nodes.map((node): ManuscriptEntry => {
       if (node.kind === "chapter") {
-        chapter++;
-        inChapter = 0;
-        direct = false;
         return {
           kind: "chapter",
-          position: String(chapter),
+          position: numbers.chapters.get(node.id) ?? "",
           id: node.id,
           title: story.chapters.find((c) => c.id === node.id)?.title ?? "",
           scenes: story.scenes
             .filter((s) => s.chapterId === node.id)
             .map((s) => row(s.id)),
         };
-      }
-      if (!direct) {
-        chapter++;
-        inChapter = 0;
-        direct = true;
       }
       return row(node.id);
     });
@@ -590,9 +522,9 @@ function describeStorage(error: StorageError): string {
   switch (error.kind) {
     case "ownership_conflict":
     case "failure":
-      return `The manuscript could not be read: ${error.message}`;
+      return `The manuscript could not be read. ${describeStorageError(error)}`;
     case "not_found":
-      return "The manuscript could not be read: a record is missing.";
+      return "The manuscript could not be read: part of it is missing.";
     case "read_only":
       return "This tab is read-only, so the manuscript can't be changed here.";
   }

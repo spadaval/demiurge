@@ -1,10 +1,11 @@
+import { createPortal } from "react-dom";
 import { activeStory, inTrash } from "~/story/trash";
 /**
  * A World Wiki article's own parts (architecture §1 and §5 of mission
  * `worldcrafter-ux8o`): its name, which is the record's `name` and renames
  * the record, and its prose, a Plate document the record links by
  * `documentId`. The Article sheet around them, with the Infobox and the
- * backlinks, is in `./inspector.tsx`.
+ * backlinks, is in `./article-page.tsx`.
  *
  * Viewing an article creates nothing. Its document is made the first time
  * the writer writes, stored and linked in one batch (`addArticleDocument`),
@@ -37,10 +38,12 @@ import {
 import { articleRecord } from "./articles";
 import { DocumentTools } from "./document-tools";
 import { type DraftKey, documentDraftKey } from "./draft-key";
+import { DraftTitle } from "./draft-title";
 import { describeCommandError } from "./environment";
 import { RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
 import { PageFieldEditor } from "./page-field-editor";
+import { OnPageFrame } from "./page-frame";
 import { mirrorBlocks, SaveProblem, SaveStatusLine } from "./pages";
 import { useSuspended } from "./trash-page";
 
@@ -70,7 +73,8 @@ export function editorKeyOf(
 
 /** The article's name, as its title field; it renames the record. */
 export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
-  const { bible, manuscript, titleDrafts, workspace, articles } = useServices();
+  const { articleDrafts, articles, bible, manuscript, titleDrafts, workspace } =
+    useServices();
   const title = useRef<HTMLInputElement>(null);
   const focus = useStore(articles.titleFocus);
   const panes = useStore(workspace.tabs);
@@ -92,38 +96,30 @@ export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
   const state = useStore(bible.state);
   const name = state.kind === "ready" ? refLabel(state.story, subject) : "";
   const draft = titleDrafts.of(articleDraftKey(subject));
-  const { text, problem } = useStore(draft.state);
   const suspended = useSuspended([articleDraftKey(subject)]);
-  // Each read of the bible, even one showing the same name.
-  useEffect(() => draft.observe(state), [draft, state]);
-  const commit = () =>
-    draft.commit((title) => manuscript.renameArticle(subject, title));
-  const latestCommit = useRef(commit);
-  latestCommit.current = commit;
-  useEffect(() => () => latestCommit.current(), []);
+  const editor = () => {
+    const documentId =
+      (state.kind === "ready"
+        ? articleDocument(state.story, subject)
+        : undefined) ??
+      pendingArticleDocument(articleDrafts.links.get(), subject);
+    return (
+      (documentId === undefined
+        ? undefined
+        : (workspace.session(documentId)?.editor ??
+          articleDrafts.pending(documentId))) ?? articleDrafts.existing(subject)
+    );
+  };
   return (
-    <>
-      <input
-        ref={title}
-        className="title-field sheet-title article-title"
-        aria-label="Title"
-        value={text ?? name}
-        readOnly={workspace.readOnly || suspended}
-        onChange={(event) => draft.type(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            event.currentTarget.blur();
-          }
-        }}
-      />
-      {problem !== null && (
-        <p className="save-problem" role="alert">
-          The name was not saved. {describeCommandError(problem)}
-        </p>
-      )}
-    </>
+    <DraftTitle
+      ref={title}
+      draft={draft}
+      name={name}
+      className="page-title sheet-title article-title"
+      readOnly={workspace.readOnly || suspended}
+      rename={(title) => manuscript.renameArticle(subject, title)}
+      prose={editor}
+    />
   );
 }
 
@@ -146,13 +142,13 @@ export function ArticleSummary({ subject }: { subject: ArticleSubject }) {
         value={record?.summary ?? ""}
         readOnly={workspace.readOnly || !available || suspended}
         save={() => articles.saveSummary(subject)}
-        placeholder="A short introduction for the folder card."
+        placeholder="Add a summary"
       />
       {!available && (
         <>
-          <p>
-            This article is unavailable. Copy your unfinished summary before
-            discarding it.
+          <p className="row-note">
+            This article is gone. Copy your unfinished summary before you
+            discard it.
           </p>
           <button
             type="button"
@@ -176,16 +172,19 @@ export function ArticleSummary({ subject }: { subject: ArticleSubject }) {
 export function ArticleProse({
   subject,
   live,
+  meta,
 }: {
   subject: ArticleSubject;
   live: boolean;
+  /** The page's meta line, which says whether the prose is saved. */
+  meta: HTMLElement | null;
 }) {
   const { articleDrafts, bible, workspace } = useServices();
   const state = useStore(bible.state);
   const links = useStore(articleDrafts.links);
   if (state.kind !== "ready") return null;
   if (inTrash(state.story, subject))
-    return <p className="ledger-empty">This article is in Trash.</p>;
+    return <p className="empty">This article is in Trash.</p>;
   const documentId =
     articleDocument(activeStory(state.story), subject) ??
     pendingArticleDocument(links, subject);
@@ -197,19 +196,25 @@ export function ArticleProse({
         key={articleDraftKey(subject)}
         subject={subject}
         documentId={documentId}
+        meta={meta}
       />
     );
   }
   if (documentId !== undefined) {
     return (
       <div className="article-prose">
-        <HeldProse key={documentId} documentId={documentId} live={live} />
+        <HeldProse
+          key={documentId}
+          documentId={documentId}
+          live={live}
+          meta={meta}
+        />
       </div>
     );
   }
   return (
     <div className="article-prose">
-      <p className="ledger-empty">No article written yet.</p>
+      <p className="empty">Nothing written yet.</p>
     </div>
   );
 }
@@ -253,9 +258,11 @@ function useHeld(workspace: Workspace, documentId: string | undefined): Held {
 function HeldProse({
   documentId,
   live,
+  meta,
 }: {
   documentId: string;
   live: boolean;
+  meta: HTMLElement | null;
 }) {
   const { workspace } = useServices();
   const held = useHeld(workspace, documentId);
@@ -263,9 +270,7 @@ function HeldProse({
   if (held.kind === "error") return <HoldProblem error={held.error} />;
   return live ? (
     <>
-      <p className="article-status">
-        <SaveStatusLine session={held.session} />
-      </p>
+      <ArticleStatus session={held.session} meta={meta} />
       <ProseEditor
         session={held.session}
         editor={held.session.editor}
@@ -274,6 +279,25 @@ function HeldProse({
     </>
   ) : (
     <ProseMirror session={held.session} />
+  );
+}
+
+/** The prose's save state, in the page's meta line. */
+function ArticleStatus({
+  session,
+  meta,
+}: {
+  session: DocumentSession | null;
+  meta: HTMLElement | null;
+}) {
+  return (
+    meta &&
+    createPortal(
+      <span className="article-status">
+        {session !== null && <SaveStatusLine session={session} />}
+      </span>,
+      meta,
+    )
   );
 }
 
@@ -301,9 +325,11 @@ function HoldProblem({ error }: { error: CommandError }) {
 function WritableProse({
   subject,
   documentId,
+  meta,
 }: {
   subject: ArticleSubject;
   documentId: string | undefined;
+  meta: HTMLElement | null;
 }) {
   const { articleDrafts, workspace } = useServices();
   /**
@@ -354,9 +380,7 @@ function WritableProse({
   const editor = session?.editor ?? draft;
   return (
     <div className="article-prose">
-      <p className="article-status">
-        {session !== null && <SaveStatusLine session={session} />}
-      </p>
+      <ArticleStatus session={session} meta={meta} />
       {editor !== undefined && (
         <ProseEditor
           key={editor.id}
@@ -447,11 +471,13 @@ function ArticleRequest({ session }: { session: DocumentSession }) {
     if (visible) ref.current?.focus();
   }, [visible]);
   return visible ? (
-    <RequestSlip
-      slip={slip}
-      style={{ position: "static" }}
-      ref={ref}
-      onClose={generation.closeSlip}
-    />
+    <OnPageFrame>
+      <RequestSlip
+        slip={slip}
+        docked
+        ref={ref}
+        onClose={generation.closeSlip}
+      />
+    </OnPageFrame>
   ) : null;
 }

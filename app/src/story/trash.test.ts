@@ -921,7 +921,7 @@ test("Gloss, Sources, Talk, stale titles and pending suggestions see only active
   expect(state.story.scenes.some((s) => s.id === "arrival")).toBe(false);
   expect(state.story.actors.some((a) => a.id === "mara")).toBe(false);
   expect(bibleScene(story, "doc-arrival")).toBeNull();
-  expect(bibleScene(story, "doc-storm-night")?.position).toBe(1);
+  expect(bibleScene(story, "doc-storm-night")?.sceneId).toBe("storm-night");
   for (const ref of ["actor:mara", "scene:arrival"]) {
     expect(listInternalSources(story).some((s) => s.key === ref)).toBe(false);
     expect(resolveInternalSource(story, ref)).toBeNull();

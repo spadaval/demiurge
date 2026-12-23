@@ -22,6 +22,7 @@ import {
   setWidth,
   sleep,
 } from "./chrome";
+import { type Seed, seedTree } from "./story-tree-seed";
 
 const shot = (page: Page, name: string) =>
   saveShot(page, process.argv[2], name);
@@ -44,13 +45,6 @@ const stub = async (request: Request) => {
 
 // ------------------------------------------------------------- the trees
 
-interface Seed {
-  readonly id: string;
-  readonly parent: string | null;
-  /** Nobody has written it yet. */
-  readonly idea?: boolean;
-}
-
 /** The same `count` nodes each run: long paths, with forks along them. */
 function grown(count: number): Seed[] {
   let state = 7;
@@ -68,43 +62,22 @@ function grown(count: number): Seed[] {
   return made;
 }
 
-const TEXT =
-  "The bells ring under the water, and nobody living pulls the ropes. ".repeat(
-    18,
-  );
-
-/** Puts a tree in the world's own database, as sync would. */
-const seeding = (tree: string, nodes: readonly Seed[]) => `(async () => {
-  const world = new URLSearchParams(location.search).get("world");
-  const name = (await indexedDB.databases()).map((d) => d.name).find((n) => n === "worldcrafter-" + world);
-  const db = await new Promise((resolve, reject) => {
-    const open = indexedDB.open(name);
-    open.onsuccess = () => resolve(open.result);
-    open.onerror = () => reject(open.error);
-  });
-  const tx = db.transaction("treeRecords", "readwrite");
-  const save = (id, kind, data) => tx.objectStore("treeRecords").put({ id: ${JSON.stringify(tree)} + "/" + id, treeId: ${JSON.stringify(tree)}, kind, data: { version: 1, ...data }, updatedAt: 1 });
-  save("tree", "tree", { id: ${JSON.stringify(tree)}, title: "Tree " + ${JSON.stringify(tree)}, createdAt: 1 });
-  ${JSON.stringify(nodes)}.forEach(({ id, parent, idea }, i) =>
-    save("node/" + id, "node", { id, parent, direction: "What happens at bell " + i + ", and who hears it?", text: idea ? "" : "Bell " + i + ". " + ${JSON.stringify(TEXT)}, createdAt: 2 + i }));
-  await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
-  db.close();
-  localStorage.setItem("worldcrafter:" + world + ":backend-profile", JSON.stringify({ name: "Stub", kind: "generic", baseUrl: location.origin + "/v1", model: "stub", sampler: {} }));
-  return true;
-})()`;
-
 // ----------------------------------------------------------- the browser
 
 const quoted = JSON.stringify;
-const row = (id: string) => `[role="treeitem"][data-id="${id}"]`;
+/** The sidebar is a tree as well, so a page's row is named by its sheet. */
+const ROWS = '.story-tree [role="treeitem"]';
+const row = (id: string) => `${ROWS}[data-id="${id}"]`;
 /** A visible button by its label or words. */
 const button = (name: string) =>
   `[...document.querySelectorAll(".story-tree-sheet button")].find((b) => b.offsetWidth > 0 && (b.getAttribute("aria-label") ?? b.textContent).trim().startsWith(${quoted(name)}))`;
+const menuItem = (name: string) =>
+  `[...document.querySelectorAll(".menu .menu-item")].find((b) => b.textContent.trim().startsWith(${quoted(name)}))`;
 const FIELD = `document.querySelector(".tree-add textarea")`;
 const NOW = `(() => ({
-  current: document.querySelector('[role="treeitem"][aria-selected="true"]')?.dataset.id ?? null,
+  current: document.querySelector('${ROWS}[aria-selected="true"]')?.dataset.id ?? null,
   piece: document.querySelector(".tree-piece")?.dataset.node ?? null,
-  rows: document.querySelectorAll('[role="treeitem"]').length,
+  rows: document.querySelectorAll('${ROWS}').length,
 }))()`;
 interface Now {
   current: string | null;
@@ -125,7 +98,7 @@ async function start(
     `!!document.querySelector("#sidebar-trees") && new URLSearchParams(location.search).has("world")`,
     "the app",
   );
-  await page.evaluate(seeding(tree, nodes));
+  await page.evaluate(seedTree(tree, nodes));
   await page.evaluate(`location.hash = "#/tree/${tree}"; location.reload()`);
   await page.until(
     `document.querySelectorAll(".tree-piece").length > 0 && document.fonts.status === "loaded"`,
@@ -151,17 +124,18 @@ const SMALL: readonly Seed[] = [
 ].map(([id, parent]) => ({
   id: id as string,
   parent: parent ?? null,
-  idea: id === "x" || id === "y",
+  // Nobody has written these yet.
+  ...((id === "x" || id === "y") && { text: "" }),
 }));
 
 /** What is wrong with the page as it is laid out now. */
 const LAID_OUT = (touch: boolean) => `(() => {
   const wrong = [];
   if (document.documentElement.scrollWidth > innerWidth) wrong.push("the window scrolls sideways");
-  for (const part of document.querySelectorAll(".story-tree, .tree-toolbar, .tree-page, .tree-outline, .tree-outline-rows, .tree-foot, .tree-toast, .tree-dialog"))
+  for (const part of document.querySelectorAll(".story-tree, .tree-toolbar, .tree-page, .tree-outline, .tree-outline-rows, .tree-toast, .dialog, .dialog-body"))
     if (part.scrollWidth > part.clientWidth + 1) wrong.push(part.className + " scrolls sideways");
   const seen = (b) => b.checkVisibility({ visibilityProperty: true });
-  for (const b of document.querySelectorAll(".story-tree-sheet :is(button, summary, [role=treeitem], .tree-add textarea)")) {
+  for (const b of document.querySelectorAll(".story-tree-sheet :is(button, summary, [role=treeitem], .tree-add textarea), .menu-item")) {
     if (!seen(b)) continue;
     const at = b.getBoundingClientRect();
     const name = (b.getAttribute("aria-label") ?? b.title ?? b.textContent).trim() || b.textContent.trim() || b.className;
@@ -222,7 +196,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
   const until = (what: string, told: string) => page.until(what, told);
   const wrote = (count: number) =>
     until(
-      `document.querySelectorAll('[role="treeitem"]').length === ${count} && !document.querySelector("[aria-busy]") && document.querySelector(".tree-text")?.textContent.includes("Another telling") === true`,
+      `document.querySelectorAll('${ROWS}').length === ${count} && !document.querySelector("[aria-busy]") && document.querySelector(".tree-text")?.textContent.includes("Another telling") === true`,
       `${count} rows, the last one written`,
     );
   try {
@@ -305,6 +279,20 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
       (await count("[data-offered]")) === 0,
     );
 
+    // Everything a page can do, from its row and from the toolbar.
+    await tap(button("Actions for this page"));
+    await laidOut("page menu");
+    await key(page, "Escape");
+    await toOutline();
+    await tap(
+      `document.querySelector(${quoted(`${row("b")} [aria-label^="Actions for"]`)})`,
+    );
+    await laidOut("row menu");
+    await key(page, "Escape");
+    // Where the two take turns, a press on the row shows the page again.
+    await tap(`document.querySelector(${quoted(row("b"))})`);
+    await agree("b", "going back to the page");
+
     // Editing, and leaving it, which saves.
     await tap(button("Edit"));
     await page.send("Input.insertText", { text: "Mine. " });
@@ -316,10 +304,10 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     );
 
     // Deleting, and the way back.
-    if (width === 320) await tap(button("More"));
-    await tap(
-      `[...document.querySelectorAll(".tree-toolbar button")].find((b) => b.offsetWidth > 0 && b.textContent.trim() === "Delete")`,
-    );
+    if (width === 320) {
+      await tap(button("Actions for this page"));
+      await tap(menuItem("Delete"));
+    } else await tap(button("Delete"));
     await until(`!!document.querySelector(".tree-toast")`, "the toast");
     await laidOut("deleted");
     expect(
@@ -339,17 +327,16 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await tap(`document.querySelector(".tree-add .button-primary")`);
     await wrote(14);
 
-    // The menu and its dialog.
-    await tap(button("More"));
-    await laidOut("the menu");
-    await tap(button("What was sent"));
+    // The menu's dialog.
+    await tap(button("Actions for this page"));
+    await tap(menuItem("What was sent"));
     await until(`!!document.querySelector(".context-viewer")`, "the request");
     await laidOut("what was sent");
     await key(page, "Escape");
     await sleep(100);
     expect(
       "Escape should close the dialog",
-      (await page.evaluate(`!document.querySelector(".tree-dialog")`)) === true,
+      (await page.evaluate(`!document.querySelector(".dialog")`)) === true,
     );
 
     // The outline by keyboard, its folds, and renaming in place.
@@ -424,7 +411,7 @@ async function time(origin: string): Promise<string[]> {
     const times = (await page.evaluate(`(async () => {
       ${TIMED}
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      const shown = () => document.querySelectorAll('[role="treeitem"]').length === 300;
+      const shown = () => document.querySelectorAll('${ROWS}').length === 300;
       const open = [];
       for (let i = 0; i < 7; i++) {
         location.hash = "#/trash";
@@ -439,12 +426,12 @@ async function time(origin: string): Promise<string[]> {
       }
       await wait(300);
       const fold = [], unfold = [];
-      const first = () => document.querySelector('[role="treeitem"][data-id="n0"] .tree-row-fold');
+      const first = () => document.querySelector('${row("n0")} .tree-row-fold');
       for (let i = 0; i < 9; i++) {
         fold.push(await timed(() => first().click())); await wait(50);
         unfold.push(await timed(() => first().click())); await wait(50);
       }
-      const rows = [...document.querySelectorAll('[role="treeitem"]')];
+      const rows = [...document.querySelectorAll('${ROWS}')];
       rows[0].click(); rows[0].focus();
       await wait(200);
       const walk = [];

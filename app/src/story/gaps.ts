@@ -61,7 +61,7 @@ const GAP_RULES: readonly GapRule[] = [
         )
         .map((drive) => ({
           ref: { kind: "drive", id: drive.id },
-          message: `Nobody holds the drive "${refLabel(story, { kind: "drive", id: drive.id })}" yet.`,
+          message: `Nobody holds the drive “${refLabel(story, { kind: "drive", id: drive.id })}” yet.`,
         })),
   },
   {
@@ -74,7 +74,7 @@ const GAP_RULES: readonly GapRule[] = [
         )
         .map((drive) => ({
           ref: { kind: "drive", id: drive.id },
-          message: `The drive "${refLabel(story, { kind: "drive", id: drive.id })}" doesn't come from any event yet.`,
+          message: `The drive “${refLabel(story, { kind: "drive", id: drive.id })}” doesn't come from any event yet.`,
         })),
   },
   {
@@ -94,7 +94,7 @@ const GAP_RULES: readonly GapRule[] = [
         .filter((drive) => !opposed.has(drive.id))
         .map((drive) => ({
           ref: { kind: "drive", id: drive.id },
-          message: `Nothing opposes the drive "${refLabel(story, { kind: "drive", id: drive.id })}" yet.`,
+          message: `Nothing opposes the drive “${refLabel(story, { kind: "drive", id: drive.id })}” yet.`,
         }));
     },
   },
@@ -105,7 +105,7 @@ const GAP_RULES: readonly GapRule[] = [
         .filter((scene) => !scene.pressures.some((d) => has(story.drives, d)))
         .map((scene) => ({
           ref: { kind: "scene", id: scene.id },
-          message: `The scene "${refLabel(story, { kind: "scene", id: scene.id })}" doesn't put any drive under pressure yet.`,
+          message: `The scene “${refLabel(story, { kind: "scene", id: scene.id })}” doesn't put any drive under pressure yet.`,
         })),
   },
   {
@@ -118,7 +118,7 @@ const GAP_RULES: readonly GapRule[] = [
         )
         .map((drive) => ({
           ref: { kind: "drive", id: drive.id },
-          message: `No scene puts the drive "${refLabel(story, { kind: "drive", id: drive.id })}" under pressure yet.`,
+          message: `No scene puts the drive “${refLabel(story, { kind: "drive", id: drive.id })}” under pressure yet.`,
         })),
   },
   {
@@ -141,7 +141,7 @@ const GAP_RULES: readonly GapRule[] = [
         )
         .map(({ id }) => ({
           ref: { kind: "event", id },
-          message: `The event "${refLabel(story, { kind: "event", id })}" isn't linked to anything yet: no drive, scene, other event, fact or question refers to it. Link it to what it bears on, if anything; it can also stand on its own.`,
+          message: `The event “${refLabel(story, { kind: "event", id })}” isn't linked to anything yet: no drive, scene, other event, fact or question refers to it. Link it to what it bears on, if anything; it can also stand on its own.`,
         }));
     },
   },
@@ -165,7 +165,7 @@ const GAP_RULES: readonly GapRule[] = [
         .filter((q) => q.opensAt === undefined || !has(story.scenes, q.opensAt))
         .map((q) => ({
           ref: { kind: "readerQuestion", id: q.id },
-          message: `No scene opens the reader question "${refLabel(story, { kind: "readerQuestion", id: q.id })}" yet.`,
+          message: `No scene opens the reader question “${refLabel(story, { kind: "readerQuestion", id: q.id })}” yet.`,
         })),
   },
   {
@@ -175,7 +175,7 @@ const GAP_RULES: readonly GapRule[] = [
         .filter((q) => q.candidates.length === 0)
         .map((q) => ({
           ref: { kind: "openQuestion", id: q.id },
-          message: `The open question "${refLabel(story, { kind: "openQuestion", id: q.id })}" has no candidate answers yet.`,
+          message: `The open question “${refLabel(story, { kind: "openQuestion", id: q.id })}” has no candidate answers yet.`,
         })),
   },
   {
@@ -185,7 +185,7 @@ const GAP_RULES: readonly GapRule[] = [
         .filter((q) => q.candidates.length === 1)
         .map((q) => ({
           ref: { kind: "openQuestion", id: q.id },
-          message: `The open question "${refLabel(story, { kind: "openQuestion", id: q.id })}" has one candidate answer so far: is there another worth weighing?`,
+          message: `The open question “${refLabel(story, { kind: "openQuestion", id: q.id })}” has one candidate answer so far: is there another worth weighing?`,
         })),
   },
 ];

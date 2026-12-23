@@ -12,6 +12,14 @@ import type { BackendProfile } from "~/llm/types";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
 import { brokenLinks, changesOf } from "~/test/change-log";
+import {
+  chooseMenuItem,
+  menuLabels,
+  nameRow,
+  openMenu,
+  railLines,
+  rowMenu,
+} from "~/test/rail";
 import { pathTo } from "~/trees/path";
 import { nodeRecordId, type StoryTree, treeRecordId } from "~/trees/records";
 import { loadTree, runTreeCommand, type TreeCommand } from "~/trees/store";
@@ -289,8 +297,8 @@ const idea = (id: string, parent: string | null) =>
   ({ ...node(id, parent), text: "" }) as TreeCommand;
 /** Opens what the page's request was. */
 async function openSent(app: App) {
-  await press(page(app), "More");
-  await press(page(app), "What was sent");
+  await openMenu(page(app), "Actions for this page");
+  await chooseMenuItem("What was sent");
 }
 /** Keeps an edit to `of` that lost to this device's, as sync does. */
 async function lostEdit(
@@ -359,7 +367,7 @@ const FORKED = [
 ];
 const toast = (app: App) => page(app).querySelector(".tree-toast");
 const dialog = (app: App) =>
-  app.view.querySelector<HTMLDialogElement>(".tree-dialog");
+  app.view.querySelector<HTMLDialogElement>(".story-tree-sheet dialog");
 const editor = (app: App) =>
   page(app).querySelector<HTMLTextAreaElement>(".tree-editor textarea");
 /** Whatever changed, everything the writer made is stored. */
@@ -447,7 +455,7 @@ test("a new tree is a focused field; an idea is saved or written, and the page s
   for (const { why } of written)
     expect((await storage.requests.load(why.request ?? "")).isOk()).toBe(true);
   // An untitled tree goes by what it was first asked for.
-  expect(app.view.querySelector(".tree-rows")?.textContent).toContain(
+  expect(app.view.querySelector("#sidebar-trees")?.textContent).toContain(
     "A drowned city.",
   );
 });
@@ -582,17 +590,19 @@ test("the Writing model's guidance goes with every page, and the page says what 
   expect(system?.content).toContain("Write the thing it asks for");
   expect(system?.content).toEndWith("Only haiku.");
 
-  await press(page(app), "More");
-  // Its first item, as this has no styles to hide what the toolbar shows.
-  expect(document.activeElement?.textContent).toBe("Copy the text");
-  await key("ArrowDown");
-  expect(document.activeElement?.textContent).toBe("What was sent");
+  // The page's menu, by keyboard.
+  const at = () => document.activeElement?.querySelector(".menu-label");
+  await openMenu(page(app), "Actions for this page");
+  expect(at()?.textContent).toBe("Regenerate");
   await key("ArrowUp");
+  expect(at()?.textContent).toBe("Delete");
   await key("ArrowUp");
-  expect(document.activeElement?.textContent).toBe("Delete");
+  expect(at()?.textContent).toBe("What was sent");
   await key("Escape");
-  expect(find(page(app), "What was sent")).toBeUndefined();
-  expect(document.activeElement?.getAttribute("aria-label")).toBe("More");
+  expect(menuLabels()).toEqual([]);
+  expect(document.activeElement?.getAttribute("aria-label")).toBe(
+    "Actions for this page",
+  );
 
   await openSent(app);
   const parts = () => dialog(app)?.querySelector(".context-viewer");
@@ -1159,24 +1169,68 @@ test("a tree is renamed, removed and restored from the sidebar", async () => {
   const rail = app.view.querySelector("#sidebar-trees") as Element;
   const row = () => rail.querySelector<HTMLAnchorElement>('a[href="/tree/t"]');
   expect(row()?.getAttribute("aria-current")).toBe("page");
-  await press(rail, "Edit story tree Salt");
-  await type(rail.querySelector("input"), "Bells");
-  await press(rail, "Save title");
+  await rowMenu(app.view, "Salt", "Rename");
+  await nameRow(app.view, "Bells");
   await until(() => row()?.textContent === "Bells", "the name");
   expect(page(app).querySelector("h1")?.textContent).toBe("Bells");
 
-  await press(rail, "Edit story tree Bells");
-  await press(rail, "Remove tree");
+  await rowMenu(app.view, "Bells", "Move to Trash");
   await until(() => row() === null, "the removal");
-  expect(document.activeElement?.getAttribute("aria-label")).toBe(
-    "Restore story tree Bells",
-  );
   // Its page still reads, and only offers to bring it back.
   expect(reads(app)).toEqual(["Ask a", "Text a."]);
   expect(box(app)).toBeNull();
-  await press(rail, "Restore story tree Bells");
+  await press(document.body, "Undo");
   await until(() => row() !== null && box(app) !== null, "the restore");
   expect((await stored("t")).removed).toBe(false);
+});
+
+test("saving or writing an idea never leaves the focus on a button that came in its place", async () => {
+  const app = await open();
+  await newTree(app);
+  await type(box(app), "The bells rang.");
+  await press(page(app), "Save");
+  await until(() => ways(app).length === 1, "the idea");
+  expect(document.activeElement).toBe(box(app));
+
+  // The field goes while the page is written, and the page has its focus.
+  const scroller = page(app).querySelector(".tree-page");
+  await type(box(app), "Who rang them?");
+  const release = says("Nobody.", { hold: true });
+  await press(page(app).querySelector(".tree-add") as Element, "Write");
+  await until(() => find(page(app), "Stop") !== undefined, "the writing");
+  expect(document.activeElement).toBe(scroller);
+  await act(async () => find(page(app), "Stop")?.focus());
+  release();
+  await idle(app);
+  expect(document.activeElement).toBe(scroller);
+});
+
+test("Done closes an idea that was open to be changed", async () => {
+  await given(idea("a", null));
+  const app = await open("/tree/t");
+  await openRow(app, "a");
+  await press(page(app), "Change this idea: Ask a");
+  const field = () =>
+    page(app).querySelector<HTMLTextAreaElement>(".tree-idea-field textarea");
+  await type(field(), "Colder");
+  await press(page(app), "Done");
+  await until(() => field() === null, "the save");
+  expect(reads(app)?.[0]).toBe("Colder");
+});
+
+test("a tree the app made, which has no name yet, is named from the sidebar", async () => {
+  const app = await open();
+  const id = await newTree(app);
+  await write(app, "A drowned bell tower", "The bells rang.");
+  const row = () =>
+    app.view.querySelector<HTMLAnchorElement>(
+      `#sidebar-trees a[href="/tree/${id}"]`,
+    );
+  await until(() => row() !== null, "its row");
+  await rowMenu(app.view, row()?.textContent ?? "", "Rename");
+  await nameRow(app.view, "Bells");
+  await until(() => row()?.textContent === "Bells", "the name");
+  expect((await stored(id)).title).toBe("Bells");
 });
 
 test("a read-only tab reads a tree and offers no change", async () => {
@@ -1189,7 +1243,23 @@ test("a read-only tab reads a tree and offers no change", async () => {
   const names = [
     ...app.view.querySelectorAll(".story-tree button, #sidebar-trees button"),
   ].map((b) => b.getAttribute("aria-label") ?? b.textContent);
-  expect(names).toEqual(["Pages", "Copy", "More", "Go to Ask b"]);
+  expect(names).toEqual([
+    // Its row's menu, which only opens it to the side.
+    "Actions for Salt",
+    // Each page's, which copies it or shows its request.
+    "Actions for Ask a",
+    "Actions for Ask b",
+    "Pages",
+    "Copy",
+    "Actions for this page",
+    "Go to Ask b",
+  ]);
+  await openMenu(page(app), "Actions for this page");
+  expect(menuLabels()).toEqual(["Copy text", "What was sent"]);
+  await key("Escape");
+  await openMenu(app.view, "Actions for Salt");
+  expect(menuLabels()).toEqual(["Open to the side"]);
+  await key("Escape");
   expect(page(app).querySelector("textarea")).toBeNull();
   await act(async () => rowOf(app, "a").focus());
   await key("Delete");
@@ -1203,7 +1273,7 @@ test("a read-only tab reads a tree and offers no change", async () => {
   expect(await texts()).toHaveLength(2);
 });
 
-test("a second removed tree opens the fold the writer closed after the first", async () => {
+test("removed trees wait in Trash, each restored on its own", async () => {
   await given(node("a", null));
   (
     await runTreeCommand(storage, {
@@ -1213,30 +1283,27 @@ test("a second removed tree opens the fold the writer closed after the first", a
     })
   )._unsafeUnwrap();
   const app = await open("/tree/t");
-  const rail = app.view.querySelector("#sidebar-trees") as Element;
-  const fold = () => rail.querySelector<HTMLDetailsElement>(".tree-removed");
-  const remove = async (name: string) => {
-    await press(rail, `Edit story tree ${name}`);
-    await press(rail, "Remove tree");
+  for (const name of ["Salt", "Bells"]) {
+    await rowMenu(app.view, name, "Move to Trash");
     await until(
-      () => find(rail, `Restore story tree ${name}`) !== undefined,
+      () => !railLines(app.view, "Story trees").includes(name),
       "the removal",
     );
-    await until(
-      () => document.activeElement === find(rail, `Restore story tree ${name}`),
-      "the focus",
+  }
+  await act(async () =>
+    app.view.querySelector<HTMLElement>('.rail a[href="/trash"]')?.click(),
+  );
+  const removed = () =>
+    [...app.view.querySelectorAll(".trash-row .trash-title")].map(
+      (title) => title.textContent,
     );
-  };
-  await remove("Salt");
-  expect(fold()?.open).toBe(true);
-  await act(async () => {
-    const details = fold() as HTMLDetailsElement;
-    details.open = false;
-    details.dispatchEvent(new Event("toggle"));
-  });
-  expect(fold()?.open).toBe(false);
-  await remove("Bells");
-  expect(fold()?.open).toBe(true);
+  await until(() => removed().length === 2, "the Trash page");
+  await press(app.view, "Restore Salt");
+  await until(() => removed().length === 1, "the restore");
+  expect(removed()).toEqual(["Bells"]);
+  expect(railLines(app.view, "Story trees")).toEqual(["Salt"]);
+  expect((await stored("t")).removed).toBe(false);
+  expect((await stored("u")).removed).toBe(true);
 });
 
 test("leaving waits for writing and for an idea not saved, and closing the tab stops nothing", async () => {
@@ -1417,7 +1484,7 @@ test("deleting is one press, says what went, and is undone by button, by key, or
   const again = await open("/tree/t");
   expect(toast(again)).toBeNull();
   expect(page(again).querySelector(".tree-deleted summary")?.textContent).toBe(
-    "Deleted (1)",
+    "Deleted 1",
   );
   await press(page(again), "Restore Ask b, 2 pages");
   await until(() => outlined(again).current === "b", "the restore");
@@ -1569,7 +1636,7 @@ test("a deleted branch says a second text is waiting in it", async () => {
   await act(async () => void (await app.services.trees.prune("t", "b")));
   await act(async () => void (await app.services.trees.prune("t", "f")));
   const list = page(app).querySelector(".tree-deleted");
-  expect(list?.querySelector("summary")?.textContent).toBe("Deleted (2)");
+  expect(list?.querySelector("summary")?.textContent).toBe("Deleted 2");
   expect(list?.textContent).toContain(
     "Part of it was edited on two devices. Both texts are kept",
   );
@@ -1675,7 +1742,7 @@ test("a page is renamed in its row, and goes back to its own name when emptied",
   await given(...FORKED);
   const app = await open("/tree/t");
   const field = () =>
-    page(app).querySelector<HTMLInputElement>(".tree-rename input");
+    page(app).querySelector<HTMLInputElement>(".inline-rename");
   const name = () =>
     rowOf(app, "b").querySelector(".tree-row-name")?.textContent;
   await openRow(app, "b");
@@ -1705,7 +1772,7 @@ test("the tree is renamed from its own heading", async () => {
   const app = await open("/tree/t");
   await press(page(app), "Rename story tree Salt");
   await type(
-    page(app).querySelector<HTMLInputElement>(".tree-rename input"),
+    page(app).querySelector<HTMLInputElement>(".inline-rename"),
     "Bells",
   );
   await key("Enter");
@@ -1714,4 +1781,67 @@ test("the tree is renamed from its own heading", async () => {
     "the title",
   );
   expect((await stored("t")).title).toBe("Bells");
+});
+
+/** A right-click on `target`; whether the browser's own menu was kept. */
+async function rightClick(target: Element | null): Promise<boolean> {
+  if (!target) throw new Error("nothing to click");
+  const event = new MouseEvent("contextmenu", {
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => void target.dispatchEvent(event));
+  return !event.defaultPrevented;
+}
+
+test("a page has one menu, from its row, its text and the list it is in", async () => {
+  await given(...FORKED);
+  const app = await open("/tree/t");
+  await openRow(app, "e");
+  const all = ["Regenerate", "Edit", "Rename", "Copy text", "What was sent"];
+  // A row that isn't open: the menu acts on that one, with what is after it.
+  await rightClick(rowOf(app, "b"));
+  expect(menuLabels()).toEqual(["Fold", ...all, "Delete 2 pages"]);
+  await chooseMenuItem("Fold");
+  expect(outlined(app)).toEqual({ shown: ["a", "b", "c", "e"], current: "e" });
+  await openMenu(rowOf(app, "b"), "Actions for");
+  await chooseMenuItem("Unfold");
+  expect(outlined(app).shown).toContain("d");
+  await rightClick(rowOf(app, "b"));
+  await chooseMenuItem("Delete 2 pages");
+  await until(() => !outlined(app).shown.includes("b"), "the delete");
+  expect(outlined(app).shown).toEqual(["a", "c", "e"]);
+  await press(toast(app) as Element, "Undo");
+  await until(() => outlined(app).shown.includes("d"), "the undo");
+
+  // The open page's text has the same one, unless words are picked out.
+  await openRow(app, "d");
+  const words = piece(app)?.querySelector(".tree-text p") as Element;
+  window.getSelection()?.selectAllChildren(words);
+  expect(await rightClick(words)).toBe(true);
+  expect(menuLabels()).toEqual([]);
+  window.getSelection()?.removeAllRanges();
+  expect(await rightClick(words)).toBe(false);
+  expect(menuLabels()).toEqual([...all, "Delete"]);
+  await chooseMenuItem("Rename");
+  const field = page(app).querySelector<HTMLInputElement>(".inline-rename");
+  expect(rowOf(app, "d").contains(field)).toBe(true);
+  expect(document.activeElement).toBe(field);
+
+  // And so has what follows a page, where an idea is there to be written.
+  await act(async () => void (await app.services.trees.go("t", "a")));
+  await type(box(app), "A thief.");
+  await press(page(app), "Save");
+  await until(() => ways(app).includes("A thief."), "the idea");
+  const listed = [...page(app).querySelectorAll(".tree-next > ul > li")].find(
+    (li) => li.textContent?.includes("A thief."),
+  );
+  await rightClick(listed?.querySelector("button") ?? null);
+  expect(menuLabels()).toEqual([
+    "Write",
+    "Type it yourself",
+    ...all.slice(2),
+    "Delete",
+  ]);
+  await key("Escape");
 });

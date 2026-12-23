@@ -232,9 +232,15 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     replies.push(() => held(HALF));
     await enter("Regenerate");
     await page.until(`${TEXT} === ${quoted(HALF)}`, "part of the text");
-    await focusOn("Stop");
+    // On the caption, not on Stop: a space there mustn't cancel the draft.
+    await focusOn("AI text");
+    await key(page, " ", { type: "keyDown", text: " " });
+    expect(
+      "a space should stop nothing",
+      (await page.evaluate(`!!(${action("Stop")})`)) === true,
+    );
     await laidOut("writing");
-    await key(page, "Enter", { type: "keyDown", text: "\r" });
+    await enter("Stop");
     await shows(HALF, "Version 3 of 3");
     await focusOn("Regenerate");
 
@@ -281,23 +287,15 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
       requests.length,
     );
 
-    // Accepted, the others are in Outline & versions.
+    // Accepted, the others are in Outline.
     await enter("Accept");
     await page.until(`${SEGMENT} === null`, "plain text");
     await page.until(
-      `document.body.textContent.includes("The other 2 versions are under Alternatives in Outline & versions.")`,
+      `document.body.textContent.includes("The other 2 versions are under Alternatives in Outline.")`,
       "where the others are",
     );
     await saveShot(page, process.argv[2], `regenerate-${width}-accepted`);
-    await tap(button("Outline & versions"));
-    const alternatives = `[...document.querySelectorAll(".passages-toggle")].find((b) => b.textContent.includes("Alternatives"))`;
-    await page.until(`!!(${alternatives})`, "Alternatives");
-    if (
-      (await page.evaluate(
-        `(${alternatives}).getAttribute("aria-expanded")`,
-      )) !== "true"
-    )
-      await tap(alternatives);
+    await tap(button("Outline"));
     await inView(`document.querySelector(".passages-branch")`);
     expect(
       "the panel should fit",
@@ -307,7 +305,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     );
     await saveShot(page, process.argv[2], `regenerate-${width}-panel`);
     await tap(
-      `document.querySelector('.passages-version[data-active="false"] .passages-action-strong')`,
+      `document.querySelector('.passages-versions [data-active="false"] .button')`,
     );
     await shows(FIRST + MINE, "Version 1 of 3");
     return problems;

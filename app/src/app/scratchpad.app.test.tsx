@@ -315,8 +315,27 @@ function button(view: ParentNode, text: string) {
   if (!found) throw Error(`Missing button ${text}`);
   return found;
 }
+const TOOLS = /^(Process|Discuss) (selection|whole page)$/;
+/** Opens the menu a tool's words are in, leaving it open. */
+const openTool = async (view: ParentNode, name: "Process" | "Discuss") => {
+  await act(() => {
+    const trigger = button(view, name);
+    trigger.focus();
+    trigger.click();
+  });
+};
+const inMenu = (text: string) => {
+  const found = [
+    ...document.querySelectorAll<HTMLButtonElement>(".menu .menu-item"),
+  ].find((b) => b.textContent === text);
+  if (!found) throw Error(`Missing ${text} in the menu`);
+  return found;
+};
 const click = async (view: ParentNode, text: string) => {
-  await act(() => button(view, text).click());
+  const tool = TOOLS.exec(text)?.[1];
+  if (!tool) return act(() => button(view, text).click());
+  await openTool(view, tool === "Process" ? "Process" : "Discuss");
+  await act(() => inMenu(text).click());
 };
 async function until(check: () => boolean) {
   for (let i = 0; i < 100 && !check(); i++)
@@ -368,7 +387,7 @@ for (const width of [320, 860, 1600]) {
           new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
         ),
     );
-    expect(document.activeElement).toBe(button(view, "Process whole page"));
+    expect(document.activeElement).toBe(button(view, "Process"));
     await act(async () => {
       editor.tf.select({
         anchor: { path: [0, 0], offset: 8 },
@@ -376,7 +395,7 @@ for (const width of [320, 860, 1600]) {
       });
     });
     await act(async () => {
-      button(view, "Process selection").focus();
+      button(view, "Process").focus();
       editor.tf.deselect();
     });
     await click(view, "Process selection");
@@ -387,7 +406,7 @@ for (const width of [320, 860, 1600]) {
       "OUTSIDE",
     );
     expect(document.activeElement?.textContent).toBe(
-      "Send selection for review",
+      "Look for story changes in this selection",
     );
     expect(view.querySelector(".process-preview")?.textContent).toContain(
       "configured-agent",
@@ -426,14 +445,19 @@ for (const width of [320, 860, 1600]) {
       JSON.stringify((await loadScratchpad(storage))._unsafeUnwrap()),
     ).toContain("OUTSIDE chosen LATER");
     expect(view.querySelector(".story-review")).toBeNull();
-    await click(view, "Process selection");
+    await openTool(view, "Process");
+    // The changes waiting come before another request.
+    await act(() => inMenu("Review the changes waiting").click());
     await until(() => !!view.querySelector(".review-state"));
     await click(view, "Decline changes");
     await click(view, "Close review");
-    await click(view, "Process selection");
+    // Writing since then has let the selection go.
+    await openTool(view, "Process");
+    expect(document.querySelector(".menu")?.textContent).toBe(
+      "Process whole page",
+    );
     expect(view.querySelector(".process-preview")).toBeNull();
     expect(packets).toHaveLength(1);
-    expect(view.textContent).toContain("Select the words again");
   });
 }
 
@@ -442,13 +466,13 @@ test("readers and split mirrors expose no Process producer", async () => {
   await act(() => workspace.commands.splitRight());
   expect(
     [...view.querySelectorAll("button")].filter(
-      (b) => b.textContent === "Process selection",
+      (b) => b.textContent === "Process",
     ),
   ).toHaveLength(1);
   await act(() => root?.unmount());
   container?.remove();
   const reader = await render("/scratchpad", "owned", 320, { reader: true });
-  expect(reader.view.textContent).not.toContain("Process selection");
+  expect(reader.view.querySelector(".scratchpad-tool")).toBeNull();
 });
 
 test("a saved pending set reopens after reload without another model request", async () => {
@@ -471,7 +495,8 @@ test("a saved pending set reopens after reload without another model request", a
   });
   await until(() => !reopened.services.reviews.inventory.get().loading);
   expect(requests).toBe(1);
-  await click(reopened.view, "Process selection");
+  await openTool(reopened.view, "Process");
+  await act(() => inMenu("Review the changes waiting").click());
   await until(
     () =>
       reopened.view.textContent?.includes("Saved and awaiting your decision") ??
@@ -518,7 +543,19 @@ test("refusing a selection revokes a whole-page preview and its send control", a
   configureAgent(services);
   await click(view, "Process whole page");
   const send = button(view, "Send for review");
-  await click(view, "Process selection");
+  const editor = services.scratchpad.state.get().editor;
+  if (!editor) throw Error("No editor");
+  await act(async () =>
+    editor.tf.select({
+      anchor: { path: [0, 0], offset: 0 },
+      focus: { path: [0, 0], offset: 7 },
+    }),
+  );
+  await openTool(view, "Process");
+  const choice = inMenu("Process selection");
+  // The words are let go while the menu is open.
+  await act(async () => editor.tf.select({ path: [0, 0], offset: 0 }));
+  await act(() => choice.click());
   expect(view.textContent).toContain("Select the words again");
   expect(view.querySelector(".process-preview")).toBeNull();
   await act(() => send.click());
@@ -549,7 +586,7 @@ for (const decision of [null, "Decline changes", "Accept all changes"]) {
     await act(async () => {
       await router.navigate({ to: "/scratchpad" });
     });
-    await until(() => !!view.querySelector(".scratchpad-process"));
+    await until(() => !!view.querySelector(".scratchpad-tool"));
     expect(view.querySelector(".story-review")).toBeNull();
     expect(view.textContent).not.toContain("Ready to review");
     expect(preventSwitch(services)).toBeNull();
@@ -558,7 +595,7 @@ for (const decision of [null, "Decline changes", "Accept all changes"]) {
   });
 }
 
-test("Process completion leaves keyboard focus on Discuss selection", async () => {
+test("Process completion leaves keyboard focus on Discuss", async () => {
   const reply = Promise.withResolvers<Response>();
   const { view, services } = await render("/scratchpad", "owned", 320, {
     fetch: () => reply.promise,
@@ -566,7 +603,7 @@ test("Process completion leaves keyboard focus on Discuss selection", async () =
   configureAgent(services);
   await click(view, "Process whole page");
   await click(view, "Send for review");
-  const discuss = button(view, "Discuss selection");
+  const discuss = button(view, "Discuss");
   await act(() => discuss.focus());
   await act(async () => {
     reply.resolve(modelAnswer());
@@ -702,7 +739,7 @@ for (const width of [320, 860, 1600]) {
       });
     });
     await act(async () => {
-      button(f.view, "Discuss selection").focus();
+      button(f.view, "Discuss").focus();
       editor.tf.deselect();
     });
     await click(f.view, "Discuss selection");
@@ -797,13 +834,11 @@ for (const width of [320, 860, 1600]) {
       reopened.view.querySelector(".topic-sheet blockquote")?.textContent,
     ).toBe("chosen");
     expect(
-      reopened.view.querySelector<HTMLInputElement>(".topic-title-row input")
+      reopened.view.querySelector<HTMLTextAreaElement>(".topic-title-field")
         ?.value,
     ).toBe("Renamed after send");
     const history = [...reopened.view.querySelectorAll("details")].find(
-      (d) =>
-        d.querySelector("summary")?.textContent ===
-        "History accompanying sends",
+      (d) => d.querySelector("summary")?.textContent === "What was said before",
     );
     expect(history?.textContent).toContain("Read selection");
     expect(history?.textContent).toContain("Ready");
@@ -884,6 +919,5 @@ test("a Scratchpad discussion URL opens a list without manufacturing a disclosur
   await act(() => root?.unmount());
   container?.remove();
   const reader = await render("/scratchpad", "owned", 860, { reader: true });
-  expect(reader.view.textContent).not.toContain("Discuss selection");
-  expect(reader.view.textContent).not.toContain("Discuss whole page");
+  expect(reader.view.querySelector(".scratchpad-tool")).toBeNull();
 });

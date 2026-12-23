@@ -31,7 +31,7 @@ export function HistoryControl({ children }: { children: ReactNode }) {
       <HistoryContext
         value={
           <p className="versions-muted">
-            <GitBranch size={15} aria-hidden="true" /> Versions · {history.name}{" "}
+            <GitBranch size={16} aria-hidden="true" /> Versions · {history.name}{" "}
             · {history.warning ?? "Versions need a writer lock"}
           </p>
         }
@@ -96,7 +96,7 @@ function WriterHistory({
         <div className="versions-control">
           <button
             ref={trigger}
-            className="foot-row versions-open"
+            className="rail-control versions-open"
             type="button"
             onClick={() => {
               restoreFocus.current = true;
@@ -105,7 +105,7 @@ function WriterHistory({
             title={`Versions · ${name}`}
             aria-haspopup="dialog"
           >
-            <GitBranch size={17} aria-hidden="true" /> Versions{" "}
+            <GitBranch size={16} aria-hidden="true" /> Versions{" "}
             <span>{name}</span>
           </button>
           {problem && (

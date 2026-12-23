@@ -132,14 +132,15 @@ const MARKS_LAID_OUT = (touch: boolean) => `(() => {
     return [...range.getClientRects()];
   });
   for (const button of document.querySelectorAll(${quoted(MARK)})) {
+    // Below the fold it would seem to lie under the tools' bar.
+    button.scrollIntoView({ block: "center" });
     const label = button.querySelector(".agent-mark-label").getBoundingClientRect();
     const seen = label.width > 1 ? label : button.getBoundingClientRect();
     if (seen.width === 0) wrong.push("a mark can't be seen");
     if (seen.left < 0 || seen.right > innerWidth) wrong.push("a mark is off the page");
     if (words().some((word) => over(seen, word))) wrong.push("a mark covers words");
     for (const tool of document.querySelectorAll(".document-tools button, .document-tools a"))
-      if (tool.offsetWidth > 0 && over(seen, tool.getBoundingClientRect())) wrong.push("a mark covers " + tool.textContent);
-    button.scrollIntoView({ block: "center" });
+      if (tool.offsetWidth > 0 && over(seen, tool.getBoundingClientRect())) wrong.push("a mark covers " + (tool.ariaLabel ?? tool.textContent));
     const at = button.getBoundingClientRect();
     // An open card may lie over the marks after it.
     if (${touch} && !document.querySelector(".agent-mark-card")) for (const [x, y] of [[0, -20], [0, 20], [-20, 0], [20, 0]]) {
@@ -232,7 +233,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await reload();
     const before = await stored();
 
-    // A turn from the scene's own Talk page, which opens beside it if it can,
+    // A turn from the scene's own discussions, which opens beside it if it can,
     // right after typing in the scene.
     await hash("#/doc/doc-arrival", `!!document.querySelector("${PROSE}")`);
     const paragraph = `[...document.querySelectorAll(${quoted(`${PROSE} > *`)})].find((b) => b.textContent.startsWith("One barrel left."))`;
@@ -249,15 +250,17 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     };
     await toItsEnd();
     await page.send("Input.insertText", { text: EARLIER });
-    await tap(
-      `[...document.querySelectorAll("button, a")].find((b) => b.offsetWidth > 0 && b.textContent.trim() === "Talk")`,
-    );
-    const composer = `document.querySelector(".composer-entry textarea")`;
+    // A narrow pane keeps it in the menu at its head.
+    const discuss = `[...document.querySelectorAll("button, a, [role=menuitem]")].find((b) => b.offsetWidth > 0 && b.textContent.trim() === "Discuss")`;
+    if (!(await page.evaluate(`!!(${discuss})`)))
+      await tap(
+        `[...document.querySelectorAll('[aria-label="Page actions"]')].find((b) => b.offsetWidth > 0)`,
+      );
+    await tap(discuss);
+    const composer = `document.querySelector(".composer textarea")`;
     await tap(composer);
     await page.send("Input.insertText", { text: "Please change it." });
-    await tap(
-      `[...document.querySelectorAll(".composer-entry button")].find((b) => b.textContent.trim() === "Send")`,
-    );
+    await tap(`document.querySelector(".composer .composer-send")`);
     await page.until(`(${LINE}) !== ""`, "the line");
     const said = await page.evaluate(LINE);
     expect("the line", said === "Changed 1 article and 1 scene.", said);

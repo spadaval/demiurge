@@ -7,6 +7,7 @@ import {
   runBookkeeping,
 } from "~/agent/bookkeeping";
 import { applyBookkeepingApproval } from "~/agent/bookkeeping-approval";
+import { describeStorageError } from "~/storage/describe";
 import type { DocumentSession } from "~/workspace/document-session";
 import type { ArticleSubject } from "./article-drafts";
 import type { BookkeepingProps } from "./bookkeeping";
@@ -107,7 +108,7 @@ export function bookkeepingPassageMessage(state: PassagesState): string | null {
   if (state.status === "loading")
     return "Passage alternatives are loading. Wait before reviewing or applying.";
   if (bookkeepingBranches(state) === null)
-    return "Passage alternatives could not be read. Reopen the document or resolve the problem in Outline & versions before reviewing or applying.";
+    return "Passage alternatives could not be read. Reopen the document or resolve the problem in Outline before reviewing or applying.";
   return null;
 }
 const branches = (session: DocumentSession) =>
@@ -373,7 +374,7 @@ export async function applyBookkeeping(
           kind: "error",
           message:
             applied.error.kind === "failure"
-              ? `Could not confirm the save. Check the saved story, then retry this suggestion. ${applied.error.message}`
+              ? `Could not confirm the save. Check the saved story, then retry this suggestion. ${describeStorageError(applied.error)}`
               : applied.error.kind === "not_found"
                 ? "The source document is unavailable. Restore it and re-review, or dismiss this suggestion."
                 : "message" in applied.error

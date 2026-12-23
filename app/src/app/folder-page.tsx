@@ -1,11 +1,17 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { Plus } from "lucide-react";
+import { Fragment, useEffect, useRef } from "react";
 import type { WikiTreeFolder } from "~/story/wiki";
 import { wikiTree } from "~/story/wiki";
 import { paneOf } from "~/workspace/tabs";
-import { ArticleCreateActions, ArticleCreationProblem } from "./article-create";
+import { ArticleCreationProblem } from "./article-create";
 import { useServices, useStore } from "./hooks";
+import { MenuButton, type MenuItem, SEPARATOR } from "./menu";
+import { useNewItems, useObjectMenu } from "./object-menus";
+import { ObjectRow } from "./object-row";
 import { PageFieldEditor } from "./page-field-editor";
+import { folderTab, worldTab } from "./tab-routes";
+import { thingIcons } from "./view-icons";
 import { ARTICLE_KINDS, flatFolders, suggestedKind } from "./wiki-model";
 
 function findFolder(
@@ -26,7 +32,7 @@ export function FolderPage({
   id: string;
   paneId: string | undefined;
 }) {
-  const { bible, folders, sidebar, workspace } = useServices();
+  const { bible, folders, workspace } = useServices();
   const state = useStore(bible.state);
   const problem = useStore(bible.error);
   const creating = useStore(folders.creation);
@@ -35,9 +41,11 @@ export function FolderPage({
     ["Description", useStore(folders.field(id, "description").state)],
     ["Default article kind", useStore(folders.field(id, "defaultKind").state)],
   ] as const;
+  const menuOf = useObjectMenu();
+  const newItems = useNewItems();
   const focus = useStore(folders.titleFocus);
   const panes = useStore(workspace.tabs);
-  const title = useRef<HTMLInputElement>(null);
+  const title = useRef<HTMLTextAreaElement>(null);
   const story = state.kind === "ready" ? state.story : null;
   const tree = story ? wikiTree(story) : null;
   const node = tree ? findFolder(tree.folders, id) : undefined;
@@ -55,36 +63,39 @@ export function FolderPage({
       folders.titleFocus.set(null);
     }
   }, [node, focus, paneId, panes, folders, id]);
+  const kindEdit = edits[2][1];
+  const retry = problem && (
+    <p role="alert" className="save-problem">
+      {problem} The contents can’t be shown until the world is read.{" "}
+      <button
+        type="button"
+        className="text-action"
+        onClick={() => void bible.refresh()}
+      >
+        Try again
+      </button>
+    </p>
+  );
   if (!node || !story || !tree)
     return (
-      <article className="collection-page" aria-label="Folder">
-        <h1>
-          {state.kind === "loading"
-            ? "Reading folder…"
-            : "This folder is unavailable."}
-        </h1>
-        {problem && (
-          <p role="alert">
-            {problem}{" "}
-            <button
-              type="button"
-              className="button"
-              onClick={() => void bible.refresh()}
-            >
-              Try again
-            </button>
-          </p>
-        )}
+      <article
+        className="page-sheet collection-page"
+        aria-label="Folder"
+        aria-busy={state.kind === "loading"}
+      >
+        <header className="page-head">
+          <h1 className="page-title">
+            {state.kind === "loading" ? "" : "This folder is unavailable."}
+          </h1>
+        </header>
+        {retry}
         {folders.pending(id) && (
-          <>
-            <p>
-              Copy any unfinished text you want to keep before discarding these
-              edits.
-            </p>
+          <div className="page-kept">
+            <p>Copy any unfinished text you want to keep, then discard it.</p>
             {edits.map(
               ([label, edit]) =>
                 edit.text !== null && (
-                  <label key={label}>
+                  <label key={label} className="field">
                     {label}
                     <textarea readOnly value={edit.text} />
                   </label>
@@ -98,154 +109,176 @@ export function FolderPage({
             >
               Discard folder edits
             </button>
-          </>
+          </div>
         )}
-        <Link className="button" to="/overview">
-          Return to World home
-        </Link>
+        {state.kind !== "loading" && (
+          <Link className="ref" to="/overview">
+            World home
+          </Link>
+        )}
       </article>
     );
   const { folder, folders: children, articles } = node;
-  const path = flatFolders(tree.folders).find((f) => f.folder.id === id);
-  const parentId = path?.ancestors.at(-1);
-  const parent = story.folders.find((f) => f.id === parentId);
-  const suggestion = suggestedKind(story, flatFolders(tree.folders), id);
+  const flat = flatFolders(tree.folders);
+  const path = flat.find((f) => f.folder.id === id);
+  const suggestion = suggestedKind(story, flat, id);
   const field = (key: "name" | "description" | "defaultKind") => ({
     draft: folders.field(id, key),
     value: folder[key] ?? "",
     readOnly: workspace.readOnly,
     save: () => folders.save(id, key),
   });
+  const setKind = (kind: string) => {
+    folders.field(id, "defaultKind").type(kind);
+    void folders.save(id, "defaultKind");
+  };
+  const total = children.length + articles.length;
+  const actions = () =>
+    menuOf(
+      { kind: "folder", id },
+      { at: "page", more: workspace.readOnly ? [] : [kindMenu] },
+    );
+  const kindMenu: MenuItem = {
+    kind: "more",
+    label: "Default article kind",
+    icon: thingIcons.article,
+    items: [
+      {
+        label: "Chosen by the folder above",
+        checked: folder.defaultKind === undefined,
+        run: () => setKind(""),
+      },
+      SEPARATOR,
+      ...ARTICLE_KINDS.map(({ kind, label }) => ({
+        label,
+        checked: folder.defaultKind === kind,
+        run: () => setKind(kind),
+      })),
+    ],
+  };
   return (
-    <article className="collection-page" aria-label="Wiki folder">
-      <nav className="collection-breadcrumbs" aria-label="Folder path">
-        <Link to="/overview">World home</Link>
-        {path?.ancestors.map((ancestor) => (
-          <Link key={ancestor} to="/folder" search={{ id: ancestor }}>
-            {story.folders.find((f) => f.id === ancestor)?.name}
-          </Link>
-        ))}
-      </nav>
-      <p className="home-eyebrow">Wiki folder</p>
-      <PageFieldEditor
-        {...field("name")}
-        title
-        label="Folder name"
-        inputRef={title}
-      />
+    <article className="page-sheet collection-page" aria-label="Wiki folder">
+      <header className="page-head">
+        <PageFieldEditor
+          {...field("name")}
+          title
+          label="Folder name"
+          inputRef={title}
+        />
+        {actions().length > 0 && (
+          <MenuButton label={`Actions for ${folder.name}`} items={actions} />
+        )}
+        <div className="page-meta">
+          {path && path.ancestors.length > 0 && (
+            <nav aria-label="Folder path">
+              {path.ancestors.map((ancestor) => (
+                <Fragment key={ancestor}>
+                  <Link to="/folder" search={{ id: ancestor }}>
+                    {story.folders.find((f) => f.id === ancestor)?.name}
+                  </Link>
+                  {" / "}
+                </Fragment>
+              ))}
+            </nav>
+          )}
+          <span>
+            {[
+              children.length > 0 &&
+                `${children.length} ${children.length === 1 ? "folder" : "folders"}`,
+              `${articles.length} ${articles.length === 1 ? "article" : "articles"}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        </div>
+      </header>
       <PageFieldEditor
         {...field("description")}
         label="Description"
         placeholder="What belongs in this folder?"
       />
-      <PageFieldEditor
-        {...field("defaultKind")}
-        label="Default article kind"
-        choices={[
-          { value: "", label: "Inherit from parent or starter folder" },
-          ...ARTICLE_KINDS.map((k) => ({ value: k.kind, label: k.label })),
-        ]}
-      />
-      <p className="home-caption">
-        New articles start as{" "}
-        {ARTICLE_KINDS.find((k) => k.kind === suggestion)?.label.toLowerCase()}.
-        Existing articles keep their type.
-      </p>
-      {!workspace.readOnly && (
-        <div className="collection-actions">
-          <ArticleCreateActions inside={id} />
-          <button
-            type="button"
-            className="button"
-            disabled={creating.pending}
-            onClick={() => void folders.create(id, paneId)}
-          >
-            New folder
-          </button>
-          <button
-            type="button"
-            className="button"
-            onClick={() => sidebar.requestFolderAction(id, "move")}
-          >
-            Move folder
-          </button>
-          <button
-            type="button"
-            className="button"
-            onClick={() => sidebar.requestFolderAction(id, "delete")}
-          >
-            Delete folder
-          </button>
+      {/* Chosen from the menu, and here only while it isn't saved. */}
+      {(kindEdit.dirty || kindEdit.saving || kindEdit.problem) && (
+        <div className="properties">
+          <PageFieldEditor
+            {...field("defaultKind")}
+            property
+            label="Default article kind"
+            choices={[
+              { value: "", label: "Chosen by the folder above" },
+              ...ARTICLE_KINDS.map((k) => ({ value: k.kind, label: k.label })),
+            ]}
+          />
         </div>
       )}
       <ArticleCreationProblem />
-      <div className="collection-actions">
-        <button
-          type="button"
-          className="button"
-          onClick={() => sidebar.requestFolderAction(id, "reveal")}
-        >
-          Reveal in Wiki
-        </button>
-        {parent && (
-          <Link className="button" to="/folder" search={{ id: parent.id }}>
-            Up to {parent.name}
-          </Link>
-        )}
-      </div>
       {creating.problem && (
         <p role="alert" className="save-problem">
-          Folder not created. {creating.problem} Try New folder again.
-        </p>
-      )}
-      {problem ? (
-        <p role="alert" className="save-problem">
-          {problem} Contents are unavailable until the world can be read.{" "}
+          Folder not created. {creating.problem}{" "}
           <button
             type="button"
-            className="button"
-            onClick={() => void bible.refresh()}
+            className="text-action"
+            onClick={() => void folders.create(id, paneId)}
           >
             Try again
           </button>
         </p>
-      ) : (
+      )}
+      {retry || (
         <section aria-label="Folder contents">
-          <h2>In this folder</h2>
-          {children.length + articles.length === 0 ? (
-            <p className="home-caption">
-              This folder is empty. Add a child folder or an article to begin.
-            </p>
+          <h2 className="section-title">Contents</h2>
+          {total === 0 ? (
+            <p className="empty">Nothing is filed here yet.</p>
           ) : (
-            <ul className="collection-list">
-              {children.map((child) => (
-                <li key={`folder:${child.folder.id}`}>
-                  <Link to="/folder" search={{ id: child.folder.id }}>
-                    <span>{child.folder.name}</span>
-                    <small>Folder</small>
-                    {child.folder.description && (
-                      <p>{child.folder.description}</p>
-                    )}
-                  </Link>
-                </li>
-              ))}
-              {articles.map((article) => (
-                <li key={`${article.kind}:${article.record.id}`}>
-                  <Link
-                    to="/world"
-                    search={{ at: `${article.kind}:${article.record.id}` }}
-                  >
-                    <span>{article.record.name || "Untitled"}</span>
-                    <small>
-                      {article.kind === "object"
-                        ? "Object"
-                        : article.record.kind.replaceAll("_", " ")}
-                    </small>
-                    {article.record.summary && <p>{article.record.summary}</p>}
-                  </Link>
-                </li>
-              ))}
+            <ul className="rows contents">
+              {children.map((child) => {
+                const inside = child.folders.length + child.articles.length;
+                return (
+                  <li key={`folder:${child.folder.id}`}>
+                    <ObjectRow
+                      tab={folderTab(child.folder.id)}
+                      target={{ kind: "folder", id: child.folder.id }}
+                      lead={<thingIcons.folder size={16} aria-hidden="true" />}
+                      name={child.folder.name}
+                      note={child.folder.description}
+                      detail={`${inside} ${inside === 1 ? "item" : "items"}`}
+                    />
+                  </li>
+                );
+              })}
+              {articles.map((article) => {
+                const kind =
+                  article.kind === "object" ? "object" : article.record.kind;
+                const ref = { kind: article.kind, id: article.record.id };
+                return (
+                  <li key={`${article.kind}:${article.record.id}`}>
+                    <ObjectRow
+                      tab={worldTab(`${ref.kind}:${ref.id}`)}
+                      target={{ kind: "article", ref }}
+                      lead={<thingIcons.article size={16} aria-hidden="true" />}
+                      name={article.record.name || "Untitled"}
+                      note={article.record.summary}
+                      // A folder of people needn't say "Person" on every row.
+                      detail={
+                        kind === suggestion
+                          ? undefined
+                          : ARTICLE_KINDS.find((k) => k.kind === kind)?.label
+                      }
+                    />
+                  </li>
+                );
+              })}
             </ul>
+          )}
+          {!workspace.readOnly && (
+            <MenuButton
+              label={`New in ${folder.name}`}
+              icon={Plus}
+              className="add-row"
+              items={() => newItems({ kind: "folder", id })}
+            >
+              New
+            </MenuButton>
           )}
         </section>
       )}

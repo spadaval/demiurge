@@ -9,6 +9,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { activeTab } from "~/workspace/tabs";
 import { findReturnFocus } from "./find-focus";
 import { useServices, useStore } from "./hooks";
+import { ManuscriptDownload } from "./manuscript-download";
+import { closeModal, modalEscape } from "./modal";
 import { ProviderSettings, RoleSettings } from "./model-settings";
 import {
   isSettingsSection,
@@ -66,8 +68,9 @@ function SettingsDialog({ inView }: { inView: SettingsSection }) {
     const element = dialog.current;
     const focus = findReturnFocus();
     element?.showModal();
+    element?.querySelector<HTMLElement>("[aria-current]")?.focus();
     return () => {
-      element?.close();
+      closeModal(element);
       // Once React is done: an editor told of its caret in the middle of an
       // update loses it again with the next words typed.
       queueMicrotask(() => focus.release(!appUpdate.state.get().reloading));
@@ -87,24 +90,21 @@ function SettingsDialog({ inView }: { inView: SettingsSection }) {
   return (
     <dialog
       ref={dialog}
-      className="settings-dialog"
+      className="dialog settings-dialog"
       aria-label="Settings"
-      onCancel={(event) => {
-        event.preventDefault();
-        if (event.target === event.currentTarget) close();
-      }}
+      {...modalEscape(close)}
       // A press on the backdrop lands on the dialog itself.
       onMouseDown={(event) => event.target === event.currentTarget && close()}
     >
       <SettingsPage inView={inView} />
       <button
         type="button"
-        className="dialog-close"
+        className="icon-button settings-close"
         aria-label="Close Settings"
         title="Close (Esc)"
         onClick={close}
       >
-        <X size={19} aria-hidden="true" />
+        <X size={16} aria-hidden="true" />
       </button>
     </dialog>
   );
@@ -130,18 +130,17 @@ function SettingsPage({ inView }: { inView: SettingsSection }) {
                 key={which}
                 type="button"
                 className="settings-index-link"
-                id={id + which}
                 aria-current={active === which ? "true" : undefined}
                 onClick={() => show(which)}
               >
-                <Icon size={17} aria-hidden="true" />
+                <Icon size={16} aria-hidden="true" />
                 {label}
               </button>
             );
           })}
         </nav>
       </header>
-      {SETTINGS_SECTIONS.map(({ id: which }) => (
+      {SETTINGS_SECTIONS.map(({ id: which, label }) => (
         <section
           key={which}
           className="settings-section"
@@ -149,15 +148,19 @@ function SettingsPage({ inView }: { inView: SettingsSection }) {
           data-section={which}
           hidden={active !== which}
         >
+          <h2 className="settings-section-title" id={id + which}>
+            {label}
+          </h2>
           {which === "models" ? (
             <>
-              <h2>Models</h2>
               <ProviderSettings visible={active === "models"} />
-              <h3>Model roles</h3>
-              <p className="settings-lede">
-                Changes here save as you make them.
-              </p>
-              <div className="model-roles">
+              <div className="section-title">
+                <h3>Roles</h3>
+                <span className="field-hint">
+                  Changes save as you make them
+                </span>
+              </div>
+              <div className="settings-card model-roles">
                 {Object.entries(ROLE_SECTIONS).map(([section, role]) => (
                   <RoleSettings
                     key={role}
@@ -199,12 +202,14 @@ function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-/** Export as JSON and Import JSON…, with what an import replaces. */
+/** Every way out of this world, and the way in for a backup. */
 function WorldFileSettings() {
   const { worldFile, appUpdate } = useServices();
   const navigation = useStore(appUpdate.state);
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState(true);
+  const historyLabel = useId();
+  const historyNote = useId();
   const [outcome, setOutcome] = useState<
     { kind: "done"; text: string } | { kind: "problem"; text: string } | null
   >(null);
@@ -226,60 +231,70 @@ function WorldFileSettings() {
   };
 
   return (
-    <div className="settings">
-      <h2>World File</h2>
-      <p className="settings-lede">
-        Export everything in this world as one JSON backup. Import lets you
-        review the file and name a copy, then creates a new world. Existing
-        worlds stay intact.
-      </p>
-      <p className="settings-lede">
-        Provider connections and keys are never in the file.
-      </p>
-      <p className="settings-lede">
-        For a readable Markdown copy of scene prose, use Download manuscript on
-        World home.
-      </p>
-      <label className="settings-check">
-        <input
-          type="checkbox"
-          checked={history}
-          disabled={busy}
-          onChange={(event) => setHistory(event.target.checked)}
-          aria-describedby="export-history-note"
-        />
-        <span>Include the history of every version</span>
-      </label>
-      <p className="settings-lede" id="export-history-note">
-        {history
-          ? "The history can hold text you have deleted. Leave it out of a file you mean to share."
-          : "Without it the file holds only the version that is open, and a world made from it starts a history of its own."}
-      </p>
-      <div className="settings-actions settings-file-actions">
-        <button
-          type="button"
-          className="button"
-          disabled={busy}
-          onClick={() => void exportWorld()}
-        >
-          <Download size={16} aria-hidden="true" />
-          Export as JSON
-        </button>
-        <button
-          type="button"
-          className="button"
-          disabled={busy || worldFile.importBlocked !== null}
-          onClick={() => worldFile.openImport()}
-        >
-          <Upload size={16} aria-hidden="true" />
-          Import JSON…
-        </button>
+    <>
+      <h3 className="section-title">Manuscript</h3>
+      <div className="settings-card settings-download">
+        <ManuscriptDownload inSettings />
       </div>
-      {worldFile.importBlocked === "demo" && (
-        <p className="settings-outcome">
-          Import is available in your saved worlds.
-        </p>
-      )}
+      <h3 className="section-title">Backup</h3>
+      <div className="settings-card">
+        <div className="settings-line">
+          <div>
+            <strong>Full backup</strong>
+            <p className="field-hint">
+              One JSON file with everything in this world. Provider connections
+              and keys are never in it.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="button"
+            disabled={busy}
+            onClick={() => void exportWorld()}
+          >
+            <Download size={16} aria-hidden="true" />
+            Export as JSON
+          </button>
+        </div>
+        {/* The whole line is its target. */}
+        <label className="settings-line settings-check">
+          <span>
+            <strong id={historyLabel}>Include the history</strong>
+            <span className="field-hint" id={historyNote}>
+              {history
+                ? "Every version, and every change to them. It can hold text you have deleted, so leave it out of a file you mean to share."
+                : "The file holds only the version that is open. A world made from it starts a history of its own."}
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={history}
+            disabled={busy}
+            onChange={(event) => setHistory(event.target.checked)}
+            aria-labelledby={historyLabel}
+            aria-describedby={historyNote}
+          />
+        </label>
+        <div className="settings-line">
+          <div>
+            <strong>Import a backup</strong>
+            <p className="field-hint">
+              {worldFile.importBlocked === "demo"
+                ? "Import is available in your saved worlds."
+                : "Opens as a new world. This one stays as it is."}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="button"
+            disabled={busy || worldFile.importBlocked !== null}
+            onClick={() => worldFile.openImport()}
+          >
+            <Upload size={16} aria-hidden="true" />
+            Import JSON…
+          </button>
+        </div>
+      </div>
       {navigation.blockedReason && (
         <p className="settings-outcome settings-problem" role="alert">
           {navigation.blockedReason}
@@ -293,6 +308,6 @@ function WorldFileSettings() {
           {outcome.text}
         </p>
       )}
-    </div>
+    </>
   );
 }

@@ -12,12 +12,11 @@ import { paneOf, worldTab } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
 import { type ArticleSubject, articleDraftKey } from "./article-drafts";
 import type { Bible } from "./bible";
-import { describeStorageError } from "./environment";
+import { describeRefusal } from "./environment";
 import { createPageField } from "./page-field";
 import { ARTICLE_KINDS, flatFolders, suggestedKind } from "./wiki-model";
 
-const message = (error: StoryStoreError) =>
-  "message" in error ? error.message : describeStorageError(error);
+const message = (error: StoryStoreError) => describeRefusal(error);
 
 interface CreationRequest {
   inside?: string | undefined;

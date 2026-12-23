@@ -5,7 +5,7 @@ import type { CraftMetadata } from "~/story/metadata";
 import { createStore } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { Bible } from "./bible";
-import { describeStorageError } from "./environment";
+import { describeRefusal } from "./environment";
 import { createPageField } from "./page-field";
 import { type ContainerKind, containerTab } from "./tab-routes";
 
@@ -151,12 +151,7 @@ export function createManuscriptPages(bible: Bible, workspace: Workspace) {
           };
         }
         const result = await bible.execute(command);
-        if (result.isErr())
-          return err(
-            "message" in result.error
-              ? result.error.message
-              : describeStorageError(result.error),
-          );
+        if (result.isErr()) return err(describeRefusal(result.error));
         await bible.refresh();
         return ok(bible.error.get() === null);
       }),

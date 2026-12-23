@@ -225,6 +225,10 @@ const turns = () =>
 
 const send = () => control("Send", ".composer") as HTMLButtonElement | null;
 
+/** What Archive does, from any of the topic's menus. */
+const archive = (id: string) =>
+  act(async () => void (await services.talk.setStatus(id, "archived")));
+
 /** A model-raised topic, stored as the agent would raise it. */
 async function raise(title: string) {
   const talk = createTalk({ storage, model: () => null });
@@ -247,7 +251,7 @@ async function raise(title: string) {
 
 /** Opens the World first-message composer from the sidebar. */
 async function startWorldTopic() {
-  await click(control("Discussions", ".rail-foot"));
+  await click(query('.rail a[href="/talk"]'));
   await until(
     () => text(".tab[data-active='true'] .tab-title") === "Discussions",
     "Discussions",
@@ -258,19 +262,19 @@ async function startWorldTopic() {
 test("Discussions counts raised conversations separately from retained contradictions", async () => {
   await raise("The log and the storm disagree");
   const router = await render("/topics");
-  const count = query<HTMLElement>(".rail-foot .foot-count");
-  expect(count?.textContent).toBe("· 1");
+  const count = query<HTMLElement>('.rail a[href="/talk"] .rail-count');
+  expect(count?.textContent).toBe("1");
   expect(count?.closest("a")?.getAttribute("aria-label")).toBe(
     "Discussions, 1 raised by model",
   );
   const kept = storyContradictions(fixture).length;
   expect(
-    text('#sidebar-check a[href="/world?at=contradictions"] .inspect-count'),
+    text('#sidebar-plan a[href="/world?at=contradictions"] .rail-count'),
   ).toBe(String(kept));
-  expect(text(".discussion-lists")).toContain(`Contradictions · ${kept} kept`);
+  expect(queryAll(".topic-dot")).toHaveLength(1);
   await click(count);
   await until(() => router.state.location.pathname === "/talk");
-  await click(control("Settings", ".rail-foot"));
+  await click(query('.rail a[href="/settings"]'));
   await until(() => router.state.location.pathname === "/settings");
 });
 
@@ -281,13 +285,11 @@ test("new topic: write first, send, and the model's turn runs with tool calls, s
 
   // The subject route survives reload before the first durable question.
   expect(router.state.location.pathname).toBe("/talk");
-  expect(text(".topic-scope")).toBe("World");
   expect(query(".topic-title-field")).toBeNull();
   expect(document.activeElement).toBe(query(".composer textarea"));
-  expect(text(".topic-status")).toBe("Open");
-  expect(text(".turns-empty")).toBe(
-    "No turns yet. Say what this topic should settle.",
-  );
+  // Nothing to discard, and nothing to send, until something is written.
+  expect(control("Discard draft")).toBeNull();
+  expect(send()?.disabled).toBe(true);
   const composer = query<HTMLTextAreaElement>(".composer textarea");
   await type(composer, "Who lit the lamp on the storm night?");
   expect(send()?.disabled).toBe(false);
@@ -310,7 +312,7 @@ test("new topic: write first, send, and the model's turn runs with tool calls, s
       calls: null,
     },
     {
-      author: "Model · Planner",
+      author: "Planner",
       body: "Mara lit it, by the log.",
       model: true,
       calls: "1 tool call · show",
@@ -365,9 +367,9 @@ test("new topic: write first, send, and the model's turn runs with tool calls, s
   ).toHaveLength(2);
 
   // The topic is listed on Discussions.
-  await click(control("Discussions", ".rail-foot"));
+  await click(query('.rail a[href="/talk"]'));
   await until(
-    () => text(".ledger").includes("Who lit the lamp on the storm night?"),
+    () => text(".topic-list").includes("Who lit the lamp on the storm night?"),
     "the topic on Discussions",
   );
 });
@@ -380,12 +382,12 @@ test("closing a subject tab keeps its draft in memory without saving a topic lin
   await click(query(".tab[data-active='true'] .tab-close"));
   expect(services.talk.drafts.get().size).toBe(1);
   expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
-  await click(control("Discussions", ".rail-foot"));
+  await click(query('.rail a[href="/talk"]'));
   await until(() => query(".composer textarea") !== null);
   expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
     "Never sent",
   );
-  await click(control("Discard discussion draft"));
+  await click(control("Discard draft"));
   expect(
     [...services.talk.unsent.get().values()].every(
       (value) => value.text === "",
@@ -397,58 +399,65 @@ test("resolve and archive close a topic to turns; reopen brings the composer bac
   const { topic } = await raise("The log and the storm disagree");
   await render(`/topic/${topic.id}`);
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
-  expect(text(".topic-started")).toContain("Raised by the model (Planner)");
-  expect(turns()[0]).toMatchObject({ author: "Model · Planner", model: true });
+  expect(text(".topic-started")).toContain("Raised by Planner");
+  expect(turns()[0]).toMatchObject({ author: "Planner", model: true });
 
   await click(control("Resolve", ".topic-head"));
-  await until(() => text(".topic-status") === "Resolved", "resolved");
+  await until(() => text(".topic-closed") !== "", "resolved");
   expect(query(".composer")).toBeNull();
-  expect(text(".topic-closed")).toStartWith("Resolved on ");
-  expect(control("Reopen", ".topic-head")).not.toBeNull();
+  expect(text(".topic-closed")).toStartWith("Resolved ");
+  expect(control("Reopen", ".topic-closed")).not.toBeNull();
   // A resolved topic leaves the inbox and is listed with the rest.
   const contradictions = storyContradictions(fixture).length;
   expect(services.talk.topics.get()[0]?.status).toBe("resolved");
-  expect(query(".rail-foot .foot-count")).toBeNull();
+  expect(query('.rail a[href="/talk"] .rail-count')).toBeNull();
   expect(
-    text('#sidebar-check a[href="/world?at=contradictions"] .inspect-count'),
+    text('#sidebar-plan a[href="/world?at=contradictions"] .rail-count'),
   ).toBe(String(contradictions));
-  await click(control("Discussions", ".rail-foot"));
-  await until(() => query(".ledger-sheet") !== null, "the open topics");
-  expect(text(".ledger-label")).toBe("Resolved1");
-  expect(text(".ledger-lead")).toBe("The log and the storm disagree");
+  await click(query('.rail a[href="/talk"]'));
+  await until(() => query(".talk-page") !== null, "the discussions");
+  // Out of the way, behind the filter.
+  expect(query(".topic-row")).toBeNull();
+  expect(text(".talk-page .empty")).toBe("Nothing open.");
+  const closed = queryAll(".topic-filter").at(-1);
+  expect(closed?.textContent).toBe("Closed 1");
+  await click(closed ?? null);
+  expect(closed?.getAttribute("aria-pressed")).toBe("true");
+  expect(text(".topic-row-title")).toBe("The log and the storm disagree");
 
   // Reopen, then archive.
-  await click(query(".ledger-lead a"));
-  await until(() => query(".topic-sheet") !== null, "the topic sheet");
-  await click(control("Reopen", ".topic-head"));
+  await click(query(".topic-row-title"));
+  await until(() => query(".topic-page") !== null, "the topic sheet");
+  await click(control("Reopen", ".topic-closed"));
   await until(() => query(".composer") !== null, "the composer");
-  await click(control("Archive", ".topic-head"));
-  await until(() => text(".topic-status") === "Archived", "archived");
-  expect(text(".topic-closed")).toStartWith("Archived on ");
+  await archive(topic.id);
+  await until(() => text(".topic-closed") !== "", "archived");
+  expect(text(".topic-closed")).toStartWith("Archived ");
   expect(
     (await loadTopic(storage, topic.id))._unsafeUnwrap().topic.status,
   ).toBe("archived");
 });
 
-test("old Inbox links reach raised discussions and retained contradictions through Continuity", async () => {
+test("old Inbox links reach raised discussions, and the sidebar the retained contradictions", async () => {
   const { topic } = await raise("The log and the storm disagree");
   const router = await render("/inbox");
-  await until(() => query(".discussion-lists") !== null);
-  expect(text(".ledger-lead")).toBe(topic.title);
-  expect(text(".ledger-line")).toContain("raised by model");
+  await until(() => query(".topic-row") !== null);
+  expect(text(".topic-row-title")).toBe(topic.title);
+  expect(text(".topic-row-about")).toContain("raised by Planner");
   expect(text(".tab[data-active='true'] .tab-title")).toBe("Discussions");
   const continuity = query<HTMLAnchorElement>(
-    '.discussion-lists a[href="/world?at=contradictions"]',
+    '#sidebar-plan a[href="/world?at=contradictions"]',
   );
   expect(continuity?.textContent).toContain(
-    `${storyContradictions(fixture).length} kept`,
+    String(storyContradictions(fixture).length),
   );
   await click(continuity);
   await until(() => router.state.location.pathname === "/world");
   expect(text(".sheet-title")).toBe("Contradictions");
   await act(async () => router.history.back());
   await until(() => router.state.location.pathname === "/inbox");
-  await click(query(".ledger-lead a"));
+  await until(() => query(".topic-row") !== null);
+  await click(query(".topic-row-title"));
   await until(() => router.state.location.pathname === `/topic/${topic.id}`);
 });
 
@@ -461,11 +470,7 @@ test("a failed turn shows its error in the turn, and Try again answers it", asyn
   await click(send());
   await until(() => query(".turn-failure") !== null, "the failure");
   expect(text(".turn-failure")).toContain("overloaded");
-  expect(turns().map((t) => t.author)).toEqual([
-    "Model · Planner",
-    "You",
-    "Model",
-  ]);
+  expect(turns().map((t) => t.author)).toEqual(["Planner", "You", "Model"]);
 
   stub.script(streamed(["The scene is right; the log lies."]));
   await click(control("Try again", ".turn-failure"));
@@ -474,7 +479,7 @@ test("a failed turn shows its error in the turn, and Try again answers it", asyn
     "the answer",
   );
   expect(turns().at(-1)).toMatchObject({
-    author: "Model · Planner",
+    author: "Planner",
     body: "The scene is right; the log lies.",
   });
 });
@@ -498,7 +503,7 @@ test("Talk links straight to agent setup and keeps the unsent message", async ()
   const router = await render(`/topic/${topic.id}`, keyValueStore());
   await until(() => query(".composer") !== null);
   await type(query<HTMLTextAreaElement>(".composer textarea"), "Which is it?");
-  await click(control("Set up Agent & Talk", ".composer"));
+  await click(control("Set up a model", ".composer"));
   await until(() => router.state.location.pathname === "/settings");
   expect(router.state.location.search).toEqual({ section: "defaults" });
   await act(async () => {
@@ -513,7 +518,7 @@ test("Talk links straight to agent setup and keeps the unsent message", async ()
     "Which is it?",
   );
   expect(control("Context", ".composer")).not.toBeNull();
-  expect(control("Set up Agent & Talk", ".composer")).toBeNull();
+  expect(control("Set up a model", ".composer")).toBeNull();
 });
 
 test("unsent writing survives moving to another tab and back", async () => {
@@ -526,7 +531,7 @@ test("unsent writing survives moving to another tab and back", async () => {
     "My unsent message",
   );
   await act(() => router.navigate({ to: "/inbox" }));
-  await until(() => query(".ledger-sheet") !== null, "the inbox");
+  await until(() => query(".talk-page") !== null, "the inbox");
   await act(() => router.navigate({ to: path }));
   await until(() => query(".topic-sheet") !== null, "the topic again");
   expect(query(".topic-title-field")).toBeNull();
@@ -547,7 +552,7 @@ test("unsent writing survives moving to another tab and back", async () => {
     "Half a thought",
   );
   await act(() => router.navigate({ to: "/inbox" }));
-  await until(() => query(".ledger-sheet") !== null, "the inbox");
+  await until(() => query(".talk-page") !== null, "the inbox");
   await act(() =>
     router.navigate({ to: "/topic/$topicId", params: { topicId: topic.id } }),
   );
@@ -582,9 +587,9 @@ test("the writer's message shows while the model's turn runs", async () => {
   await click(send());
   await until(() => query("[aria-busy]") !== null, "the running turn");
   expect(turns().map((t) => [t.author, t.body])).toEqual([
-    ["Model · Planner", "The log says calm; the scene says gale."],
+    ["Planner", "The log says calm; the scene says gale."],
     ["You", "Which is it?"],
-    ["Model · Planner", ""],
+    ["Planner", ""],
   ]);
   expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe("");
   release();
@@ -642,7 +647,7 @@ test("going away and back during a turn shows the writer's message once", async 
   await click(send());
   await until(() => query("[aria-busy]") !== null, "the running turn");
   await act(() => router.navigate({ to: "/inbox" }));
-  await until(() => query(".ledger-sheet") !== null, "the inbox");
+  await until(() => query(".talk-page") !== null, "the inbox");
   await act(() =>
     router.navigate({ to: "/topic/$topicId", params: { topicId: topic.id } }),
   );
@@ -654,9 +659,9 @@ test("going away and back during a turn shows the writer's message once", async 
   await settle();
   await settle();
   expect(turns().map((t) => [t.author, t.body])).toEqual([
-    ["Model · Planner", "The log says calm; the scene says gale."],
+    ["Planner", "The log says calm; the scene says gale."],
     ["You", "Which is it?"],
-    ["Model · Planner", ""],
+    ["Planner", ""],
   ]);
   release();
   await until(() => !query("[aria-busy]"), "the answer");
@@ -820,17 +825,17 @@ test("Context opens the next turn's slip; the composer's Send sends its edits", 
   stub.script(streamed(["Mara lit it."]));
   await newTopic("Who lit the lamp?", "Who lit the lamp on the storm night?");
 
-  // From the masthead: the next turn's slip, beside the composer.
-  const masthead = control("Context", ".masthead");
-  await click(masthead);
+  // Context is on the composer alone: the next turn's slip, beside it.
+  expect(control("Context", ".masthead")).toBeNull();
+  await click(control("Context", ".composer"));
   await until(() => slipField("System prompt") !== null, "the next slip");
   expect(query(".composer-entry > .topic-slip")).toBe(slip());
   expect(text(".topic-slip .request-slip-title")).toBe("Next turn");
   expect(text(".topic-slip")).toContain("Sent with your next message.");
   // Its Send is the composer's.
   expect(control("Send", ".topic-slip")).toBeNull();
-  // The masthead puts it away; the composer's Context brings it back.
-  await click(control("Context", ".masthead"));
+  // Context puts it away and brings it back.
+  await click(control("Context", ".composer"));
   expect(slip()).toBeNull();
   await click(control("Context", ".composer"));
   await until(() => slipField("System prompt") !== null, "the next slip");
@@ -853,7 +858,7 @@ test("Context opens the next turn's slip; the composer's Send sends its edits", 
   );
   await type(sampler(), "{");
   expect(send()?.disabled).toBe(true);
-  expect(send()?.title).toBe("Fix the next turn's request first.");
+  expect(send()?.title).toBe("Fix what the model will see first.");
 
   // A sampler for this session and an edited packet, sent with the message.
   await type(sampler(), '{ "temperature": 0.9 }');
@@ -1314,7 +1319,7 @@ test("a discussion removal shows the local outcome and the calls that could not 
   await type(query<HTMLTextAreaElement>(".composer textarea"), "Remove Mara");
   await click(send());
   await until(() => turns().length === 3 && !query("[aria-busy]"), "removal");
-  expect(text(".turn-model .notice")).toContain("The turn ended here");
+  expect(text(".turn-model .notice")).toContain("the turn ended here");
   expect(text(".turn-calls")).toContain("Moved actor:mara to Trash");
   expect(text(".turn-calls")).toContain("This call did not run");
   expect(stub.received).toHaveLength(1);
@@ -1413,7 +1418,8 @@ test("a first question can be renamed while waiting and after its answer without
   if (!topic) throw Error("No saved question");
   const originalRoute = router.state.location.pathname;
   expect(originalRoute).toBe(`/topic/${topic.id}`);
-  expect(openTabs(workspace.tabs.get())).toContain("sheet:talk/world");
+  // The tab it was written in is the discussion now.
+  expect(openTabs(workspace.tabs.get())).toEqual([`sheet:topic/${topic.id}`]);
   const rename = async (value: string) => {
     const title = query<HTMLInputElement>(".topic-title-field");
     await type(title, value);
@@ -1439,8 +1445,8 @@ test("a first question can be renamed while waiting and after its answer without
   await act(() => router.navigate({ to: "/talk" }));
   await until(() => query(".talk-page") !== null);
   expect(query(".composer")).not.toBeNull();
-  expect(text(".ledger-lead")).toBe("Finished title");
-  await click(control("Finished title", ".ledger"));
+  expect(text(".topic-row-title")).toBe("Finished title");
+  await click(control("Finished title", ".topic-list"));
   await until(() => query(".topic-title-field") !== null);
   expect(query<HTMLInputElement>(".topic-title-field")?.value).toBe(
     "Finished title",
@@ -1569,16 +1575,69 @@ test("Ctrl+Enter sends a Unicode first question without a title field", async ()
   expect(chat(0)[0]?.content).toContain('Its topic is "日本語 🧑🏽‍🚀 é"');
 });
 
-test("New discussion refocuses the current question without losing text", async () => {
+test("a question can be discarded once there is one", async () => {
   await render("/talk");
   await until(() => query(".composer textarea") !== null);
-  const field = query<HTMLTextAreaElement>(".composer textarea");
-  await type(field, "Remember");
-  const action = control("New discussion", ".talk-page");
-  action?.focus();
-  await click(action);
-  expect(document.activeElement).toBe(field);
-  expect(field?.value).toBe("Remember");
+  const field = () => query<HTMLTextAreaElement>(".composer textarea");
+  // The placeholder is the label, for everyone.
+  expect(field()?.placeholder).toBe("Start a discussion about the world");
+  expect(field()?.getAttribute("aria-label")).toBe(
+    "Start a discussion about the world",
+  );
+  expect(control("Discard draft")).toBeNull();
+  await type(field(), "Remember");
+  await click(control("Discard draft"));
+  await until(() => field()?.value === "");
+  expect(control("Discard draft")).toBeNull();
+});
+
+test("discussions of one kind need no heading, and a row opens its menu by ⋯ and right-click", async () => {
+  await raise("The log and the storm disagree");
+  await render("/topics");
+  await until(() => query(".topic-row") !== null);
+  expect(query(".topic-group")).toBeNull();
+  // Nothing is closed, so there is nothing to filter.
+  expect(query(".topic-filters")).toBeNull();
+  const items = () =>
+    [...document.querySelectorAll('[role="menuitem"] .menu-label')].map(
+      (item) => item.textContent,
+    );
+  await click(query(".topic-row [aria-haspopup=menu]"));
+  expect(items()).toContain("Rename");
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(items()).toEqual([]);
+  await act(async () => {
+    query(".topic-row")?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+  });
+  // Renamed where it stands.
+  await click(
+    [...document.querySelectorAll('[role="menuitem"]')].find(
+      (item) => item.querySelector(".menu-label")?.textContent === "Rename",
+    ) ?? null,
+  );
+  const name = query<HTMLInputElement>(".topic-row input");
+  expect(name?.value).toBe("The log and the storm disagree");
+  await type(name, "Calm or gale");
+  await act(async () => {
+    name?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await until(() => text(".topic-row-title") === "Calm or gale", "the name");
 });
 
 test("a failed rename remains editable when closing the topic", async () => {
@@ -1586,27 +1645,31 @@ test("a failed rename remains editable when closing the topic", async () => {
   await render(`/topic/${topic.id}`);
   await until(() => query(".topic-title-field") !== null);
   const title = query<HTMLInputElement>(".topic-title-field");
-  await type(title, "");
-  await act(() => {
-    title?.focus();
-    title?.blur();
-  });
-  await until(() => text(".topic-error").includes("Name this topic"));
+  const { batch } = storage;
+  storage.batch = () =>
+    errAsync({
+      kind: "ownership_conflict",
+      message: "Another record holds that name.",
+    });
+  await act(() => title?.focus());
+  await type(title, "Refused name");
+  await act(() => title?.blur());
+  await until(() => text(".topic-error").includes("Another record holds"));
   for (const action of ["Resolve", "Archive"]) {
-    await click(control(action, ".topic-head"));
-    expect(text(".topic-status")).toBe("Open");
+    if (action === "Resolve") await click(control(action, ".topic-head"));
+    else await archive(topic.id);
+    expect(query(".composer")).not.toBeNull();
     expect(query(".topic-title-field")).toBe(title);
     expect(preventDeparture(services, "leaving this world")).not.toBeNull();
   }
+  storage.batch = batch;
+  await act(() => title?.focus());
   await type(title, "New name");
-  await act(() => {
-    title?.focus();
-    title?.blur();
-  });
+  await act(() => title?.blur());
   await until(() => !services.talk.unsent.get().get(topic.id)?.renaming);
   expect(query(".topic-error")).toBeNull();
-  await click(control("Archive", ".topic-head"));
-  await until(() => text(".topic-status") === "Archived");
+  await archive(topic.id);
+  await until(() => text(".topic-closed").startsWith("Archived"));
   expect(text(".topic-title-row")).toContain("New name");
   expect(query(".topic-error")).toBeNull();
   expect(preventDeparture(services, "leaving this world")).toBeNull();
@@ -1685,16 +1748,17 @@ for (const action of ["Resolve", "Archive"]) {
       await act(() => {
         title?.focus();
         title?.blur();
-        control(action, ".topic-head")?.click();
+        if (action === "Resolve") control(action, ".topic-head")?.click();
+        else void services.talk.setStatus(topic.id, "archived");
       });
       await until(() => entered);
-      expect(text(".topic-status")).toBe("Open");
+      expect(query(".composer")).not.toBeNull();
       expect(query(".topic-error")).toBeNull();
       expect(services.talk.hasPendingEdits()).toBe(true);
       release();
       await until(() => !services.talk.hasPendingEdits());
       const status = action === "Resolve" ? "Resolved" : "Archived";
-      expect(text(".topic-status")).toBe(status);
+      expect(text(".topic-closed")).toStartWith(status);
       expect(query(".topic-error")).toBeNull();
       expect(
         (await loadTopic(storage, topic.id))._unsafeUnwrap().topic,
@@ -1721,7 +1785,7 @@ test("a queued close keeps a failed rename and newer writing available", async (
   await app.open(id);
   app.setUnsent(id, { title: "", renaming: true });
   await Promise.all([app.rename(id, ""), app.setStatus(id, "resolved")]);
-  expect(app.errors.get().get(id)).toContain("Name this topic");
+  expect(app.errors.get().get(id)).toContain("Name this discussion");
   expect(app.views.get().get(id)?.topic.status).toBe("open");
   const batch = storage.batch;
   storage.batch = () =>
@@ -1895,8 +1959,13 @@ for (const path of ["/talk", "/topics", "/topics/closed", "/inbox"] as const) {
     stub.script(streamed(["A durable answer."]));
     await click(send());
     await until(() => turns().length === 2 && !query("[aria-busy]"));
-    expect(openTabs(workspace.tabs.get())).toContain(tab);
-    expect(openTabs(workspace.tabs.get())).toHaveLength(2);
+    // The tab it was written in is the discussion now, and it isn't a draft.
+    const [topic] = (await listTopics(storage))._unsafeUnwrap();
+    expect([...openTabs(workspace.tabs.get())].sort()).toEqual(
+      ["sheet:overview", `sheet:topic/${topic?.id}`].sort(),
+    );
+    await until(() => document.activeElement?.closest(".composer") !== null);
+    expect(document.activeElement).toBe(query(".composer textarea"));
   });
 }
 
@@ -1918,32 +1987,22 @@ for (const width of [320, 860, 1400]) {
     const panes = queryAll(".pane");
     expect(panes).toHaveLength(width <= 860 ? 1 : 2);
     for (const pane of panes) {
-      expect(pane.querySelector(".sheet-title")?.textContent).toBe(
+      expect(pane.querySelector(".page-title")?.textContent).toBe(
         "Discussions",
       );
-      expect(pane.querySelector(".inspector-lede")?.textContent).toContain(
-        "2 open discussions, 1 raised by model",
-      );
-      expect(
-        [...pane.querySelectorAll(".ledger-lead")]
+      const titles = () =>
+        [...pane.querySelectorAll(".topic-row-title")]
           .map((node) => node.textContent)
-          .sort(),
-      ).toEqual(
-        [raised.title, resolved.title, archived.title, human.title].sort(),
-      );
-      expect(
-        [...pane.querySelectorAll(".ledger-label h2")].map(
-          (node) => node.textContent,
-        ),
-      ).toEqual(["Scenes", "Resolved", "Archived"]);
-      for (const section of pane.querySelectorAll(".ledger-group")) {
-        const label = section.getAttribute("aria-labelledby");
-        if (!label) throw new Error("missing list label");
-        expect(section.querySelector("h2")?.id).toBe(label);
-        expect(
-          queryAll("[id]").filter((node) => node.id === label),
-        ).toHaveLength(1);
-      }
+          .sort();
+      expect(titles()).toEqual([raised.title, human.title].sort());
+      // The mark is for the one the model raised, not the writer's own.
+      expect(pane.querySelectorAll(".topic-dot")).toHaveLength(1);
+      const [open, closed] = pane.querySelectorAll(".topic-filter");
+      expect(open?.textContent).toBe("Open 2");
+      expect(closed?.textContent).toBe("Closed 2");
+      await click(closed ?? null);
+      expect(titles()).toEqual([resolved.title, archived.title].sort());
+      await click(open ?? null);
     }
     const focused = query('.pane[data-focused="true"]') ?? panes[0];
     const field =
@@ -1973,12 +2032,11 @@ for (const width of [320, 860, 1400]) {
   });
 }
 
-test("a read-only old Inbox offers all lists and Continuity without drafting or sending", async () => {
+test("a read-only old Inbox lists discussions without drafting or sending", async () => {
   await raise("Read this conversation");
   await render("/inbox", withProfile(), { width: 320, reader: true });
   expect(query(".composer")).toBeNull();
   expect(services.talk.drafts.get().size).toBe(0);
-  expect(text(".discussion-lists")).toContain("Read this conversation");
-  expect(control("Open questions", ".discussion-lists")).not.toBeNull();
+  expect(text(".topic-list")).toContain("Read this conversation");
   expect(stub.received).toHaveLength(0);
 });

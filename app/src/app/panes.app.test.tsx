@@ -1,5 +1,5 @@
 /**
- * The split-pane shell (DESIGN.md, Panes) rendered: Split right, focus,
+ * The split-pane shell (DESIGN.md, Panes) rendered: Open to the side, focus,
  * one session for a document in two panes, resizing, closing a pane,
  * reload, and merging when the panes don't fit.
  */
@@ -204,7 +204,7 @@ test("browsing replaces a preview, double-click keeps it, and typing keeps the n
   );
   expect(preview()).toBeNull();
   await act(async () =>
-    view.querySelector<HTMLElement>(".sidebar-home")?.click(),
+    view.querySelector<HTMLElement>('.rail a[href="/overview"]')?.click(),
   );
   await until(() => preview()?.textContent === "World home");
   expect(tabsOf(panes(view)[0])).toHaveLength(3);
@@ -214,7 +214,7 @@ test("following Overview actions and in-page links reuses the preview", async ()
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view, router } = await render(workspace, "/overview");
   const settings = view.querySelector<HTMLButtonElement>(
-    ".page .home-ways button:last-child",
+    ".page .home-model button",
   );
   if (!settings) throw Error("Missing Settings action");
   await pointerDown(settings);
@@ -223,11 +223,12 @@ test("following Overview actions and in-page links reuses the preview", async ()
   // Settings opens over the page, whose tab stays as it was.
   expect(tabsOf(panes(view)[0])).toEqual(["World home"]);
 
-  await act(() => router.navigate({ to: "/topics" }));
-  const link = view.querySelector<HTMLAnchorElement>(
-    '.page a[href="/world?at=contradictions"]',
+  await act(() =>
+    router.navigate({ to: "/topic/$topicId", params: { topicId: "gone" } }),
   );
-  if (!link) throw Error("Missing Continuity link");
+  await until(() => view.querySelector('.page a[href="/talk"]') !== null);
+  const link = view.querySelector<HTMLAnchorElement>('.page a[href="/talk"]');
+  if (!link) throw Error("Missing link to Discussions");
   await pointerDown(link);
   await act(async () => {
     link.dispatchEvent(
@@ -235,8 +236,8 @@ test("following Overview actions and in-page links reuses the preview", async ()
     );
     link.click();
   });
-  await until(() => router.state.location.pathname === "/world");
-  expect(tabsOf(panes(view)[0])).toEqual(["Contradictions"]);
+  await until(() => router.state.location.pathname === "/talk");
+  expect(tabsOf(panes(view)[0])).toEqual(["Discussions"]);
   expect(view.querySelector(".tab[data-preview]")).not.toBeNull();
 });
 
@@ -314,7 +315,7 @@ test("a merged strip keeps previews from either pane by keyboard or page interac
   expect(view.querySelector(".tab[data-preview]")).toBeNull();
 });
 
-test("Split right opens the sheet again beside it; one pane edits, the other mirrors the one session", async () => {
+test("Open to the side opens the sheet again beside it; one pane edits, the other mirrors the one session", async () => {
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view, router } = await render(workspace, "/doc/doc1");
   expect(panes(view)).toHaveLength(1);
@@ -437,7 +438,7 @@ test("when the panes don't fit they merge into one strip, and come back when the
   expect(panes(wide)).toHaveLength(2);
 });
 
-test("Split right is disabled when another pane wouldn't fit", async () => {
+test("Open to the side is disabled when another pane wouldn't fit", async () => {
   mainWidth = 1000;
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view } = await render(workspace, "/doc/doc1");
@@ -500,7 +501,7 @@ test("a provider's unsaved key belongs to the server it was typed for", async ()
   );
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view, services } = await render(workspace, "/model", settings);
-  await until(() => view.querySelector("form.settings") !== null, "settings");
+  await until(() => view.querySelector("form.model-role") !== null, "settings");
   const field = (label: string) => {
     const labelled = [
       ...view.querySelectorAll<HTMLLabelElement>("dialog label[for]"),
@@ -535,7 +536,7 @@ test("a provider's unsaved key belongs to the server it was typed for", async ()
   expect(services.generation.profile.get()?.apiKey).toBeUndefined();
 });
 
-test("Split right saves sizes that keep every pane at 420px or more", async () => {
+test("Open to the side saves sizes that keep every pane at 420px or more", async () => {
   mainWidth = 2000;
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view } = await render(workspace, "/doc/doc1");
@@ -606,10 +607,10 @@ test("Overview gets a selection marker after navigation", async () => {
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view, router } = await render(workspace, "/doc/doc1");
   await act(async () =>
-    view.querySelector<HTMLElement>(".sidebar-home")?.click(),
+    view.querySelector<HTMLElement>('.rail a[href="/overview"]')?.click(),
   );
   await until(() => router.state.location.pathname === "/overview");
-  const link = view.querySelector(".sidebar-home");
+  const link = view.querySelector('.rail a[href="/overview"]');
   expect(link?.getAttribute("aria-current")).toBe("page");
 });
 
@@ -692,4 +693,30 @@ test("Settings opens over split panes without moving either", async () => {
   await until(() => router.state.location.pathname === "/doc/doc1");
   expect(file()).toBeNull();
   expect(workspace.tabs.get()).toBe(before);
+});
+
+test("focus follows the pane in use when a split or a closed pane takes it away", async () => {
+  mainWidth = 1000;
+  const workspace = await open(await storageWithDocuments(), keyValue());
+  const { view } = await render(workspace, "/doc/doc1");
+  const inUse = () => view.querySelector('.pane[data-focused="true"]');
+  await act(async () => {
+    splitButton(panes(view)[0])?.focus();
+    splitButton(panes(view)[0])?.click();
+  });
+  await until(() => panes(view).length === 2, "the split");
+  await until(() => document.activeElement === inUse(), "focus in the split");
+
+  const closing = panes(view)[1]?.querySelector<HTMLElement>(
+    '[aria-label^="Close"]',
+  );
+  await act(async () => {
+    closing?.focus();
+    closing?.click();
+  });
+  await until(() => panes(view).length === 1, "the close");
+  await until(
+    () => document.activeElement === inUse(),
+    "focus in what is left",
+  );
 });

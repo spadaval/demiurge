@@ -12,6 +12,7 @@
  * Nothing in the slip is AI prose, so it carries no vermilion.
  */
 
+import { X } from "lucide-react";
 import { err, ok, type Result } from "neverthrow";
 import type { KeyboardEvent, ReactNode } from "react";
 import type { ContextPacket } from "~/agent/context";
@@ -61,10 +62,12 @@ function SlipHead({
         {onClose ? (
           <button
             type="button"
-            className="request-slip-close"
+            className="icon-button request-slip-close"
+            title="Close (Esc)"
             onClick={onClose}
           >
-            Close
+            <X size={16} aria-hidden="true" />
+            <span className="visually-hidden">Close</span>
           </button>
         ) : null}
       </div>
@@ -652,7 +655,7 @@ export function NextTurnSlip({
         <p className="slip-reach">Sent with your next message.</p>
         <button
           type="button"
-          className="context-viewer-discard"
+          className="button button-ghost button-small context-viewer-discard"
           disabled={!edited || disabled}
           onClick={() => onDraftChange(original)}
         >

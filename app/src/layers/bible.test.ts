@@ -32,7 +32,6 @@ describe("bibleScene", () => {
   test("a scene's apparatus: time, events, a count, versions against the truth, a plant, irony, what is withheld", () => {
     const sealed = scene(ninefoldStory(), "scene-4-2");
     expect(sealed.sceneId).toBe("scene-4-2");
-    expect(sealed.position).toBe(6);
     expect(sealed.stamp).toEqual({
       text: "12 November 1203, 23:00",
       inferred: false,

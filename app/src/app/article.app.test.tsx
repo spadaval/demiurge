@@ -262,7 +262,14 @@ test("a place's article: write prose, reload, edit a fact, follow a backlink and
 
   // Edit the fact in the Infobox.
   const infobox = () => again.view.querySelector(".infobox") as HTMLElement;
-  await act(async () => button(infobox(), "Edit").click());
+  await act(async () =>
+    infobox()
+      .querySelector<HTMLButtonElement>(
+        '[aria-label="More actions for Saltcombe has one harbour."]',
+      )
+      ?.click(),
+  );
+  await act(async () => button(document.body, "Edit").click());
   const field = infobox().querySelector<HTMLInputElement>(".edit-form input");
   expect(field?.value).toBe("Saltcombe has one harbour.");
   await type(field, "Saltcombe has two harbours.");
@@ -279,9 +286,9 @@ test("a place's article: write prose, reload, edit a fact, follow a backlink and
   // the scene's prose.
   const backlinks = again.view.querySelector(".article-backlinks");
   expect(backlinks?.querySelector(".article-scenes li")?.textContent).toBe(
-    "1 Untitledplants",
+    "1Untitledplanted here",
   );
-  await act(async () => link(backlinks as HTMLElement, "1 Untitled").click());
+  await act(async () => link(backlinks as HTMLElement, "Untitled").click());
   await until(
     () => again.router.state.location.pathname === `/doc/${sceneDocument}`,
     "the scene",
@@ -498,8 +505,8 @@ test("typing at every step of an article's first save keeps every key in one foc
     notes: "",
   });
   await openArticle(view, router);
-  const toolbar = view.querySelector(".article-prose .document-toolbar");
-  const status = view.querySelector(".article-prose .article-status");
+  const toolbar = view.querySelector(".document-toolbar");
+  const status = view.querySelector(".page-meta .article-status");
   expect(toolbar?.querySelectorAll("button")).toHaveLength(4);
   expect(toolbar?.querySelectorAll("button:disabled")).toHaveLength(4);
   expect(toolbar?.querySelectorAll("button[aria-controls]")).toHaveLength(0);
@@ -522,12 +529,8 @@ test("typing at every step of an article's first save keeps every key in one foc
     const fields = view.querySelectorAll(".article-prose .prose");
     expect(fields, step).toHaveLength(1);
     expect(fields[0], step).toBe(field);
-    expect(view.querySelector(".article-prose .document-toolbar"), step).toBe(
-      toolbar,
-    );
-    expect(view.querySelector(".article-prose .article-status"), step).toBe(
-      status,
-    );
+    expect(view.querySelector(".document-toolbar"), step).toBe(toolbar);
+    expect(view.querySelector(".page-meta .article-status"), step).toBe(status);
     expect(field.getAttribute("contenteditable"), step).toBe("true");
     expect(document.activeElement, step).toBe(field);
   };
@@ -615,8 +618,8 @@ test("first-write failure and retry keep the article controls, editor and every 
     id: "saltcombe",
     name: "Saltcombe and the very long coast beyond the northern storm front",
   });
-  const toolbar = view.querySelector(".article-prose .document-toolbar");
-  const status = view.querySelector(".article-prose .article-status");
+  const toolbar = view.querySelector(".document-toolbar");
+  const status = view.querySelector(".page-meta .article-status");
   const field = view.querySelector<HTMLElement>(".article-prose .prose");
   const editor = services.articleDrafts.editor(PLACE);
   await act(async () => {
@@ -629,8 +632,8 @@ test("first-write failure and retry keep the article controls, editor and every 
     "first-write refusal",
   );
   expect((await memory.documents.list())._unsafeUnwrap()).toHaveLength(0);
-  expect(view.querySelector(".article-prose .document-toolbar")).toBe(toolbar);
-  expect(view.querySelector(".article-prose .article-status")).toBe(status);
+  expect(view.querySelector(".document-toolbar")).toBe(toolbar);
+  expect(view.querySelector(".page-meta .article-status")).toBe(status);
   expect(document.activeElement).toBe(field);
   await act(async () => editor.tf.insertText("torm front."));
   await act(() => workspace.flushAll());
@@ -639,8 +642,8 @@ test("first-write failure and retry keep the article controls, editor and every 
     "the retried article session",
   );
   expect(view.querySelector(".article-prose .prose")).toBe(field);
-  expect(view.querySelector(".article-prose .document-toolbar")).toBe(toolbar);
-  expect(view.querySelector(".article-prose .article-status")).toBe(status);
+  expect(view.querySelector(".document-toolbar")).toBe(toolbar);
+  expect(view.querySelector(".page-meta .article-status")).toBe(status);
   expect(document.activeElement).toBe(field);
   expect(editor.selection?.focus).toEqual({ path: [0, 0], offset: 12 });
   const documents = (await memory.documents.list())._unsafeUnwrap();
@@ -652,12 +655,7 @@ test("first-write failure and retry keep the article controls, editor and every 
     ),
   ).toContain("Storm front.");
   expect(services.articleDrafts.problem(PLACE).get()).toBeNull();
-  for (const title of [
-    "Outline & versions",
-    "Write & revise",
-    "Links & citations",
-    "Bookkeeping",
-  ]) {
+  for (const title of ["Outline", "Write", "Links", "Bookkeeping"]) {
     const control = button(toolbar as HTMLElement, title);
     expect(control.disabled).toBe(false);
     expect(control.tabIndex).toBe(0);
@@ -934,7 +932,9 @@ test("an article's document tab shows and renames the article's record", async (
   );
   const documentId =
     (await loadStory(storage))._unsafeUnwrap().entities[0]?.documentId ?? "";
-  await act(async () => link(view, "Open the article in its own tab").click());
+  await act(() =>
+    router.navigate({ to: "/doc/$documentId", params: { documentId } }),
+  );
   await until(
     () => router.state.location.pathname === `/doc/${documentId}`,
     "the document tab",
@@ -1554,15 +1554,15 @@ for (const mode of ["held", "failed"] as const) {
       await until(() => view.querySelector(".home") !== null, "World home");
       const rows = view.querySelector('[aria-label="Recent writing"]');
       if (mode === "held") {
-        expect(rows?.querySelector("a")?.textContent).toBe("SaltcombeArticle");
+        expect(rows?.querySelector("a")?.textContent).toBe("Saltcombe");
         expect(rows?.querySelector("a")?.getAttribute("href")).toBe(
           "/world?at=entity%3Asaltcombe",
         );
         expect(rows?.textContent).not.toContain("Draft");
       } else {
-        expect(rows?.querySelector("a")).toBeNull();
+        expect(rows).toBeNull();
         expect(view.querySelector(".home [role=alert]")?.textContent).toContain(
-          "ownership",
+          "Recent writing is hidden",
         );
       }
       expect(view.querySelector(".home")?.textContent).not.toContain(
@@ -1577,7 +1577,7 @@ for (const mode of ["held", "failed"] as const) {
     });
     expect(
       view.querySelector('[aria-label="Recent writing"] a')?.textContent,
-    ).toBe("SaltcombeArticle");
+    ).toBe("Saltcombe");
     expect(workspace.hasUnsavedChanges()).toBe(false);
   });
 }
@@ -1612,27 +1612,11 @@ test("every article kind creates directly, keeps explicit root distinct from def
     [];
   for (const [index, kind] of ARTICLE_KINDS.entries()) {
     await act(() => router.navigate({ to: "/overview" }));
-    await act(async () =>
-      button(
-        view.querySelector(".home") ?? view,
-        "Choose article kind",
-      ).click(),
-    );
-    const destination = view.querySelector<HTMLSelectElement>(
-      '.home [aria-label="New article in"]',
-    );
-    if (!destination) throw Error("No placement choice");
-    if (index % 2 === 0)
-      await act(async () => {
-        Object.getOwnPropertyDescriptor(
-          HTMLSelectElement.prototype,
-          "value",
-        )?.set?.call(destination, "top");
-        destination.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-    const label = kind.replaceAll("_", " ");
-    await act(async () =>
-      button(view.querySelector(".home") ?? view, `New ${label}`).click(),
+    await act(() =>
+      services.articles.create({
+        kind,
+        ...(index % 2 === 0 ? { destination: null } : {}),
+      }),
     );
     const title = titleField(view);
     expect(document.activeElement).toBe(title);
@@ -1784,7 +1768,9 @@ test("summary failure survives tab and pane changes, saves and clears folder car
   );
   expect(await preventSwitch(services)).toContain("article fields");
   await act(() => router.navigate({ to: "/overview" }));
-  expect(view.textContent).toContain("Unfinished article edits");
+  expect(
+    view.querySelector('[aria-label="Unfinished"]')?.textContent,
+  ).toContain("SaltcombeUnsaved edits");
   await openArticle(view, router);
   expect(summaryField(view).value).toBe("Keep this summary");
   await act(async () =>
@@ -2208,7 +2194,7 @@ test("a merge redirect still opens its heir and leaves the former article summar
     { kind: "entity", from: PLACE.id, to: "heir" },
   ]);
 });
-test("Add character after leaving a pending organization creates a new person", async () => {
+test("Add person after leaving a pending organization creates a new person", async () => {
   const memory = createMemoryStorage();
   const { view, services, router } = await renderWorld(memory);
   const batch = memory.batch;
@@ -2231,7 +2217,7 @@ test("Add character after leaving a pending organization creates a new person", 
   memory.batch = batch;
   const organization = services.articles.creation.get().saved;
   expect(organization).not.toBeNull();
-  await act(async () => button(view, "Add character").click());
+  await act(async () => button(view, "Add person").click());
   const story = (await loadStory(memory))._unsafeUnwrap();
   expect(story.actors).toHaveLength(2);
   expect(story.actors.find((a) => a.id === organization?.id)?.kind).toBe(

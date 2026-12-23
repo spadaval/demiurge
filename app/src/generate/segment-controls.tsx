@@ -43,7 +43,13 @@ export function SegmentControls({
 }: SegmentControlsProps) {
   const why = disabled ? disabledReason : undefined;
   return (
-    <span className="ai-segment-controls" role="toolbar" aria-label="AI text">
+    <span
+      className="ai-segment-controls"
+      role="toolbar"
+      aria-label="AI text"
+      // Holds the focus while a new version is written (`keepFocus`).
+      tabIndex={-1}
+    >
       {status === "generating" ? (
         <button
           type="button"

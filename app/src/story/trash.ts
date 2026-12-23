@@ -1,4 +1,5 @@
 import { err, ok, type Result } from "neverthrow";
+import { manuscriptTree, withoutScenes, withTree } from "./arrangement";
 import { containerPosition, preserveSiblingPlacement } from "./containers";
 /** Trash keeps identities, ownership and references in the canonical story.
  * activeStory is a read projection only. Never persist it. */
@@ -7,6 +8,9 @@ import type { Ref, Story } from "./story";
 export { parseTrash, type TrashTarget } from "./trash-record";
 
 const sources = new WeakMap<Story, Story>();
+/** The whole story behind an active one, with what is in Trash. */
+export const canonicalStory = (story: Story): Story =>
+  sources.get(story) ?? story;
 export const isActiveStory = (story: Story) => sources.has(story);
 export const inTrash = (story: Story, target: { kind: string; id: string }) =>
   (story.trash ?? []).some((t) => t.kind === target.kind && t.id === target.id);
@@ -54,6 +58,25 @@ export function trashedDocuments(story: Story): Set<string> {
       ];
     }),
   );
+}
+
+function withoutHidden(story: Story, shown: ReadonlySet<string>): Story {
+  const visible = {
+    ...story,
+    scenes: story.scenes.filter((s) => shown.has(s.id)),
+  };
+  if (visible.scenes.length === story.scenes.length) return story;
+  const kept = withTree(visible, withoutScenes(manuscriptTree(story), shown));
+  if (kept) return kept;
+  // A story still waiting for some of its records has no complete tree.
+  let layout = story;
+  for (const removed of story.scenes.filter((s) => !shown.has(s.id)))
+    layout = preserveSiblingPlacement(
+      layout,
+      { ...layout, scenes: layout.scenes.filter((s) => s.id !== removed.id) },
+      [removed],
+    );
+  return layout;
 }
 
 export function activeStory(story: Story): Story {
@@ -114,15 +137,8 @@ export function activeStory(story: Story): Story {
         paysOff: s.paysOff.filter(visible),
       };
     });
-  let layout = story;
-  for (const removed of story.scenes.filter(
-    (s) => !visible({ kind: "scene", id: s.id }),
-  ))
-    layout = preserveSiblingPlacement(
-      layout,
-      { ...layout, scenes: layout.scenes.filter((s) => s.id !== removed.id) },
-      [removed],
-    );
+  // Headings keep their places as the scenes in Trash leave from among them.
+  const layout = withoutHidden(story, new Set(scenes.map((s) => s.id)));
   const next: Story = {
     ...story,
     books: layout.books,

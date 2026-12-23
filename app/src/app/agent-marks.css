@@ -24,11 +24,12 @@
   z-index: 1;
 }
 
+/* Between the prose and a speaker's cue, which ends 16px from it. */
 .agent-mark::before {
   content: "";
   position: absolute;
-  top: 5px;
-  bottom: 5px;
+  top: 6px;
+  bottom: 6px;
   left: -12px;
   width: 2px;
   background: var(--ink-3);
@@ -43,6 +44,7 @@
   height: 100%;
   padding: 0;
   border: 0;
+  border-radius: var(--radius-sm);
   background: none;
   cursor: pointer;
   pointer-events: auto;
@@ -59,7 +61,7 @@
   width: 1px;
   height: 1px;
   clip-path: inset(50%);
-  font: 500 12.5px / 18px var(--font-apparatus);
+  font: 500 var(--text-xs) / 17px var(--font-apparatus);
   white-space: nowrap;
   color: var(--ink-2);
 }
@@ -69,42 +71,44 @@
   top: calc(100% + 4px);
   left: 0;
   width: 340px;
-  max-width: calc(100cqw - 40px);
-  padding: 12px 14px;
+  max-width: calc(100cqw - 48px);
+  padding: 12px 16px;
   border: 1px solid var(--rule-strong);
-  background: var(--raised);
-  font: 400 13.5px / 1.45 var(--font-apparatus);
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-popover);
+  font: 400 var(--text-sm) / 1.5 var(--font-apparatus);
   color: var(--ink-2);
+  outline: none;
   pointer-events: auto;
 }
 
 .agent-mark-card p {
-  margin: 0;
   overflow-wrap: anywhere;
 }
 
 .agent-mark-card .agent-mark-said {
   display: -webkit-box;
   overflow: hidden;
-  margin-top: 6px;
-  font: 400 16px / 1.45 var(--font-prose);
+  margin-top: 8px;
+  font: 400 var(--text-base) / 1.6 var(--font-prose);
   color: var(--ink);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
 }
 
 .agent-mark-card .agent-mark-gone {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .agent-mark-card .agent-mark-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 18px;
-  margin-top: 10px;
+  gap: 4px 16px;
+  margin-top: 12px;
 }
 
-@media (max-width: 860px), (any-pointer: coarse) {
+@media (pointer: coarse) {
   .agent-mark-button {
     width: 44px;
   }
@@ -129,19 +133,20 @@
   }
 }
 
-/* No margin: the words that open it stand in the gap above, as cues do. */
+/* No margin: the words that open it stand in the gap above, level with a
+   speaker's cue. */
 @container pane (max-width: 959px) {
   .agent-marks-anchor {
     grid-column: 1;
   }
 
   .agent-mark-button {
-    top: -22px;
+    top: -17px;
     right: auto;
     left: 0;
     width: auto;
     min-width: 44px;
-    height: 18px;
+    height: 17px;
     text-align: left;
   }
 
@@ -149,25 +154,17 @@
     left: var(--cue);
   }
 
-  /* First, or after a heading, there is no gap: they stand below, at the far end, clear
-     of the next paragraph's own words and cue. */
+  /* First, or after a heading, there is no gap: they stand below, at the far
+     end, clear of the next paragraph's own words and cue. */
   .agent-mark[data-tight="true"] .agent-mark-button {
-    top: calc(100% + 2px);
+    top: calc(100% + 1px);
     right: calc(-1 * var(--measure));
     left: auto;
     text-align: right;
   }
 
   .agent-mark[data-tight="true"] .agent-mark-card {
-    top: calc(100% + 22px);
-  }
-
-  .agent-mark-button::after {
-    content: "";
-    position: absolute;
-    inset: -13px 0;
-    height: auto;
-    transform: none;
+    top: calc(100% + 24px);
   }
 
   .agent-mark-label {
@@ -180,5 +177,21 @@
   .agent-mark-button:hover .agent-mark-label {
     text-decoration: underline;
     text-underline-offset: 3px;
+  }
+
+  /* The gap is short; a finger's touch reaches past it. */
+  @media (pointer: coarse) {
+    .agent-mark-button::after {
+      inset: -14px 0;
+      height: auto;
+      transform: none;
+    }
+  }
+}
+
+/* The page's edge is nearer than the rule's place. */
+@container pane (max-width: 540px) {
+  .agent-mark::before {
+    left: -8px;
   }
 }

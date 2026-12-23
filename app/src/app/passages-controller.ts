@@ -35,6 +35,7 @@ import {
 } from "~/editor/passage-plugin";
 import { copiedProvenance } from "~/generate/provenance";
 import { type ChangeOrigin, newChangeId } from "~/storage/change-log";
+import { describeStorageError } from "~/storage/describe";
 import type { AnnotationRecord, StorageError } from "~/storage/types";
 import type { DocumentSession } from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
@@ -49,6 +50,7 @@ import {
   type BlockBranchVersion,
   type BranchesData,
   type BranchScope,
+  type BranchVersion,
   beatsAnnotationId,
   blockRun,
   branchesAnnotationId,
@@ -165,6 +167,17 @@ export interface CreateBranchOptions {
   readonly activate?: boolean;
 }
 
+/**
+ * An alternative being written, before there is one: what it starts from.
+ * Nothing is stored and the prose is untouched until `saveDraft`.
+ */
+export interface AlternativeDraft {
+  readonly target: Exclude<RewriteTarget, { kind: "selection" }>;
+  readonly version: BranchVersion;
+  /** The words branched, when they are part of a paragraph. */
+  readonly quote?: string;
+}
+
 export interface AddAlternativeOptions {
   /** Who offers it and why, for the change log; a writer's command if absent. */
   readonly origin?: ChangeOrigin;
@@ -242,6 +255,13 @@ export interface PassagesController {
   ): ResultAsync<Beat, PassageError>;
   updateBeat(beatId: string, patch: BeatPatch): ResultAsync<Beat, PassageError>;
   deleteBeat(beatId: string): ResultAsync<void, PassageError>;
+  /** Undoes `deleteBeat`: the same beat at `index`, anchored to those of
+   * `blockIds` that nothing else has claimed since. The prose never moves. */
+  restoreBeat(
+    beat: Beat,
+    index: number,
+    blockIds: readonly string[],
+  ): ResultAsync<void, PassageError>;
   anchorBlocks(
     blockIds: readonly string[],
     beatId: string | null,
@@ -273,6 +293,15 @@ export interface PassagesController {
     beatId: string,
     options?: CreateBranchOptions,
   ): ResultAsync<OfferRewriteResult, PassageError>;
+  /** What an alternative to `target` would start as. Writes nothing. */
+  draftAlternative(
+    target: RewriteTarget,
+  ): ResultAsync<AlternativeDraft, PassageError>;
+  /** Makes a draft the alternative. A new branch puts it in the text. */
+  saveDraft(
+    draft: AlternativeDraft,
+    input: UpdateAlternativeInput,
+  ): ResultAsync<OfferRewriteResult, PassageError>;
   addAlternative(
     branchId: string,
     options?: AddAlternativeOptions,
@@ -290,6 +319,15 @@ export interface PassagesController {
   deleteAlternative(
     branchId: string,
     versionId: string,
+  ): ResultAsync<void, PassageError>;
+  /**
+   * Undoes `deleteAlternative`: the same version at `index`, not switched to.
+   * Where deleting it left one version, and so no choice, the choice returns.
+   */
+  restoreAlternative(
+    branchId: string,
+    version: BranchVersion,
+    index: number,
   ): ResultAsync<void, PassageError>;
   removeBranch(branchId: string): ResultAsync<void, PassageError>;
   offerRewrite(
@@ -341,7 +379,7 @@ export function offerRewriteAlternative(
 /** A command of the writer's, for the change log. */
 const command = (label: string): ChangeOrigin => ({ who: "writer", label });
 const makeBlockId = () => nanoid(10);
-const makeBeatId = () => `beat_${nanoid(10)}`;
+export const makeBeatId = () => `beat_${nanoid(10)}`;
 const makeBranchId = () => `branch_${nanoid(10)}`;
 
 const fail = (error: PassageError): ResultAsync<never, PassageError> =>
@@ -847,10 +885,7 @@ function createPassagesController(
     if (saveStatus.kind === "failed") {
       return err({
         kind: "storage",
-        message:
-          saveStatus.error.kind === "failure"
-            ? saveStatus.error.message
-            : saveStatus.error.kind,
+        message: describeStorageError(saveStatus.error),
       });
     }
     if (saveStatus.kind === "invalid") {
@@ -1020,6 +1055,8 @@ function createPassagesController(
   // A version deleted while it was on the page went by a switch, which is an
   // undo step. Undoing it shows that text again, so its choice comes back too.
   const discarded = new Map<string, PassageBranch>();
+  /** Branches that deleting a version closed, as they were with it. */
+  const closed = new Map<string, PassageBranch>();
   const bringBackDiscarded = (branchId: string, versionId: string) => {
     const before = discarded.get(`${branchId}/${versionId}`);
     if (!before) return;
@@ -1322,10 +1359,7 @@ function createPassagesController(
     if (result.isErr()) {
       storageError = result.error;
       loadStatus = "error";
-      loadError =
-        result.error.kind === "failure"
-          ? result.error.message
-          : result.error.kind;
+      loadError = describeStorageError(result.error);
       emit();
       return;
     }
@@ -1474,14 +1508,16 @@ function createPassagesController(
       }
       ensureAnchorsInitialized();
       const now = session.now();
+      // The outline has it even when the storage then refused it.
+      const made = beatsData.beats.find((b) => b.id === input.id);
       const beat: Beat = {
-        id: makeBeatId(),
+        id: input.id ?? makeBeatId(),
         name,
         summary: (input.summary ?? "").trim(),
         purpose: (input.purpose ?? "").trim(),
         learns: (input.learns ?? "").trim(),
         holdsBack: (input.holdsBack ?? "").trim(),
-        createdAt: now,
+        createdAt: made?.createdAt ?? now,
         updatedAt: now,
       };
       const liveSet = new Set(liveTopBlockIds(session));
@@ -1491,12 +1527,18 @@ function createPassagesController(
       for (const id of liveSet) {
         if (!(id in nextAnchors)) nextAnchors[id] = null;
       }
+      // This try says what it is anchored to, not the refused one.
+      if (made)
+        for (const [id, beatId] of Object.entries(nextAnchors))
+          if (beatId === made.id) nextAnchors[id] = null;
       for (const id of anchorBlockIds ?? []) {
         if (liveSet.has(id)) nextAnchors[id] = beat.id;
       }
       beatsData = {
         version: PASSAGES_SCHEMA_VERSION,
-        beats: [...beatsData.beats, beat],
+        beats: made
+          ? beatsData.beats.map((b) => (b === made ? beat : b))
+          : [...beatsData.beats, beat],
         anchors: nextAnchors,
       };
       emit();
@@ -1569,6 +1611,31 @@ function createPassagesController(
       emit();
       return ResultAsync.fromSafePromise(
         persist({ beats: true }, command("deleteBeat")),
+      ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
+    });
+
+  const restoreBeat = (
+    beat: Beat,
+    index: number,
+    blockIds: readonly string[],
+  ): ResultAsync<void, PassageError> =>
+    whenReady(() => {
+      const blocked = guardWritable("beats");
+      if (blocked) return fail(blocked);
+      if (beatsData.beats.some((b) => b.id === beat.id)) return done();
+      const nextAnchors: Record<string, string | null> = {
+        ...beatsData.anchors,
+      };
+      const live = new Set(liveTopBlockIds(session));
+      for (const id of blockIds)
+        if (live.has(id) && (nextAnchors[id] ?? null) === null)
+          nextAnchors[id] = beat.id;
+      const beats = [...beatsData.beats];
+      beats.splice(index, 0, beat);
+      beatsData = { ...beatsData, beats, anchors: nextAnchors };
+      emit();
+      return ResultAsync.fromSafePromise(
+        persist({ beats: true }, command("restoreBeat")),
       ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
     });
 
@@ -2679,6 +2746,7 @@ function createPassagesController(
         if (!current) return done();
         if (shown) discarded.set(`${branchId}/${versionId}`, current);
         const updated = withoutVersion(current, versionId);
+        if (!updated) closed.set(`${branchId}/${versionId}`, current);
         branchesData = {
           ...branchesData,
           branches: branchesData.branches.flatMap((b) =>
@@ -2690,6 +2758,68 @@ function createPassagesController(
           persist({ branches: true }, origin),
         ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
       });
+    });
+
+  const restoreAlternative = (
+    branchId: string,
+    version: BranchVersion,
+    index: number,
+  ): ResultAsync<void, PassageError> =>
+    whenReady(() => {
+      const blocked = guardWritable("branches");
+      if (blocked) return fail(blocked);
+      const branch = branchesData.branches.find((b) => b.id === branchId);
+      const before = closed.get(`${branchId}/${version.id}`);
+      if (!branch && before?.kind === "blocks") {
+        // Its text may have been accepted or taken apart since.
+        if (!blockRun(readLiveBlocks(session), before.scope.blockIds))
+          return fail(separated);
+        branchesData = {
+          ...branchesData,
+          branches: [...branchesData.branches, before],
+        };
+        // What was typed while it was closed is in the version shown.
+        lastReadTree = undefined;
+        refreshReadings();
+        emit();
+        return ResultAsync.fromSafePromise(
+          persist({ branches: true }, command("restoreAlternative")),
+        ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
+      }
+      if (!branch)
+        return fail({ kind: "not_found", entity: "branch", id: branchId });
+      if (branch.versions.some((v) => v.id === version.id)) return done();
+      const insert = <V>(versions: readonly V[], one: V): readonly V[] => [
+        ...versions.slice(0, index),
+        one,
+        ...versions.slice(index),
+      ];
+      const updatedAt = session.now();
+      let updated: PassageBranch;
+      if (branch.kind === "blocks" && "blocks" in version)
+        updated = {
+          ...branch,
+          versions: insert(branch.versions, version),
+          updatedAt,
+        };
+      else if (branch.kind === "inline" && "inlines" in version)
+        updated = {
+          ...branch,
+          versions: insert(branch.versions, version),
+          updatedAt,
+        };
+      else
+        return fail({ kind: "not_found", entity: "version", id: version.id });
+      branchesData = {
+        ...branchesData,
+        branches: branchesData.branches.map((b) =>
+          b.id === branchId ? updated : b,
+        ),
+      };
+      emit();
+      return ResultAsync.fromSafePromise(
+        persist({ branches: true }, command("restoreAlternative")),
+      ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
     });
 
   const removeBranch = (branchId: string): ResultAsync<void, PassageError> =>
@@ -2710,6 +2840,174 @@ function createPassagesController(
         persist({ branches: true }, command("removeBranch")),
       ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
     });
+
+  /** The words an inline target covers now, or null if they are gone. */
+  const inlineAt = (
+    target: Extract<RewriteTarget, { kind: "inline" }>,
+  ): Inline[] | null => {
+    const block = readLiveBlocks(session).find((b) => b.id === target.blockId);
+    return block && isTextTopBlock(block)
+      ? sliceInlines(block.children, target.startOffset, target.endOffset)
+      : null;
+  };
+
+  const draftAlternative = (
+    wanted: RewriteTarget,
+  ): ResultAsync<AlternativeDraft, PassageError> =>
+    whenReady((): ResultAsync<AlternativeDraft, PassageError> => {
+      const blocked = guardWritable("branches");
+      if (blocked) return fail(blocked);
+      const live = readLiveBlocks(session);
+      const selected = (): AlternativeDraft["target"] | null => {
+        if (wanted.kind !== "selection") return wanted;
+        const sel = readSelectionTarget(session) ?? lastSelection;
+        if (sel?.kind === "inline") {
+          const { blockId, startOffset, endOffset } = sel;
+          return { kind: "inline", blockId, startOffset, endOffset };
+        }
+        const first = live[0]?.id;
+        return sel
+          ? { kind: "blocks", blockIds: sel.blockIds }
+          : first === undefined
+            ? null
+            : { kind: "blocks", blockIds: [first] };
+      };
+      const target = selected();
+      if (target === null)
+        return fail({
+          kind: "empty_target",
+          reason: "Write or select prose before creating an alternative.",
+        });
+      const branch = branchesData.branches.find((b) =>
+        target.kind === "branch"
+          ? b.id === target.branchId
+          : target.kind === "inline"
+            ? b.kind === "inline" &&
+              b.scope.blockId === target.blockId &&
+              b.scope.startOffset === target.startOffset &&
+              b.scope.endOffset === target.endOffset
+            : target.kind === "blocks" &&
+              b.kind === "blocks" &&
+              sameStringArray(b.scope.blockIds, target.blockIds),
+      );
+      if (target.kind === "branch" && !branch)
+        return fail({
+          kind: "not_found",
+          entity: "branch",
+          id: target.branchId,
+        });
+      const now = session.now();
+      const base = {
+        id: "draft",
+        label: nextAlternativeLabel(branch?.versions ?? []),
+        isOriginal: false,
+        source: { kind: "writer" },
+        createdAt: now,
+        updatedAt: now,
+      } as const;
+      if (target.kind === "inline" || branch?.kind === "inline") {
+        const inlines =
+          target.kind === "inline"
+            ? inlineAt(target)
+            : branch?.kind === "inline"
+              ? inlineRun(live, branch)?.inlines
+              : null;
+        if (!inlines || inlinesText(inlines) === "") return fail(spanMissing);
+        return okAsync({
+          target,
+          version: { ...base, inlines: structuredClone(inlines) },
+          ...(target.kind === "inline" ? { quote: inlinesText(inlines) } : {}),
+        });
+      }
+      const ids =
+        target.kind === "blocks"
+          ? target.blockIds
+          : target.kind === "beat"
+            ? live
+                .map((b) => b.id)
+                .filter((id) => beatsData.anchors[id] === target.beatId)
+            : branch?.kind === "blocks"
+              ? branch.scope.blockIds
+              : [];
+      const run = blockRun(live, ids);
+      if (!run || ids.length === 0) return fail(separated);
+      if (run.blocks.some(isGenerating)) return fail(stillGenerating);
+      return okAsync({
+        target,
+        version: {
+          ...base,
+          blocks: structuredClone(run.blocks),
+          assignments: liveAssignments(ids),
+        },
+      });
+    });
+
+  /**
+   * The version a draft became. Its page has it even when the storage then
+   * refused it, so saving the draft again saves that one.
+   */
+  const made = new WeakMap<AlternativeDraft, string>();
+
+  const saveDraft = (
+    draft: AlternativeDraft,
+    input: UpdateAlternativeInput,
+  ): ResultAsync<OfferRewriteResult, PassageError> => {
+    const { target, quote } = draft;
+    const { label, blocks, inlines } = input;
+    const id = made.get(draft);
+    const branch = branchesData.branches.find((b) =>
+      b.versions.some((v) => v.id === id),
+    );
+    if (id !== undefined && branch)
+      return updateAlternative(branch.id, id, {
+        ...input,
+        // The draft's blocks have the IDs of the text it was branched from.
+        ...(blocks !== undefined ? { blocks: copyBlocks(blocks) } : {}),
+      }).map(() => ({
+        branchId: branch.id,
+        versionId: id,
+        originalVersionId: branch.originalVersionId,
+        activeVersionId: branch.activeVersionId,
+        createdBranch: false,
+      }));
+    const versions = (branches: readonly PassageBranch[]) =>
+      branches.flatMap((b) => b.versions.filter((v) => !v.isOriginal));
+    const drafted = versions(branchesData.branches);
+    const written = {
+      onMutation: (state: PassagesState) => {
+        const before = new Set(drafted.map((v) => v.id));
+        const now = versions(state.branches).find((v) => !before.has(v.id));
+        if (now) made.set(draft, now.id);
+      },
+      ...(label !== undefined ? { label } : {}),
+      ...(blocks !== undefined ? { blocks } : {}),
+      ...(inlines !== undefined ? { inlines } : {}),
+    };
+    switch (target.kind) {
+      case "branch":
+        return addAlternative(target.branchId, written);
+      case "beat":
+        return branchBeat(target.beatId, written);
+      case "blocks":
+        return branchBlocks(target.blockIds, written);
+      case "inline": {
+        // Typing before the words moves them: never replace others.
+        const now = inlineAt(target);
+        if (now === null || inlinesText(now) !== quote)
+          return fail({
+            kind: "empty_target",
+            reason:
+              "The passage changed in the text. Copy your version, then branch the passage again.",
+          });
+        return branchInline(
+          target.blockId,
+          target.startOffset,
+          target.endOffset,
+          written,
+        );
+      }
+    }
+  };
 
   const offerRewrite = (
     options: OfferRewriteOptions,
@@ -2977,7 +3275,7 @@ function createPassagesController(
             .mapErr(
               (error): PassageError => ({
                 kind: "storage",
-                message: error.kind === "failure" ? error.message : error.kind,
+                message: describeStorageError(error),
               }),
             ),
         );
@@ -2994,7 +3292,7 @@ function createPassagesController(
             .mapErr(
               (error): PassageError => ({
                 kind: "storage",
-                message: error.kind === "failure" ? error.message : error.kind,
+                message: describeStorageError(error),
               }),
             ),
         );
@@ -3050,6 +3348,7 @@ function createPassagesController(
     createBeat,
     updateBeat,
     deleteBeat,
+    restoreBeat,
     anchorBlocks,
     anchorSelection,
     reorderBeats,
@@ -3059,11 +3358,14 @@ function createPassagesController(
     branchBlocks,
     branchInline,
     branchBeat,
+    draftAlternative,
+    saveDraft,
     addAlternative,
     updateAlternative,
     switchAlternative,
     restoreOriginal,
     deleteAlternative,
+    restoreAlternative,
     removeBranch,
     offerRewrite,
     regeneration,

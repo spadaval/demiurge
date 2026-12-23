@@ -31,15 +31,18 @@ import {
 import { shortcutLabel } from "~/generate/shortcuts";
 import { isIdea, namesApart, nodeCount, waysFrom } from "~/trees/path";
 import type { StoryTree, TreeNode } from "~/trees/records";
+import { focusOnOpen } from "./focus-keeper";
 import { useServices, useStore } from "./hooks";
+import { type MenuItem, useMenu } from "./menu";
 
-const icon = { size: 15, "aria-hidden": true } as const;
+const icon = { size: 16, "aria-hidden": true } as const;
 
 export function StoryTreeNext({
   tree,
   node,
   fieldId,
   writable,
+  itemsOf,
   onGo,
   onDelete,
 }: {
@@ -48,10 +51,13 @@ export function StoryTreeNext({
   node: TreeNode | undefined;
   fieldId: string;
   writable: boolean;
+  /** What can be done to a page or an idea, wherever its menu opens. */
+  itemsOf: (node: string) => readonly MenuItem[];
   onGo: (node: string) => void;
   onDelete: (node: string) => void;
 }) {
   const { trees } = useServices();
+  const menu = useMenu();
   const runs = useStore(trees.runs);
   const title = useId();
   const ways = useMemo(() => waysFrom(tree, node?.id ?? null), [tree, node]);
@@ -59,13 +65,20 @@ export function StoryTreeNext({
   if (!writable && ways.length === 0) return null;
   return (
     <section className="tree-next" aria-labelledby={title} tabIndex={-1}>
-      <h2 id={title}>{node ? "What happens next" : "Ways to start"}</h2>
+      <h2 id={title} className="section-title">
+        {node ? "What happens next" : "Ways to start"}
+      </h2>
       {ways.length > 0 && (
         <ul>
           {ways.map((way, index) => {
             const run = runs.get(way.node.id);
             return (
-              <li key={way.node.id}>
+              <li
+                key={way.node.id}
+                {...menu.context(names[index] ?? "", () =>
+                  itemsOf(way.node.id),
+                )}
+              >
                 {isIdea(way.node) && run?.state !== "writing" ? (
                   <Idea
                     tree={tree}
@@ -96,6 +109,7 @@ export function StoryTreeNext({
           })}
         </ul>
       )}
+      {menu.node}
       {writable && <AddIdea tree={tree} node={node} fieldId={fieldId} />}
       {writable && <Offered tree={tree} />}
     </section>
@@ -149,7 +163,7 @@ function Idea({
         <span className="tree-way-actions">
           <button
             type="button"
-            className="tree-icon"
+            className="icon-button"
             aria-label={`Change the idea: ${node.direction}`}
             title="Change this idea"
             onClick={() => setChanging(true)}
@@ -158,7 +172,7 @@ function Idea({
           </button>
           <button
             type="button"
-            className="tree-icon"
+            className="icon-button"
             aria-label={`Delete the idea: ${node.direction}`}
             title="Delete this idea. You can undo it."
             onClick={() => onDelete(node.id)}
@@ -167,7 +181,7 @@ function Idea({
           </button>
           <button
             type="button"
-            className="button"
+            className="button button-ghost button-small"
             aria-label={`Write: ${node.direction}`}
             title="Write a page for this idea now"
             onClick={() => void trees.regenerate(tree.id, node.id)}
@@ -182,8 +196,10 @@ function Idea({
 }
 
 /** Runs once, as the field opens. */
-export const caretToEnd = (field: HTMLTextAreaElement | null) =>
+export const caretToEnd = (field: HTMLTextAreaElement | null) => {
+  focusOnOpen(field);
   field?.setSelectionRange(field.value.length, field.value.length);
+};
 
 /**
  * An idea's own words, open for typing. Enter or leaving saves them, and
@@ -206,6 +222,15 @@ export function IdeaField({
     () => trees.edit(tree.id, node.id),
     [trees, tree.id, node.id],
   );
+  // Done and Undo end the edit from outside, and the field goes with it.
+  const had = useRef(false);
+  useLayoutEffect(() => {
+    if (edit) had.current = true;
+    else if (had.current && !closed.current) {
+      closed.current = true;
+      onClose();
+    }
+  }, [edit, onClose]);
   const close = async (keep: boolean) => {
     if (closed.current) return;
     closed.current = true;
@@ -223,8 +248,6 @@ export function IdeaField({
         aria-label="This idea"
         rows={1}
         value={edit?.direction ?? node.direction}
-        // biome-ignore lint/a11y/noAutofocus: the writer asked to change it
-        autoFocus
         ref={caretToEnd}
         onChange={(event) =>
           trees.changeEdit(node.id, { direction: event.target.value })
@@ -263,6 +286,8 @@ function AddIdea({
   const offered = useStore(trees.suggestions).has(tree.id);
   const text = useStore(trees.drafts).get(tree.id) ?? "";
   const typed = text.trim() !== "";
+  // An empty tree is this field. Only as it opens.
+  const [first] = useState(tree.nodes.length === 0);
   // The check follows the typing without holding it up on a long story.
   const asked = useDeferredValue(text);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the service reads the place and model itself
@@ -289,7 +314,9 @@ function AddIdea({
         onSubmit={(event) => {
           event.preventDefault();
           void trees.addIdea(tree.id);
-          document.getElementById(fieldId)?.focus();
+          // Save goes once the field is empty. A phone's keyboard stays down.
+          if (!window.matchMedia("(pointer: coarse)").matches)
+            document.getElementById(fieldId)?.focus({ preventScroll: true });
         }}
       >
         <Plus {...icon} />
@@ -299,8 +326,7 @@ function AddIdea({
           placeholder="Add an idea…"
           rows={1}
           value={text}
-          // biome-ignore lint/a11y/noAutofocus: an empty tree is this field
-          autoFocus={tree.nodes.length === 0}
+          ref={first ? focusOnOpen : null}
           onChange={(event) => trees.setDraft(tree.id, event.target.value)}
           onKeyDown={onKeyDown}
         />
@@ -308,7 +334,7 @@ function AddIdea({
         {!typed && !offered && (
           <button
             type="button"
-            className="tree-tool"
+            className="button button-ghost button-small"
             title="Ask the Brainstorm model for a few ideas. It writes no pages."
             onClick={() => void trees.suggest(tree.id)}
           >
@@ -320,14 +346,14 @@ function AddIdea({
           <span className="tree-way-actions">
             <button
               type="submit"
-              className="button"
+              className="button button-ghost button-small"
               title="Keep this idea for later (Enter)"
             >
               Save
             </button>
             <button
               type="button"
-              className="button button-primary"
+              className="button button-primary button-small"
               title={`Write a page for it now (${shortcutLabel("generate")})`}
               onClick={() => void trees.writeDraft(tree.id)}
             >
@@ -338,7 +364,7 @@ function AddIdea({
         )}
       </form>
       {unsent > 0 && (
-        <p className="tree-hint" data-left-out="">
+        <p className="field-hint" data-left-out="">
           This story is longer than the Writing model can read, so{" "}
           {nodeCount(unsent)} of it won’t be sent in full. The first page and
           the nearest ones are. A larger context window in Settings sends more.
@@ -383,7 +409,7 @@ function Offered({ tree }: { tree: StoryTree }) {
         <button
           ref={button}
           type="button"
-          className="tree-tool"
+          className="button button-ghost button-small"
           title={
             asking
               ? "Stop, and keep the ideas that came"
@@ -394,7 +420,7 @@ function Offered({ tree }: { tree: StoryTree }) {
           }
         >
           {asking ? (
-            <Square size={12} fill="currentColor" aria-hidden="true" />
+            <Square size={16} fill="currentColor" aria-hidden="true" />
           ) : (
             <Sparkles {...icon} />
           )}
@@ -410,7 +436,7 @@ function Offered({ tree }: { tree: StoryTree }) {
               <span className="tree-way-actions">
                 <button
                   type="button"
-                  className="button"
+                  className="button button-ghost button-small"
                   aria-label={`Keep: ${idea}`}
                   title="Add it to your ideas"
                   onClick={() => void trees.keep(tree.id, idea)}
@@ -419,7 +445,7 @@ function Offered({ tree }: { tree: StoryTree }) {
                 </button>
                 <button
                   type="button"
-                  className="button"
+                  className="button button-ghost button-small"
                   aria-label={`Write: ${idea}`}
                   title="Keep it and write its page now"
                   onClick={() => void trees.keep(tree.id, idea, true)}

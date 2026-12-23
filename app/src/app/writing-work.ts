@@ -120,7 +120,7 @@ export interface WritingState {
 }
 export function writingSlot(work: DocumentWork, documentId: string) {
   return work.slot<WritingState>(documentId, "writing", {
-    title: "Write & revise",
+    title: "Write",
     initial: (previous) => ({
       job: "Draft beat",
       direction: "",
@@ -581,6 +581,8 @@ export async function applyWriting(
         }
         // The controller mutates the retained apparatus before saveWith. Mark
         // this attempt once, so a failed save can only flush those sidecars.
+        const asked = slot.state.get().selection;
+        const selectedBefore = asked && fingerprint(session, asked, null);
         const result = await offerRewriteAlternative(session, {
           target: draft.target,
           origin: { ...origin, change: `${origin.change}/alternative` },
@@ -596,6 +598,17 @@ export async function applyWriting(
               state,
             );
             if (current) draft.fingerprint = current;
+            // The words it was asked about are the same ones, too.
+            const { selection, selectionStamp } = slot.state.get();
+            const words =
+              selection &&
+              selectionStamp?.revision === slot.revision.get() &&
+              selectionStamp.fingerprint === selectedBefore &&
+              fingerprint(session, selection, null, undefined, state);
+            if (words)
+              updateWriting(slot, {
+                selectionStamp: { ...selectionStamp, fingerprint: words },
+              });
           },
           valid: () =>
             slot.revision.get() === draft.sourceRevision &&
@@ -608,7 +621,7 @@ export async function applyWriting(
         });
         updateWriting(slot, {
           note: result.isOk()
-            ? "Kept in Outline & versions. Your current text is unchanged."
+            ? "Kept in Outline. Your current text is unchanged."
             : "",
           problem: result.isErr()
             ? draft.alternative
@@ -688,7 +701,7 @@ export async function applyWriting(
           saved.kind === "failed" || saved.kind === "invalid"
             ? "Draft inserted, but the document has not saved. Retry saves this same insertion."
             : linked?.isErr()
-              ? "Inserted, but could not link the beat. Check its assignment in Outline & versions."
+              ? "Inserted, but could not link the beat. Check its assignment in Outline."
               : "",
       });
     });

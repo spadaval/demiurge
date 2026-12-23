@@ -4,45 +4,45 @@
 
 ## Start writing
 
-Start a scene from **Overview** without setting up a model. **Manuscript** holds the scenes and drafts. **World Wiki** holds articles and folders. New content controls follow each list.
+Start a scene from **Home** without setting up a model. In the sidebar, **Manuscript** holds the scenes and drafts, and **World** holds articles and folders. The **+** on a heading adds to it.
 
-**Story planning** lets you compare scene order with the timeline and record what motivates each character. **Continuity** tracks open questions and conflicting accounts. These pages and Wiki records stay open in separate tabs.
+**Planning** lets you compare scene order with the timeline, record what motivates each character, and track open questions and contradictions. These pages and World records stay open in separate tabs.
 
-Drag scenes within a chapter, drag Wiki entries into folders, or drag tabs between panes. Drop a tab on the right edge to split the workspace when there’s room. On a focused scene, Alt + Up or Down changes its position. On a tab, Alt + Left or Right changes its position and adding Shift moves it to another pane. Wiki rows also have a Move action.
+Drag scenes and chapters around the manuscript, drag articles into folders, or drag tabs between panes. Drop a tab on the right edge to split the workspace when there’s room. On a focused scene, Alt + Up or Down changes its position. On a tab, Alt + Left or Right changes its position and adding Shift moves it to another pane. Right-click a row, or press its **⋯**, for everything else you can do with it.
 
-Four tools appear above the prose in scenes and articles.
+Four tools stand beside the title of a scene or an article, or along the bottom of a narrow pane.
 
-- **Outline & versions** lets you attach a beat to paragraphs, record its purpose and what the reader learns, and move beats with their prose. Select a few words or whole paragraphs to branch. Each version is editable and you can restore the original. The active reading is what appears in the manuscript and its Markdown projection.
-- **Write & revise** can draft a beat from the outline, rewrite a selection, suggest names or develop a piece of lore. Compare attempts, keep a rewrite as an alternative, or insert a marked AI passage. Uninserted previews last for the current visit. Regenerating a marked AI passage keeps every version, and the arrows in its caption go between them. Use **Prompt** beside the caret to inspect or edit a continuation before sending.
-- **Links & citations** connects scenes and articles. Follow backlinks or confirm a mention. Select the passage a source bears on, then cite a URL, a World record or a note. Record the page, timecode or quotation and mark the source as support, dispute or inspiration.
-- **Bookkeeping** asks Pi to check active prose against the story bible. It can inspect story records and propose a summary, an inferred fact or a discrepancy. Inspect its calls and apply or dismiss each proposal. Automatic checks after a pause are opt-in. Talk remains available for directed work with the story tools.
+- **Outline** lets you attach a beat to paragraphs, record its purpose and what the reader learns, and move beats with their prose. Select a few words or whole paragraphs to branch. Each version is editable and you can restore the original. The active reading is what appears in the manuscript and its Markdown projection.
+- **Write** can draft a beat from the outline, rewrite a selection, suggest names or develop a piece of lore. Compare attempts, keep a rewrite as an alternative, or insert a marked AI passage. Uninserted previews last for the current visit. Regenerating a marked AI passage keeps every version, and the arrows in its caption go between them. Use **Prompt** beside the caret to inspect or edit a continuation before sending.
+- **Links** connects scenes and articles. Follow backlinks or confirm a mention. Select the passage a source bears on, then cite a URL, a World record or a note. Record the page, timecode or quotation and mark the source as support, dispute or inspiration.
+- **Bookkeeping** asks Pi to check active prose against the story bible. It can inspect story records and propose a summary, an inferred fact or a discrepancy. Inspect its calls and apply or dismiss each proposal. Automatic checks after a pause are opt-in. Discussions remain available for directed work with the story tools.
 
-The browser saves each world locally. Install the web app from your browser after the first online load. Once the service worker finishes caching the shell, you can reload and edit offline. Model calls still need a reachable endpoint. Use **Settings → World File → Export as JSON** for backups. A new hostname, browser profile or local edition has its own storage. Use **Import JSON…** there before starting another world. Reconfigure model credentials separately.
+The browser saves each world locally. Install the web app from your browser after the first online load. Once the service worker finishes caching the shell, you can reload and edit offline. Model calls still need a reachable endpoint. Use **Settings → World file → Export as JSON** for backups. A new hostname, browser profile or local edition has its own storage. Use **Import JSON…** there before starting another world. Reconfigure model credentials separately.
 
 Demiurge checks for updates when you open it, return to it or reconnect. Once an update finishes downloading, new tabs use it. In an older tab, choose **Reload this tab** to save and update in place, or **Later** to keep working. If a save fails or a draft needs your attention, the tab stays open. [How offline updates work](docs/rebuild/offline-updates.md)
 
 ## Try a different ending
 
-Open **Versions** in the sidebar to see every change to your world, by day and by who made it. Open one to see the world as it was then, name that moment, start another version from it, or restore it. Restoring is one change, so **Undo** takes it back. Demiurge records each save as you work, so there is nothing to remember to do.
+Open **Versions** at the foot of the sidebar to see every change to your world, by day and by who made it. Open one to see the world as it was then, name that moment, start another version from it, or restore it. Restoring is one change, so **Undo** takes it back. Demiurge records each save as you work, so there is nothing to remember to do.
 
 To try a different direction, choose **New version** and switch to it. You can change the manuscript, Wiki, citations and passage alternatives together, and compare the version with the one you left. **Use this version as Main** makes Main say what it says, and can be undone too.
 
-**Settings → World File → Export as JSON** saves the world with the history of every version. That history can hold text you have deleted, so turn it off for a file you mean to share. Importing the file makes a separate world with everything in it. [How versions and history work](docs/rebuild/history.md).
+**Settings → World file → Export as JSON** saves the world with the history of every version. That history can hold text you have deleted, so turn it off for a file you mean to share. Importing the file makes a separate world with everything in it. [How versions and history work](docs/rebuild/history.md).
 
 ## Choose models
 
 Open **Settings → Models** (`Ctrl+,` or `⌘,`) and choose **Add provider**. Enter the connection details and default model. Use **Add model** for each additional model ID, then **Save**. You can share one API key across all of them. Your first provider starts active for all three roles. Adding another leaves your current choices in place. Select a saved provider to edit its connection.
 
-For **NanoGPT**, choose the preset, paste your API key and choose **Save**. The preset uses OpenAI-compatible Chat Completions at `https://api.nano-gpt.com/api/v1` with Sable’s Flash 1214 (`deepseek/deepseek-v4.1-flash-1214-uncensored`). Routing stays on Auto. You can add other model IDs alongside the preset. Keep a tool-capable model for Agent & Talk.
+For **NanoGPT**, choose the preset, paste your API key and choose **Save**. The preset uses OpenAI-compatible Chat Completions at `https://api.nano-gpt.com/api/v1` with Sable’s Flash 1214 (`deepseek/deepseek-v4.1-flash-1214-uncensored`). Routing stays on Auto. You can add other model IDs alongside the preset. Keep a tool-capable model for Agent & Discussion.
 
-Under **Model roles**, click the model beside a role. Select a provider or **All providers**, search for a model and choose it. It applies at once. Writing, Agent & Talk and Brainstorm can each use a different model from the same provider. Choose **Off** to disconnect a role.
+Under **Roles**, click the model beside a role. Select a provider or **All providers**, search for a model and choose it. It applies at once. Writing, Agent & Discussion and Brainstorm can each use a different model from the same provider. Choose **Off** to disconnect a role.
 
 Roles marked **Default** follow changes to the provider’s default model. To change that default, edit the provider and choose **Make default** beside any added model. Switch a role away from a specific model before removing that model. Existing role overrides appear in the provider’s list automatically.
 
 Expand a role to change its sampling settings or instructions. Temperature, Top P, Top K, Min P and Repetition penalty have their own fields, and llama.cpp providers add XTC and DRY. **Additional parameters** takes anything else the server reads, as JSON. Changes save as you make them. Each role remembers its settings for each provider. Instructions stay with the role when you switch.
 
 - **Writing** controls drafting, revision and continuations. Choose chat or raw completion.
-- **Agent & Talk** controls discussion and bookkeeping. Choose a chat model that supports tools. Set the system prompt and step limit for new Talk sessions here, even before connecting a provider. Existing sessions keep their instructions. Model and sampler defaults saved from a Talk request take precedence until you clear them.
+- **Agent & Discussion** controls discussion and bookkeeping. Choose a chat model that supports tools. Set the system prompt and step limit for new discussions here, even before connecting a provider. Existing sessions keep their instructions. Model and sampler defaults saved from a discussion’s request take precedence until you clear them.
 - **Brainstorm** controls suggestions such as names and lore.
 
 Existing worlds keep their connections. If a role used the Writing model, it starts with the same provider assigned explicitly. You can now change Writing without redirecting the other roles.
@@ -67,6 +67,8 @@ The local process serves the same build and handles chat, streamed text and tool
 
 ### Cloudflare
 
+To try a branch before it merges, run `bun run build` and then `bunx wrangler preview` in `app/`. It puts the build at `https://<branch>-worldcrafter.<account>.workers.dev` with its own empty storage and leaves production alone.
+
 `bun run build` stamps `index.html` with the release digest and generates `sw.js` from the asset filenames and their contents. From `app/`, `wrangler deploy --env ink` deploys that build to the separate `demiurge` Worker and binds `demiurge.spadaval.com`. The default deployment remains the legacy `worldcrafter` Worker. The two deployments do not share a Durable Object namespace.
 
 ## Tech Stack
@@ -76,7 +78,7 @@ The application is in [`app/`](app/). The repository root has no `package.json`.
 - **Frontend**: React 19 with TypeScript, built with Vite
 - **Routing**: TanStack Router, on hash history
 - **Editor**: Plate (`platejs`, on Slate), with block IDs and AI segments
-- **Styling**: plain CSS in `app/src/app/styles.css`, following the Night Edition design in [DESIGN.md](DESIGN.md)
+- **Styling**: plain CSS in `app/src/app/`, with the tokens in `styles.css` and the shared controls in `controls.css`, following [DESIGN.md](DESIGN.md)
 - **Storage**: IndexedDB behind a `StorageAdapter`, with an in-memory adapter for tests
 - **LLM Integration**: streaming over Server-Sent Events from OpenAI-compatible backends (llama.cpp, OpenRouter and others), with sampler settings passed through
 - **Error Handling**: neverthrow `Result`s for expected failures
@@ -103,8 +105,10 @@ bun install
 Run these from `app/`.
 
 - `bun run check` runs the type check (`tsc`), lint (Biome) and tests.
+- `bun run check:fast` runs the same three side by side, and `bun run types` runs the type check alone.
 - `bun test` runs the tests alone.
 - `bun run build` type-checks and writes the static web app to `app/dist/`, for any static server.
+- `bun run shots <folder>` takes screenshots of the built app's pages. Run `bun run build` first.
 - `bun run format` formats with Biome, and `bun run lint` lints.
 - `bun scripts/story.ts --help` runs the story CLI, which edits a story bible held in one JSON file.
 
@@ -116,7 +120,7 @@ There is no dev server script. To try the app, build it and serve `app/dist/`.
 app/
 ├── scripts/       # Story CLI, comparison, round and judging tools, measurement scripts
 ├── src/
-│   ├── app/       # Shell, routes, pages, rail and styles
+│   ├── app/       # Shell, routes, pages, sidebar and styles
 │   ├── editor/    # Plate configuration, block IDs, AI segments
 │   ├── content/   # Content schema and its Markdown projection
 │   ├── storage/   # StorageAdapter: IndexedDB and in-memory

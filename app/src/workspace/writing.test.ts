@@ -1610,7 +1610,7 @@ test("export blocks missing/disputed scene bodies and read failures, but ignores
   (await base.documents.delete("four"))._unsafeUnwrap();
   const missing = download(writing);
   expect((await missing.result)._unsafeUnwrapErr().join(" ")).toContain(
-    "position 2",
+    "scene 1.2",
   );
   expect(missing.files).toEqual([]);
   await seedCounts(base);

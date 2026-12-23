@@ -12,6 +12,14 @@ import type { StorageAdapter } from "~/storage/types";
 import type { StoryCommand } from "~/story/commands";
 import { executeStoryCommand, loadStory } from "~/story/store";
 import { refLabel } from "~/story/touches";
+import {
+  chooseMenuItem,
+  foldRow,
+  openMenu,
+  press,
+  railLines,
+  railRow,
+} from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -96,16 +104,17 @@ const button = (view: HTMLElement, text: string) => {
 };
 
 const sceneRows = (view: HTMLElement) =>
-  [...view.querySelectorAll(".scene-list .scene-row")].map((row) =>
+  [...view.querySelectorAll('.rail-row[data-row^="scene:"]')].map((row) =>
     [
-      row.querySelector(".scene-position")?.textContent,
-      row.querySelector(".scene-title")?.textContent,
+      row.querySelector(".rail-position")?.textContent,
+      row.querySelector(".rail-title")?.textContent,
     ].join(" "),
   );
 
 async function newScene(view: HTMLElement) {
   const before = sceneRows(view).length;
-  await act(async () => button(view, "New scene").click());
+  await openMenu(view, "New in Manuscript");
+  await chooseMenuItem("New scene");
   await until(
     () =>
       sceneRows(view).length > before && view.querySelector(".prose") !== null,
@@ -136,6 +145,29 @@ test("New scene in a fresh world makes a bible scene with its prose, first in re
   );
 });
 
+test("Enter in a new scene's title goes on to the start of its prose", async () => {
+  const { view, workspace } = await renderWorld();
+  await newScene(view);
+  const field = view.querySelector<HTMLInputElement>(".title-field");
+  if (!field) throw new Error("No title field");
+  await act(async () => field.focus());
+  await act(async () => {
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(document.activeElement).toBe(view.querySelector(".prose"));
+  const [documentId = ""] = workspace.tabs.get().panes[0]?.open ?? [];
+  expect(workspace.session(documentId)?.editor.selection?.anchor).toEqual({
+    path: [0, 0],
+    offset: 0,
+  });
+});
+
 test("documents that are no scene's prose are listed apart from the reading order", async () => {
   const storage = createMemoryStorage();
   (
@@ -148,9 +180,11 @@ test("documents that are no scene's prose are listed apart from the reading orde
   )._unsafeUnwrap();
   const { view } = await renderWorld(storage);
   await newScene(view);
-  const drafts = view.querySelector("#sidebar-drafts")?.parentElement;
-  expect(drafts?.querySelector("h3")?.textContent).toBe("Drafts");
-  expect(drafts?.textContent).toContain("Loose draft");
+  expect(railLines(view, "Manuscript")).toEqual([
+    "1 Untitled",
+    "Drafts",
+    "  Loose draft",
+  ]);
   expect(sceneRows(view)).toEqual(["1 Untitled"]);
 });
 
@@ -173,7 +207,7 @@ test("a New scene that can't be stored leaves neither a document nor a scene", a
   await act(async () => button(view, "New scene").click());
   await until(() => view.querySelector(".notice-error") !== null);
   expect(view.querySelector(".notice-error")?.textContent).toContain(
-    "The disk is full",
+    "out of space",
   );
   expect((await storage.documents.list())._unsafeUnwrap()).toEqual([]);
   expect((await loadStory(storage))._unsafeUnwrap().scenes).toEqual([]);
@@ -183,7 +217,7 @@ test("a New scene that can't be stored leaves neither a document nor a scene", a
 test("a scene with no speakers starts with no layer on; the bible's apparatus is live", async () => {
   const { view, services, storage } = await renderWorld();
   await newScene(view);
-  expect(view.querySelector(".layers-button")?.textContent).toBe("Layers▾");
+  expect(view.querySelector(".layers-button")?.textContent).toBe("Layers");
   await act(async () =>
     view.querySelector<HTMLButtonElement>(".layers-button")?.click(),
   );
@@ -197,8 +231,8 @@ test("a scene with no speakers starts with no layer on; the bible's apparatus is
     view.querySelector(".sheet")?.hasAttribute("data-layer-speakers"),
   ).toBe(false);
 
-  // Placing the scene in time through the bible reaches the stamp, the
-  // chronology spark and the Time layer's notes.
+  // Placing the scene in time through the bible reaches the stamp and
+  // the Time layer's notes.
   const id = (await loadStory(storage))._unsafeUnwrap().scenes[0]?.id ?? "";
   const commands: StoryCommand[] = [
     { type: "addEvent", id: "storm", label: "The storm", summary: "" },
@@ -216,9 +250,9 @@ test("a scene with no speakers starts with no layer on; the bible's apparatus is
       await services.bible.refresh();
     });
   }
-  await until(() => view.querySelector(".spark-point") !== null);
-  expect(view.querySelector(".stamp")?.textContent).toContain("1203");
-  expect(view.querySelectorAll(".spark-point")).toHaveLength(1);
+  await until(
+    () => view.querySelector(".stamp")?.textContent?.includes("1203") === true,
+  );
   expect(
     view.querySelectorAll('.gloss-note[data-layer="time"]').length,
   ).toBeGreaterThan(0);
@@ -250,61 +284,24 @@ const DEMO_FOLDED = [
   "  Chapter III +",
   ...DEMO_TREE.slice(8),
 ];
-const DEMO_AFTER_FOLD = "Night Market";
 
-/** The Story's tree as lines, two spaces a level; a folded row ends in "+". */
-const storyTree = (view: HTMLElement) =>
-  [
-    ...view.querySelectorAll<HTMLElement>(
-      ".scene-list > li > .container-row, .scene-list > li > .scene-row",
-    ),
-  ].map((row) => {
-    const level = Number.parseInt(row.style.getPropertyValue("--depth"), 10);
-    const text = row.classList.contains("container-row")
-      ? `${row.textContent}${row.querySelector(".tree-fold")?.getAttribute("aria-expanded") === "false" ? " +" : ""}`
-      : `${row.querySelector(".scene-position")?.textContent} ${row.querySelector(".scene-title")?.textContent}`;
-    return `${"  ".repeat(level)}${text}`;
-  });
-
-const fold = (view: HTMLElement, title: string) => {
-  const row = [...view.querySelectorAll<HTMLButtonElement>(".tree-fold")].find(
-    (b) => b.getAttribute("aria-label") === `Show contents of ${title}`,
-  );
-  if (!row) throw new Error(`No ${title} row`);
-  return row;
-};
+const storyTree = (view: HTMLElement) => railLines(view, "Manuscript");
 
 test("the demo's Story reads its bible as Book › Chapter › Scene, and books and chapters fold", async () => {
   const { seedDemoWorld } = await import("~/demo/ninefold");
   const demo = await seedDemoWorld("w", { allLayers: false });
   const { view, services } = await renderWorld(demo.storage);
   expect(storyTree(view)).toEqual(DEMO_TREE);
-  const points = () => view.querySelectorAll(".spark-point").length;
-  const before = points();
 
-  // A chapter folds from its row, a native button (so Enter and Space too).
-  const chapter = fold(view, DEMO_CHAPTER);
-  expect(chapter.tagName).toBe("BUTTON");
-  await act(async () => chapter.click());
+  await foldRow(view, DEMO_CHAPTER);
   expect(storyTree(view)).toEqual(DEMO_FOLDED);
-  // Its scenes leave the spark too, and the rest stay on their rows.
-  expect(points()).toBeLessThan(before);
-  const rows = [...view.querySelectorAll(".scene-list > li")];
-  const after = rows.findIndex((li) =>
-    li.textContent?.includes(DEMO_AFTER_FOLD),
-  );
-  const point = [...view.querySelectorAll(".spark-point")].find(
-    (circle) => Number(circle.getAttribute("cy")) === after * 32 + 16,
-  );
-  expect(point).toBeDefined();
   expect([...services.sidebar.get().foldedTree]).toHaveLength(1);
 
-  // The book folds to its one row.
-  await act(async () => fold(view, "Book One").click());
+  // The book folds to its one row, from the keyboard as well.
+  await press(railRow(view, "Book One"), "ArrowLeft");
   expect(storyTree(view)).toEqual(["Book One +"]);
-  expect(view.querySelector(".spark")).toBeNull();
-  await act(async () => fold(view, "Book One").click());
-  await act(async () => fold(view, DEMO_CHAPTER).click());
+  await press(railRow(view, "Book One"), "ArrowRight");
+  await foldRow(view, DEMO_CHAPTER);
   expect(storyTree(view)).toEqual(DEMO_TREE);
 });
 
@@ -487,7 +484,7 @@ test("a rename the bible can't save is shown, and no view takes the name", async
   await typeTitle(view, "The storm");
   await until(() => view.querySelector(".save-problem") !== null);
   expect(view.querySelector(".save-problem")?.textContent).toContain(
-    "The name was not saved. The bible can't be saved",
+    "Not renamed. The bible can't be saved",
   );
   // The field keeps what was typed, beside the alert; nothing else takes it.
   const { field: _, ...shown } = await shownNames(view, adapter);
@@ -516,7 +513,7 @@ test("removing a scene keeps its prose out of Drafts", async () => {
     await services.bible.refresh();
   });
   await until(() => sceneRows(view).length === 0);
-  expect(view.querySelector("#sidebar-drafts")).toBeNull();
+  expect(railLines(view, "Manuscript")).not.toContain("Drafts");
   expect((await storage.documents.load(scene?.documentId ?? "")).isOk()).toBe(
     true,
   );
@@ -681,7 +678,7 @@ const titleIn = (pane: HTMLElement) =>
 
 /** Splits the open scene: the right pane edits it, the left mirrors it. */
 async function splitScene(view: HTMLElement) {
-  await act(async () => button(view, "Split right").click());
+  await act(async () => button(view, "Open to the side").click());
   await until(() => {
     const right = panes(view)[1];
     return right !== undefined && titleIn(right) !== null;
@@ -753,7 +750,7 @@ test("a title typed but not left, whose rename fails, survives moving the editor
   const field = titleIn(left);
   expect(field?.value).toBe("Lost on moving");
   expect(left.querySelector(".save-problem")?.textContent).toContain(
-    "The name was not saved. The bible can't be saved",
+    "Not renamed. The bible can't be saved",
   );
   expect((await story(storage)).scenes[0]?.title).toBe("Untitled");
 
@@ -784,7 +781,7 @@ test("a refused title already shown survives moving the editor, with its problem
   await settle();
   expect(titleIn(left)?.value).toBe("Rejected title");
   expect(left.querySelector(".save-problem")?.textContent).toContain(
-    "The name was not saved.",
+    "Not renamed.",
   );
 
   // Leaving the field sends it again, unchanged.
@@ -1125,7 +1122,8 @@ test("a committed scene survives failed document reads and the reachable retry n
   expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(1);
   expect(f.services.manuscript.creation.get().saved).toBeNull();
   await act(async () => f.router.navigate({ to: "/overview" }));
-  await act(async () => button(f.view, "New scene").click());
+  await openMenu(f.view, "New in Manuscript");
+  await chooseMenuItem("New scene");
   expect((await loadStory(base))._unsafeUnwrap().scenes).toHaveLength(2);
 });
 
