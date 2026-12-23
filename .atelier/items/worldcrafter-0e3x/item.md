@@ -8,7 +8,6 @@ mission: worldcrafter-cele
 labels: []
 priority: high
 blocked_by:
-- worldcrafter-x81a
 - worldcrafter-m1ro
 - worldcrafter-2zwj
 implementers: []
@@ -24,7 +23,7 @@ Versions stops depending on Git. The writer can go back to any moment instead of
 
 ## Done when
 
-- [ ] Opening a world as its writer converts its old history (worldcrafter-x81a) behind a progress screen with **Later**. After Later or a failure the world opens and saves normally, and Versions, document history and export each say that older history isn't included yet and offer to try again. Switching versions waits until it is done.
+- [ ] Versions shows the versions the log has recorded, with their names, archive state and proposal notes, as decision 7 says. A world made by the live build with several versions opens with those, on the version it was on. The screen says once, plainly, that checkpoints from before recording began are no longer kept.
 - [ ] From one place the writer can browse the world's changes, name a moment, see the world as it was, and restore it. Restoring is one undoable change.
 - [ ] They can start another version from any moment, switch, rename, archive and compare, as now. **Use this version as Main** replaces proposals, as decision 6 says, and undoing it gives back the earlier Main with later work kept. Requests behind AI text can still be reached after switching, restoring, starting a version from an earlier moment and using one as Main.
 - [ ] The history is readable at the scale of a real world: work is grouped by day and by who did it, and can be narrowed to the agent's changes.
@@ -37,6 +36,6 @@ Versions stops depending on Git. The writer can go back to any moment instead of
 
 ## Scope
 
-In: the Versions screen, switching, the conversion run and the world file. Out: deleting old data and code, which is worldcrafter-mnhn, and merging versions.
+In: the Versions screen, switching and the world file. Out: deleting old data and code, which is worldcrafter-mnhn, and merging versions.
 
 The lead may split the world file into its own item, as long as the bundle export isn't removed before a backup can carry versions.

@@ -16,7 +16,7 @@ Storage doesn't know who is writing. Callers have to pass that in: the story sto
 - **Undo through an open editor.** A `DocumentSession` is the only writer of its document and would save over a change made underneath it. Undo and agent prose edits must go through the live session when there is one. worldcrafter-cphx builds that path: save open sessions, write one batch across every record the undo touches, then patch the open editors without another save. `BatchWrite` lacks several kinds this needs, such as deleting a document or annotation. worldcrafter-2zwj and worldcrafter-yx9v use the path, one after the other. The contract is below.
 - **Requests and agent sessions outlive a switch.** Today's checkout (`publish` with a checkout, `indexeddb.ts`) clears every collection, `requests` and `agentRecords` included, and writes the checkpoint's. Log entries link to those records and never copy them, so from worldcrafter-psh6 on a switch, restore or adoption in the old Versions screen keeps the ones the world holds and adds the checkpoint's where the key is new. Where both hold the same key the world's copy stays; the checkpoint's is still in Git for worldcrafter-x81a.
 - **Versions during the changeover.** Until worldcrafter-0e3x lands, the old Versions screen still switches versions by replacing the whole world. Record each change against the version that was active (`catalog.active`), and record a switch as a switch, not as thousands of edits. The first time the log meets a version, it records that version's whole state as a starting point, or replay has nothing to stand on.
-- **Where old and new history meet.** At each starting point the log notes the Git head and newest snapshot it matches. Git and snapshots keep running until worldcrafter-0e3x, so the same edits exist twice from then on. worldcrafter-x81a uses the note to take from Git only what came before, plus named checkpoints and version actions made since.
+- **Where old and new history meet.** They don't: old history is deleted, not converted (decision 7). Git and snapshots keep running until worldcrafter-0e3x and worldcrafter-mnhn, and the log is the only record that outlives them.
 - **What sync will ask of the log.** Sending history between devices stays out of this mission, but worldcrafter-zvj0 (asked by Sumeet, 2026-12-22) will note its position in the log and read the text it last shared back from there, as the base of a later merge by paragraph. So the format worldcrafter-psh6 sets has to allow three things. An entry has a permanent ID that sync can store, and one record's state as of that entry can be rebuilt without replaying the whole world. Each entry names the version of the world and the device it was made on. Nothing assumes one order of entries across devices: order is per device.
 - **Version identity outside Versions.** A checkout replaces every record, and sync state is keyed by world, so worldcrafter-zvj0 has to settle whether each version syncs separately or only Main does. When worldcrafter-0e3x rebuilds switching, a version's identity stays stable and can be read by code outside the Versions screen.
 
@@ -44,16 +44,14 @@ worldcrafter-cphx builds one path for a write that comes from outside a document
 
 ## Old Git data
 
-Git objects are stored loose, one per key, in the `gitObjects` store. Bundle import rewrites packs into loose objects. So reading old history needs inflate and a parser for blobs, trees and commits, and no Git library. `Assumption: the browser's DecompressionStream can inflate them; verified by: worldcrafter-x81a on a fixture made by today's build.`
-
-Checkpoints contain document snapshots too, so the same snapshot can appear in many of them. The `op:<id>` records in `revisions` are the Recovery list, and can point at commits no version reaches any more.
+Nothing reads it any more (decision 7). The `revisions` store also holds `creationToken` and `working`, which aren't Git and stay. The starting points worldcrafter-psh6 records still note the Git head and snapshot they matched; nothing uses the note now.
 
 ## Going live
 
 Cloudflare deploys every push to master to the site that holds Sumeet's worlds, which the build at `2d6935f1` (`DB_VERSION` 10) made. An older build won't open a database a newer one upgraded, so a merge that raises `DB_VERSION` is fixed by going forward, not by reverting.
 
 - Each item that raises `DB_VERSION` or converts stored data tests the upgrade on a world made by the build that is live when the item starts, kept as a fixture. A world made by the item's own build proves nothing about an upgrade.
-- Sumeet exports a JSON backup before the pushes of worldcrafter-psh6, worldcrafter-0e3x and worldcrafter-mnhn. Until worldcrafter-0e3x, a JSON backup leaves out other versions of a world.
+- Sumeet waived the JSON backups before these pushes on 2026-12-23: "There's nothing in the app yet that matters. We'll skip the backups."
 
 ## Hot files
 
