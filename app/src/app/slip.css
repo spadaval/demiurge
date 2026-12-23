@@ -476,49 +476,6 @@
   }
 }
 
-/* ── One of a few choices ─────────────────────────────────────────────── */
-
-.settings-switch {
-  display: inline-flex;
-  flex-wrap: wrap;
-  max-width: 100%;
-  padding: 2px;
-  border-radius: var(--radius);
-  background: var(--field);
-}
-
-.settings-switch label {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--control-sm);
-  padding: 0 12px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--ink-3);
-  cursor: pointer;
-}
-
-.settings-switch label:hover {
-  color: var(--ink);
-}
-
-.settings-switch label[data-checked="true"] {
-  background: var(--hover);
-  color: var(--ink);
-}
-
-.settings-switch input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.settings-switch label:has(:focus-visible) {
-  outline: 2px solid var(--accent);
-}
-
 .code {
   font: 400 var(--text-xs) / 1.6 var(--font-mono);
   white-space: pre-wrap;
@@ -561,8 +518,7 @@
   :is(.request-slip, .agent-slip, .context-viewer) :is(summary, .button),
   .context-viewer-cards > li:not(:has(> details)),
   .request-slip-stale button,
-  .slip-reference,
-  .settings-switch label {
+  .slip-reference {
     min-height: 44px;
   }
 

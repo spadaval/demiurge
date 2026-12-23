@@ -402,10 +402,6 @@
   color: var(--ink-2);
 }
 
-.trash-action {
-  color: var(--ink-2);
-}
-
 .trash-confirm {
   display: grid;
   gap: 12px;
@@ -434,11 +430,6 @@
 
 .trash-confirm [aria-disabled="true"] {
   opacity: 0.7;
-}
-
-output.trash-moved {
-  display: block;
-  color: var(--ink-3);
 }
 
 .in-trash p + p {

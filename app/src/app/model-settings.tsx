@@ -39,7 +39,11 @@ import { ModelPicker } from "./model-picker";
 import { type ModelRow, ProviderFields } from "./provider-fields";
 import { type SamplerDraft, Samplers, samplerText } from "./sampler-fields";
 
-const labels = { prose: "Writing", agent: "Agent & Talk", ideas: "Brainstorm" };
+const labels = {
+  prose: "Writing",
+  agent: "Agent & Discussion",
+  ideas: "Brainstorm",
+};
 const descriptions = {
   prose: "Draft, continue and revise passages.",
   agent: "Discuss the story. Needs a model that can use tools.",

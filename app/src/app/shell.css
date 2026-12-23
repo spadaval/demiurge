@@ -6,7 +6,6 @@
  */
 .rail {
   --row: 28px;
-  --gutter: 12px;
   font-size: var(--text-sm);
   color: var(--ink-2);
 }
@@ -546,16 +545,6 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   align-items: start;
 }
 
-.sheet-spark .spark-line {
-  fill: none;
-  stroke: var(--time);
-  stroke-width: 1.5;
-}
-
-.sheet-spark .spark-point {
-  fill: var(--time);
-}
-
 @container pane (max-width: 959px) {
   .request-slip {
     position: static;
@@ -564,25 +553,6 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   .reader-order {
     display: block;
   }
-}
-
-/* The empty reports and the world's home. */
-.nightscape {
-  aspect-ratio: 760 / 302;
-  width: min(100%, 760px);
-  margin: 0 auto;
-  background: url("./nightscape.svg") center / contain no-repeat;
-  mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
-}
-
-.home-head .nightscape {
-  max-height: 170px;
-  margin-bottom: 16px;
-  opacity: 0.8;
-}
-
-.report-start .nightscape {
-  width: min(100%, 576px);
 }
 
 .report-mark {

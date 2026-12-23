@@ -161,7 +161,6 @@ input.title-field:focus-visible {
   color: var(--ink);
 }
 
-.trash-moved,
 .trash-held {
   display: block;
   margin: 8px 0 0;

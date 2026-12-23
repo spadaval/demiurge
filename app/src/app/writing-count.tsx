@@ -20,11 +20,7 @@ export function SceneWritingCount({ documentId }: { documentId: string }) {
   return <WritingCount scope={{ kind: "document", id: documentId }} />;
 }
 
-/** A failed/incomplete read cannot masquerade as a current manuscript total. */
-export function ManuscriptTotal() {
-  return <WritingCount scope={{ kind: "world" }} />;
-}
-
+/** A failed or incomplete read never passes for a current total. */
 export function WritingCount({ scope }: { scope: WritingScope }) {
   const { writing, workspace } = useServices();
   const source = useStore(writing.state);

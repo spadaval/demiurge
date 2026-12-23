@@ -857,19 +857,6 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   background: var(--field);
 }
 
-/* The summary reads as the article's first line, not as a form. */
-.article-summary .home-field {
-  margin: 0;
-}
-
-.article-summary .home-field > label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
 .article-summary textarea {
   width: calc(100% + 18px);
   min-height: 0;
@@ -1123,12 +1110,6 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   color: var(--ink);
 }
 
-.inspector-lede {
-  margin: 8px 0 0;
-  font-size: var(--text-base);
-  color: var(--ink-2);
-}
-
 .ledger {
   grid-column: 2 / -1;
   grid-row: 2;
@@ -1196,13 +1177,6 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   overflow-wrap: anywhere;
 }
 
-.discussion-lists .ledger-meta {
-  max-width: 45%;
-  white-space: normal;
-  flex-wrap: wrap;
-  overflow-wrap: anywhere;
-}
-
 @container pane (max-width: 959px) {
   .ledger {
     grid-column: 1;
@@ -1216,9 +1190,5 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   .ledger-meta {
     flex-wrap: wrap;
     white-space: normal;
-  }
-
-  .discussion-lists .ledger-meta {
-    max-width: 100%;
   }
 }
