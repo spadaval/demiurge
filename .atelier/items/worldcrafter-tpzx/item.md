@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-tpzx
 title: Combine what two devices wrote apart, and list what clashed
-status: open
+status: building
 mission: worldcrafter-ezlm
 labels: []
 priority: high
@@ -11,7 +11,8 @@ blocked_by:
 - worldcrafter-jy7w
 - worldcrafter-cphx
 - worldcrafter-dpeh
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A8658377c-69a8-42f2-bd83-7e33adfcbd93%3Adelegate-task%3Ad97f03a1-17a3-450b-ba7c-a4391bbe0a00
 ready: null
 trivial: null
 caused_by: null
