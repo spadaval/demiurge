@@ -10,6 +10,7 @@ import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { BatchWrite, JsonValue, StorageAdapter } from "~/storage/types";
 import { exportWorld, importWorld } from "~/storage/world-file";
+import { SPAWN_TIMEOUT_MS } from "~/test/spawn";
 import { applyStoryCommand, type StoryCommand } from "./commands";
 import {
   containerPosition,
@@ -616,108 +617,116 @@ test("old and new checkpoints and bundles preserve IDs and empty containers with
   revisions.close();
 });
 
-test("CLI and agent register all container commands and persist only v2 IDs", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "demiurge-containers-"));
-  try {
-    const path = join(dir, "story.json");
-    await Bun.write(path, JSON.stringify(legacy));
-    const script = new URL("../../scripts/story.ts", import.meta.url).pathname;
-    const query = Bun.spawnSync(["bun", script, path, "reader-order"]);
-    expect(query.exitCode).toBe(0);
-    expect(JSON.parse(await Bun.file(path).text()).version).toBe(1);
-    for (const args of [
-      [
-        "add-book",
-        "empty",
-        "Empty",
-        "--status",
-        "planned",
-        "--word-target",
-        "500",
-      ],
-      ["add-chapter", "new", "New", "--book", "empty"],
-      ["update-book", "empty", "--title", "Renamed"],
-      ["update-chapter", "new", "--notes", "Plan"],
-      ["move-book", "empty", "1", "--order", "-1"],
-      ["move-chapter", "new", "1", "--book", "empty"],
-      ["move-scene", "root", "1", "--book", "none", "--chapter", "none"],
-    ]) {
-      const result = Bun.spawnSync(["bun", script, path, ...args]);
-      expect({
-        code: result.exitCode,
-        error: result.stderr.toString(),
-      }).toEqual({ code: 0, error: "" });
-    }
-    const original = await Bun.file(path).text();
-    const story = parseStory(original)._unsafeUnwrap();
-    for (const [kind, line] of [
-      ["book", 'book "empty" "Renamed" (empty)'],
-      ["chapter", 'chapter "new" "New" (book "empty", empty)'],
-    ] as const) {
-      const listed = Bun.spawnSync(["bun", script, path, "list", kind]);
-      expect(listed.exitCode).toBe(0);
-      expect(listed.stdout.toString()).toContain(line);
-    }
-    expect(await Bun.file(path).text()).toBe(original);
-    expect(story.version).toBe(2);
-    expect(story.books.find((b) => b.id === "empty")?.title).toBe("Renamed");
-    expect(story.chapters.find((c) => c.id === "new")?.notes).toBe("Plan");
-    const storage = createMemoryStorage();
-    (await saveStory(storage, story))._unsafeUnwrap();
-    for (const [name, args] of [
-      ["addBook", { id: "agent-book", title: "Agent" }],
-      [
-        "addChapter",
-        { id: "agent-chapter", title: "Agent", bookId: "agent-book" },
-      ],
-      ["updateBook", { id: "agent-book", synopsis: "Plan" }],
-      [
-        "updateChapter",
-        { id: "agent-chapter", wordTarget: 100, status: "planned" },
-      ],
-      ["moveBook", { id: "agent-book", index: 0 }],
-      ["moveChapter", { id: "agent-chapter", index: 0, bookId: "agent-book" }],
-      [
-        "updateChapter",
-        { id: "agent-chapter", wordTarget: null, status: null },
-      ],
-    ] as const)
+test(
+  "CLI and agent register all container commands and persist only v2 IDs",
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "demiurge-containers-"));
+    try {
+      const path = join(dir, "story.json");
+      await Bun.write(path, JSON.stringify(legacy));
+      const script = new URL("../../scripts/story.ts", import.meta.url)
+        .pathname;
+      const query = Bun.spawnSync(["bun", script, path, "reader-order"]);
+      expect(query.exitCode).toBe(0);
+      expect(JSON.parse(await Bun.file(path).text()).version).toBe(1);
+      for (const args of [
+        [
+          "add-book",
+          "empty",
+          "Empty",
+          "--status",
+          "planned",
+          "--word-target",
+          "500",
+        ],
+        ["add-chapter", "new", "New", "--book", "empty"],
+        ["update-book", "empty", "--title", "Renamed"],
+        ["update-chapter", "new", "--notes", "Plan"],
+        ["move-book", "empty", "1", "--order", "-1"],
+        ["move-chapter", "new", "1", "--book", "empty"],
+        ["move-scene", "root", "1", "--book", "none", "--chapter", "none"],
+      ]) {
+        const result = Bun.spawnSync(["bun", script, path, ...args]);
+        expect({
+          code: result.exitCode,
+          error: result.stderr.toString(),
+        }).toEqual({ code: 0, error: "" });
+      }
+      const original = await Bun.file(path).text();
+      const story = parseStory(original)._unsafeUnwrap();
+      for (const [kind, line] of [
+        ["book", 'book "empty" "Renamed" (empty)'],
+        ["chapter", 'chapter "new" "New" (book "empty", empty)'],
+      ] as const) {
+        const listed = Bun.spawnSync(["bun", script, path, "list", kind]);
+        expect(listed.exitCode).toBe(0);
+        expect(listed.stdout.toString()).toContain(line);
+      }
+      expect(await Bun.file(path).text()).toBe(original);
+      expect(story.version).toBe(2);
+      expect(story.books.find((b) => b.id === "empty")?.title).toBe("Renamed");
+      expect(story.chapters.find((c) => c.id === "new")?.notes).toBe("Plan");
+      const storage = createMemoryStorage();
+      (await saveStory(storage, story))._unsafeUnwrap();
+      for (const [name, args] of [
+        ["addBook", { id: "agent-book", title: "Agent" }],
+        [
+          "addChapter",
+          { id: "agent-chapter", title: "Agent", bookId: "agent-book" },
+        ],
+        ["updateBook", { id: "agent-book", synopsis: "Plan" }],
+        [
+          "updateChapter",
+          { id: "agent-chapter", wordTarget: 100, status: "planned" },
+        ],
+        ["moveBook", { id: "agent-book", index: 0 }],
+        [
+          "moveChapter",
+          { id: "agent-chapter", index: 0, bookId: "agent-book" },
+        ],
+        [
+          "updateChapter",
+          { id: "agent-chapter", wordTarget: null, status: null },
+        ],
+      ] as const)
+        expect(
+          (await executeStoryTool(storage, name, args))._unsafeUnwrap().ok,
+        ).toBe(true);
+      const saved = (await loadStory(storage))._unsafeUnwrap();
       expect(
-        (await executeStoryTool(storage, name, args))._unsafeUnwrap().ok,
+        saved.chapters.find((c) => c.id === "agent-chapter"),
+      ).not.toHaveProperty("wordTarget");
+      expect(
+        saved.scenes.every(
+          (s) => !Object.hasOwn(s, "book") && !Object.hasOwn(s, "chapter"),
+        ),
       ).toBe(true);
-    const saved = (await loadStory(storage))._unsafeUnwrap();
-    expect(
-      saved.chapters.find((c) => c.id === "agent-chapter"),
-    ).not.toHaveProperty("wordTarget");
-    expect(
-      saved.scenes.every(
-        (s) => !Object.hasOwn(s, "book") && !Object.hasOwn(s, "chapter"),
-      ),
-    ).toBe(true);
-    expect(withoutMembership(saved)).toEqual(withoutMembership(story));
-    const beforeList = (await storage.dump())._unsafeUnwrap();
-    const result = (
-      await executeStoryTool(storage, "list", {})
-    )._unsafeUnwrap();
-    if (!result.ok || result.kind !== "query") throw Error("List failed");
-    const lines = result.lines.map((line) => line.trim());
-    expect(lines).toContain('book "agent-book" "Agent" (empty)');
-    expect(lines).toContain(
-      'chapter "agent-chapter" "Agent" (book "agent-book", empty)',
-    );
-    for (const id of ["a", "c"]) {
+      expect(withoutMembership(saved)).toEqual(withoutMembership(story));
+      const beforeList = (await storage.dump())._unsafeUnwrap();
+      const result = (
+        await executeStoryTool(storage, "list", {})
+      )._unsafeUnwrap();
+      if (!result.ok || result.kind !== "query") throw Error("List failed");
+      const lines = result.lines.map((line) => line.trim());
+      expect(lines).toContain('book "agent-book" "Agent" (empty)');
       expect(lines).toContain(
-        `book "${migrationId("book", id)}" "Same" (starts at scene:${id})`,
+        'chapter "agent-chapter" "Agent" (book "agent-book", empty)',
       );
+      for (const id of ["a", "c"]) {
+        expect(lines).toContain(
+          `book "${migrationId("book", id)}" "Same" (starts at scene:${id})`,
+        );
+      }
+      expect(lines).toContain(
+        `chapter "${migrationId("chapter", "f")}" "Ashore" (root, starts at scene:f)`,
+      );
+      expect((await storage.dump())._unsafeUnwrap()).toEqual(beforeList);
+    } finally {
+      await rm(dir, { force: true, recursive: true });
     }
-    expect(lines).toContain(
-      `chapter "${migrationId("chapter", "f")}" "Ashore" (root, starts at scene:f)`,
-    );
-    expect((await storage.dump())._unsafeUnwrap()).toEqual(beforeList);
-  } finally {
-    await rm(dir, { force: true, recursive: true });
-  }
-});
+  },
+  SPAWN_TIMEOUT_MS,
+);
 
 test("v2 retains missing parents and rejects invalid metadata or mixed version records without erasing data", () => {
   const story = run(newStory(""), {
