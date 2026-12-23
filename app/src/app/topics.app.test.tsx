@@ -825,17 +825,17 @@ test("Context opens the next turn's slip; the composer's Send sends its edits", 
   stub.script(streamed(["Mara lit it."]));
   await newTopic("Who lit the lamp?", "Who lit the lamp on the storm night?");
 
-  // From the masthead: the next turn's slip, beside the composer.
-  const masthead = control("Context", ".masthead");
-  await click(masthead);
+  // Context is on the composer alone: the next turn's slip, beside it.
+  expect(control("Context", ".masthead")).toBeNull();
+  await click(control("Context", ".composer"));
   await until(() => slipField("System prompt") !== null, "the next slip");
   expect(query(".composer-entry > .topic-slip")).toBe(slip());
   expect(text(".topic-slip .request-slip-title")).toBe("Next turn");
   expect(text(".topic-slip")).toContain("Sent with your next message.");
   // Its Send is the composer's.
   expect(control("Send", ".topic-slip")).toBeNull();
-  // The masthead puts it away; the composer's Context brings it back.
-  await click(control("Context", ".masthead"));
+  // Context puts it away and brings it back.
+  await click(control("Context", ".composer"));
   expect(slip()).toBeNull();
   await click(control("Context", ".composer"));
   await until(() => slipField("System prompt") !== null, "the next slip");

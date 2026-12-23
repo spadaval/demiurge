@@ -1077,8 +1077,8 @@ function NextSlip({ id, next }: { id: string; next: NextTurn | undefined }) {
 }
 
 /**
- * "Context": shows or puts away the next turn's slip. On the composer line
- * and in the masthead.
+ * "Context": shows or puts away the next turn's slip, from the
+ * composer line.
  */
 export function NextTurnAction({
   id,
