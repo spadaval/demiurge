@@ -178,12 +178,12 @@ export async function saveShot(
 }
 
 /** The middle of what an expression finds, evaluated in the page. */
-export const middle = (element: string) => `(() => {
+const middle = (element: string) => `(() => {
   const at = (${element})?.getBoundingClientRect();
   return at ? { x: at.left + at.width / 2, y: at.top + at.height / 2 } : null;
 })()`;
 
-export const fingers = (
+const fingers = (
   page: Page,
   type: string,
   points: { x: number; y: number }[],
@@ -193,13 +193,7 @@ export const fingers = (
     touchPoints: points.map((point, id) => ({ ...point, id })),
   });
 
-export const mouse = (
-  page: Page,
-  type: string,
-  x: number,
-  y: number,
-  more = {},
-) =>
+const mouse = (page: Page, type: string, x: number, y: number, more = {}) =>
   page.send("Input.dispatchMouseEvent", {
     type,
     x,
@@ -234,6 +228,7 @@ const KEYS: { readonly [key: string]: number } = {
   Enter: 13,
   Delete: 46,
   F2: 113,
+  Escape: 27,
   " ": 32,
   z: 90,
 };

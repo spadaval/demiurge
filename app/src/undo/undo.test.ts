@@ -695,6 +695,38 @@ describe.each([
     ).toEqual(["t/node/one", "t/node/three", "t/tree"]);
   });
 
+  test("a rename the tree page already took back has nothing left to undo", async () => {
+    const { storage, undo } = await world();
+    const rename = async (title: string, expected: string, change: string) =>
+      (
+        await runTreeCommand(recordedAs(storage, { ...WRITER, change }), {
+          type: "renameTree",
+          tree: "t",
+          title,
+          expected,
+        })
+      )._unsafeUnwrap();
+    const title = async () => {
+      const row = (await storage.treeRecords.load("t/tree"))._unsafeUnwrap();
+      return (row.data as { title: string }).title;
+    };
+    (
+      await runTreeCommand(recordedAs(storage, WRITER), {
+        type: "createTree",
+        tree: "t",
+        title: "One",
+      })
+    )._unsafeUnwrap();
+    await rename("Two", "One", "rename");
+    // The page's own Undo is another rename, which names no change it undoes.
+    await rename("One", "Two", "page-undo");
+    expect((await undo("rename")).outcome).toBe("nothing");
+    expect(await title()).toBe("One");
+    // Undoing that one brings the rename back.
+    expect((await undo("page-undo")).outcome).toBe("undone");
+    expect(await title()).toBe("Two");
+  });
+
   // ------------------------------------------------------------ Putting back
 
   test("puts an older text back over a newer one, as its own change", async () => {

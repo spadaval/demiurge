@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-psh6
 title: Record every change to a world, with who made it and why
-status: open
+status: approved
 mission: worldcrafter-cele
 labels: []
 priority: high

@@ -26,7 +26,7 @@ When the agent changes something, it is simply done, and one line says what chan
 
 Alternatives stay separate from history. Passage alternatives and story trees are choices the writer still has, so they are part of the work. History records what happened to them, like everything else.
 
-Git, document snapshots and the regeneration archive are gone, and nothing they held is lost.
+Git, document snapshots and the regeneration archive are gone. A world keeps everything it holds now and everything recorded since the log began. Its older checkpoints, Recovery list and snapshots are deleted without being converted, which Sumeet approved on 2026-12-23.
 
 ## Success criteria
 
@@ -34,10 +34,10 @@ Git, document snapshots and the regeneration archive are gone, and nothing they 
 2. **Undo keeps newer work.** Tests undo an agent run over several scenes and story records after later edits to other paragraphs, to the same paragraph, to a record it created and to one it deleted. Later work is byte-for-byte unchanged, and whatever couldn't be undone is listed with its older text. Undoing the undo brings the change back.
 3. **It works in an open editor.** Undoing a change to an open scene keeps typing that wasn't saved yet and needs no reload.
 4. **Any paragraph explains itself.** For text a model wrote or changed, the writer can reach the request that produced it from the paragraph.
-5. **Old history survives.** Everything in a fixture world made by today's build, with several versions, an adoption and a restore, can be read back after conversion and matches the original, by the rule in decision 7. A failed or interrupted conversion leaves the old data in place and the world usable.
+5. **Removing the old data harms nothing.** A fixture world made by the build that was live before this mission, with several versions and snapshots, is upgraded through every build of the mission. Afterwards every current record and every change the log recorded is intact, the versions the log recorded are all there, and the Git objects, Recovery list and snapshots are gone. A failed or interrupted removal leaves the world usable.
 6. **Backups carry history.** A world file with its history restores into a fresh browser with every version and change. World files from earlier formats still open.
 7. **It stays small and quick.** On a simulated year of heavy writing, the log takes less space than the snapshots and Git objects today's build keeps for the same writing, and saving a scene takes no more than 20 ms longer at the median. The figures are recorded in `docs/rebuild/history.md`.
-8. **Git is gone.** `app/package.json` has no Git library. The code that remains can only read old data in order to convert it.
+8. **Git is gone.** `app/package.json` has no Git library, and no code reads Git objects.
 9. **The agent edits prose directly.** Asked to change something across three scenes, it does so without an approval step, and one Undo reverses all of it.
 10. `bun run check` passes on each item and on assembled master. Local Chromium trials cover 320, 860 and 1,400 pixels with keyboard and simulated touch. PRODUCT.md, DESIGN.md and `docs/rebuild/` describe the result.
 
@@ -51,7 +51,7 @@ Git, document snapshots and the regeneration archive are gone, and nothing they 
 - **History the writer can read.** worldcrafter-m1ro shows the history of a document and a paragraph.
 - **Regenerating.** worldcrafter-2zwj keeps the earlier text as an alternative.
 - **Agent edits.** worldcrafter-yx9v lets the agent change prose directly. It follows worldcrafter-2zwj because both change the open editor and how AI text is traced.
-- **Replacing Git.** worldcrafter-x81a converts old history. worldcrafter-0e3x moves Versions and backups onto the log and runs the conversion. worldcrafter-mnhn then removes Git, snapshots and what only they needed.
+- **Replacing Git.** worldcrafter-0e3x moves Versions and backups onto the log. worldcrafter-mnhn then removes Git and snapshots, their data and what only they needed. worldcrafter-x81a, which would have converted old history, is dropped (decision 7).
 
 Out of scope:
 
@@ -71,7 +71,7 @@ The choices behind this are in [decisions.md](decisions.md), and what was checke
 
 Sumeet set the direction on 2026-12-22: one fine-grained history, alternatives kept apart from it, and Git removed. The lead makes reversible engineering and layout decisions within `DESIGN.md`.
 
-Removing Git is approved. Deleting a world's old data is allowed only as decision 7 says: after that world's own conversion has been checked. Ask Sumeet before any other deletion of writing or history, before spending on models or using credentials, and before widening the scope. Tests use simulated providers. No dev servers, watches or skipped checks.
+Removing Git is approved. On 2026-12-23 Sumeet approved deleting each world's old Git history, Recovery list and document snapshots without converting them, as decision 7 now says. A world's current records and everything the log has recorded must survive. Ask Sumeet before any other deletion of writing or history, before spending on models or using credentials, and before widening the scope. Tests use simulated providers. No dev servers, watches or skipped checks.
 
 ## Plan responses
 
@@ -86,7 +86,11 @@ Removing Git is approved. Deleting a world's old data is allowed only as decisio
 - 1-bujg.5: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
 - 1-bujg.6: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
 - 1-bujg.7: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
+- 2-eb71.1: fixed in 36399c691c2a645d581ccae9e25cf9c50dd6fb7a
+- 2-eb71.2: fixed in 36399c691c2a645d581ccae9e25cf9c50dd6fb7a
+- 2-eb71.3: fixed in 36399c691c2a645d581ccae9e25cf9c50dd6fb7a
 
 ## Authorization
 
 - Go-ahead from owner for the plan at 9c936763a06a0db29bb6a47ccb8485150d500899, relayed by dfb4ff46-665c-48b4-90b6-a58dcbe4805c, 2026-12-23T03:15:47.358Z: yes to all, launch the Fable thread
+- Go-ahead from owner for the plan at a783d41aa7ea4c46f56196f85cee780f5b751c78, relayed by mcp:launch:3227361d8fced228a9d007786d0efd976c6938679018995372f3e39e786c6735, 2026-12-23T05:13:59.205Z: Yes, deleting the old git stuff is fine. (2026-12-23, in the thread 'Sync impact of versioning', answering: Can the old Git history and snapshots be deleted? Your current worlds would stay, but their old versions, checkpoints and snapshots would be gone for good. Earlier that day: There's nothing in the app yet that matters. We'll skip the backups.)

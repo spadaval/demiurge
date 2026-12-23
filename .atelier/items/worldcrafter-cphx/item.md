@@ -43,9 +43,22 @@ In: undoing one change, writing to an open document from outside its editor, and
 
 Any recorded change can now be taken back while everything written since stays, including in scenes that are open. Under each agent turn that changed something, one line says what, with Show and Undo.
 
-### For the merge
+### Merged with `master` at `3c653cbf`
 
-This branch contains `worldcrafter-psh6` at `d643f869`. When `master` brings psh6 in as done, the `status` line of psh6's `item.md` will conflict. Take `master`'s version.
+- **`app/scripts/story-tree-trial.ts` conflicted.** `worldcrafter-75dy` rewrote the trial, and this branch had moved its input helpers to `scripts/chrome.ts`. It is 75dy's trial, using the shared helpers.
+- **`app/src/app/anchored-talk.app.test.tsx` conflicted.** psh6 and 75dy had fixed the same viewport problem. It is `master`'s version.
+- **psh6's `item.md` did not conflict,** but Git kept this branch's `status: open`. It is `master`'s file, `status: approved`.
+- **No code under `app/src` changed for the merge except tests.** `scripts/chrome.ts` gained the Escape key and no longer exports three helpers nothing else uses.
+
+### The story tree page's own Undo
+
+It does not affect what an agent's line shows or takes back, since no agent tool writes story trees. A tree undo is an ordinary command in the log, a second `renameTree` for a rename, and `why.undoes` is not set. For `undoChange` this means:
+
+- Undoing a rename the page already took back answers `nothing`, not `already`, and writes nothing.
+- Undoing the page's undo brings the rename back. A test in `undo/undo.test.ts` covers both.
+- The page's Undo passes the text it expects, so one that is out of date after `undoChange` should be refused rather than overwrite. I read that in the code and did not test it.
+
+`worldcrafter-m1ro` will list these changes, so it should know two things. A tree undo will read as another rename unless the page's commands start naming what they undo. And `undoChange` refuses while a tree's text is being written, but not while a piece has an unsaved edit. Removing such a piece would leave the edit with nowhere to be saved.
 
 ### What was built
 
@@ -80,5 +93,5 @@ This branch contains `worldcrafter-psh6` at `d643f869`. When `master` brings psh
 
 ### Validation
 
-- `cd app && bun run check` passes: 4,784 tests.
-- The app builds, and `check:undo` (320, 860 and 1,400 px), `check:story-trees` and `check:first-prose` pass in headless Chrome.
+- `cd app && bun run check` passes after the merge: 4,796 tests.
+- The app builds, and `check:undo` (320, 860 and 1,400 px) and `check:story-trees` pass in headless Chrome after the merge. `check:first-prose` passed before it and was not run again.
