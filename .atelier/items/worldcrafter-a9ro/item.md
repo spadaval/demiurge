@@ -45,3 +45,7 @@ Changing a model from a half-written page now takes `Ctrl+,`, two presses and Es
 - **Checked in Chrome** at 1500 and 390 pixels: half-typed text, a scroll position and focus on a story tree survived opening and closing, and Escape closed one layer at a time.
 - **Changed after review.** Settings now gives a prose editor its caret back, which the browser alone loses, and the menu button gets the focus when the narrow screen's drawer has closed. `bun run check:settings` tries both in Chrome in about 7 seconds. Each field saves on its own, so a bad temperature no longer holds up the context window. A failed save opens its row to say so.
 - **Two tests got a 30 second limit.** "Native input after established…" in `find-dialog.app.test.tsx` and "native Slate typing…" in `input-selection.test.ts` start child processes and hit the default 5 seconds with the machine at a load of about 15. The first failed in two of two full runs and passes alone, and its process takes as long on `master`. Their assertions are unchanged.
+
+### Responses
+
+- 1-bf7b.1: fixed in 8eb145579a761cfc03af680ea27d08b6f3a795ec
