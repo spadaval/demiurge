@@ -18,6 +18,19 @@ created_at: 2026-12-23T05:20:07.025Z
 
 ## Goal
 
-## Ready for review
+Sync works on https://demiurge.spadaval.com, and Sumeet has carried a world from laptop to phone and back.
+
+## Done when
+
+- [ ] Sumeet has agreed to each change in the Cloudflare account before it is made: the D1 database, the Access application for the site, and where their IDs go.
+- [ ] How the schema reaches the database, now and at later deploys, is written down and tried. A deploy with an older or missing schema fails safely.
+- [ ] The database is bound, the API answers only signed-in requests, and the site still opens and works offline.
+- [ ] `SyncWorld` has been confirmed to hold no data, and its class and binding are deleted.
+- [ ] The guarded push has been tried against the real D1 with two pushes at once.
+- [ ] The CPU time and rows of real pushes and pulls are recorded and fit the plan the account is on.
+- [ ] A test world has synced between two real devices, then one of Sumeet's.
+- [ ] `docs/rebuild/sync.md` says how to turn sync off for everyone, and how to restore a world from the server's log. Both have been tried on the test world.
 
 ## Scope
+
+Needs Sumeet for the account, sign-in and the phone. In: the setup and fixing what it shows. Out: a move to demiurge.ink (worldcrafter-v61k).

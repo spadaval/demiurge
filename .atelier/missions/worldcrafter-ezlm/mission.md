@@ -51,13 +51,13 @@ The server holds each world's log and its current records in one D1 database, in
 
 In order:
 
-1. **Walking skeleton.** worldcrafter-@A: one device writes and another receives, through D1, in tests.
-2. **Combining.** worldcrafter-@B: both devices changed the world.
-3. **In the app.** worldcrafter-@C: turning sync on, opening a world on another device, open editors, status and conflicts.
-4. **What explains the text.** worldcrafter-@D: stored requests and agent sessions.
-5. **History and undo across devices.** worldcrafter-@E.
-6. **Versions.** worldcrafter-@F.
-7. **Going live.** worldcrafter-@G, with Sumeet. It can go live with Main only, before worldcrafter-@F.
+1. **Walking skeleton.** worldcrafter-jy7w: one device writes and another receives, through D1, in tests.
+2. **Combining.** worldcrafter-tpzx: both devices changed the world.
+3. **In the app.** worldcrafter-avfl: turning sync on, opening a world on another device, open editors, status and conflicts.
+4. **What explains the text.** worldcrafter-qzzq: stored requests and agent sessions.
+5. **History and undo across devices.** worldcrafter-m2op.
+6. **Versions.** worldcrafter-9xrl.
+7. **Going live.** worldcrafter-zcsu, with Sumeet. It can go live with Main only, before worldcrafter-9xrl.
 
 This replaces worldcrafter-zvj0, which is dropped.
 
@@ -75,4 +75,4 @@ The choices are in [decisions.md](decisions.md), and what was checked in the cod
 
 Sumeet decided on 2026-12-23: IndexedDB on devices, one shared D1 database, the log is what devices exchange, no database for each world, and implementation after review. The lead decides reversible engineering and layout within `DESIGN.md`.
 
-Ask Sumeet before creating or changing anything in the Cloudflare account, using credentials, spending, or widening the scope. Pushing master deploys the live site, so nothing may add a database binding or turn the API on before worldcrafter-@G. No dev servers, watches or skipped checks.
+Ask Sumeet before creating or changing anything in the Cloudflare account, using credentials, spending, or widening the scope. Pushing master deploys the live site, so nothing may add a database binding or turn the API on before worldcrafter-zcsu. No dev servers, watches or skipped checks.

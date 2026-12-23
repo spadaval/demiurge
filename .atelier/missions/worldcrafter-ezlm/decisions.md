@@ -59,7 +59,7 @@ A world reaches a second device only by being opened from the server there, as a
 
 ## 8. What about stored requests and agent sessions?
 
-**Decision:** they sync too, because the log links to them, but in an item of their own (worldcrafter-@D) after the writing works. They may be the largest thing a world holds, so that item measures them first. Until they have arrived on a device, the link says where they are.
+**Decision:** they sync too, because the log links to them, but in an item of their own (worldcrafter-qzzq) after the writing works. They may be the largest thing a world holds, so that item measures them first. Until they have arrived on a device, the link says where they are.
 
 ## 9. When does sync run?
 

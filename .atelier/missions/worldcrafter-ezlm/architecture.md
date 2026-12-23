@@ -9,10 +9,10 @@ browser                                 server (one D1 database)
 IndexedDB, one per world                worlds    world, owner, name, rev
   records          <- same JSON ->      records   world, version, collection, key, json, rev
   history entries  <- bundles   ->      entries   world, rev, device, from, to, bundle
-                                        linked    world, collection, key, rev, body   (worldcrafter-@D)
+                                        linked    world, collection, key, rev, body   (worldcrafter-qzzq)
 ```
 
-Names are a sketch. worldcrafter-@A owns the tables and the protocol.
+Names are a sketch. worldcrafter-jy7w owns the tables and the protocol.
 
 ## A sync
 
@@ -23,7 +23,7 @@ Names are a sketch. worldcrafter-@A owns the tables and the protocol.
 
 Editing can go on between 2 and 4. Entries made meanwhile are unsent and go next time, so what a push contains is fixed when it is built.
 
-**Combining is an entry.** Unsent entries are never rewritten. Replaying the server's line gives: what others did, then this device's entries as they were made, then one entry that turns that replay into the combined world and holds the conflicts. Its `before` values must match that replay. worldcrafter-@B owns its format.
+**Combining is an entry.** Unsent entries are never rewritten. Replaying the server's line gives: what others did, then this device's entries as they were made, then one entry that turns that replay into the combined world and holds the conflicts. Its `before` values must match that replay. worldcrafter-tpzx owns its format.
 
 **Agreed state.** Combining compares three states: what the devices last agreed on, the server's and the local one. The log can rebuild the agreed state of a record (`recordAt`), if sync stores its place in the log each time.
 
@@ -58,8 +58,8 @@ Read in Cloudflare's documentation on 2026-12-23.
 - D1 returns a blob as an array of numbers, which costs CPU to convert. Workers' free plan allows 10 ms of CPU for a request, not counting time spent waiting. Text may be the better form for bundles.
 - `wrangler deploy` doesn't document applying D1 migrations. They are a separate command.
 - A D1 binding without a database ID makes `wrangler deploy` create one. Pushing master deploys, so such a binding would create a database in Sumeet's account.
-- Removing a Durable Object class needs a delete step in `wrangler.jsonc`, which also deletes its data. `SyncWorld` should hold none, because the API refuses every request until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, and both are empty in the repository. `Assumption: they aren't set in the dashboard either; verified by: worldcrafter-@G, before the delete step is pushed.` Until then the class stays exported and bound, even once nothing uses it.
-- `Assumption: bun:sqlite runs the same SQL as D1; verified by: worldcrafter-@A against Wrangler's local D1 if it runs here without a watch, else worldcrafter-@G on the real one.`
+- Removing a Durable Object class needs a delete step in `wrangler.jsonc`, which also deletes its data. `SyncWorld` should hold none, because the API refuses every request until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, and both are empty in the repository. `Assumption: they aren't set in the dashboard either; verified by: worldcrafter-zcsu, before the delete step is pushed.` Until then the class stays exported and bound, even once nothing uses it.
+- `Assumption: bun:sqlite runs the same SQL as D1; verified by: worldcrafter-jy7w against Wrangler's local D1 if it runs here without a watch, else worldcrafter-zcsu on the real one.`
 
 ## Hot files
 

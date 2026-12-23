@@ -18,6 +18,28 @@ created_at: 2026-12-23T05:20:01.240Z
 
 ## Goal
 
-## Ready for review
+What one device writes reaches another through D1, end to end, while only one of them has unsent changes. This proves the protocol, the tables and the log exchange before anything has to be combined.
+
+It runs in tests, with the Worker in the same process. The app doesn't call it yet and nothing is deployed.
+
+## Done when
+
+- [ ] The Worker keeps many worlds in one D1 database: each world's log, its current records and its revision. The schema is a migration file in the repository. Tests run the same SQL the Worker sends.
+- [ ] A push lands whole or not at all, and only if it was built on the newest revision. Two pushes built on the same revision can't both land, tested by running them against each other.
+- [ ] A push whose answer was lost doesn't land twice, and the device learns that it landed. An entry whose name the server holds with other contents is refused, and says so apart from other refusals.
+- [ ] A world is created on the server under a new ID, never the local one, and belongs to the Access identity that created it. Another identity can't list, read or write it, or learn that it exists.
+- [ ] Turning sync on sends the world as it is and the whole log so far. A world whose first upload stops halfway isn't offered to other devices, and starting again finishes it.
+- [ ] A new device gets the current records first and can write at once. The log follows and can stop and resume. Afterwards both devices hold the same records and the same entries.
+- [ ] Received entries and the records they change are written in one IndexedDB transaction, with the revision they came from. If anything fails, none of it lands. The same tests run on memory storage.
+- [ ] Received entries keep who made them and why, and aren't recorded as new changes by the receiving device. The log readers go on giving this device's history correctly.
+- [ ] When both devices have unsent changes, the sync stops and changes nothing on either side. worldcrafter-tpzx replaces that.
+- [ ] Values over D1's row limit are split or refused by name with a message the app can show. Neither blocks the rest of the world from syncing.
+- [ ] With no database bound the API answers as it does today when Access isn't set, and the site is served as before. `wrangler.jsonc` gets no database binding.
+- [ ] `docs/rebuild/sync.md` describes the new protocol and says the old one is unused. It records what a simulated heavy year takes on the server and what one save sends (mission criterion 6, without requests and sessions).
+- [ ] `cd app && bun run check` passes.
 
 ## Scope
+
+In: the protocol, the Worker's handlers, the schema, and a client that works on a `StorageAdapter`. Keep `worker/access.ts` and the inference proxy. Remove the record-by-record protocol, client and ledger, moving the helpers other code uses. Leave the `SyncWorld` class exported and bound, answering nothing, until worldcrafter-zcsu deletes it safely. Drop worldcrafter-w1q0 when this lands, since the text it corrects goes.
+
+Out: combining, any screen, stored requests and agent sessions, versions other than the active one, and Cloudflare setup.

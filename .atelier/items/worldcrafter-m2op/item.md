@@ -19,6 +19,17 @@ created_at: 2026-12-23T05:20:05.408Z
 
 ## Goal
 
-## Ready for review
+History reads as one history. On the phone the writer can see what the laptop's agent did an hour ago, and undo it.
+
+## Done when
+
+- [ ] The history of a document, a paragraph and the world lists every device's changes in one order, the same on every synced device, with who made each and on which device.
+- [ ] Undoing another device's change works as worldcrafter-cphx's undo does, and the result reaches that device.
+- [ ] Undoing the same change on two devices while apart ends with it undone once.
+- [ ] A combination made by sync reads as something the writer can follow, and its conflicts can be reached from it.
+- [ ] While older history is still arriving, history says so.
+- [ ] `cd app && bun run check` passes.
 
 ## Scope
+
+The lead completes this list once worldcrafter-m1ro has landed. The history screens are mission worldcrafter-cele's; agree changes to them with its lead.
