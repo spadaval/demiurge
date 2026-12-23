@@ -90,3 +90,4 @@ Removing Git is approved. On 2026-12-23 Sumeet approved deleting each world's ol
 ## Authorization
 
 - Go-ahead from owner for the plan at 9c936763a06a0db29bb6a47ccb8485150d500899, relayed by dfb4ff46-665c-48b4-90b6-a58dcbe4805c, 2026-12-23T03:15:47.358Z: yes to all, launch the Fable thread
+- Go-ahead from owner for the plan at a783d41aa7ea4c46f56196f85cee780f5b751c78, relayed by mcp:launch:3227361d8fced228a9d007786d0efd976c6938679018995372f3e39e786c6735, 2026-12-23T05:13:59.205Z: Yes, deleting the old git stuff is fine. (2026-12-23, in the thread 'Sync impact of versioning', answering: Can the old Git history and snapshots be deleted? Your current worlds would stay, but their old versions, checkpoints and snapshots would be gone for good. Earlier that day: There's nothing in the app yet that matters. We'll skip the backups.)
