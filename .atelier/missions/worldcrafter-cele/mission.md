@@ -86,3 +86,7 @@ Removing Git is approved. Deleting a world's old data is allowed only as decisio
 - 1-bujg.5: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
 - 1-bujg.6: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
 - 1-bujg.7: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
+
+## Authorization
+
+- Go-ahead from owner for the plan at 9c936763a06a0db29bb6a47ccb8485150d500899, relayed by dfb4ff46-665c-48b4-90b6-a58dcbe4805c, 2026-12-23T03:15:47.358Z: yes to all, launch the Fable thread
