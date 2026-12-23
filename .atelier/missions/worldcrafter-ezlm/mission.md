@@ -86,3 +86,4 @@ Ask Sumeet before creating or changing anything in the Cloudflare account, using
 - 1-21xm.5: fixed in 6e983961f52d2ea4b42b55d0725b0ff72ff3b259
 - 1-sj3r.1: fixed in d8eb3aa76e2e08b69e49a6e323d5925c2163ec52
 - 1-sj3r.2: fixed in d8eb3aa76e2e08b69e49a6e323d5925c2163ec52
+- 1-sj3r.3: fixed in d8eb3aa76e2e08b69e49a6e323d5925c2163ec52
