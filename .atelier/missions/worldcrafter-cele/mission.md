@@ -87,6 +87,7 @@ Removing Git is approved. On 2026-12-23 Sumeet approved deleting each world's ol
 - 1-bujg.6: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
 - 1-bujg.7: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
 - 2-eb71.1: fixed in 36399c691c2a645d581ccae9e25cf9c50dd6fb7a
+- 2-eb71.2: fixed in 36399c691c2a645d581ccae9e25cf9c50dd6fb7a
 
 ## Authorization
 
