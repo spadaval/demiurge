@@ -4,13 +4,21 @@
  * a record and its history land together or not at all.
  *
  *     historyMeta      "log": this device's ID and the next `seq`
- *                      ["version", version]: a `KnownVersion`
+ *                      "active": the ID of the version that is open
+ *                      ["details", version]: a `WorldVersion`
+ *                      ["moment", id]: a `NamedMoment`
+ *                      ["parked", version]: its records are in historyStates
+ *                      "dropped": what was there before recording began
+ *                      ["version", version]: a `KnownVersion`, which only the
+ *                      old Versions code reads
  *                      ["start", device, version, seq]: where replay can start
  *     historyEntries   by [device, seq]
  *     historyChanges   by [device, version, change ID]
  *     historyTouches   by [device, version, subject, change ID]: the last
  *                      entry of the change that touched the subject
  *     historyStates    [device, seq, collection, key]: each record of a start
+ *                      ["parked", version, collection, key]: each record of a
+ *                      version that isn't open (`indexeddb-versions.ts`)
  *
  * Every key begins with the device, so entries of other devices are kept beside
  * these without a place in their order (`indexeddb-sync.ts`). The readers here
@@ -61,6 +69,7 @@ import type {
   SyncedCollectionName,
   WorldRecords,
 } from "./types";
+import { MAIN } from "./versions";
 
 export const REVISIONS = "revisions";
 export const META = "historyMeta";
@@ -154,10 +163,19 @@ export const readState = (tx: IDBTransaction) => {
 };
 
 type Refs = Pick<RevisionState, "captured" | "catalog"> | undefined;
-export const activeVersion = (refs: Refs) => refs?.catalog.active ?? "main";
+const activeInGit = (refs: Refs) => refs?.catalog.active ?? MAIN;
+/** The version that is open, once `request` for "active" has succeeded. */
+export const askActive = (tx: IDBTransaction) => {
+  const request = tx.objectStore(META).get("active");
+  return {
+    request,
+    read: () => (request.result as string | undefined) ?? MAIN,
+  };
+};
+/** An entry of now has no old history to mark a place in. */
+export const NO_MARK: GitMark = { head: null, exact: false, snapshot: null };
 const headOf = (refs: Refs) =>
-  refs?.catalog.drafts.find(({ id }) => id === activeVersion(refs))?.head ??
-  null;
+  refs?.catalog.drafts.find(({ id }) => id === activeInGit(refs))?.head ?? null;
 
 const newestSnapshot = (snapshots: readonly Pick<Snapshot, "id">[]) =>
   snapshots.reduce<number | null>(
@@ -168,7 +186,7 @@ const newestSnapshot = (snapshots: readonly Pick<Snapshot, "id">[]) =>
 // ------------------------------------------------------------------ Writing
 
 /** Adds an entry, its change and its touches; `state` too, when it starts. */
-function add(
+export function add(
   tx: IDBTransaction,
   abort: Abort,
   options: {
@@ -262,8 +280,8 @@ export function recordWrite(
   write();
   const after = read();
   const log = tx.objectStore(META).get("log");
-  const refs = tx.objectStore(REVISIONS).get("refs");
-  whenAll([...before, ...after, log, refs], abort, () => {
+  const active = askActive(tx);
+  whenAll([...before, ...after, log, active.request], abort, () => {
     const records: RecordChange[] = [];
     const links: LinkChange[] = [];
     const documents = new Map<string, string | undefined>();
@@ -288,7 +306,7 @@ export function recordWrite(
       draft: {
         kind: "edit",
         at,
-        version: activeVersion(refs.result),
+        version: active.read(),
         records,
         links,
       },
@@ -304,22 +322,14 @@ function recordStart(
   abort: Abort,
   options: {
     readonly log: LogRow;
-    readonly refs: Refs;
-    readonly working: unknown;
+    readonly version: string;
+    readonly mark: GitMark;
     readonly reason: "created" | "upgraded" | "file";
     readonly state: WorldState;
-    readonly snapshot: number | null;
     readonly origin: ChangeOrigin;
   },
 ): void {
-  const { refs, reason, state, snapshot } = options;
-  const version = activeVersion(refs);
-  const head = headOf(refs);
-  const mark: GitMark = {
-    head,
-    exact: head !== null && refs?.captured === options.working,
-    snapshot,
-  };
+  const { version, mark, reason, state } = options;
   tx.objectStore(META).put({ version, left: null } satisfies KnownVersion, [
     "version",
     version,
@@ -348,27 +358,29 @@ export function recordFile(
   origin: ChangeOrigin | undefined,
 ): void {
   const log = tx.objectStore(META).get("log");
-  const refs = tx.objectStore(REVISIONS).get("refs");
-  whenAll([log, refs], abort, () =>
+  const active = askActive(tx);
+  whenAll([log, active.request], abort, () =>
     recordStart(tx, abort, {
       log: log.result,
-      refs: refs.result,
-      // The file isn't the checkpoint, whatever was captured before it.
-      working: null,
+      version: active.read(),
+      mark: { ...NO_MARK, snapshot: newestSnapshot(records.snapshots) },
       reason: "file",
       state: stateOf(records),
-      snapshot: newestSnapshot(records.snapshots),
       origin: origin ?? APP_ORIGIN,
     }),
   );
 }
 
-/** Step 11 of `upgrade`: the stores, and the world as the log finds it. */
+/**
+ * Step 11 of `upgrade`: the stores, and the world as the log finds it. Calls
+ * `done` once a later step can read what this one wrote.
+ */
 export function createHistory(
   db: IDBDatabase,
   tx: IDBTransaction,
   created: boolean,
   device: () => string,
+  done: () => void,
 ): void {
   db.createObjectStore(META);
   db.createObjectStore(ENTRIES, { keyPath: ["device", "seq"] }).createIndex(
@@ -386,17 +398,22 @@ export function createHistory(
   const working = revisions.get("working");
   const newest = tx.objectStore("snapshots").openKeyCursor(null, "prev");
   const state = readState(tx);
-  whenAll([refs, working, newest, ...state.requests], abort, () =>
+  whenAll([refs, working, newest, ...state.requests], abort, () => {
+    const head = headOf(refs.result);
     recordStart(tx, abort, {
       log: { device: device(), next: 1 },
-      refs: refs.result,
-      working: working.result,
+      version: activeInGit(refs.result),
+      mark: {
+        head,
+        exact: head !== null && refs.result.captured === working.result,
+        snapshot: newest.result ? Number(newest.result.key) : null,
+      },
       reason: created ? "created" : "upgraded",
       state: state.read(),
-      snapshot: newest.result ? Number(newest.result.key) : null,
       origin: APP_ORIGIN,
-    }),
-  );
+    });
+    done();
+  });
 }
 
 /**
@@ -422,7 +439,7 @@ export function recordCheckout(
   },
 ): void {
   const { from, refs, next } = options;
-  const to = activeVersion(refs);
+  const to = activeInGit(refs);
   const meta = tx.objectStore(META);
   const log = meta.get("log");
   const known = meta.get(["version", to]);
@@ -451,6 +468,7 @@ export function recordCheckout(
       "version",
       to,
     ]);
+    meta.put(to, "active");
     options.install();
     // An annotation can be on either side only.
     const documents = new Map(
@@ -472,7 +490,7 @@ export function recordCheckout(
 // ------------------------------------------------------------------ Reading
 
 /** The ID entry `seq` of this device's log is under. */
-const deviceAt = (spans: readonly LineSpan[], seq: number): string =>
+export const deviceAt = (spans: readonly LineSpan[], seq: number): string =>
   (spans.find(({ last }) => seq <= last) as LineSpan).device;
 
 /** Requests entries after `after`, up to `last`, from wherever they are. */
@@ -513,11 +531,11 @@ function open(
   work: (device: string, active: string, spans: LineSpan[]) => void,
 ): void {
   const log = tx.objectStore(META).get("log");
-  const refs = tx.objectStore(REVISIONS).get("refs");
-  whenAll([log, refs], abort, () =>
+  const active = askActive(tx);
+  whenAll([log, active.request], abort, () =>
     work(
       (log.result as LogRow).device,
-      activeVersion(refs.result),
+      active.read(),
       lineSpans(log.result as LogRow),
     ),
   );
@@ -653,37 +671,57 @@ function findStart(
   });
 }
 
+/** The state whose records `rows` are. */
+export function stateOfRows(rows: readonly StateRow[]): WorldState {
+  const state = Object.fromEntries(
+    LOGGED_COLLECTIONS.map((name): [string, unknown[]] => [name, []]),
+  );
+  for (const { collection, record } of rows) state[collection]?.push(record);
+  return state as unknown as WorldState;
+}
+
+/** Works out a version as it was right after entry `seq`, or is by the log. */
+export function replayTo(
+  tx: IDBTransaction,
+  abort: Abort,
+  options: { readonly version?: string; readonly seq?: number },
+  work: (state: WorldState | null) => void,
+): void {
+  open(tx, abort, (device, active, spans) => {
+    const version = options.version ?? active;
+    let met = false;
+    findStart(tx, abort, [device, version, options.seq], (start) => {
+      met = true;
+      const states = tx
+        .objectStore(STATES)
+        .getAll(within(deviceAt(spans, start), start));
+      const entries = getSpans(tx, spans, start, options.seq);
+      whenAll([states, ...entries], abort, () => {
+        const replay = createReplay(stateOfRows(states.result));
+        for (const entry of joined(entries))
+          if (entry.version === version) replay.apply(entry);
+        work(replay.state());
+      });
+    });
+    // Asked for after the start, so it is answered after it.
+    const none = tx.objectStore(META).count("log");
+    onSuccess(none, abort, () => {
+      if (!met) work(null);
+    });
+  });
+}
+
 export const readWorldAt =
   (options: {
     readonly version?: string;
     readonly seq?: number;
   }): Read<WorldState | null> =>
   (tx, abort) => {
-    let found: { states: IDBRequest; entries: IDBRequest[] } | undefined;
-    let version = options.version;
-    open(tx, abort, (device, active, spans) => {
-      version ??= active;
-      findStart(tx, abort, [device, version, options.seq], (start) => {
-        found = {
-          states: tx
-            .objectStore(STATES)
-            .getAll(within(deviceAt(spans, start), start)),
-          entries: getSpans(tx, spans, start, options.seq),
-        };
-      });
+    let found: WorldState | null = null;
+    replayTo(tx, abort, options, (state) => {
+      found = state;
     });
-    return () => {
-      if (!found) return null;
-      const state = Object.fromEntries(
-        LOGGED_COLLECTIONS.map((name): [string, unknown[]] => [name, []]),
-      );
-      for (const { collection, record } of found.states.result as StateRow[])
-        state[collection]?.push(record);
-      const replay = createReplay(state as unknown as WorldState);
-      for (const entry of joined(found.entries))
-        if (entry.version === version) replay.apply(entry);
-      return replay.state();
-    };
+    return () => found;
   };
 
 export const readRecordAt =

@@ -67,6 +67,7 @@ import {
   type CollectionRecords,
   type RestoreError,
 } from "./types";
+import { editVersion } from "./versions";
 
 /**
  * Storage held in memory, for tests and for running without persistence.
@@ -487,6 +488,22 @@ export function createMemoryStorage(): StorageAdapter {
   const read = <T>(work: () => T) =>
     run({ operation: "list" }, () => structuredClone(work()));
 
+  const everything = () =>
+    ({
+      documents: sorted(documentRecords),
+      worldEntries: sorted(worldEntryRecords),
+      annotations: sorted(annotationRecords),
+      requests: sorted(requestRecords),
+      snapshots: [...snapshotRecords.values()].sort((a, b) => a.id - b.id),
+      outlines: sorted(outlineRecords),
+      timelines: sorted(timelineRecords),
+      storyRecords: sorted(storyRecords),
+      agentRecords: sorted(agentRecordMap),
+      talkRecords: sorted(talkRecordMap),
+      treeRecords: sorted(treeRecordMap),
+    }) satisfies WorldRecords;
+  const live = () => stateOf(everything());
+
   return {
     documents: keyed("documents", (record) => record.id, documentRecords),
     worldEntries: keyed(
@@ -601,22 +618,7 @@ export function createMemoryStorage(): StorageAdapter {
         recorded(touchedBy(copies), origin, () => copies.forEach(apply));
         return saved;
       }),
-    dump: () =>
-      run({ operation: "list" }, () =>
-        structuredClone({
-          documents: sorted(documentRecords),
-          worldEntries: sorted(worldEntryRecords),
-          annotations: sorted(annotationRecords),
-          requests: sorted(requestRecords),
-          snapshots: [...snapshotRecords.values()].sort((a, b) => a.id - b.id),
-          outlines: sorted(outlineRecords),
-          timelines: sorted(timelineRecords),
-          storyRecords: sorted(storyRecords),
-          agentRecords: sorted(agentRecordMap),
-          talkRecords: sorted(talkRecordMap),
-          treeRecords: sorted(treeRecordMap),
-        } satisfies WorldRecords),
-      ),
+    dump: () => read(everything),
     restore: (records, options = {}, origin = APP_ORIGIN) => {
       const holding = (): CollectionName | undefined => {
         const size = (name: CollectionName) =>
@@ -637,6 +639,7 @@ export function createMemoryStorage(): StorageAdapter {
         });
       }
       return run(restoreContext(records), () => {
+        if (options.history) history.one();
         // Copy everything first, so a value that can't be stored fails the
         // restore with nothing written.
         const copy = structuredClone(records);
@@ -688,6 +691,25 @@ export function createMemoryStorage(): StorageAdapter {
       worldAt: (options = {}) => read(() => history.worldAt(options)),
       recordAt: (entry, collection, key) =>
         read(() => history.recordAt(entry, collection, key)),
+    },
+    versions: {
+      list: () => read(() => history.list()),
+      state: (id) => read(() => (id === MEMORY_VERSION ? live() : null)),
+      create: () => run({ operation: "save" }, () => history.one()),
+      edit: (id, change) =>
+        run({ operation: "save" }, () => {
+          history.known(id);
+          editVersion(history.mainVersion, change, MEMORY_VERSION, Date.now());
+        }),
+      name: (moment) => run({ operation: "save" }, () => history.name(moment)),
+      unname: (id) => run({ operation: "save" }, () => history.unname(id)),
+      dismissDropped: () => run({ operation: "save" }, () => undefined),
+      open: (id) =>
+        run({ operation: "save" }, () => {
+          if (id !== MEMORY_VERSION) history.one();
+        }),
+      archive: () =>
+        read(() => ({ records: everything(), history: history.archive() })),
     },
     sync: createSync(),
     close: () => {

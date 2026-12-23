@@ -223,6 +223,7 @@ export function watchStoryWrites(
     restore: (records, options, origin) =>
       storage.restore(records, options, origin).map(after),
     history: storage.history,
+    versions: storage.versions,
     sync: {
       ...storage.sync,
       write: (write) =>

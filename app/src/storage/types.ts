@@ -1,6 +1,7 @@
 import type { ResultAsync } from "neverthrow";
 import type { ChangeOrigin, HistoryReader } from "./change-log";
 import type { SyncStore } from "./sync-store";
+import type { VersionStore, WorldHistory } from "./versions";
 
 /**
  * Any value that survives a JSON round trip. Document content is stored as
@@ -392,6 +393,11 @@ export interface RestoreOptions {
   readonly replaceableStory?: (
     records: readonly StoredStoryRecord[],
   ) => boolean;
+  /**
+   * The world's change log, which comes with `records`. The restored world
+   * then has every version and change of it, and goes on from there.
+   */
+  readonly history?: WorldHistory;
 }
 
 /** A restore refused: the store holds records, first found in `collection`. */
@@ -530,6 +536,8 @@ export interface StorageAdapter {
    * no entry.
    */
   readonly history: HistoryReader;
+  /** The versions of the world, named moments, and the log for a backup. */
+  readonly versions: VersionStore;
   /** What sync keeps, and the write for what it brings (`src/sync/`). */
   readonly sync: SyncStore;
   /** Releases the store. Later operations fail with a `StorageFailure`. */

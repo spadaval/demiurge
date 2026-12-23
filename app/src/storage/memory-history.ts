@@ -23,9 +23,23 @@ import {
 import { syncedKey } from "./internal";
 import type { EntryDetails, ReceivedEntries } from "./sync-store";
 import type { CollectionRecords } from "./types";
+import {
+  cleanName,
+  type LogArchive,
+  listVersions,
+  MAIN,
+  mainVersion,
+  type NamedMoment,
+  NO_MOMENT,
+  NO_VERSION,
+  ONE_VERSION,
+  type VersionList,
+  VersionProblem,
+  type WorldHistory,
+} from "./versions";
 
 /** In-memory storage has no Versions, so it is always this one. */
-export const MEMORY_VERSION = "main";
+export const MEMORY_VERSION = MAIN;
 
 /** What this device holds of another device's log. */
 interface OtherLog {
@@ -124,6 +138,37 @@ export function createMemoryHistory() {
     for (const { seq, state } of states) log.starts.set(seq, state);
   };
   const isOwn = (of: string, seq: number) => entries[seq - 1]?.device === of;
+  const main = mainVersion(Date.now());
+  const moments = new Map<string, NamedMoment>();
+  const list = (): VersionList =>
+    listVersions(MEMORY_VERSION, [main], [...moments.values()], null);
+  const madeBy = ({ id, version, who, why, label, burst }: HistoryChange) => ({
+    id,
+    version,
+    who,
+    why,
+    label,
+    burst,
+  });
+  const archiveOf = (
+    of: string,
+    held: Iterable<HistoryEntry>,
+    made: Iterable<HistoryChange>,
+    states: ReadonlyMap<number, WorldState>,
+  ): LogArchive => {
+    const all = [...held];
+    return {
+      device: of,
+      entries: all,
+      changes: [...made].map(madeBy),
+      starts: [...states].map(([seq, state]) => ({
+        seq,
+        state,
+        version:
+          all.find((entry) => entry.seq === seq)?.version ?? MEMORY_VERSION,
+      })),
+    };
+  };
 
   return {
     add,
@@ -196,6 +241,58 @@ export function createMemoryHistory() {
           .slice(start, ref.seq)
           .filter(({ change }) => touching?.has(change)),
       );
+    },
+
+    // One version, so what needs another is refused; see `versions.ts`.
+    list,
+    mainVersion: main,
+    known(version: string): void {
+      if (!met(version)) throw new VersionProblem(NO_VERSION);
+    },
+    one(): never {
+      throw new VersionProblem(ONE_VERSION);
+    },
+    name(moment: Omit<NamedMoment, "updatedAt">): void {
+      const entry = entries[moment.seq - 1];
+      if (entry?.change !== moment.change || !met(moment.version))
+        throw new VersionProblem(NO_MOMENT);
+      moments.set(moment.id, {
+        ...moment,
+        name: cleanName(moment.name),
+        at: entry.at,
+        updatedAt: Date.now(),
+      });
+    },
+    unname(id: string): void {
+      moments.delete(id);
+    },
+    archive(): WorldHistory {
+      const { active, versions, moments: named } = list();
+      return {
+        active,
+        versions,
+        moments: named,
+        log: { ...archiveOf(device, entries, changes.values(), starts), line },
+        others: [...others]
+          .map(([of, log]) => {
+            const held = [...log.entries.values()].filter(
+              ({ seq }) => !isOwn(of, seq),
+            );
+            const wanted = new Set(
+              held.map(({ version, change }) => changeKey(version, change)),
+            );
+            return archiveOf(
+              of,
+              held,
+              [...log.changes]
+                .filter(([key]) => wanted.has(key))
+                .map(([, change]) => change),
+              new Map([...log.starts].filter(([seq]) => !isOwn(of, seq))),
+            );
+          })
+          .filter((log) => log.entries.length > 0 || log.starts.length > 0),
+        parked: [],
+      };
     },
 
     // What sync needs; see `sync-store.ts`.
