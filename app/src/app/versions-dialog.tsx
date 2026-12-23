@@ -1,0 +1,1063 @@
+/**
+ * Versions: the world's versions, every change to it, and the world as it was
+ * at any moment (DESIGN.md, Sidebar). Looking changes nothing.
+ */
+import {
+  Archive,
+  ArrowLeft,
+  Bookmark,
+  Check,
+  GitBranch,
+  History,
+  Plus,
+  X,
+} from "lucide-react";
+import type { Result } from "neverthrow";
+import { useEffect, useId, useRef, useState } from "react";
+import type { WorldState } from "~/storage/change-log";
+import type { StorageError } from "~/storage/types";
+import {
+  MAIN,
+  type NamedMoment,
+  type VersionList,
+  type VersionPlace,
+  versionProblem,
+  type WorldVersion,
+} from "~/storage/versions";
+import type { Names, ShownRecord } from "~/undo/describe";
+import { COUNTED, mainChangesSince } from "~/undo/world";
+import { WHO } from "./document-history";
+import { describeStorageError } from "./environment";
+import { requestVersion } from "./history-session";
+import { day, span, time } from "./history-time";
+import { useServices, useStore } from "./hooks";
+import { RecordChanges, RunChange } from "./run-change";
+import { WORLD_KEY } from "./undo";
+import { preventDeparture } from "./work-guards";
+import {
+  byAgent,
+  compareStates,
+  describeState,
+  type KindView,
+  loadRecords,
+  loadWorldRows,
+  namesOf,
+  type WorldRow,
+} from "./world-history";
+
+class Problem extends Error {}
+function value<T>(result: Result<T, StorageError>): T {
+  if (result.isErr())
+    throw new Problem(
+      versionProblem(result.error) ?? describeStorageError(result.error),
+    );
+  return result.value;
+}
+
+/** What the dialog was opened on. Nothing in it changes by itself. */
+interface View {
+  readonly list: VersionList;
+  readonly place: VersionPlace;
+  readonly selected: WorldVersion;
+  readonly names: Names;
+  readonly agentOnly: boolean;
+  readonly rows: readonly WorldRow[];
+  readonly next: number | null;
+}
+
+/** A moment of the selected version: right after entry `seq`. */
+interface At {
+  readonly seq: number;
+  readonly change: string;
+  readonly at: number;
+}
+
+type Page =
+  | { readonly kind: "changes" }
+  | {
+      readonly kind: "moment";
+      readonly at: At;
+      readonly held: readonly KindView[];
+    }
+  | {
+      readonly kind: "compare";
+      readonly from: string;
+      readonly to: string;
+      readonly held: readonly KindView[];
+    };
+
+type Form =
+  | { readonly kind: "version"; readonly from: string; readonly at?: At }
+  | { readonly kind: "rename" }
+  | { readonly kind: "moment"; readonly at: At; readonly held?: NamedMoment };
+
+interface Question {
+  readonly text: string;
+  readonly yes: string;
+  readonly work: () => Promise<void>;
+}
+
+const when = (at: number) => `${day(at)}, ${time(at)}`;
+const CHANGES: Page = { kind: "changes" };
+
+export default function VersionsDialog({
+  close,
+  onName,
+}: {
+  close: () => void;
+  onName: (name: string) => void;
+}) {
+  const services = useServices();
+  const { undo, workspace } = services;
+  const { storage } = services.bible;
+  const modal = useRef<HTMLDialogElement>(null);
+  const [view, setView] = useState<View | null>(null);
+  const [page, setPage] = useState<Page>(CHANGES);
+  const [form, setForm] = useState<Form | null>(null);
+  const [question, setQuestion] = useState<Question | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const note = useStore(undo.notes).get(WORLD_KEY);
+  const task = useRef(false);
+  const dismiss = useRef(close);
+  dismiss.current = close;
+
+  // What an action asks, and what a moment held, open at the top.
+  useEffect(() => {
+    if (busy || !(form || question || page !== CHANGES)) return;
+    const panel = modal.current?.querySelector(".versions-main");
+    if (panel) panel.scrollTop = 0;
+    if (form) panel?.querySelector("input")?.focus();
+    else if (question)
+      panel?.querySelector<HTMLElement>(".versions-question button")?.focus();
+    else panel?.querySelector<HTMLElement>("[data-opened]")?.focus();
+  }, [busy, form, question, page]);
+  useEffect(() => {
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!task.current) dismiss.current();
+    };
+    document.addEventListener("keydown", onEscape);
+    return () => document.removeEventListener("keydown", onEscape);
+  }, []);
+
+  const run = async (work: () => Promise<void>) => {
+    if (task.current) return;
+    task.current = true;
+    setBusy(true);
+    setError("");
+    undo.forget(WORLD_KEY);
+    try {
+      await work();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      task.current = false;
+      setBusy(false);
+    }
+  };
+
+  const reset = (next: Page = CHANGES) => {
+    setForm(null);
+    setQuestion(null);
+    setPage(next);
+  };
+
+  const placeNow = async (): Promise<VersionPlace> => {
+    const { device, last, version } = value(await storage.sync.place());
+    return { device, seq: last, version };
+  };
+  const stateOf = async (id: string): Promise<WorldState> => {
+    const state = value(await storage.versions.state(id));
+    if (!state) throw new Problem("This version can't be read.");
+    return state;
+  };
+
+  /** Reads everything again, on the version `id`. */
+  const show = async (
+    options: { readonly id?: string; readonly agentOnly?: boolean } = {},
+  ) => {
+    await workspace.flushAll();
+    const list = value(await storage.versions.list());
+    const id = options.id ?? view?.selected.id ?? list.active;
+    const selected =
+      list.versions.find((version) => version.id === id) ??
+      list.versions.find((version) => version.id === list.active);
+    if (!selected) throw new Problem("Versions couldn't be read.");
+    const agentOnly = options.agentOnly ?? view?.agentOnly ?? false;
+    const names = namesOf(await stateOf(selected.id));
+    const { rows, next } = value(
+      await loadWorldRows(storage, { version: selected.id, names, agentOnly }),
+    );
+    reset();
+    setView({
+      list,
+      place: await placeNow(),
+      selected,
+      names,
+      agentOnly,
+      rows,
+      next,
+    });
+    onName(
+      list.versions.find((version) => version.id === list.active)?.name ??
+        "Main",
+    );
+  };
+  const start = useRef(() => run(() => show()));
+  useEffect(() => {
+    const dialog = modal.current;
+    dialog?.showModal();
+    void start.current();
+    return () => dialog?.close();
+  }, []);
+
+  const earlier = async () => {
+    if (!view || view.next === null) return;
+    const { rows, next } = value(
+      await loadWorldRows(storage, {
+        version: view.selected.id,
+        names: view.names,
+        agentOnly: view.agentOnly,
+        before: view.next,
+      }),
+    );
+    setView({ ...view, rows: [...view.rows, ...rows], next });
+  };
+
+  /** Refuses while anything would be lost, and saves what can be saved. */
+  const settle = async (
+    doing: "switching versions" | "changing the whole world",
+  ) => {
+    const guard = () => {
+      const problem = preventDeparture(services, doing);
+      if (problem) throw new Problem(problem);
+    };
+    guard();
+    await workspace.flushAll();
+    guard();
+    if (workspace.hasUnsavedChanges())
+      throw new Problem(
+        "An open document has writing that couldn't be saved. Check its save status first.",
+      );
+  };
+
+  /** Hands the world to a new page, which has nothing open in it yet. */
+  const leave = async (action: "switch" | "main", id: string) => {
+    if (!view) return;
+    await settle("switching versions");
+    const place = await placeNow();
+    if (
+      place.version !== view.place.version ||
+      place.seq !== view.place.seq ||
+      place.device !== view.place.device
+    )
+      throw new Problem(
+        "New work was saved after this view opened. Refresh and look at it before switching.",
+      );
+    requestVersion({ action, id, place }, workspace.worldId);
+  };
+
+  const command = async (work: () => Promise<string | null>) => {
+    await settle("changing the whole world");
+    const change = await work();
+    const said = undo.notes.get().get(WORLD_KEY);
+    if (change === null && said?.kind === "problem") {
+      undo.forget(WORLD_KEY);
+      throw new Problem(said.text);
+    }
+    await show();
+  };
+
+  const ask = (next: Question) => {
+    setForm(null);
+    setQuestion(next);
+  };
+  const begin = (next: Form) => {
+    setQuestion(null);
+    setForm(next);
+  };
+
+  const askSwitch = ({ id, name }: WorldVersion) =>
+    ask({
+      text: `Switch to “${name}”? The workspace reloads on it. This version stays as it is, for when you come back.`,
+      yes: "Switch",
+      work: () => leave("switch", id),
+    });
+
+  const askMain = async ({ id, name, base }: WorldVersion) => {
+    if (!view) return;
+    const count =
+      base === null ? null : value(await mainChangesSince(storage, base));
+    const since =
+      count === null
+        ? "This version is from before Demiurge kept where a version left Main, so it can't count what Main has changed since."
+        : count === 0
+          ? "Main hasn't changed since they were last the same."
+          : `Main has changed ${count > COUNTED ? `more than ${COUNTED} times` : count === 1 ? "once" : `${count} times`} since they were last the same. Those changes stay in its history, and undoing this brings them back.`;
+    ask({
+      text: `Make Main say what “${name}” says now? ${since} Main keeps its discussions and gains this version's.${view.list.active === MAIN ? "" : " The workspace reloads on Main."}`,
+      yes: "Use as Main",
+      work: () =>
+        view.list.active === MAIN
+          ? command(() => undo.makeMain(id))
+          : leave("main", id),
+    });
+  };
+
+  const askRestore = (at: At) => {
+    if (!view) return;
+    const { id } = view.selected;
+    ask({
+      text: `Take the world back to ${when(at.at)}? Everything written since is taken out as one change, which you can undo. Discussions stay.`,
+      yes: "Restore",
+      work: () =>
+        command(() => undo.restoreWorld({ version: id, seq: at.seq })),
+    });
+  };
+
+  const open = (at: At) =>
+    run(async () => {
+      if (!view) return;
+      const state = value(
+        await storage.history.worldAt({
+          version: view.selected.id,
+          seq: at.seq,
+        }),
+      );
+      if (!state) throw new Problem("The history doesn't have that moment.");
+      reset({ kind: "moment", at, held: describeState(state) });
+    });
+
+  const compare = (from: string, before: () => Promise<WorldState>) =>
+    run(async () => {
+      if (!view) return;
+      const { active, versions } = view.list;
+      const to = versions.find(({ id }) => id === active)?.name ?? "Main";
+      const held = compareStates(await before(), await stateOf(active));
+      reset({ kind: "compare", from, to, held });
+    });
+
+  const submit = (text: string) =>
+    run(async () => {
+      if (!view || !form) return;
+      if (form.kind === "rename") {
+        value(await storage.versions.edit(view.selected.id, { name: text }));
+        return show();
+      }
+      if (form.kind === "version") {
+        const id = crypto.randomUUID();
+        value(
+          await storage.versions.create({
+            id,
+            name: text || `Version ${view.list.versions.length + 1}`,
+            from: {
+              version: form.from,
+              ...(form.at ? { seq: form.at.seq } : {}),
+            },
+          }),
+        );
+        return show({ id });
+      }
+      const { seq, change } = form.at;
+      value(
+        await storage.versions.name({
+          id: form.held?.id ?? crypto.randomUUID(),
+          name: text,
+          version: view.selected.id,
+          change,
+          seq,
+        }),
+      );
+      return show();
+    });
+
+  const selected = view?.selected;
+  const active = view?.list.active;
+  const current = selected !== undefined && selected.id === active;
+
+  return (
+    <dialog
+      ref={modal}
+      className="versions-dialog"
+      aria-label="Versions"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!task.current) close();
+      }}
+    >
+      <header className="versions-header">
+        <History size={22} aria-hidden="true" />
+        <h1>Versions</h1>
+        <button
+          type="button"
+          className="button"
+          disabled={busy}
+          onClick={() => void run(() => show())}
+        >
+          Refresh
+        </button>
+        <button
+          type="button"
+          className="versions-x"
+          aria-label="Close versions"
+          disabled={busy}
+          onClick={close}
+        >
+          <X size={20} aria-hidden="true" />
+        </button>
+      </header>
+      {error && (
+        <p role="alert" className="versions-alert">
+          {error}
+        </p>
+      )}
+      <output className="versions-output">
+        {note?.kind === "done" ? note.text : ""}
+      </output>
+      {busy && <progress aria-label="Updating versions" />}
+      {view && selected && (
+        <fieldset className="versions-body" disabled={busy}>
+          <nav aria-label="World versions">
+            {view.list.versions.map((version) => (
+              <button
+                key={version.id}
+                type="button"
+                aria-current={version.id === selected.id ? "true" : undefined}
+                onClick={() => void run(() => show({ id: version.id }))}
+              >
+                {version.archived ? (
+                  <Archive size={15} aria-hidden="true" />
+                ) : (
+                  <GitBranch size={15} aria-hidden="true" />
+                )}
+                <span>
+                  {version.name}
+                  {version.archived && <small>Archived</small>}
+                </span>
+                {version.id === active && (
+                  <Check size={15} aria-label="Open now" />
+                )}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="versions-new"
+              onClick={() =>
+                void run(async () => {
+                  await show({ id: view.list.active });
+                  begin({ kind: "version", from: view.list.active });
+                })
+              }
+            >
+              <Plus size={16} aria-hidden="true" />
+              New version
+            </button>
+          </nav>
+          <section className="versions-main" key={selected.id}>
+            {view.list.dropped && (
+              <div className="versions-dropped">
+                <p>
+                  {droppedText(view.list.dropped.names)} Every change since is
+                  here.
+                </p>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() =>
+                    void run(async () => {
+                      value(await storage.versions.dismissDropped());
+                      await show();
+                    })
+                  }
+                >
+                  Got it
+                </button>
+              </div>
+            )}
+            <div className="versions-summary">
+              <p className="versions-status">
+                {current
+                  ? "Open now"
+                  : selected.archived
+                    ? "Archived version"
+                    : "Version"}
+              </p>
+              <h2>{selected.name}</h2>
+              {selected.note && <blockquote>{selected.note}</blockquote>}
+              <div className="versions-actions">
+                {!current && !selected.archived && (
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    onClick={() => askSwitch(selected)}
+                  >
+                    Switch to this version
+                  </button>
+                )}
+                {!current && (
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() =>
+                      void compare(selected.name, () => stateOf(selected.id))
+                    }
+                  >
+                    Compare with current
+                  </button>
+                )}
+                {selected.id !== MAIN && !selected.archived && (
+                  <>
+                    <button
+                      type="button"
+                      className="button"
+                      onClick={() => void run(() => askMain(selected))}
+                    >
+                      Use this version as Main
+                    </button>
+                    <button
+                      type="button"
+                      className="button"
+                      onClick={() => begin({ kind: "rename" })}
+                    >
+                      Rename
+                    </button>
+                  </>
+                )}
+                {!current && selected.id !== MAIN && (
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() =>
+                      void run(async () => {
+                        value(
+                          await storage.versions.edit(selected.id, {
+                            archived: !selected.archived,
+                          }),
+                        );
+                        await show();
+                      })
+                    }
+                  >
+                    {selected.archived ? "Reopen" : "Archive"}
+                  </button>
+                )}
+              </div>
+              {form && (
+                <NameForm
+                  key={JSON.stringify(form)}
+                  form={form}
+                  name={form.kind === "rename" ? selected.name : ""}
+                  onSubmit={(text) => void submit(text)}
+                  onCancel={() => setForm(null)}
+                />
+              )}
+              {question && (
+                <div className="versions-question" role="alert">
+                  <p>{question.text}</p>
+                  <div className="versions-actions">
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      onClick={() => void run(question.work)}
+                    >
+                      {question.yes}
+                    </button>
+                    <button
+                      type="button"
+                      className="button"
+                      onClick={() => setQuestion(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+            {page.kind !== "changes" && (
+              <button
+                type="button"
+                className="button versions-back"
+                onClick={() => reset()}
+              >
+                <ArrowLeft size={14} aria-hidden="true" />
+                Changes
+              </button>
+            )}
+            {page.kind === "changes" && (
+              <>
+                <Moments
+                  moments={view.list.moments.filter(
+                    ({ version }) => version === selected.id,
+                  )}
+                  onOpen={(moment) => void open(moment)}
+                  onRename={(held) => begin({ kind: "moment", at: held, held })}
+                  onRemove={({ id }) =>
+                    void run(async () => {
+                      value(await storage.versions.unname(id));
+                      await show();
+                    })
+                  }
+                />
+                <div className="versions-heading">
+                  <h3>Changes</h3>
+                  <button
+                    type="button"
+                    className="button"
+                    aria-pressed={view.agentOnly}
+                    onClick={() =>
+                      void run(() => show({ agentOnly: !view.agentOnly }))
+                    }
+                  >
+                    {view.agentOnly && <Check size={14} aria-hidden="true" />}
+                    Only the agent's
+                  </button>
+                </div>
+                <Changes
+                  key={`${view.place.seq}/${view.agentOnly}`}
+                  view={view}
+                  onOpen={(at) => void open(at)}
+                />
+                {view.next !== null ? (
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() => void run(earlier)}
+                  >
+                    Earlier changes
+                  </button>
+                ) : (
+                  <p className="versions-end">
+                    {view.rows.length === 0 && view.agentOnly
+                      ? "The agent hasn't changed this version."
+                      : view.rows.length === 0
+                        ? "Nothing has changed in this version yet."
+                        : "That is every recorded change to this version."}
+                  </p>
+                )}
+              </>
+            )}
+            {page.kind === "moment" && (
+              <>
+                <h3 data-opened tabIndex={-1} className="versions-opened">
+                  The world on {when(page.at.at)}
+                </h3>
+                <div className="versions-actions">
+                  {current && (
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      onClick={() => askRestore(page.at)}
+                    >
+                      Restore this moment
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() =>
+                      begin({
+                        kind: "version",
+                        from: selected.id,
+                        at: page.at,
+                      })
+                    }
+                  >
+                    New version from here
+                  </button>
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() => begin({ kind: "moment", at: page.at })}
+                  >
+                    Name this moment
+                  </button>
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() =>
+                      void compare(when(page.at.at), async () => {
+                        const state = value(
+                          await storage.history.worldAt({
+                            version: selected.id,
+                            seq: page.at.seq,
+                          }),
+                        );
+                        if (!state)
+                          throw new Problem(
+                            "The history doesn't have that moment.",
+                          );
+                        return state;
+                      })
+                    }
+                  >
+                    Compare with current
+                  </button>
+                </div>
+                <Kinds
+                  held={page.held}
+                  whole
+                  none="There was nothing in the world yet."
+                />
+              </>
+            )}
+            {page.kind === "compare" && (
+              <>
+                <h3 data-opened tabIndex={-1} className="versions-opened">
+                  From “{page.from}” to “{page.to}” as it is now
+                </h3>
+                <Kinds held={page.held} none="They say the same." />
+              </>
+            )}
+          </section>
+        </fieldset>
+      )}
+    </dialog>
+  );
+}
+
+const LIST = new Intl.ListFormat("en-GB", { type: "conjunction" });
+function droppedText(names: readonly string[]): string {
+  const older =
+    "Checkpoints from before Demiurge recorded every change are no longer kept";
+  if (names.length === 0) return `${older}.`;
+  const versions = LIST.format(names.map((name) => `“${name}”`));
+  return `${older}, nor ${names.length === 1 ? "is the version" : "are the versions"} ${versions}, which you hadn't opened since.`;
+}
+
+function NameForm({
+  form,
+  name,
+  onSubmit,
+  onCancel,
+}: {
+  form: Form;
+  name: string;
+  onSubmit: (text: string) => void;
+  onCancel: () => void;
+}) {
+  const id = useId();
+  const held = form.kind === "moment" ? form.held?.name : undefined;
+  const label =
+    form.kind === "rename"
+      ? "Version name"
+      : form.kind === "moment"
+        ? "Name for this moment"
+        : form.at
+          ? `Name for a version from ${when(form.at.at)}`
+          : "Name for a version of the world as it is now";
+  return (
+    <form
+      className="versions-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const text = new FormData(event.currentTarget).get("name");
+        onSubmit(String(text ?? "").trim());
+      }}
+    >
+      <label htmlFor={id}>
+        {label}
+        {form.kind === "version" && " (optional)"}
+      </label>
+      <input
+        id={id}
+        name="name"
+        maxLength={200}
+        required={form.kind !== "version"}
+        defaultValue={held ?? name}
+      />
+      <button type="submit" className="button button-primary">
+        {form.kind === "version" ? "Create version" : "Save name"}
+      </button>
+      <button type="button" className="button" onClick={onCancel}>
+        Cancel
+      </button>
+    </form>
+  );
+}
+
+function Moments({
+  moments,
+  onOpen,
+  onRename,
+  onRemove,
+}: {
+  moments: readonly NamedMoment[];
+  onOpen: (moment: NamedMoment) => void;
+  onRename: (moment: NamedMoment) => void;
+  onRemove: (moment: NamedMoment) => void;
+}) {
+  if (moments.length === 0) return null;
+  return (
+    <>
+      <h3>Named moments</h3>
+      <ul className="versions-moments">
+        {moments.map((moment) => (
+          <li key={moment.id}>
+            <Bookmark size={16} aria-hidden="true" />
+            <span>
+              {moment.name}
+              <small>{when(moment.at)}</small>
+            </span>
+            <div className="versions-actions">
+              {(
+                [
+                  ["See the world then", onOpen],
+                  ["Rename", onRename],
+                  ["Remove name", onRemove],
+                ] as const
+              ).map(([label, act]) => (
+                <button
+                  key={label}
+                  type="button"
+                  className="text-action"
+                  aria-label={`${label}: ${moment.name}`}
+                  onClick={() => act(moment)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+interface Group {
+  readonly who: string;
+  readonly rows: WorldRow[];
+}
+interface Day {
+  readonly name: string;
+  readonly groups: Group[];
+}
+
+/** By day, and in a day by who: a run of one maker's changes is one group. */
+function daysOf(rows: readonly WorldRow[]): readonly Day[] {
+  const days: Day[] = [];
+  for (const row of rows) {
+    const name = day(row.endedAt);
+    let last = days.at(-1);
+    if (last?.name !== name) {
+      last = { name, groups: [] };
+      days.push(last);
+    }
+    const who = byAgent(row) ? "Agent" : WHO[row.who];
+    const group = last.groups.at(-1);
+    if (group?.who === who) group.rows.push(row);
+    else last.groups.push({ who, rows: [row] });
+  }
+  return days;
+}
+
+function Changes({ view, onOpen }: { view: View; onOpen: (at: At) => void }) {
+  const [chosen, setChosen] = useState<string | null>(null);
+  const named = new Map(
+    view.list.moments.map((moment) => [
+      `${moment.version}/${moment.change}`,
+      moment.name,
+    ]),
+  );
+  return daysOf(view.rows).map((each, i) => (
+    // Clocks jump, so a day can come twice.
+    // biome-ignore lint/suspicious/noArrayIndexKey: see above
+    <section key={i} className="versions-day" aria-label={each.name}>
+      <h4>{each.name}</h4>
+      {each.groups.map(({ who, rows }) => (
+        <div key={rows[0]?.key} className="versions-group">
+          <h5>{who}</h5>
+          <ol>
+            {rows.map((row) => {
+              const [change] = row.changes;
+              const name = named.get(`${change?.version}/${row.key}`);
+              return (
+                <li key={row.key}>
+                  <button
+                    type="button"
+                    className="versions-row"
+                    aria-expanded={chosen === row.key}
+                    onClick={() =>
+                      setChosen(chosen === row.key ? null : row.key)
+                    }
+                  >
+                    <span className="versions-row-title">{row.title}</span>
+                    {row.detail && <span>{row.detail}</span>}
+                    {name && (
+                      <span className="versions-row-name">
+                        <Bookmark size={12} aria-label="Named" /> {name}
+                      </span>
+                    )}
+                    <span className="versions-row-when">
+                      {span(row.startedAt, row.endedAt)}
+                    </span>
+                  </button>
+                  {chosen === row.key && (
+                    <Chosen view={view} row={row} onOpen={onOpen} />
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      ))}
+    </section>
+  ));
+}
+
+/** What one row did, taking it back, and the world right after it. */
+function Chosen({
+  view,
+  row,
+  onOpen,
+}: {
+  view: View;
+  row: WorldRow;
+  onOpen: (at: At) => void;
+}) {
+  const { bible, undo } = useServices();
+  const live = view.selected.id === view.list.active;
+  const [records, setRecords] = useState<readonly ShownRecord[] | null>(null);
+  const [problem, setProblem] = useState("");
+  // Undo works on the open version. Elsewhere this only says what was done.
+  useEffect(() => {
+    let current = true;
+    if (live) for (const { id } of row.changes) void undo.load(id);
+    else
+      void loadRecords(bible.storage, row, view.names).then((found) => {
+        if (!current) return;
+        if (found.isErr()) setProblem(describeStorageError(found.error));
+        else setRecords(found.value);
+      });
+    return () => {
+      current = false;
+    };
+  }, [bible, undo, live, row, view.names]);
+  return (
+    <div className="versions-chosen">
+      <div className="versions-actions">
+        <button
+          type="button"
+          className="text-action"
+          onClick={() =>
+            onOpen({ seq: row.seq, change: row.key, at: row.endedAt })
+          }
+        >
+          See the world then
+        </button>
+      </div>
+      {live &&
+        row.changes.map(({ id, startedAt, endedAt }) => (
+          <RunChange
+            key={id}
+            change={id}
+            running={false}
+            label={`What changed, ${span(startedAt, endedAt)}`}
+          />
+        ))}
+      {problem && <p role="alert">{problem}</p>}
+      {records && records.length > 0 && <RecordChanges records={records} />}
+    </div>
+  );
+}
+
+/** Rows of one kind shown at first: a world can hold thousands of facts. */
+const THINGS = 60;
+
+function Kinds({
+  held,
+  none,
+  whole = false,
+}: {
+  held: readonly KindView[];
+  none: string;
+  /** Everything is there; nothing was added or removed. */
+  whole?: boolean;
+}) {
+  if (held.length === 0) return <p className="versions-end">{none}</p>;
+  return held.map((each) => <Kind key={each.kind} view={each} whole={whole} />);
+}
+
+const DID = { added: "Added", removed: "Removed", changed: "Changed" } as const;
+
+function Kind({
+  view: { kind, things },
+  whole,
+}: {
+  view: KindView;
+  whole: boolean;
+}) {
+  const [count, setCount] = useState(THINGS);
+  const left = things.length - count;
+  return (
+    <section className="versions-kind" aria-label={kind}>
+      <h4>
+        {kind} <small>{things.length}</small>
+      </h4>
+      <ul>
+        {things.slice(0, count).map((thing) => (
+          <li key={thing.key}>
+            <Thing name={thing.name} did={whole ? null : DID[thing.did]}>
+              {whole ? (
+                <Text records={thing.records} />
+              ) : (
+                <RecordChanges records={thing.records} />
+              )}
+            </Thing>
+          </li>
+        ))}
+      </ul>
+      {left > 0 && (
+        <button
+          type="button"
+          className="text-action"
+          onClick={() => setCount(count + THINGS)}
+        >
+          Show {Math.min(left, THINGS)} more of {left}
+        </button>
+      )}
+    </section>
+  );
+}
+
+function Thing({
+  name,
+  did,
+  children,
+}: {
+  name: string;
+  did: string | null;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>
+        {name}
+        {did && <small> {did}</small>}
+      </summary>
+      {/* A long book has more text than a page can hold at once. */}
+      {open && children}
+    </details>
+  );
+}
+
+function Text({ records }: { records: readonly ShownRecord[] }) {
+  const parts = records.flatMap(({ key, parts }) =>
+    parts.flatMap(({ key: part, label, after }) =>
+      after ? [{ key: `${key}/${part}`, label, text: after }] : [],
+    ),
+  );
+  if (parts.length === 0)
+    return <p className="versions-end">It had no text yet.</p>;
+  return parts.map(({ key, label, text }) => (
+    <div key={key} className="versions-text">
+      {label && <h5>{label}</h5>}
+      <p>{text}</p>
+    </div>
+  ));
+}
