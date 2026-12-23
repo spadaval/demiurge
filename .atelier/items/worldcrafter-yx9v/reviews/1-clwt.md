@@ -43,6 +43,7 @@ This is the case "cut these two paragraphs" when they are the whole alternative.
 ## Finding 2: Useful: A paragraph inserted inside or after an AI segment does not take the beat of the text it follows
 
 Recommendation: defer
+Dropped by mcp:launch:3227361d8fced228a9d007786d0efd976c6938679018995372f3e39e786c6735: Fixed before merge in 8c202b9d: an inserted paragraph takes its neighbour's beat
 
 `editBeats` walks only top-level blocks in `after`. A new paragraph inside an AI segment is never seen, so it gets no anchor. An insert after the last child of a segment is placed after the segment (`block-edits.ts`); the walk then sets `beat` from `anchors[segmentId]`, which is usually missing, and the new top-level paragraph is stored with `null`.
 
