@@ -55,6 +55,16 @@ Out: combining, any screen, stored requests and agent sessions, versions other t
 
 One device's changes now reach another through D1, with their history. It runs in tests only: nothing in the app calls it, nothing is deployed, and `wrangler.jsonc` has no database binding. `docs/rebuild/sync.md` describes the protocol, what a device keeps, how rows are split and what it costs.
 
+### Round 2: the five findings of 1-cxvd
+
+All five were real and are fixed, each with a test that fails without its fix.
+
+1. **Records missing from a page.** Each answer of the Worker's is now read in one batch, so SQL works out what fits a page and no push can land in between. `pull` uses the same query; it could not lose anything before, because bundles only get added. Two siblings had the same gap. `status` read the revision and the last entry held at two moments. `openWorld` asked what the server holds under this device's ID before it read the records, so a push from a copied profile in between left the new device unable to ever send; it now asks after. I ran the new SQL against D1 in `workerd` again, and both devices ended up the same.
+2. **An annotation's document.** `packed` falls back on the agreed records, which hold any annotation another device made. Only plain edits need this: an entry that makes or deletes an annotation names the document itself.
+3. **`recordAt` after a second rename.** An entry of this device's is looked up by its newest ID, whichever it is under. `rename` no longer leaves the old ID a start whose state it doesn't have.
+4. **Received entries dropped.** `whenAll` skipped its work when there was nothing to wait for, and now does it at once. Both adapters also check received entries whole before storing any (`checkReceived`). That refuses more than the finding named: a `start` without its state, a state without its start, another device's entry, and an entry twice.
+5. **`fetchLog` stalling.** Its cap counts what was stored, not requests, so every call gets further.
+
 ### Know before merging
 
 - **The inference proxy now refuses a token without an email too.** The Worker checks Access once for sync and the proxy, so a service token can no longer use the proxy. Nothing is configured to do so today.
@@ -73,9 +83,9 @@ I ran the Worker's code, the migration and the client by hand against D1 in `wor
 
 ### Changes to the files shared with worldcrafter-cele
 
-`master` had nothing from worldcrafter-cphx when I submitted, so there were no conflicts to resolve.
+`master` had nothing from worldcrafter-cphx when I submitted either round, so there were no conflicts to resolve.
 
-Two of these go further than adding. In `indexeddb-history.ts` the readers now look an entry up through `lineSpans`, because a device that took a new ID has its log under two. For a log with one ID, which is every log today, they ask for the same entries as before. In the same file one helper is renamed. The existing storage contract tests pass, changed only where they used `who: "device"`.
+Three of these go further than adding. In `indexeddb-history.ts` the readers now look an entry up through `lineSpans`, because a device that took a new ID has its log under two. For a log with one ID, which is every log today, they ask for the same entries as before. In the same file one helper is renamed, and `whenAll` now runs its work when it is given no requests, which none of the callers from before this item do. The existing storage contract tests pass, changed only where they used `who: "device"`.
 
 - `change-log.ts`: removed `who: "device"`. Added `LineStep`, `LineSpan`, `lineSpans`, `ChangeMade` and `receiveEntry`.
 - `indexeddb.ts`: `DB_VERSION` 12, whose step calls `createSync`. Added the `sync` member with `readSync`, `writeForSync` and `writeRecord`. The three lines that write the Versions token moved into `putWorkingToken`, so that sync's write can use them. `putLive` and `putTombstone` are untouched. One comment names a moved file.
@@ -83,6 +93,7 @@ Two of these go further than adding. In `indexeddb-history.ts` the readers now l
   - exported the store names, row types and the helpers `within`, `whenAll` and `activeVersion`. `then` is exported as `onSuccess`, since Biome refuses an export called `then`;
   - `LogRow` has an optional `line`, and `add` keeps it when it moves `next`;
   - `readEntries`, `readLog`, `readStarts`, `readWorldAt` and `readRecordAt` read through `lineSpans`, with `deviceAt`, `getSpans`, `joined` and `getChange` new;
+  - `readRecordAt` looks up an entry of this device's by the device's newest ID;
   - `readStarts` leaves out a start at `seq` 0, which only a world opened from the server has.
 - `memory.ts`: added `createSync` and the `sync` member.
 - `memory-history.ts`: `device` can change, and other devices' logs are kept. Added `place`, `receive`, `open`, `rename`, `details` and `range`. `worldAt` accepts a start at `seq` 0. `recordAt` answers for received entries.
@@ -102,6 +113,6 @@ The new stores and writes are in `sync-store.ts` and `indexeddb-sync.ts`.
 
 ### Checks
 
-`cd app && bun run check` passes: 4,672 tests in 182 files, none failing. I ran it with `TMPDIR=/var/tmp`, because `/tmp` on this machine is a memory disk that other threads had filled to its quota. In an earlier run, three tests of `scripts/judging/panel.test.ts` failed there with `EDQUOT`. They passed when I ran that file alone.
+`cd app && bun run check` passes on the round 2 code: 4,691 tests in 182 files, none failing. I ran it with `TMPDIR=/var/tmp`, because `/tmp` on this machine is a memory disk that other threads had filled in round 1.
 
 I also broke the client on purpose in six places to see whether its tests notice. Two breaks went unnoticed at first, and both now have a test: records that change while they download, and a server that keeps refusing the first upload.
