@@ -25,3 +25,12 @@ Sumeet waived the JSON backups and then approved deleting old Git history and sn
 What changed: worldcrafter-x81a is dropped. worldcrafter-0e3x loses the conversion screen and shows the versions the log has recorded. worldcrafter-mnhn deletes the old data on open and keeps no reader for it. Criterion 5 now proves that removal harms nothing, and criterion 8 that no Git code remains.
 
 Two things the answer left open, ruled by the lead in decision 7: a version the log never met goes with Git, and archived regenerations are left in storage until Sumeet is asked.
+
+## 2026-12-23: all seven items merged
+
+- Merged, in order: worldcrafter-psh6 (3c653cbf), worldcrafter-cphx (82a7066b), worldcrafter-2zwj (7508a922), worldcrafter-m1ro (56d32263), worldcrafter-yx9v (25cc1bda), worldcrafter-0e3x (500cb7da, `DB_VERSION` 13), worldcrafter-mnhn (0bfca293).
+- Gemini ran out of quota after worldcrafter-cphx and Codex was out all along, so worldcrafter-2zwj onward were reviewed by Grok 4.6 alone. worldcrafter-0e3x and worldcrafter-mnhn each had a second Grok thread reading only for data loss. No item after worldcrafter-cphx had two labs.
+- Four items had fixes that went past what their review saw. Each got a check outside Atelier's rounds before merging. Two of those checks found real breaks: a restore that left a passage alternative naming missing text (worldcrafter-m1ro), which turned out to affect live undo too.
+- The rule that came out of it, now in the code as `app/src/undo/passages.ts`: after any write from outside the editor, no passage alternative names a block that isn't in the document.
+- The replaced regeneration text is cleared from annotations but stays in the change log as the earlier value of that change. Sumeet asked for the copies to be deleted and for the log to survive; the log won. Removing it from the log would be a separate change.
+- Deferred findings: five dropped as fixed before merge, four taken into worldcrafter-ouwz, worldcrafter-ulk3, worldcrafter-g3nh and worldcrafter-bmku.

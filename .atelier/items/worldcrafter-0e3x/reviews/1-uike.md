@@ -39,6 +39,7 @@ The leftover Git backup sentence in PRODUCT.md does not stop the Goal. Approve, 
 ## Finding 1: Useful: PRODUCT.md still points writers to Git checkpoints as the backup for versions
 
 Recommendation: defer
+Dropped by mcp:launch:3227361d8fced228a9d007786d0efd976c6938679018995372f3e39e786c6735: Fixed in worldcrafter-mnhn: PRODUCT.md and docs/rebuild no longer name Git checkpoints as the backup for versions
 
 **Case:** A writer reading **Download manuscript** in PRODUCT.md, or the matching lines in `docs/rebuild/manuscript-download.md` and `docs/rebuild/manuscript-containers.md`, after this item lands.
 

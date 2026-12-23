@@ -44,6 +44,7 @@ Approve. Two useful findings, neither blocking.
 ## Finding 1: Useful: worldcrafter-ey04 is still open, and worldcrafter-3z9j's lead was not told
 
 Recommendation: defer
+Dropped by mcp:launch:3227361d8fced228a9d007786d0efd976c6938679018995372f3e39e786c6735: Told worldcrafter-3z9j's lead on 2026-12-23 that worldcrafter-ey04 has nothing left to do; dropping it is theirs
 
 **Case:** After this lands, worldcrafter-ey04 still sits waiting on a human to enable snapshot thinning that no longer exists.
 
@@ -54,6 +55,7 @@ Recommendation: defer
 ## Finding 2: Useful: every writer open reads every annotation to strip replaced text, unmeasured on a large world
 
 Recommendation: defer
+Dropped by mcp:launch:3227361d8fced228a9d007786d0efd976c6938679018995372f3e39e786c6735: Taken into the item filed from worldcrafter-m1ro/1-4969.2, which covers both scans
 
 **Case:** Opening a large world as its writer, including after an import or a version switch that can bring copies back.
 
