@@ -5,6 +5,7 @@ import {
   FileText,
   Folder,
   House,
+  Info,
   ListOrdered,
   ListTree,
   type LucideIcon,
@@ -82,7 +83,10 @@ function tabIcon(tab: string): LucideIcon {
     return page.kind === "view"
       ? viewIcons[page.view]
       : page.kind === "record"
-        ? recordIcon(page.ref.kind)
+        ? // Its prose has the scene's own icon, and may be the next tab.
+          page.ref.kind === "scene"
+          ? Info
+          : recordIcon(page.ref.kind)
         : Tag;
   }
   if (tab === TRASH_TAB) return Trash2;

@@ -805,6 +805,19 @@ async function writingView(
     if (!found) throw Error(`Missing button ${name}: ${host.textContent}`);
     return found;
   };
+  /** Picks from the draft's own menu. */
+  const menu = async (name: string) => {
+    await act(() =>
+      host
+        .querySelector<HTMLElement>('[aria-label="More draft actions"]')
+        ?.click(),
+    );
+    const item = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].find((i) => i.textContent?.trim() === name);
+    if (!item) throw Error(`Missing menu item ${name}`);
+    await act(() => item.click());
+  };
   const select = async (paragraph = 0, start = 0, end = 22) => {
     await act(async () => {
       f.session.editor.tf.select({
@@ -814,7 +827,7 @@ async function writingView(
       await Promise.resolve();
     });
   };
-  return { host, button, select };
+  return { host, button, menu, select };
 }
 
 for (const clearFirst of [false, true]) {
@@ -1111,7 +1124,7 @@ test("per-draft discard after restore permits a fresh request without another di
     await f.workspace.commands.openDocument("doc")
   )._unsafeUnwrap();
   const view = await writingView({ ...f, session: reopened });
-  await act(() => view.button("Discard").click());
+  await view.menu("Discard draft");
   expect(f.slot.invalidated.get()).toBe(false);
   expect(f.slot.state.get().excerpt).toBe("");
   expect(f.slot.state.get().direction).toBe("Listen closely");
@@ -1254,8 +1267,8 @@ for (const indexeddb of [false, true]) {
         expect(f.slot.state.get().problem).toBe("");
         expect(f.slot.state.get().drafts[0]).toBe(old);
         expect(review.state.get().proposal).toBe("Independent review");
+        await view.menu("Discard draft");
         await act(() => {
-          view.button("Discard").click();
           updateWriting(f.slot, { direction: "" });
         });
         expect(f.slot.pending()).toBe(false);
@@ -1539,7 +1552,7 @@ for (const scope of ["inline", "blocks", "beat", "new"] as const) {
     );
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     try {
-      await act(() => view.button("Copy").click());
+      await view.menu("Copy draft");
       expect(copy).toHaveBeenCalledWith(d.text);
     } finally {
       copy.mockRestore();

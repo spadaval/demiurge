@@ -279,6 +279,15 @@ textarea.settings-code {
   color: var(--accent);
 }
 
+/* Open, the field itself says so. */
+.role-toggle[aria-expanded="true"] .unsaved {
+  display: none;
+}
+
+.settings-line > .field-problem {
+  grid-column: 2;
+}
+
 /* Under the name, past the icon. */
 .role-details {
   padding: 0 16px 16px 44px;

@@ -127,11 +127,8 @@
   margin: 8px 0;
 }
 
-.context-viewer-bible {
-  margin-top: 16px;
-}
-
 .context-viewer-bible-head {
+  margin-top: 16px;
   display: flex;
   justify-content: space-between;
   align-items: baseline;
@@ -150,6 +147,11 @@
   display: flex;
   align-items: flex-start;
   gap: 4px;
+}
+
+/* Folded, a name on two lines has its count and its switch at its middle. */
+.context-viewer-cards > li:not(:has(> details[open])) {
+  align-items: center;
 }
 
 /* A part with nothing to unfold is as tall as one that has. */

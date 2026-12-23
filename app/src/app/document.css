@@ -1103,39 +1103,6 @@ form.tool-form,
   min-width: 0;
 }
 
-.segments {
-  display: flex;
-  padding: 2px;
-  border-radius: var(--radius);
-  background: var(--field);
-}
-
-.segments > button {
-  flex: 1;
-  min-height: 26px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  font-weight: 500;
-  color: var(--ink-3);
-  cursor: pointer;
-}
-
-.segments > button:hover:not(:disabled) {
-  color: var(--ink);
-}
-
-.segments > button[aria-pressed="true"] {
-  background: var(--hover);
-  color: var(--ink);
-}
-
-.segments > button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
 /* ── Write ────────────────────────────────────────────────────────────── */
 
 .writing-body .tool-title {
@@ -1327,6 +1294,11 @@ div.writing-quote {
     margin-top: 4px;
   }
 
+  /* On the line of the first field's name. */
+  .document-tool > .tool-form > .tool-title > .icon-button {
+    margin-top: 8px;
+  }
+
   .document-tool > .tool > .tool-title > h2 {
     position: absolute;
     width: 1px;
@@ -1417,6 +1389,13 @@ div.writing-quote {
 
   .tool-title {
     padding-right: 32px;
+  }
+}
+
+/* As tall as the ✕ beside it, whether or not it has actions of its own. */
+@media (any-pointer: coarse) {
+  .tool-title {
+    min-height: 44px;
   }
 }
 

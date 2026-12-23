@@ -2,6 +2,7 @@ import { err, ok, type Result } from "neverthrow";
 import { useId, useState } from "react";
 import { outputLimitProblem } from "~/llm/client";
 import type { BackendKind, JsonValue } from "~/llm/types";
+import { FieldProblem, type FieldProblems, refused } from "./field-problem";
 
 interface SamplerField {
   key: string;
@@ -136,6 +137,8 @@ interface SamplerProps {
   kind: BackendKind;
   draft: SamplerDraft;
   change: (patch: SamplerDraft) => void;
+  /** Said under the field each is for, by its key in the draft. */
+  problems: FieldProblems;
 }
 
 function NumberFields({
@@ -144,35 +147,44 @@ function NumberFields({
   kind,
   draft,
   change,
+  problems,
 }: SamplerProps & { fields: readonly SamplerField[] }) {
   const id = useId();
   const { saved } = split(base, kind);
   return (
     <div className="sampler-grid">
-      {fields.map(({ key, label, min }) => (
-        <div className="field" key={key}>
-          <label htmlFor={id + key}>{label}</label>
-          <input
-            id={id + key}
-            // A phone's number keys may have no minus sign.
-            inputMode={min < 0 ? "text" : "decimal"}
-            value={draft[typedIn(key)] ?? String(saved[key] ?? "")}
-            placeholder="Default"
-            onChange={(e) => change({ [typedIn(key)]: e.target.value })}
-          />
-        </div>
-      ))}
+      {fields.map(({ key, label, min }) => {
+        const problem = problems[typedIn(key)];
+        return (
+          <div className="field" key={key}>
+            <label htmlFor={id + key}>{label}</label>
+            <input
+              id={id + key}
+              // A phone's number keys may have no minus sign.
+              inputMode={min < 0 ? "text" : "decimal"}
+              value={draft[typedIn(key)] ?? String(saved[key] ?? "")}
+              placeholder="Default"
+              onChange={(e) => change({ [typedIn(key)]: e.target.value })}
+              {...refused(`${id + key}-problem`, problem)}
+            />
+            {problem && (
+              <FieldProblem id={`${id + key}-problem`}>{problem}</FieldProblem>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
 
 /** Temperature, which has a slider as well: it is the one writers turn. */
-function Temperature({ base, kind, draft, change }: SamplerProps) {
+function Temperature({ base, kind, draft, change, problems }: SamplerProps) {
   const id = useId();
   const typed = typedIn("temperature");
   const value =
     draft[typed] ?? String(split(base, kind).saved.temperature ?? "");
-  const warmth = Number(value);
+  const warmth = Number.parseFloat(value);
+  const problem = problems[typed];
   const unset = value.trim() === "";
   const set = (text: string) => change({ [typed]: text });
   return (
@@ -191,7 +203,7 @@ function Temperature({ base, kind, draft, change }: SamplerProps) {
               ? 1
               : Math.min(2, Math.max(0, warmth))
           }
-          data-unset={unset ? "" : undefined}
+          data-unset={unset || problem ? "" : undefined}
           onChange={(e) => set(e.target.value)}
         />
         <input
@@ -200,8 +212,10 @@ function Temperature({ base, kind, draft, change }: SamplerProps) {
           value={value}
           placeholder="Default"
           onChange={(e) => set(e.target.value)}
+          {...refused(`${id}-problem`, problem)}
         />
       </div>
+      {problem && <FieldProblem id={`${id}-problem`}>{problem}</FieldProblem>}
     </div>
   );
 }
@@ -211,13 +225,18 @@ function Temperature({ base, kind, draft, change }: SamplerProps) {
  * reads, XTC and DRY where it has them, and JSON for everything else.
  */
 export function Samplers(props: SamplerProps) {
-  const { base, kind, draft, change } = props;
+  const { base, kind, draft, change, problems } = props;
   const id = useId();
   const { saved, extra } = split(base, kind);
   // Values already in use are in view; after that the writer decides.
   const [open, setOpen] = useState(() =>
     [...XTC, ...DRY].some(({ key }) => key in saved),
   );
+  /** A folded part still says that something in it wasn't saved. */
+  const unsaved = (keys: readonly string[]) =>
+    keys.some((key) => problems[key]) && (
+      <span className="unsaved"> Not saved</span>
+    );
   return (
     <>
       <Temperature {...props} />
@@ -231,7 +250,10 @@ export function Samplers(props: SamplerProps) {
           open={open}
           onToggle={(e) => setOpen(e.currentTarget.open)}
         >
-          <summary>XTC and DRY</summary>
+          <summary>
+            XTC and DRY
+            {unsaved([...XTC, ...DRY].map(({ key }) => typedIn(key)))}
+          </summary>
           <NumberFields {...props} fields={XTC} />
           <p className="field-hint">
             XTC sometimes skips the likeliest words, for less predictable prose.
@@ -245,7 +267,7 @@ export function Samplers(props: SamplerProps) {
         </details>
       )}
       <details className="settings-parameters">
-        <summary>Additional parameters</summary>
+        <summary>Additional parameters{unsaved(["extra"])}</summary>
         <div className="field">
           <label htmlFor={`${id}extra`}>Sampler JSON</label>
           <textarea
@@ -255,7 +277,13 @@ export function Samplers(props: SamplerProps) {
             spellCheck={false}
             value={draft.extra ?? extra}
             onChange={(e) => change({ extra: e.target.value })}
+            {...refused(`${id}extra-problem`, problems.extra)}
           />
+          {problems.extra && (
+            <FieldProblem id={`${id}extra-problem`}>
+              {problems.extra}
+            </FieldProblem>
+          )}
           <span className="field-hint">
             Anything else the server reads, such as seed, sent with each
             request.

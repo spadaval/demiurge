@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import { object } from "~/agent/proposal-plan";
 import { parseGeneratedText } from "~/content/generated-text";
 import type { Inline, TopBlock } from "~/content/schema";
@@ -83,9 +83,12 @@ export function writingComparisonSource(
 export function WritingComparison({
   draft,
   stale,
+  children,
 }: {
   draft: WritingDraft;
   stale: boolean;
+  /** What can be done with the draft, right under its text. */
+  children: ReactNode;
 }) {
   const source = useMemo(() => writingComparisonSource(draft), [draft]);
   const paragraphs = useMemo(
@@ -97,6 +100,17 @@ export function WritingComparison({
   const inserted = paragraphs.map((p) => inlinesText(p.children)).join("\n\n");
   const alternative =
     draft.target?.kind === "inline" ? inlinesText(inline) : inserted;
+  const passage = (below?: ReactNode) => (
+    <TextComparison
+      before=""
+      after={inserted}
+      beforeLabel="No text is replaced"
+      afterLabel="Inserted text"
+      stale={stale}
+    >
+      {below}
+    </TextComparison>
+  );
   return (
     <div className="writing-comparison">
       {draft.target ? (
@@ -106,20 +120,21 @@ export function WritingComparison({
           beforeLabel="Original"
           afterLabel="Draft"
           stale={stale}
-        />
+        >
+          {children}
+        </TextComparison>
       ) : (
-        <p>New material: it replaces nothing.</p>
+        <>
+          <p>New material: it replaces nothing.</p>
+          {passage(children)}
+        </>
       )}
-      <details open={!draft.target}>
-        <summary>As a new passage</summary>
-        <TextComparison
-          before=""
-          after={inserted}
-          beforeLabel="No text is replaced"
-          afterLabel="Inserted text"
-          stale={stale}
-        />
-      </details>
+      {draft.target && (
+        <details>
+          <summary>As a new passage</summary>
+          {passage()}
+        </details>
+      )}
       {!paragraphs.length && (
         <p>The output has no insertable text. Copy or discard it.</p>
       )}

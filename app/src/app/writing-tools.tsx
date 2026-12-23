@@ -1,4 +1,4 @@
-import { History } from "lucide-react";
+import { Copy, History, Trash2 } from "lucide-react";
 import { nanoid } from "platejs";
 import { useCallback, useEffect, useRef } from "react";
 import { type TopBlock, validateDocument } from "~/content/schema";
@@ -284,7 +284,7 @@ export function WritingTools({
         {pending === null ? (
           <button
             type="button"
-            className="button button-primary"
+            className={`button button-small${drafts.length > 0 ? "" : " button-primary"}`}
             disabled={
               state.status !== "ready" ||
               missingBeat ||
@@ -300,7 +300,7 @@ export function WritingTools({
         ) : (
           <button
             type="button"
-            className="button"
+            className="button button-small"
             onClick={() => slot.state.get().stop?.()}
           >
             Stop
@@ -341,74 +341,75 @@ export function WritingTools({
           <WritingComparison
             draft={draft}
             stale={!writingDraftCurrent(slot, session, draft)}
-          />
-          <div className="writing-actions">
-            {draft.target && (
+          >
+            <div className="writing-actions">
+              {draft.target && (
+                <button
+                  type="button"
+                  className="button button-primary button-small"
+                  disabled={
+                    (!draft.alternative &&
+                      !writingDraftCurrent(slot, session, draft)) ||
+                    !!running ||
+                    pending !== null ||
+                    draft.applying
+                  }
+                  onClick={() => void applyWriting(slot, draft, "alternative")}
+                >
+                  Keep as alternative
+                </button>
+              )}
               <button
                 type="button"
-                className="button button-small"
+                className={`button button-small${draft.target ? "" : " button-primary"}`}
                 disabled={
-                  (!draft.alternative &&
+                  (!draft.inserted &&
                     !writingDraftCurrent(slot, session, draft)) ||
                   !!running ||
                   pending !== null ||
                   draft.applying
                 }
-                onClick={() => void applyWriting(slot, draft, "alternative")}
+                onClick={() => void applyWriting(slot, draft, "insert")}
               >
-                Keep as alternative
+                Insert after passage
               </button>
-            )}
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              disabled={
-                (!draft.inserted &&
-                  !writingDraftCurrent(slot, session, draft)) ||
-                !!running ||
-                pending !== null ||
-                draft.applying
-              }
-              onClick={() => void applyWriting(slot, draft, "insert")}
-            >
-              Insert after passage
-            </button>
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              onClick={() =>
-                void navigator.clipboard
-                  .writeText(draft.text)
-                  .catch(() =>
-                    setProblem("Select the draft to copy it manually."),
-                  )
-              }
-            >
-              Copy
-            </button>
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              disabled={draft.applying || slot.busy()}
-              onClick={() =>
-                patch({
-                  drafts: drafts.filter((d) => d !== draft),
-                  problem: "",
-                  note: "",
-                  ...(slot.invalidated.get()
-                    ? {
-                        excerpt: "",
-                        selection: null,
-                        selectionStamp: null,
-                        cleared: selectionKey,
-                      }
-                    : {}),
-                })
-              }
-            >
-              Discard
-            </button>
-          </div>
+              <MenuButton
+                label="More draft actions"
+                items={() => [
+                  {
+                    label: "Copy draft",
+                    icon: Copy,
+                    run: () =>
+                      void navigator.clipboard
+                        .writeText(draft.text)
+                        .catch(() =>
+                          setProblem("Select the draft to copy it manually."),
+                        ),
+                  },
+                  {
+                    label: "Discard draft",
+                    icon: Trash2,
+                    danger: true,
+                    disabled: draft.applying || slot.busy(),
+                    run: () =>
+                      patch({
+                        drafts: drafts.filter((d) => d !== draft),
+                        problem: "",
+                        note: "",
+                        ...(slot.invalidated.get()
+                          ? {
+                              excerpt: "",
+                              selection: null,
+                              selectionStamp: null,
+                              cleared: selectionKey,
+                            }
+                          : {}),
+                      }),
+                  },
+                ]}
+              />
+            </div>
+          </WritingComparison>
           <details>
             <summary>Request</summary>
             <p>Response received.</p>

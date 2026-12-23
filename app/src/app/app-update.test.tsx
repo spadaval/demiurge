@@ -866,9 +866,7 @@ describe("Edits outside the manuscript autosave", () => {
     });
     await click("Cite selection");
     await typeField(
-      container?.querySelector<HTMLInputElement>(
-        '[aria-label="Citation title"]',
-      ) ?? null,
+      container?.querySelector<HTMLInputElement>('input[name="title"]') ?? null,
       "A reference",
     );
     await blocked("citation");

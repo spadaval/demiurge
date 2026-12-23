@@ -24,7 +24,7 @@ const pages = {
   questions: { empty: "What is still undecided?", action: "Add question" },
   contradictions: {
     empty: "Nothing in your world disagrees.",
-    action: "Add conflict",
+    action: "Add contradiction",
   },
 } satisfies Record<InspectorView, { empty: string; action: string }>;
 

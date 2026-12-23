@@ -35,6 +35,7 @@ import {
   SEPARATOR,
   useMenu,
 } from "./menu";
+import { Segmented } from "./segmented";
 import {
   ARTICLE_LINK_LABELS,
   type ArticleLinkKind,
@@ -898,76 +899,75 @@ export function Sources({ session }: { session: DocumentSession }) {
               {excerpt(draft.passage.quote)}
             </blockquote>
 
-            <div>
+            <label className="field">
+              Source
               <input
                 type="text"
-                aria-label="Citation title"
-                placeholder="Source title"
+                name="title"
+                placeholder="Its title"
                 value={draft.title}
                 onChange={(event) =>
                   setDraft({ ...draft, title: event.target.value })
                 }
               />
-            </div>
+            </label>
 
-            <fieldset className="segments" aria-label="Citation stance">
-              {CITATION_STANCES.map((stance) => (
-                <button
-                  key={stance}
-                  type="button"
-                  aria-pressed={draft.stance === stance}
-                  onClick={() => setDraft({ ...draft, stance })}
-                >
-                  {CITATION_STANCE_LABELS[stance]}
-                </button>
-              ))}
+            <fieldset className="field">
+              <legend>Used as</legend>
+              <Segmented
+                options={CITATION_STANCES.map((stance) => ({
+                  value: stance,
+                  label: CITATION_STANCE_LABELS[stance],
+                }))}
+                value={draft.stance}
+                onChange={(stance) => setDraft({ ...draft, stance })}
+              />
             </fieldset>
 
-            <fieldset className="segments" aria-label="Source kind">
-              {(
-                [
-                  ["url", "URL"],
-                  ["internal", "World"],
-                  ["none", "Note"],
-                ] as const
-              ).map(([mode, label]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-pressed={draft.sourceMode === mode}
-                  disabled={mode === "internal" && internalSources.length === 0}
-                  onClick={() =>
-                    setDraft({
-                      ...draft,
-                      sourceMode: mode,
-                      internalRef:
-                        draft.internalRef || (internalSources[0]?.key ?? ""),
-                    })
-                  }
-                >
-                  {label}
-                </button>
-              ))}
+            <fieldset className="field">
+              <legend>Found</legend>
+              <Segmented
+                options={[
+                  { value: "url", label: "Online" },
+                  {
+                    value: "internal",
+                    label: "In this world",
+                    disabled: internalSources.length === 0,
+                  },
+                  { value: "none", label: "Elsewhere" },
+                ]}
+                value={draft.sourceMode}
+                onChange={(sourceMode) =>
+                  setDraft({
+                    ...draft,
+                    sourceMode,
+                    internalRef:
+                      draft.internalRef || (internalSources[0]?.key ?? ""),
+                  })
+                }
+              />
             </fieldset>
 
             {draft.sourceMode === "url" && (
-              <div>
+              <label className="field">
+                Address
                 <input
                   type="url"
-                  aria-label="Citation URL"
+                  name="url"
                   placeholder="https://…"
                   value={draft.url}
                   onChange={(event) =>
                     setDraft({ ...draft, url: event.target.value })
                   }
                 />
-              </div>
+              </label>
             )}
 
             {draft.sourceMode === "internal" && (
-              <div>
+              <label className="field">
+                Article or scene
                 <select
-                  aria-label="Internal source"
+                  name="internal"
                   value={draft.internalRef}
                   onChange={(event) => {
                     const nextRef = event.target.value;
@@ -1000,20 +1000,20 @@ export function Sources({ session }: { session: DocumentSession }) {
                     );
                   })}
                 </select>
-              </div>
+              </label>
             )}
 
-            <div>
+            <label className="field">
+              Page or quote
               <input
                 type="text"
-                aria-label="Quote or locator"
-                placeholder="Page, chapter or quote"
+                name="locator"
                 value={draft.locator}
                 onChange={(event) =>
                   setDraft({ ...draft, locator: event.target.value })
                 }
               />
-            </div>
+            </label>
 
             {draftError !== null && (
               <p className="tool-problem" role="alert">

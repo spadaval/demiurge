@@ -10,6 +10,7 @@
  *   .icon-button            a square ghost with an aria-label and a title
  *   .text-action            an action inside a sentence or a metadata line
  *   .field                  a label above its control, a hint below
+ *   .field-problem          why its value was refused, under the control
  *   .bare-field             writing on the page: no box until hovered
  *   .page-sheet             a page's scaffold (.page-sheet-wide for lists)
  *   .page-title, .page-meta its title in the prose face, its one meta line
@@ -253,10 +254,22 @@ select:focus-visible {
   color: var(--ink-2);
 }
 
+/* A legend takes no part in the grid, so the gap is its own. */
+.field > legend {
+  margin-bottom: 4px;
+}
+
 .field-hint {
   font-size: var(--text-xs);
   font-weight: 400;
   color: var(--ink-3);
+}
+
+/* The editor dims its placeholder in the element's own style. */
+[data-slate-placeholder] {
+  color: var(--ink-3);
+  /* biome-ignore lint/complexity/noImportantStyles: outranks an inline style */
+  opacity: 1 !important;
 }
 
 /* Writing that belongs to the page (a summary, a synopsis, a title): plain
@@ -312,6 +325,12 @@ select:focus-visible {
 .segmented > label[data-checked="true"] {
   background: var(--hover);
   color: var(--ink);
+}
+
+.segmented > label[data-disabled] {
+  color: var(--ink-3);
+  opacity: 0.5;
+  cursor: default;
 }
 
 .segmented > label:has(:focus-visible) {
@@ -560,6 +579,15 @@ summary::-webkit-details-marker {
   font: inherit;
 }
 
+.field-problem {
+  font-size: var(--text-xs);
+  font-weight: 400;
+  color: var(--danger);
+}
+
+/* A field whose value was refused, focused or not. */
+input[aria-invalid="true"],
+textarea[aria-invalid="true"],
 .inline-rename[aria-invalid] {
   border-color: var(--danger);
   outline-color: var(--danger);

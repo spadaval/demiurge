@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import {
   type ComparedText,
   compareText,
@@ -12,6 +12,7 @@ export function TextComparison({
   beforeLabel = "Before",
   afterLabel = "After",
   stale = false,
+  children,
 }: {
   /** null means unavailable, never an inferred empty source. */
   before: string | null;
@@ -19,6 +20,8 @@ export function TextComparison({
   beforeLabel?: string;
   afterLabel?: string;
   stale?: boolean;
+  /** What to do about it, right under the text. */
+  children?: ReactNode;
 }) {
   const id = useId();
   const [whitespace, setWhitespace] = useState(false);
@@ -85,6 +88,7 @@ export function TextComparison({
           </section>
         </div>
       </div>
+      {children}
       <label className="comparison-whitespace">
         <input
           type="checkbox"

@@ -34,6 +34,7 @@ import {
 import { describeConnection } from "~/llm/connection";
 import type { BackendProfile } from "~/llm/types";
 import { useReloadGuard } from "~/workspace/reload-guard";
+import { FieldProblem, type FieldProblems, refused } from "./field-problem";
 import { useServices, useStore } from "./hooks";
 import { ModelPicker } from "./model-picker";
 import { type ModelRow, ProviderFields } from "./provider-fields";
@@ -469,7 +470,11 @@ export function RoleSettings({
       field: "steps",
       problem: "The step limit must be a whole number from 1 to 100.",
     });
-  const problem = wrong.find(({ field }) => field !== typing)?.problem;
+  const problems: FieldProblems = Object.fromEntries(
+    wrong
+      .filter(({ field }) => field !== typing)
+      .map(({ field, problem }) => [field, problem]),
+  );
   useReloadGuard(
     wrong.length > 0 && !workspace.readOnly
       ? "Fix the Settings field that isn't saved before reloading this tab."
@@ -583,7 +588,7 @@ export function RoleSettings({
             <strong id={`${id}-name`}>{labels[role]}</strong>
             <small id={`${id}-about`}>
               {descriptions[role]}
-              {problem !== undefined && (
+              {Object.keys(problems).length > 0 && (
                 <span className="unsaved"> Not saved</span>
               )}
             </small>
@@ -619,7 +624,13 @@ export function RoleSettings({
                 value={form.contextTokens}
                 onChange={(e) => change({ contextTokens: e.target.value })}
                 placeholder="Standard budget"
+                {...refused(`${id}-window-problem`, problems.contextTokens)}
               />
+              {problems.contextTokens && (
+                <FieldProblem id={`${id}-window-problem`}>
+                  {problems.contextTokens}
+                </FieldProblem>
+              )}
             </div>
           )}
           {provider && !agent && (
@@ -653,7 +664,13 @@ export function RoleSettings({
                 max="100"
                 value={steps}
                 onChange={(e) => setSteps(e.target.value)}
+                {...refused(`${id}-steps-problem`, problems.steps)}
               />
+              {problems.steps && (
+                <FieldProblem id={`${id}-steps-problem`}>
+                  {problems.steps}
+                </FieldProblem>
+              )}
             </div>
           )}
           {provider && (
@@ -664,6 +681,7 @@ export function RoleSettings({
               kind={base.kind}
               draft={draft}
               change={change}
+              problems={problems}
             />
           )}
           <div className="field settings-prompt">
@@ -707,11 +725,6 @@ export function RoleSettings({
               </p>
             )}
         </fieldset>
-        {problem !== undefined && (
-          <p role="alert" className="settings-outcome settings-problem">
-            Not saved. {problem}
-          </p>
-        )}
         <Actions
           feedback={feedback}
           {...(provider

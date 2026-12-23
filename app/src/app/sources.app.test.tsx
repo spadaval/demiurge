@@ -145,6 +145,15 @@ function setInput(
   });
 }
 
+/** Picks one of a few choices by its word. */
+async function choose(parent: ParentNode, word: string) {
+  const label = [...parent.querySelectorAll("label")].find(
+    (l) => l.textContent?.trim() === word,
+  );
+  await act(async () => label?.querySelector("input")?.click());
+  await settle();
+}
+
 async function clickButton(parent: ParentNode, textOrAria: string) {
   const found = [...parent.querySelectorAll("button")].find(
     (b) =>
@@ -374,19 +383,15 @@ describe("<Sources /> passage-attached citations", () => {
 
     await clickButton(view, "Cite selection");
     setInput(
-      view.querySelector<HTMLInputElement>(
-        'input[aria-label="Citation title"]',
-      ),
+      view.querySelector<HTMLInputElement>('input[name="title"]'),
       "Admiralty Tide Tables",
     );
     setInput(
-      view.querySelector<HTMLInputElement>('input[aria-label="Citation URL"]'),
+      view.querySelector<HTMLInputElement>('input[name="url"]'),
       "https://example.org/tides",
     );
     setInput(
-      view.querySelector<HTMLInputElement>(
-        'input[aria-label="Quote or locator"]',
-      ),
+      view.querySelector<HTMLInputElement>('input[name="locator"]'),
       "Table IV, p. 18",
     );
     await clickButton(view, "Save citation");
@@ -409,18 +414,14 @@ describe("<Sources /> passage-attached citations", () => {
     await settle();
 
     await clickButton(view, "Cite selection");
-    await clickButton(view, "Dispute");
-    await clickButton(view, "World");
+    await choose(view, "Dispute");
+    await choose(view, "In this world");
     setInput(
-      view.querySelector<HTMLSelectElement>(
-        'select[aria-label="Internal source"]',
-      ),
+      view.querySelector<HTMLSelectElement>('select[name="internal"]'),
       "entity:saltcombe",
     );
     setInput(
-      view.querySelector<HTMLInputElement>(
-        'input[aria-label="Quote or locator"]',
-      ),
+      view.querySelector<HTMLInputElement>('input[name="locator"]'),
       "Saltcombe sits above the fog line",
     );
     await clickButton(view, "Save citation");
