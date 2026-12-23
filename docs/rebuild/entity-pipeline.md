@@ -76,7 +76,7 @@ type DiscoveryResult = {
 };
 ```
 
-- Canon results (new entries, fact changes, relations) are **proposals**. They are annotations or inbox items, never direct writes. Bookkeeping results (scene breakdowns, time placement) are applied automatically as *inferred* data instead. See `story-time.md` (Bookkeeping by AI).
+- Canon results (new entries, fact changes, relations) are **proposals**. They are annotations or inbox items, never direct writes. Bookkeeping results (scene breakdowns, time placement) are applied directly instead, and count the same as what the writer enters. See `story-time.md` (Bookkeeping by AI).
 - Validate relation proposals against `relation-model.ts` domain/range rules before showing them.
 - Deduplicate against dismissals and existing proposals. Each proposal records its source block and model.
 

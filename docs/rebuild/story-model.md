@@ -104,7 +104,7 @@ These are what the tools reason about.
 
 ## Lenses
 
-These are what the writer thinks in. They are named, writer-owned groupings over the primitives. The AI can propose them and fill in membership as inferred data, and the writer's corrections win.
+These are what the writer thinks in. They are named, writer-owned groupings over the primitives. The AI can propose them and fill in membership directly, and the writer's corrections win.
 
 - **Threads**: usually anchored on one or more questions, pulling in the actors and drives that push on them and the scenes and events they pass through. A thread can also be a motif or a parallel that has no question. Tools don't need to understand threads, so a thread that fits no pattern breaks nothing. Threads are the rows of the weave grid (scenes × threads).
 - **Arcs**: one actor's drives and state traced across scenes.
