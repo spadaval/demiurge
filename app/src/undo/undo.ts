@@ -64,17 +64,22 @@ import { treeQueue } from "../trees/store";
 import { worldQueue } from "../world/store";
 import {
   changedRecords,
+  isListPart,
+  olderOrder,
   planUndo,
   type RecordName,
   type RecordPlan,
   recordName,
   restoreList,
   type Stayed,
+  type StayedPart,
   type StayReason,
+  samePart,
   sameRecord,
   type UndoPlan,
+  withOlder,
 } from "./plan";
-import { documentOf, ownsDocument, referencesOf } from "./references";
+import { documentOf, namesOf, ownsDocument, referencesOf } from "./references";
 
 export type UndoError =
   | StorageError
@@ -174,29 +179,35 @@ export async function undoState(
 
 const REPORTS = "undo-reports";
 
+/** What an undo keeps about itself: names in the log, never its contents. */
+interface UndoReport {
+  readonly undo: string;
+  readonly change: string;
+  readonly stayed: readonly StayedPart[];
+}
+
 const reportId = async (undo: string) => `${REPORTS}/${await hashRecord(undo)}`;
 
-/** What stayed when `undo` was made, stored with it. */
+/**
+ * What stayed when `undo` was made. Which parts, and why, is stored with it.
+ * What they said is read from the log.
+ */
 export function loadStayed(
-  storage: Pick<StorageAdapter, "agentRecords">,
+  storage: Pick<StorageAdapter, "agentRecords" | "history">,
   undo: string,
 ): ResultAsync<readonly Stayed[], StorageError> {
-  return ResultAsync.fromSafePromise(reportId(undo)).andThen((id) =>
-    storage.agentRecords
-      .load(id)
-      .map(({ data }) =>
-        typeof data === "object" &&
-        data !== null &&
-        !Array.isArray(data) &&
-        Array.isArray(data.stayed)
-          ? // This module wrote it, below.
-            (data.stayed as unknown as readonly Stayed[])
-          : [],
-      )
-      .orElse((error) =>
-        error.kind === "not_found" ? okAsync([]) : errAsync(error),
-      ),
-  );
+  return ResultAsync.fromSafePromise(reportId(undo))
+    .andThen((id) => storage.agentRecords.load(id))
+    .andThen(({ data }) => {
+      // `undoChange` wrote it.
+      const report = data as unknown as UndoReport;
+      return storage.history
+        .entries(report.change)
+        .map((entries): readonly Stayed[] => withOlder(entries, report.stayed));
+    })
+    .orElse((error) =>
+      error.kind === "not_found" ? okAsync([]) : errAsync(error),
+    );
 }
 
 // ------------------------------------------------------------------ The world
@@ -383,14 +394,25 @@ function readable({ collection, next }: RecordPlan): boolean {
 function uses(plan: UndoPlan, world: World): Holds {
   const holds: Holds = new Map();
   const rows = candidateStory(plan, world);
+  const left = new Set([...rows.values()].flatMap(namesOf));
+  /** Each name there is now, by the record that has it. */
+  const owners = new Map(
+    [...world.story.values()].flatMap((row) =>
+      namesOf(row).map((name) => [name, row.id] as const),
+    ),
+  );
+  const named = new Set<string>();
   for (const row of rows.values()) {
     const name = recordName("storyRecords", row.id);
     const old = world.story.get(row.id);
-    const had = old && old !== row ? referencesOf(old) : null;
-    for (const id of referencesOf(row)) {
-      if (rows.has(id)) continue;
-      if (world.story.has(id))
-        holds.set(recordName("storyRecords", id), "needed");
+    const had = old && old !== row ? referencesOf(old).records : null;
+    const { records, documents } = referencesOf(row);
+    for (const id of documents) named.add(id);
+    for (const id of records) {
+      if (left.has(id)) continue;
+      const owner = owners.get(id);
+      if (owner !== undefined)
+        holds.set(recordName("storyRecords", owner), "needed");
       else if (old !== row && !had?.has(id)) holds.set(name, "missing");
     }
   }
@@ -401,6 +423,7 @@ function uses(plan: UndoPlan, world: World): Holds {
     if (collection !== "documents" || current === undefined) continue;
     if (next === undefined) {
       const used =
+        named.has(key) ||
         [...rows.values()].some((row) => documentOf(row) === key) ||
         plannedOr(
           plan,
@@ -430,11 +453,12 @@ function uses(plan: UndoPlan, world: World): Holds {
     const there = document
       ? document.next !== undefined
       : world.documents.has(key);
-    if (!there && plan.records.get(name)?.next !== undefined)
-      holds.set(name, "missing");
+    const gone = plan.records.get(name)?.next === undefined;
+    if (gone && named.has(key)) holds.set(name, "needed");
+    else if (!gone && !there) holds.set(name, "missing");
   }
   if (world.trees.length > 0) {
-    const left = [
+    const pieces = [
       ...world.trees.filter(
         ({ id }) => !plan.records.has(recordName("treeRecords", id)),
       ),
@@ -448,7 +472,7 @@ function uses(plan: UndoPlan, world: World): Holds {
       if (next !== undefined) continue;
       const tree = key.slice(0, key.indexOf("/"));
       const node = /^[^/]*\/node\/(.*)$/.exec(key)?.[1];
-      const used = left.some((record) => {
+      const used = pieces.some((record) => {
         if (record.treeId !== tree) return false;
         if (key === `${tree}/tree`) return true;
         if (node === undefined) return false;
@@ -827,6 +851,11 @@ export function undoChange(
       if (writes.length === 0)
         return { outcome: "nothing", change: null, stayed, written };
       const undo = undoId(change, times + 1);
+      const report: UndoReport = {
+        undo,
+        change,
+        stayed: stayed.map(({ older: _, ...part }) => part),
+      };
       if (stayed.length > 0)
         writes.push({
           kind: "saveAgentRecord",
@@ -834,7 +863,7 @@ export function undoChange(
             id: await reportId(undo),
             sessionId: REPORTS,
             kind: "undo-report",
-            data: JSON.parse(JSON.stringify({ undo, change, stayed })),
+            data: JSON.parse(JSON.stringify(report)),
             updatedAt: now,
           },
         });
@@ -869,14 +898,82 @@ const defaultId = () => crypto.randomUUID();
 
 // ------------------------------------------------------------------ Putting back
 
+/** Where a paragraph that is gone goes: what its list held around it. */
+interface Around {
+  readonly list: string;
+  readonly ids: readonly string[];
+}
+
+/**
+ * A record's parts with an older one put back, or null when that would change
+ * nothing or can't be done by itself. Of a list, only the order goes back:
+ * what was added since stays, where it is.
+ */
+function withOlderPart(
+  { collection, key, older }: Stayed,
+  part: string,
+  now: ReadonlyMap<string, JsonValue>,
+  around: Around,
+): Map<string, JsonValue> | null {
+  if (older === null) return null;
+  const parts = new Map(now);
+  if (isListPart(collection, key, part)) {
+    const items = olderOrder(now.get(part), older);
+    return items && parts.set(part, items);
+  }
+  if (now.has(part))
+    return samePart(now.get(part), older) ? null : parts.set(part, older);
+  if (part.startsWith("data:")) return parts.set(part, older);
+  // A segment is only the box around its paragraphs, which are parts of
+  // their own.
+  if (!part.startsWith("block:") || isSegment(older)) return null;
+  const { list, ids } = around;
+  const held = now.get(list);
+  const { items } = restoreList(
+    Array.isArray(held) ? held.map(String) : [],
+    ids,
+    ids,
+    new Set(),
+    new Set([part.slice("block:".length)]),
+  );
+  return parts.set(part, older).set(list, items);
+}
+
+const isSegment = (block: JsonValue) =>
+  typeof block === "object" &&
+  block !== null &&
+  !Array.isArray(block) &&
+  block.type === "ai_segment";
+
 /** Whether an older text can be put back by itself, given its record now. */
 export function canPutBack(stay: Stayed, current: unknown): boolean {
   const { collection, part, older } = stay;
-  if (older === null) return false;
-  if (part === null) return true;
-  if (current === undefined) return false;
-  if (splitRecord(collection, current).has(part)) return true;
-  return part.startsWith("block:") || part.startsWith("data:");
+  if (part === null) return older !== null;
+  return (
+    current !== undefined &&
+    withOlderPart(stay, part, splitRecord(collection, current), {
+      list: "order",
+      ids: [part.slice("block:".length)],
+    }) !== null
+  );
+}
+
+/** Whether the older text is there again, so nothing is left to say of it. */
+export function isBack(
+  { collection, key, part, older }: Stayed,
+  current: unknown,
+): boolean {
+  const now = splitRecord(collection, current);
+  if (part === null)
+    return older === null
+      ? current === undefined
+      : current !== undefined &&
+          Object.entries(older).every(([name, value]) =>
+            samePart(now.get(name), value),
+          );
+  return isListPart(collection, key, part)
+    ? olderOrder(now.get(part), older ?? undefined) === null
+    : samePart(now.get(part), older ?? undefined);
 }
 
 /**
@@ -886,12 +983,12 @@ export function canPutBack(stay: Stayed, current: unknown): boolean {
 export function putBack(
   storage: StorageAdapter,
   change: string,
-  stay: Stayed,
+  left: StayedPart,
   hooks: UndoHooks = {},
 ): ResultAsync<Undone, UndoError> {
   const now = hooks.now?.() ?? Date.now();
   const id = (hooks.newId ?? defaultId)();
-  const { collection, key, part, older } = stay;
+  const { collection, key, part } = left;
   const name = recordName(collection, key);
   let tried: Undone | null = null;
   const attempt = (current: StorageAdapter) =>
@@ -903,30 +1000,27 @@ export function putBack(
         new Map([[name, { collection, key, created: false }]]),
       );
       const held = world.records.get(name);
-      if (older === null || !canPutBack(stay, held))
+      const entries = await take(current.history.entries(change));
+      const [stay] = withOlder(entries, [left]) as [Stayed];
+      if (isBack(stay, held))
+        return {
+          outcome: "already",
+          change: null,
+          stayed: [],
+          written: NOTHING_WRITTEN,
+        };
+      if (!canPutBack(stay, held))
         throw new Halt<UndoError>({ kind: "refused", reason: "removed" });
-      const parts = new Map(splitRecord(collection, held));
-      if (part === null) {
-        parts.clear();
-        for (const [field, value] of Object.entries(older))
-          parts.set(field, value as JsonValue);
-      } else {
-        if (part.startsWith("block:") && !parts.has(part)) {
-          const block = part.slice("block:".length);
-          const order = await orderAround(current, change, key, block);
-          parts.set(
-            "order",
-            restoreList(
-              (parts.get("order") as string[] | undefined) ?? [],
-              order,
-              order,
-              new Set(),
-              new Set([block]),
-            ).items,
-          );
-        }
-        parts.set(part, older);
-      }
+      const parted = splitRecord(collection, held);
+      const parts =
+        part === null
+          ? new Map(Object.entries(stay.older as Record<string, JsonValue>))
+          : (withOlderPart(
+              stay,
+              part,
+              parted,
+              await placeOf(current, entries, key, part, parted),
+            ) as Map<string, JsonValue>);
       const plan = settled(
         {
           records: new Map([
@@ -965,29 +1059,45 @@ export function putBack(
   return inQueues(storage, new Set([collection]), attempt);
 }
 
-/** A document's blocks as they stood when it last held `block`. */
-async function orderAround(
+/**
+ * Where a paragraph that is gone was, before the change: its AI segment while
+ * there is one, or else among the document's own paragraphs, with those of
+ * each segment where the segment stood.
+ */
+async function placeOf(
   storage: StorageAdapter,
-  change: string,
+  entries: readonly HistoryEntry[],
   document: string,
-  block: string,
-): Promise<string[]> {
-  const entries = await take(storage.history.entries(change));
-  for (const { records } of entries)
-    for (const record of records) {
-      if (record.collection !== "documents" || record.key !== document)
-        continue;
-      for (const { part, before, after } of record.parts)
-        if (part === "order")
-          for (const side of [before, after])
-            if (Array.isArray(side) && side.includes(block))
-              return side.map(String);
-    }
-  const [first] = entries;
-  if (first === undefined) return [];
-  const then = await take(
-    storage.history.recordAt(first, "documents", document),
-  );
-  const order = splitRecord("documents", then).get("order");
-  return Array.isArray(order) ? order.map(String) : [];
+  part: string,
+  now: ReadonlyMap<string, JsonValue>,
+): Promise<Around> {
+  const block = part.slice("block:".length);
+  if (part.startsWith("block:") && !now.has(part))
+    for (const entry of entries)
+      for (const { collection, key, parts } of entry.records) {
+        if (collection !== "documents" || key !== document) continue;
+        const after = await take(
+          storage.history.recordAt(entry, "documents", document),
+        );
+        const then = new Map(splitRecord("documents", after));
+        for (const change of parts)
+          if (change.before === undefined) then.delete(change.part);
+          else then.set(change.part, change.before);
+        const held = (list: string) => {
+          const ids = then.get(list);
+          return Array.isArray(ids) ? ids.map(String) : [];
+        };
+        const list = [...then.keys()].find(
+          (name) =>
+            isListPart("documents", document, name) &&
+            held(name).includes(block),
+        );
+        if (list === undefined) continue;
+        if (list !== "order" && now.has(list)) return { list, ids: held(list) };
+        return {
+          list: "order",
+          ids: held("order").flatMap((id) => [id, ...held(`children:${id}`)]),
+        };
+      }
+  return { list: "order", ids: [block] };
 }

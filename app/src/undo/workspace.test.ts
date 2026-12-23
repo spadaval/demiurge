@@ -240,6 +240,7 @@ describe("undoing under an open editor", () => {
     });
     expect(undone.isOk() && typed.yet).toBe(true);
     expect(shown(session)).toMatch(/^a:One b:Two more \S+:Line$/);
+    expect(caret(session)).toMatch(/@4$/);
     expect(session.title.get()).toBe("Renamed");
     expect(session.hasUnsavedChanges()).toBe(true);
     await workspace.flushAll();
@@ -259,6 +260,7 @@ describe("undoing under an open editor", () => {
       },
     });
     expect(shown(session)).toBe("a:One!? b:Two");
+    expect(caret(session)).toBe("a@5");
   });
 
   test("a save asked for meanwhile waits, and writes no older text", async () => {

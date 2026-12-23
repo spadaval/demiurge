@@ -34,12 +34,20 @@ export type StayReason =
   /** Without it the app couldn't read the result. */
   | "unreadable";
 
-export interface Stayed {
+/**
+ * Something an undo left as it was. It names the part and holds none of what
+ * the part said: that is the log's, which may still be rewritten until a
+ * server has it. `withOlder` reads it.
+ */
+export interface StayedPart {
   readonly collection: LoggedCollectionName;
   readonly key: string;
   /** A part (`splitRecord`), or null for the whole record. */
   readonly part: string | null;
   readonly reason: StayReason;
+}
+
+export interface Stayed extends StayedPart {
   /** What it said before the change; null when it wasn't there. */
   readonly older: JsonValue | null;
 }
@@ -108,6 +116,15 @@ const isList = (part: string) =>
   part.startsWith("children:") ||
   part.startsWith("versions:");
 
+/** Whether a part is a list whose items are kept on their own. */
+export const isListPart = (
+  collection: LoggedCollectionName,
+  key: string,
+  part: string,
+) =>
+  isList(part) ||
+  (collection === "storyRecords" && key === "sceneOrder" && part === "data");
+
 /** The part that holds item `id` of `list`. */
 function itemPart(of: string, id: string): string {
   if (of === "beats") return `beat:${id}`;
@@ -174,11 +191,97 @@ export function restoreList(
   return { items, movedSince };
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * `now` with the items it shares with `older` in their older order, or null
+ * when they are in it already. Whatever was added since keeps its place, and
+ * nothing that has gone comes back.
+ */
+export function olderOrder(
+  now: JsonValue | undefined,
+  older: JsonValue | undefined,
+): string[] | null {
+  const current = list(now);
+  const { items } = restoreList(current, list(older), current, NONE, NONE);
+  return items.join("\0") === current.join("\0") ? null : items;
+}
+
 // ------------------------------------------------------------------ One record
 
-interface Blocked {
-  reason: StayReason;
-  older: JsonValue | null;
+/** What a part said when the change that made its record began. */
+function beginning(
+  collection: LoggedCollectionName,
+  key: string,
+  { part, after }: PartChange,
+  passages: boolean,
+): JsonValue | undefined {
+  // Every story has these, so making one is only writing its fields.
+  if (collection === "storyRecords" && isSingle(key))
+    return SINGLE_FIELDS[part] ?? after;
+  if (!passages) return undefined;
+  if (part === "beats" || part === "branches") return [];
+  return part.startsWith("field:") || part.startsWith("data:")
+    ? after
+    : undefined;
+}
+
+/** Holds everything about one document's passages, which come and go. */
+const isPassages = (
+  collection: LoggedCollectionName,
+  { parts }: RecordChange,
+) =>
+  collection === "annotations" &&
+  parts.some(({ part }) => part === "beats" || part === "branches");
+
+/** What each part said before a change. `changes` is oldest first. */
+function partsBefore(
+  changes: readonly RecordChange[],
+): ReadonlyMap<string, JsonValue | undefined> {
+  const before = new Map<string, JsonValue | undefined>();
+  changes.forEach((change, index) => {
+    const { collection, key } = change;
+    const made = index === 0 && change.before === null;
+    const passages = isPassages(collection, change);
+    for (const part of change.parts)
+      if (!before.has(part.part))
+        before.set(
+          part.part,
+          made ? beginning(collection, key, part, passages) : part.before,
+        );
+  });
+  return before;
+}
+
+/** What a part, or the whole record, said before; null when it wasn't there. */
+function olderOf(
+  changes: readonly RecordChange[],
+  part: string | null,
+): JsonValue | null {
+  const before = partsBefore(changes);
+  if (part !== null) return before.get(part) ?? null;
+  return changes.length === 0 || changes[0]?.before === null
+    ? null
+    : Object.fromEntries(
+        [...before].flatMap(([name, value]) =>
+          value === undefined ? [] : [[name, value]],
+        ),
+      );
+}
+
+/** What stayed when the change with `entries` was undone, with what it said. */
+export function withOlder(
+  entries: readonly HistoryEntry[],
+  stayed: readonly StayedPart[],
+): Stayed[] {
+  const records = changedRecords(entries);
+  return stayed.map(({ collection, key, part, reason }) => ({
+    collection,
+    key,
+    part,
+    reason,
+    older: olderOf(records.get(recordName(collection, key)) ?? [], part),
+  }));
 }
 
 /** Undoes a record's changes, newest first. */
@@ -191,25 +294,20 @@ function undoRecord(
   let state: Parts | null =
     current === undefined ? null : new Map(splitRecord(collection, current));
   const initial = state && new Map(state);
-  const blocked = new Map<string, Blocked>();
-  let whole: Blocked | null = null;
+  const blocked = new Map<string, StayReason>();
+  let whole: StayReason | null = null;
   const isOrder = collection === "storyRecords" && key === "sceneOrder";
 
-  const block = (part: string, reason: StayReason, older?: JsonValue) => {
-    const held = blocked.get(part);
-    blocked.set(part, {
-      reason: held?.reason ?? reason,
-      older: older ?? null,
-    });
+  const block = (part: string, reason: StayReason) => {
+    if (!blocked.has(part)) blocked.set(part, reason);
   };
 
   const plain = (parts: Parts, { part, before, after }: PartChange) => {
     const now = parts.get(part);
-    if (blocked.has(part)) return block(part, "changed", before);
+    if (blocked.has(part)) return;
     if (samePart(now, before)) return;
     if (!samePart(now, after)) {
-      if (!isTime(part))
-        block(part, now === undefined ? "removed" : "changed", before);
+      if (!isTime(part)) block(part, now === undefined ? "removed" : "changed");
       return;
     }
     if (before === undefined) parts.delete(part);
@@ -251,7 +349,7 @@ function undoRecord(
     for (const item of removed) {
       if (!now.has(item)) returns.add(item);
       else if (!samePart(parts.get(item), was.get(item)))
-        block(item, "changed", was.get(item));
+        block(item, "changed");
     }
     for (const item of moved)
       if (now.get(item) === after.get(item)) {
@@ -278,7 +376,8 @@ function undoRecord(
     for (const item of [...returns])
       if (homeless.has(before.get(item) ?? "")) {
         returns.delete(item);
-        leaves.delete(item);
+        // One the change took out is lost with its list. The rest only moved.
+        if (!leaves.delete(item)) block(item, "removed");
       }
 
     // Something the change made stays while something in it, or something
@@ -310,7 +409,10 @@ function undoRecord(
         (together || inside.every((id) => leaves.has(id))) &&
         ![...returns].some((id) => before.get(id) === held)
       )
-        for (const id of inside) if (leaves.delete(id)) returns.delete(id);
+        // Said once, of the passage, when it stays with all its versions.
+        for (const id of inside)
+          if (leaves.delete(id) && !returns.delete(id) && !together)
+            block(id, "needed");
     }
     for (const item of created) {
       if (!stays(item)) continue;
@@ -352,7 +454,7 @@ function undoRecord(
         ids(leaves, now),
         ids(returns, before),
       );
-      if (movedSince || blocked.has(part)) block(part, "changed", old);
+      if (movedSince) block(part, "changed");
       parts.set(part, items);
     }
     for (const item of created) {
@@ -385,17 +487,17 @@ function undoRecord(
   const undoParts = (parts: Parts, changed: readonly PartChange[]) => {
     if (isOrder) {
       for (const { part, before, after } of changed)
-        if (part === "data")
-          parts.set(
-            part,
-            restoreList(
-              list(parts.get(part)),
-              list(before),
-              list(after),
-              new Set(),
-              new Set(list(before)),
-            ).items,
+        if (part === "data") {
+          const { items, movedSince } = restoreList(
+            list(parts.get(part)),
+            list(before),
+            list(after),
+            NONE,
+            new Set(list(before)),
           );
+          if (movedSince) block(part, "changed");
+          parts.set(part, items);
+        }
       return;
     }
     // Something listed is judged with its list when the change added or
@@ -417,19 +519,20 @@ function undoRecord(
     structure(parts, changed);
   };
 
-  /** Holds everything about one document's passages, which come and go. */
-  const isPassages = (parts: Parts | null, changed: readonly PartChange[]) =>
-    collection === "annotations" &&
-    (["beats", "branches"].some((part) => parts?.has(part)) ||
-      changed.some(({ part }) => part === "beats" || part === "branches"));
-
   for (const change of changes) {
     const made = change.before === null;
     const deleted = change.after === null;
-    if (whole !== null) {
-      whole = { reason: whole.reason, older: made ? null : whole.older };
-      continue;
-    }
+    if (whole !== null) continue;
+    const begun = () =>
+      change.parts.map(({ before: _, ...part }) => {
+        const before = beginning(
+          collection,
+          key,
+          part,
+          isPassages(collection, change),
+        );
+        return before === undefined ? part : { ...part, before };
+      });
     if (state === null) {
       if (deleted)
         state = new Map(
@@ -438,27 +541,18 @@ function undoRecord(
           ),
         );
       else if (!made)
-        for (const { part, before } of change.parts)
-          if (!isTime(part) && !isList(part)) block(part, "removed", before);
+        for (const { part } of change.parts)
+          if (!isTime(part) && !isList(part)) block(part, "removed");
       if (made) blocked.clear();
       continue;
     }
     if (deleted) {
       // It is there again, so someone made it anew since.
-      whole = { reason: "changed", older: wholeText(change.parts) };
+      whole = "changed";
       continue;
     }
-    if (made && isPassages(state, change.parts)) {
-      undoParts(
-        state,
-        change.parts.map((part) =>
-          part.part === "beats" || part.part === "branches"
-            ? { ...part, before: [] }
-            : part.part.startsWith("field:") || part.part.startsWith("data:")
-              ? { ...part, before: part.after as JsonValue }
-              : part,
-        ),
-      );
+    if (made && isPassages(collection, change)) {
+      undoParts(state, begun());
       const root = state.has("beats") ? "beats" : "branches";
       const assigned = [...state].some(
         ([part, value]) => part.startsWith("anchor:") && value !== null,
@@ -467,14 +561,7 @@ function undoRecord(
       continue;
     }
     if (made && collection === "storyRecords" && isSingle(key)) {
-      // Every story has these, so making one is only writing its fields.
-      undoParts(
-        state,
-        change.parts.map((part) => ({
-          ...part,
-          before: SINGLE_FIELDS[part.part] ?? (part.after as JsonValue),
-        })),
-      );
+      undoParts(state, begun());
       continue;
     }
     if (made) {
@@ -490,20 +577,27 @@ function undoRecord(
             samePart((state as Parts).get(part), left.get(part)),
         );
       if (untouched) state = null;
-      else whole = { reason: "changed", older: null };
+      else whole = "changed";
       continue;
     }
     undoParts(state, change.parts);
   }
 
   if (whole !== null) {
-    const kept: Stayed = { collection, key, part: null, ...whole };
+    const older = olderOf([...changes].reverse(), null);
+    const kept: Stayed = { collection, key, part: null, reason: whole, older };
     return { state: initial, stayed: [kept] };
   }
   const left = lastLeft(changes);
-  const stayed = [...blocked].flatMap(([part, { reason, older }]): Stayed[] => {
+  const was = partsBefore([...changes].reverse());
+  const stayed = [...blocked].flatMap(([part, reason]): Stayed[] => {
     // Nothing is lost when it says that already, or never said otherwise.
     const now = initial?.get(part);
+    const older = was.get(part) ?? null;
+    if (isListPart(collection, key, part))
+      return olderOrder(now, older ?? undefined) === null
+        ? []
+        : [{ collection, key, part, reason, older }];
     if (samePart(now, older ?? undefined)) return [];
     if (samePart(left.get(part), older ?? undefined)) return [];
     return [{ collection, key, part, reason, older }];
@@ -532,14 +626,6 @@ function lastLeft(changes: readonly RecordChange[]) {
       if (!left.has(part)) left.set(part, after);
   return left;
 }
-
-/** A removed record's fields, to show what it said. */
-const wholeText = (parts: readonly PartChange[]): JsonValue =>
-  Object.fromEntries(
-    parts.flatMap(({ part, before }) =>
-      before === undefined ? [] : [[part, before]],
-    ),
-  );
 
 // ------------------------------------------------------------------ The change
 
@@ -603,30 +689,25 @@ function heldBack(
   const first = changes[0] as RecordChange;
   const last = changes.at(-1) as RecordChange;
   const { collection, key } = first;
-  if (collection === "storyRecords" && key === "sceneOrder") return [];
-  if (first.before === null)
-    return [{ collection, key, part: null, reason, older: null }];
-  const older = new Map<string, JsonValue | undefined>();
-  for (const { parts } of changes)
-    for (const { part, before } of parts)
-      if (!older.has(part)) older.set(part, before);
-  if (last.after === null)
-    return [
-      {
-        collection,
-        key,
-        part: null,
-        reason,
-        older: wholeText(
-          [...older].map(([part, before]) =>
-            before === undefined ? { part } : { part, before },
-          ),
-        ),
-      },
-    ];
+  if (first.before === null || last.after === null)
+    // The order of the scenes says nothing without the scenes that came.
+    return first.before === null && key === "sceneOrder"
+      ? []
+      : [
+          {
+            collection,
+            key,
+            part: null,
+            reason,
+            older: olderOf(changes, null),
+          },
+        ];
   const now = splitRecord(collection, held);
-  return [...older].flatMap(([part, before]): Stayed[] =>
-    isTime(part) || isList(part) || samePart(now.get(part), before)
+  return [...partsBefore(changes)].flatMap(([part, before]): Stayed[] =>
+    isTime(part) ||
+    (isListPart(collection, key, part)
+      ? olderOrder(now.get(part), before) === null
+      : samePart(now.get(part), before))
       ? []
       : [{ collection, key, part, reason, older: before ?? null }],
   );

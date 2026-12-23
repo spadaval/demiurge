@@ -1,12 +1,55 @@
 /**
- * What a stored story record points at, as the IDs of other story records and
- * of documents. A story with a dangling reference still loads (`story/story.ts`),
- * so undo asks here before it takes away something later work uses.
+ * What a stored story record points at. A story with a dangling reference
+ * still loads (`story/story.ts`), so undo asks here before it takes away
+ * something later work uses.
+ *
+ * `RULES` says what every field that could hold an ID is. It is checked
+ * against the record types, so a new field that nobody has classified here
+ * doesn't compile.
  */
 import type { JsonValue } from "../storage/types";
+import type { Book, Chapter } from "../story/containers";
+import type { AuthoredTimes, CraftMetadata } from "../story/metadata";
 import { type StoryRecordKind, storyRecordId } from "../story/store";
-import { REF_KINDS } from "../story/story";
-import { sceneOfEvent, WORLD_FRAME } from "../time/timeline";
+import {
+  type Actor,
+  type ArticleAlias,
+  type Cause,
+  type Count,
+  type DeliberateGap,
+  type Drive,
+  type Fact,
+  type Knowledge,
+  type Membership,
+  type OpenQuestion,
+  type Participant,
+  REF_KINDS,
+  type ReaderQuestion,
+  type Ref,
+  type Scene,
+  type Story,
+  type StoryObject,
+  type Version,
+  type WikiFolder,
+  type WorldEntity,
+} from "../story/story";
+import type { TrashTarget } from "../story/trash";
+import {
+  type Constraint,
+  type Correspondence,
+  type FactRef,
+  type Following,
+  type Frame,
+  type Position,
+  type Reveal,
+  type ScenePlacement,
+  sceneOfEvent,
+  type TimeEvent,
+  type Timeline,
+  WORLD_FRAME,
+} from "../time/timeline";
+
+import type { Authority } from "../world/facts";
 
 type Fields = { readonly [key: string]: JsonValue };
 
@@ -16,58 +59,299 @@ export interface StoryRow {
   readonly data: JsonValue;
 }
 
-/** Fields that hold an ID or a list of IDs, by the kind of record they name. */
-export const ID_FIELDS: Readonly<
-  Record<string, Readonly<Record<string, StoryRecordKind>>>
-> = {
-  actor: { folderId: "folder" },
-  object: { folderId: "folder" },
-  entity: { folderId: "folder" },
-  drive: { actorId: "actor", origins: "event" },
-  readerQuestion: { opensAt: "scene", answeredAt: "scene" },
+/** What `storyToRecords` stores under each kind. */
+interface RecordData {
+  story: Pick<Story, "version" | "premise">;
+  worldMetadata: CraftMetadata & AuthoredTimes;
+  trash: TrashTarget;
+  scratchpad: NonNullable<Story["scratchpad"]>;
+  actor: Actor;
+  drive: Drive;
+  fact: Fact;
+  readerQuestion: ReaderQuestion;
+  scene: Scene;
+  sceneOrder: string[];
+  book: Book;
+  chapter: Chapter;
+  openQuestion: OpenQuestion;
+  cause: Cause;
+  deliberateGap: DeliberateGap;
+  version: Version;
+  knowledge: Knowledge;
+  object: StoryObject;
+  participant: Participant;
+  count: Count;
+  membership: Membership;
+  entity: WorldEntity;
+  folder: WikiFolder;
+  wikiSeeded: true;
+  migratedEntry: string;
+  alias: ArticleAlias;
+  timeline: Pick<Timeline, "version" | "worldUnit">;
+  event: TimeEvent;
+  position: Position;
+  constraint: Constraint;
+  placement: ScenePlacement;
+  frame: Frame;
+  correspondence: Correspondence;
+  follow: Following;
+  reveal: Reveal;
+}
+
+/** What a string, or each string of a list, is. */
+type IdRule =
+  /** The ID of a record of this kind. */
+  | StoryRecordKind
+  /** The ID of a record of the kind its neighbour `kind` names. */
+  | "byKind"
+  /** A document or world entry. */
+  | "document"
+  /** The document that is the record's own prose (`documentOf`). */
+  | "prose"
+  /** One of the same question's candidates. */
+  | "candidate"
+  /** Words, or something else that names no record. */
+  | "text";
+
+type Item<T> =
+  NonNullable<T> extends readonly (infer Each)[]
+    ? NonNullable<Each>
+    : NonNullable<T>;
+
+/** Whether it could name something. A number or a fixed set of words can't. */
+type CanName<T> = [T] extends [string]
+  ? string extends T
+    ? true
+    : false
+  : [T] extends [object]
+    ? true
+    : false;
+
+type RuleFor<T> = [T] extends [string]
+  ? IdRule
+  : [T] extends [Ref]
+    ? "ref"
+    : [T] extends [FactRef]
+      ? "fact"
+      : [T] extends [Authority]
+        ? "authority"
+        : {
+            readonly [Field in keyof T as CanName<Item<T[Field]>> extends true
+              ? Field
+              : never]-?: RuleFor<Item<T[Field]>>;
+          };
+
+/** As `RULES` reads when its record's type no longer matters. */
+type Rule =
+  | IdRule
+  | "ref"
+  | "fact"
+  | "authority"
+  | { readonly [field: string]: Rule };
+
+const CRAFT = {
+  summary: "text",
+  genre: "text",
+  style: "text",
+  tense: "text",
+  pov: "text",
+  eraNotes: "text",
+} as const;
+const ARTICLE = {
+  id: "text",
+  name: "text",
+  notes: "text",
+  documentId: "prose",
+  folderId: "folder",
+  summary: "text",
+  aliases: "text",
+  tags: "text",
+  status: "text",
+} as const;
+const CONTAINER = {
+  id: "text",
+  title: "text",
+  synopsis: "text",
+  notes: "text",
+  status: "text",
+  beforeSceneId: "scene",
+} as const;
+const DURATION = { frame: "frame" } as const;
+
+const TYPED_RULES: {
+  readonly [Kind in StoryRecordKind]: CanName<
+    Item<RecordData[Kind]>
+  > extends true
+    ? RuleFor<Item<RecordData[Kind]>>
+    : null;
+} = {
+  story: { premise: "text" },
+  worldMetadata: CRAFT,
+  trash: { id: "byKind", documentId: "prose" },
+  // Its one document has a fixed ID, and is never unmade.
+  scratchpad: {},
+  actor: ARTICLE,
+  object: ARTICLE,
+  entity: ARTICLE,
+  drive: {
+    id: "text",
+    actorId: "actor",
+    want: "text",
+    stakes: "text",
+    method: "text",
+    origins: "event",
+    relations: { to: "drive" },
+    turns: { at: "event", into: "drive", note: "text" },
+  },
+  fact: { id: "text", text: "text", about: "ref" },
+  readerQuestion: {
+    id: "text",
+    question: "text",
+    opensAt: "scene",
+    answeredAt: "scene",
+  },
   scene: {
+    id: "text",
+    title: "text",
+    summary: "text",
     actors: "actor",
     viewpoint: "actor",
+    documentId: "prose",
     bookId: "book",
     chapterId: "chapter",
     depicts: "event",
     pressures: "drive",
+    reveals: "ref",
+    implies: "ref",
+    withholds: "ref",
+    plants: "ref",
+    paysOff: "ref",
+    tags: "text",
+    status: "text",
   },
-  chapter: { bookId: "book" },
+  // Its scenes are kept by their own records. It only puts them in order.
+  sceneOrder: "text",
+  book: { ...CRAFT, ...CONTAINER },
+  chapter: { ...CONTAINER, bookId: "book" },
+  openQuestion: {
+    id: "text",
+    question: "text",
+    about: "ref",
+    candidates: {
+      id: "text",
+      answer: "text",
+      touches: "ref",
+      rejected: "text",
+    },
+    answer: "candidate",
+    leftOpen: "text",
+    // Kept as it read, whether or not its candidates are still there.
+    superseded: { candidate: "text", answer: "text", by: "text" },
+  },
   cause: { cause: "event", effect: "event" },
-  version: { event: "event", by: "actor" },
-  knowledge: { actor: "actor", since: "event", until: "event" },
-  participant: { event: "event" },
+  deliberateGap: { ref: "ref", reason: "text" },
+  version: { id: "text", event: "event", text: "text", by: "actor" },
+  knowledge: {
+    id: "text",
+    actor: "actor",
+    what: "ref",
+    since: "event",
+    until: "event",
+  },
+  participant: { event: "event", who: "ref", role: "text" },
+  count: {
+    id: "text",
+    label: "text",
+    notes: "text",
+    of: "count",
+    values: { at: "event", note: "text" },
+  },
   membership: {
+    id: "text",
     member: "actor",
     group: "actor",
     since: "event",
     until: "event",
   },
-  folder: { parentId: "folder" },
-  position: { event: "event", frame: "frame" },
-  constraint: { a: "event", b: "event" },
-  placement: { scene: "scene" },
-  frame: { reference: "frame" },
-  correspondence: { frame: "frame", from: "event", to: "event" },
-  follow: { frame: "frame" },
-  reveal: { scene: "scene", since: "event" },
-};
-
-/** The same, for the objects some records list. */
-export const NESTED: Readonly<
-  Record<
-    string,
-    Readonly<Record<string, Readonly<Record<string, StoryRecordKind>>>>
-  >
-> = {
-  drive: {
-    relations: { to: "drive" },
-    turns: { at: "event", into: "drive" },
+  folder: {
+    id: "text",
+    name: "text",
+    parentId: "folder",
+    description: "text",
   },
-  count: { values: { at: "event" } },
-  placement: { constraints: { event: "event" } },
+  wikiSeeded: null,
+  // The document is only noted as dealt with.
+  migratedEntry: "text",
+  // Goes to `to`. `from` no longer exists.
+  alias: { from: "text", to: "byKind" },
+  timeline: { worldUnit: "text" },
+  event: { id: "text", label: "text", summary: "text" },
+  position: {
+    event: "event",
+    frame: "frame",
+    precision: "text",
+    authority: "authority",
+  },
+  constraint: {
+    id: "text",
+    a: "event",
+    b: "event",
+    duration: DURATION,
+    authority: "authority",
+  },
+  placement: {
+    scene: "scene",
+    constraints: { event: "event", duration: DURATION },
+    authority: "authority",
+  },
+  frame: { id: "text", label: "text", unit: "text", reference: "frame" },
+  correspondence: {
+    id: "text",
+    frame: "frame",
+    from: "event",
+    to: "event",
+    authority: "authority",
+  },
+  follow: { entity: "document", frame: "frame" },
+  reveal: {
+    id: "text",
+    scene: "scene",
+    entry: "document",
+    fact: "fact",
+    since: "event",
+    authority: "authority",
+  },
 };
+const RULES: Readonly<Record<string, Rule | null>> = TYPED_RULES;
+
+/** Rules that aren't a kind of record. */
+const NO_KIND: ReadonlySet<string> = new Set([
+  "byKind",
+  "document",
+  "prose",
+  "candidate",
+  "text",
+  "ref",
+  "fact",
+  "authority",
+] satisfies Rule[]);
+
+/** The kind of record each field names, in one field of a record or in all. */
+export function idKinds(
+  kind: string,
+  field?: string,
+): Readonly<Record<string, string>> {
+  const found: Record<string, string> = {};
+  const read = (name: string, rule: Rule | undefined) => {
+    if (typeof rule === "object")
+      for (const [inner, item] of Object.entries(rule)) read(inner, item);
+    else if (rule !== undefined && !NO_KIND.has(rule)) found[name] = rule;
+  };
+  const rule = RULES[kind] ?? undefined;
+  if (field === undefined || typeof rule !== "object") read("", rule);
+  else read(field, rule[field]);
+  return found;
+}
 
 const isFields = (value: JsonValue | undefined): value is Fields =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -88,52 +372,75 @@ function target(kind: StoryRecordKind, id: string): string | null {
     : storyRecordId("scene", scene);
 }
 
-/** The story records `row` names. It never names itself. */
-export function referencesOf(row: StoryRow): ReadonlySet<string> {
-  const found = new Set<string>();
-  const add = (kind: StoryRecordKind, id: JsonValue) => {
+const candidateId = (question: string, id: string) =>
+  `${storyRecordId("openQuestion", question)}/candidate/${encodeURIComponent(id)}`;
+
+/** What others can name `row` by: itself, and what is only a part of it. */
+export function namesOf({ id, kind, data }: StoryRow): readonly string[] {
+  if (kind !== "openQuestion" || !isFields(data)) return [id];
+  return [
+    id,
+    ...items(data.candidates).flatMap((each) =>
+      isFields(each) && typeof each.id === "string"
+        ? [candidateId(String(data.id), each.id)]
+        : [],
+    ),
+  ];
+}
+
+export interface References {
+  /** Names of story records and of what is in them (`namesOf`). */
+  readonly records: ReadonlySet<string>;
+  /** Documents and world entries, other than the record's own prose. */
+  readonly documents: ReadonlySet<string>;
+}
+
+/** What `row` names. It never names itself. */
+export function referencesOf(row: StoryRow): References {
+  const records = new Set<string>();
+  const documents = new Set<string>();
+  const add = (kind: StoryRecordKind, id: JsonValue | undefined) => {
     if (typeof id !== "string") return;
     const at = target(kind, id);
-    if (at !== null && at !== row.id) found.add(at);
+    if (at !== null && at !== row.id) records.add(at);
   };
-  const fields = (
-    data: Fields,
-    names: Readonly<Record<string, StoryRecordKind>>,
-  ) => {
-    for (const [name, kind] of Object.entries(names))
-      for (const id of items(data[name])) add(kind, id);
+  const addRef = (ref: JsonValue) => {
+    if (!isFields(ref)) return;
+    const { kind, id, questionId } = ref;
+    if (kind === "candidate" && typeof questionId === "string") {
+      add("openQuestion", questionId);
+      if (typeof id === "string") records.add(candidateId(questionId, id));
+    } else if (typeof kind === "string" && isRefKind(kind))
+      add(kind as StoryRecordKind, id);
   };
-  /** Refs (`{kind, id}`) wherever a record holds them. */
-  const refs = (value: JsonValue) => {
-    if (Array.isArray(value)) for (const item of value) refs(item);
-    else if (isFields(value)) {
-      const { kind, id, questionId } = value;
-      if (kind === "candidate" && typeof questionId === "string")
-        add("openQuestion", questionId);
-      else if (typeof kind === "string" && isRefKind(kind) && id !== undefined)
-        add(kind as StoryRecordKind, id);
-      for (const item of Object.values(value))
-        if (item !== undefined) refs(item);
+  const read = (value: JsonValue | undefined, rule: Rule, beside: Fields) => {
+    for (const item of items(value)) {
+      if (typeof rule === "object") {
+        if (isFields(item))
+          for (const [field, inner] of Object.entries(rule))
+            read(item[field], inner, item);
+      } else if (rule === "ref") addRef(item);
+      else if (rule === "fact") {
+        if (isFields(item) && typeof item.target === "string")
+          documents.add(item.target);
+      } else if (
+        typeof item !== "string" ||
+        rule === "text" ||
+        rule === "authority"
+      )
+        continue;
+      else if (rule === "document") documents.add(item);
+      else if (rule === "candidate")
+        records.add(candidateId(String(beside.id), item));
+      else if (rule === "byKind") {
+        if (beside.kind !== "document")
+          add(beside.kind as StoryRecordKind, item);
+      } else if (rule !== "prose") add(rule, item);
     }
   };
-  const { kind, data } = row;
-  if (!isFields(data)) return found;
-  fields(data, ID_FIELDS[kind] ?? {});
-  for (const [list, names] of Object.entries(NESTED[kind] ?? {}))
-    for (const item of items(data[list]))
-      if (isFields(item)) fields(item, names);
-  if (kind === "trash" && typeof data.kind === "string") {
-    if (data.kind !== "document")
-      add(data.kind as StoryRecordKind, data.id ?? null);
-  } else if (kind === "alias" && typeof data.kind === "string") {
-    // The one it goes to; the other no longer exists.
-    add(data.kind as StoryRecordKind, data.to ?? null);
-  } else {
-    // An entity's own `kind` and `id` read as a ref only at the top level.
-    for (const value of Object.values(data))
-      if (value !== undefined) refs(value);
-  }
-  return found;
+  const rule = RULES[row.kind];
+  if (rule) read(row.data, rule, isFields(row.data) ? row.data : {});
+  return { records, documents };
 }
 
 /** The document a record's prose is, or that it reserves in Trash. */

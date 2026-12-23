@@ -10,7 +10,16 @@ import {
   splitRecord,
 } from "~/storage/change-log";
 import type { JsonValue, StoredDocument } from "~/storage/types";
-import { planUndo, recordName, sameRecord } from "./plan";
+import {
+  isListPart,
+  planUndo,
+  recordName,
+  samePart,
+  sameRecord,
+  withOlder,
+} from "./plan";
+
+type Parts = ReadonlyMap<string, JsonValue>;
 
 type Block = {
   id: string;
@@ -171,5 +180,61 @@ test("what was written since is never lost, and the result can be read", () => {
       // Written or changed since the change: it stays as it is.
       expect(result.get(part), `${label} ${part}`).toEqual(value);
     }
+  }
+});
+
+test("whatever the change did that stays is listed, with what it said before", () => {
+  for (const seed of SEEDS) {
+    const { edits, first, below } = world(seed);
+    const agent = edits(first, 1 + below(4));
+    const mine = edits(agent, below(5));
+    const entries = [entry(first, agent)];
+    const { next, stayed } = undone(entries, mine);
+    const label = `seed ${seed}`;
+    const listed = new Set(stayed.map(({ part }) => part));
+    const [was, left, now, result] = [
+      document(first),
+      document(agent),
+      document(mine),
+      next,
+    ].map((record) => splitRecord("documents", record)) as [
+      Parts,
+      Parts,
+      Parts,
+      Parts,
+    ];
+    for (const part of new Set([...was.keys(), ...left.keys()])) {
+      if (samePart(was.get(part), left.get(part))) continue;
+      const expected = was.get(part);
+      if (isListPart("documents", "d", part)) {
+        // The change put what is still there in another order.
+        const kept = (ids: JsonValue | undefined) =>
+          (Array.isArray(ids) ? ids : []).filter((id) =>
+            [was, left, result].every((parts) => {
+              const held = parts.get(part);
+              return Array.isArray(held) && held.includes(id);
+            }),
+          );
+        const orders = [was, left, result].map((parts) =>
+          kept(parts.get(part)).join(),
+        );
+        if (orders[0] !== orders[1] && orders[2] !== orders[0])
+          expect(listed.has(part), `${label} ${part}`).toBe(true);
+        continue;
+      }
+      // A segment is only the box around its paragraphs.
+      if (part.startsWith("block:s")) continue;
+      if (samePart(result.get(part), expected)) continue;
+      // Something the change made, and that later went, leaves nothing.
+      if (expected === undefined && !now.has(part)) continue;
+      expect(listed.has(part), `${label} ${part}`).toBe(true);
+    }
+    expect(
+      withOlder(
+        entries,
+        stayed.map(({ older: _, ...part }) => part),
+      ),
+      label,
+    ).toEqual([...stayed]);
   }
 });

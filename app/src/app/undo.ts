@@ -6,7 +6,7 @@
 import { err, ok, type Result, type ResultAsync } from "neverthrow";
 import { loadSessionLog, stepRecordId } from "~/agent/records";
 import { runOrigin } from "~/agent/runner";
-import { type HistoryEntry, splitRecord } from "~/storage/change-log";
+import type { HistoryEntry } from "~/storage/change-log";
 import type { StorageAdapter, StorageError } from "~/storage/types";
 import { storyRecordId } from "~/story/store";
 import {
@@ -16,9 +16,16 @@ import {
   type ShownChange,
   type ShownStay,
 } from "~/undo/describe";
-import { type Stayed, type StayReason, samePart } from "~/undo/plan";
+import {
+  isListPart,
+  type Stayed,
+  type StayedPart,
+  type StayReason,
+  withOlder,
+} from "~/undo/plan";
 import {
   canPutBack,
+  isBack,
   loadStayed,
   type UndoError,
   type Undone,
@@ -129,7 +136,7 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
   const notes = createStore<ReadonlyMap<string, RunNote>>(new Map());
   const working = createStore<string | null>(null);
   /** What a run's undo left when it could undo nothing, so none was stored. */
-  const untouched = new Map<string, readonly Stayed[]>();
+  const untouched = new Map<string, readonly StayedPart[]>();
   const reads = new Map<string, number>();
 
   const setNote = (change: string, note: RunNote | null) => {
@@ -161,12 +168,12 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
       : [state.latest, again];
     const left =
       of === null || by === null
-        ? ([change, untouched.get(change) ?? []] as const)
+        ? ([change, withOlder(entries, untouched.get(change) ?? [])] as const)
         : ([of, unwrap(await loadStayed(storage, by))] as const);
     const stays: StayView[] = [];
     for (const stay of left[1]) {
       const current = unwrap(await loadCurrent(storage, stay));
-      if (settled(stay, current)) continue;
+      if (isBack(stay, current)) continue;
       stays.push({
         key: `${stay.collection}/${stay.key}/${stay.part ?? ""}`,
         shown: describeStay(stay, entries, names, annotated),
@@ -367,7 +374,11 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
         change,
         () => undoInWorkspace(workspace, storage, view.next, options),
         ({ outcome, stayed }) => {
-          if (outcome === "nothing") untouched.set(change, stayed);
+          if (outcome === "nothing")
+            untouched.set(
+              change,
+              stayed.map(({ older: _, ...part }) => part),
+            );
           else untouched.delete(change);
           return outcome === "nothing"
             ? view.undone
@@ -383,7 +394,12 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
       await run(
         change,
         () => putBackInWorkspace(workspace, storage, of, stay, options),
-        () => "The older text is back.",
+        ({ outcome }) =>
+          outcome === "already"
+            ? "It already says that."
+            : isOrder(stay)
+              ? "The older order is back."
+              : "The older text is back.",
       );
     },
   };
@@ -395,18 +411,8 @@ const changeOf = (session: string, run: number) =>
 const errBlocked = (message: string): Result<void, UndoError> =>
   err({ kind: "blocked", message });
 
-/** Whether the older text is there again, so nothing is left to say. */
-function settled({ collection, part, older }: Stayed, current: unknown) {
-  if (part === null)
-    return older === null
-      ? current === undefined
-      : current !== undefined &&
-          Object.entries(older).every(([field, value]) =>
-            samePart(splitRecord(collection, current).get(field), value),
-          );
-  const now = splitRecord(collection, current).get(part);
-  return samePart(now, older ?? undefined);
-}
+const isOrder = ({ collection, key, part }: Stayed) =>
+  part !== null && isListPart(collection, key, part);
 
 class ReadProblem extends Error {
   constructor(readonly error: StorageError) {

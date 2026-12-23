@@ -59,6 +59,45 @@ test("a caret in a paragraph that is gone stays in the document", () => {
   hold.release();
   // What was typed goes where the caret is then, rather than nowhere.
   expect(shown(editor)).toBe("a:a!");
+  expect(editor.selection?.focus).toEqual(at(editor, "a", 2));
+});
+
+test("typing goes on after what was typed into a block that changed", () => {
+  const editor = createDocumentEditor([p("a", "Agent"), p("b", "Two")]);
+  editor.tf.select(at(editor, "a", 5));
+  const hold = holdEditor(editor);
+  editor.tf.insertText("!");
+  editor.tf.insertText("?");
+  hold.replace([p("a", "One"), p("b", "Two")]);
+  // The block is as it will be, and the hold isn't over.
+  editor.tf.insertText(";");
+  hold.release();
+  editor.tf.insertText("NEXT");
+  expect(shown(editor)).toBe("a:One!?;NEXT b:Two");
+});
+
+test("typing goes on in the paragraph that was begun meanwhile", () => {
+  const editor = createDocumentEditor([p("a", "Agent"), p("b", "Two")]);
+  editor.tf.select(at(editor, "a", 5));
+  const hold = holdEditor(editor);
+  editor.tf.insertBreak();
+  editor.tf.insertText("Then");
+  hold.replace([p("a", "One"), p("b", "Two")]);
+  hold.release();
+  editor.tf.insertText(" more");
+  expect(shown(editor)).toMatch(/^a:One \S+:Then more b:Two$/);
+});
+
+test("a caret moved after the last input stays where it was put", () => {
+  const editor = createDocumentEditor([p("a", "Agent"), p("b", "Two")]);
+  editor.tf.select(at(editor, "a", 5));
+  const hold = holdEditor(editor);
+  editor.tf.insertText("!");
+  editor.tf.select(at(editor, "b", 1));
+  hold.replace([p("a", "One"), p("b", "Two")]);
+  hold.release();
+  expect(shown(editor)).toBe("a:One! b:Two");
+  expect(editor.selection?.focus).toEqual(at(editor, "b", 1));
 });
 
 test("replacing every block leaves a caret that can type", () => {
@@ -69,6 +108,7 @@ test("replacing every block leaves a caret that can type", () => {
   hold.replace([p("z", "z")]);
   hold.release();
   expect(shown(editor)).toBe("z:z!");
+  expect(editor.selection?.focus).toEqual(at(editor, "z", 2));
 });
 
 test("input goes in where the caret was when it was typed", () => {

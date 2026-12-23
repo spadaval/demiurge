@@ -32,7 +32,8 @@ interface Selection {
 }
 
 interface Waiting {
-  readonly selection: Selection | null;
+  /** Where the caret was, in the document as it is now. */
+  selection: Selection | null;
   readonly input: () => void;
 }
 
@@ -59,7 +60,13 @@ export function holdEditor(editor: SlateEditor): EditorHold {
   return {
     replace(content) {
       if (!held) return;
+      const before = remember(editor);
       whileSuspended(editor, () => replaceBlocks(editor, content));
+      // What was typed where the caret still is goes where it is now, so
+      // typing goes on from it.
+      const after = remember(editor);
+      for (const typed of inputs)
+        if (sameSelection(typed.selection, before)) typed.selection = after;
     },
     release() {
       if (!held) return;

@@ -8,9 +8,9 @@
 import type { HistoryEntry, LoggedCollectionName } from "../storage/change-log";
 import type { JsonValue, StoredDocument } from "../storage/types";
 import { WORLD_ENTITY_KIND_WORDS, type WorldEntityKind } from "../story/story";
-import { sceneOfEvent } from "../time/timeline";
+import { sceneOfEvent, WORLD_FRAME } from "../time/timeline";
 import { changedRecords, type Stayed, samePart } from "./plan";
-import { ID_FIELDS, NESTED, ownsDocument, type StoryRow } from "./references";
+import { idKinds, ownsDocument, type StoryRow } from "./references";
 
 /** One part of a record. A null side means it wasn't there. */
 export interface ShownPart {
@@ -175,6 +175,7 @@ function rowFromLog(
 function createNaming({ rows, documents }: Names) {
   const row = (kind: string, id: JsonValue | undefined): string => {
     if (typeof id !== "string") return "";
+    if (kind === "frame" && id === WORLD_FRAME) return "World time";
     const scene = kind === "event" ? sceneOfEvent(id) : undefined;
     const found = rows.get(
       scene === undefined ? rowId(kind, id) : rowId("scene", scene),
@@ -195,6 +196,7 @@ function createNaming({ rows, documents }: Names) {
     return documents.get(id)?.title || "Untitled";
   };
   const nameOf = ({ kind, data }: StoryRow): string => {
+    if (kind === "sceneOrder") return "The story";
     if (!isFields(data)) return KINDS[kind] ?? "Record";
     switch (kind) {
       case "scene":
@@ -294,11 +296,6 @@ function say(
     .join(", ");
 }
 
-const idsIn = (kind: string, field: string) => ({
-  ...ID_FIELDS[kind],
-  ...NESTED[kind]?.[field],
-});
-
 /** Lists of what a record holds. Only a new order of the same is news. */
 const LISTS: Readonly<Record<string, string>> = {
   order: "Order of paragraphs",
@@ -335,13 +332,13 @@ function describePart(
         say: (value) =>
           Array.isArray(value) && kind === "sceneOrder"
             ? value.map((id) => names.row("scene", id)).join("\n")
-            : say(value, names, idsIn(kind, "")),
+            : say(value, names, idKinds(kind)),
       };
     const field = part.slice("data:".length);
     if (!part.startsWith("data:") || HIDDEN.has(field)) return null;
     return {
       label: fieldLabel(field),
-      say: (value) => say(value, names, idsIn(kind, field), field),
+      say: (value) => say(value, names, idKinds(kind, field), field),
     };
   }
   if (part === "title") return { label: "Title", say: String };
@@ -536,8 +533,7 @@ interface Folded {
 }
 
 function fold(entries: readonly HistoryEntry[]): Folded[] {
-  const inOrder = [...entries].sort((a, b) => a.seq - b.seq);
-  return [...changedRecords(inOrder).values()].flatMap((records) => {
+  return [...changedRecords(entries).values()].flatMap((records) => {
     const [first] = records;
     const last = records.at(-1);
     if (!first || !last) return [];

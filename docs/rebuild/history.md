@@ -121,11 +121,18 @@ Stored requests and agent sessions are linked and never copied. A link must lead
 | `unreadable` | Without it the app couldn't read the result |
 
 - **Where blocks go.** A paragraph that comes back goes beside a neighbour it had. Blocks the change moved go back unless someone has moved them since.
+- **Orders.** The order of paragraphs, scenes, beats or alternatives is a part of its own. One that was changed again stays and is listed like a text.
+- **What later work names.** `RULES` in `references.ts` says what every field of a story record that could hold an ID is. It is checked against the record types, so adding such a field without classifying it fails the type check.
 - **What the story needs.** The story that would result is checked by the rules every story edit passes. Whatever would break it stays.
 - **One write.** The decision and the write are one step, in the queues every other command waits in, and everything goes in one storage transaction. A failure changes nothing.
 - **What undo leaves alone.** Requests, agent sessions and conversations stay as they were said.
 
-An undo is a change of its own, `undo/<n>/<change>`, whose `why.undoes` names the change it took back. So the log alone says whether a change is undone, undoing an undo is a redo, and undoing the same change twice writes nothing the second time. What stayed is saved with the undo, in an agent record under `undo-reports/`. `putBack` puts one of those older texts back over the newer one, as another change.
+An undo is a change of its own, `undo/<n>/<change>`, whose `why.undoes` names the change it took back. So the log alone says whether a change is undone, undoing an undo is a redo, and undoing the same change twice writes nothing the second time. What stayed is saved with the undo, in an agent record under `undo-reports/`: which parts and why, but never what they said. An entry can be rewritten until a server has it, so nothing here keeps a copy of one. Everything finds a change by its ID and reads the log when it needs the text.
+
+`putBack` puts one of those older texts back over the newer one, as another change:
+
+- An order goes back for the items still there. Whatever was added since stays, in its place.
+- A paragraph that is gone goes back into its AI text, or where that stood if it is gone too.
 
 `app/src/undo/describe.ts` puts a change into words, and `app/src/app/undo.ts` with `run-change.tsx` shows them under the agent's turn ("Topic sheet" in `DESIGN.md`).
 

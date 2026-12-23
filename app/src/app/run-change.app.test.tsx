@@ -285,6 +285,33 @@ test("says so when all of it has changed since", async () => {
   expect(buttons()).toEqual(["Show", "Undo", "Copy", "Put back"]);
 });
 
+test("puts an older order back without losing what was added", async () => {
+  await ask({ name: "moveScene", args: { id: "storm-night", position: 1 } });
+  await until(() => line() !== "", "the line");
+  const lamp = (await story()).scenes.find(({ id }) => id === "arrival");
+  await edit({
+    type: "moveScene",
+    id: "confession",
+    index: 0,
+    bookId: lamp?.bookId ?? null,
+    chapterId: lamp?.chapterId ?? null,
+  });
+  await edit({ type: "addScene", id: "new", title: "New", summary: "" });
+  await press("Undo");
+  const stays = () => texts(".run-change-stays > li");
+  await until(() => stays().length === 1, "what stayed");
+  expect(stays()[0]).toContain("The story, scene order: changed since.");
+  await press("Put back");
+  await until(() => stays().length === 0, "the older order");
+  expect(texts(".run-change-note")).toEqual(["The older order is back."]);
+  expect((await story()).scenes.map(({ id }) => id)).toEqual([
+    "arrival",
+    "storm-night",
+    "confession",
+    "new",
+  ]);
+});
+
 test("a read-only tab shows what changed and offers no Undo", async () => {
   const { path } = await ask(RENAME);
   await until(() => line() !== "", "the line");

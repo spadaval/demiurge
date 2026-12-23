@@ -6,7 +6,7 @@
 import type { ResultAsync } from "neverthrow";
 import type { StorageAdapter } from "../storage/types";
 import type { OutsideError, Workspace } from "../workspace/workspace";
-import type { Stayed } from "./plan";
+import type { StayedPart } from "./plan";
 import {
   documentsOf,
   putBack,
@@ -46,7 +46,7 @@ export function putBackInWorkspace(
   workspace: Workspace,
   storage: StorageAdapter,
   change: string,
-  stay: Stayed,
+  stay: StayedPart,
   options: OpenUndoOptions = {},
 ): ResultAsync<Undone, OpenUndoError> {
   return write(

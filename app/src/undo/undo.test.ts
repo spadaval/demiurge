@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync } from "neverthrow";
 import { beatsAnnotationId, branchesAnnotationId } from "~/app/passages-model";
-import type { ChangeOrigin } from "~/storage/change-log";
+import type { ChangeOrigin, HistoryEntry } from "~/storage/change-log";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import { recordedAs } from "~/storage/origin";
@@ -20,6 +20,7 @@ import {
 } from "~/story/store";
 import type { Story } from "~/story/story";
 import { runTreeCommand } from "~/trees/store";
+import type { Stayed } from "./plan";
 import {
   canPutBack,
   loadStayed,
@@ -124,10 +125,53 @@ describe.each([
         older: p("a", "One"),
       },
     ]);
-    // It is stored with the undo, for the line that says so after a reload.
+    // The line can say so after a reload.
     expect(
       (await loadStayed(storage, undone.change as string))._unsafeUnwrap(),
     ).toEqual(undone.stayed);
+  });
+
+  test("keeps no copy of what the log says", async () => {
+    const { storage, write, undo } = await world();
+    await write(doc("d", p("a", "An older line")));
+    await write(doc("d", p("a", "Agent")), RUN);
+    await write(doc("d", p("a", "Mine")));
+    const { change } = await undo();
+    expect(change).toBeNull();
+    await write(doc("d", p("a", "Agent"), p("b", "b")), RUN);
+    await write(doc("d", p("a", "Mine"), p("b", "b")));
+    const undone = await undo();
+    expect(undone.outcome).toBe("undone");
+    const records = (await storage.agentRecords.list())._unsafeUnwrap();
+    expect(records).toHaveLength(1);
+    expect(JSON.stringify(records)).not.toContain("older");
+    // An entry no server has yet can be rewritten under the same change ID.
+    const rewritten: StorageAdapter = {
+      ...storage,
+      history: {
+        ...storage.history,
+        entries: (id, version) =>
+          storage.history
+            .entries(id, version)
+            .map(
+              (entries) =>
+                JSON.parse(
+                  JSON.stringify(entries).replaceAll(
+                    "An older line",
+                    "Another device's line",
+                  ),
+                ) as HistoryEntry[],
+            ),
+      },
+    };
+    const [stay] = (
+      await loadStayed(rewritten, undone.change as string)
+    )._unsafeUnwrap();
+    expect(stay?.older).toEqual(p("a", "Another device's line"));
+    (await putBack(rewritten, "run", stay as Stayed))._unsafeUnwrap();
+    expect(
+      shown((await storage.documents.load("d"))._unsafeUnwrap().content),
+    ).toBe("a:Another device's line");
   });
 
   test("puts a removed paragraph back beside the neighbours it has left", async () => {
@@ -224,6 +268,37 @@ describe.each([
     );
     await undo();
     expect(await read()).toBe("a:a s[x:mine]");
+  });
+
+  test("lists a paragraph it took out of AI text that is gone since", async () => {
+    const { storage, write, read, undo } = await world();
+    await write(
+      doc(
+        "d",
+        p("a", "a"),
+        segment("s", p("x", "x"), p("y", "y")),
+        p("b", "b"),
+      ),
+    );
+    await write(
+      doc("d", p("a", "a"), segment("s", p("y", "y")), p("b", "b")),
+      RUN,
+    );
+    await write(doc("d", p("a", "a"), p("b", "b")));
+    const { outcome, stayed } = await undo();
+    expect(outcome).toBe("nothing");
+    expect(stayed).toEqual([
+      {
+        collection: "documents",
+        key: "d",
+        part: "block:x",
+        reason: "removed",
+        older: p("x", "x"),
+      },
+    ]);
+    const put = await putBack(storage, "run", stayed[0] as Stayed);
+    expect(put._unsafeUnwrap().outcome).toBe("undone");
+    expect(await read()).toBe("a:a x:x b:b");
   });
 
   test("steps back over an edit made in the middle of the change", async () => {
@@ -431,6 +506,102 @@ describe.each([
     ]);
   });
 
+  test("keeps a newer order of the scenes, and says the older one stayed", async () => {
+    const { storage, command, story, undo } = await world();
+    const order = async () => (await story()).scenes.map(({ id }) => id).join();
+    for (const id of ["s1", "s2", "s3"])
+      (await addSceneWithDocument(storage, doc(id, p(id, id))))._unsafeUnwrap();
+    await command({ type: "moveScene", id: "s3", index: 0 }, RUN);
+    await command({ type: "moveScene", id: "s2", index: 0 });
+    (
+      await addSceneWithDocument(storage, doc("s4", p("n", "")))
+    )._unsafeUnwrap();
+    await command({ type: "moveScene", id: "s4", index: 1 });
+    expect(await order()).toBe("s2,s4,s3,s1");
+    const undone = await undo();
+    expect(undone.outcome).toBe("nothing");
+    expect(stays(undone)).toEqual(["storyRecords/sceneOrder data: changed"]);
+    expect(undone.stayed[0]?.older).toEqual(["s1", "s2", "s3"]);
+    // Its older order can go back. The scene added since keeps its place.
+    (await putBack(storage, "run", undone.stayed[0] as Stayed))._unsafeUnwrap();
+    expect(await order()).toBe("s1,s4,s2,s3");
+  });
+
+  test("lists an order that stays because its writing is in Trash", async () => {
+    const { storage, command, undo, write } = await world();
+    (
+      await addSceneWithDocument(storage, doc("s", p("a", "a"), p("b", "b")))
+    )._unsafeUnwrap();
+    await write(doc("s", p("b", "b"), p("a", "a")), RUN);
+    await command({ type: "removeScene", id: "s" });
+    expect(stays(await undo())).toEqual(["documents/s order: trashed"]);
+  });
+
+  test("keeps a count that a later one is out of", async () => {
+    const { command, story, undo } = await world();
+    const count = (id: string, of?: string) =>
+      ({
+        type: "addCount",
+        id,
+        label: id,
+        notes: "",
+        ...(of ? { of } : {}),
+      }) as const;
+    await command(count("crew"), RUN);
+    await command(count("oars"), RUN);
+    await command(count("awake", "crew"));
+    expect(stays(await undo())).toEqual([
+      "storyRecords/count/crew whole: needed",
+    ]);
+    expect((await story()).counts.map(({ id }) => id).sort()).toEqual([
+      "awake",
+      "crew",
+    ]);
+  });
+
+  test("keeps an answer that was chosen or named since", async () => {
+    const { command, story, undo } = await world();
+    const candidate = (questionId: string, id: string) =>
+      ({
+        type: "addCandidate",
+        questionId,
+        id,
+        answer: id,
+        touches: [],
+      }) satisfies StoryCommand;
+    for (const id of ["who", "why", "when"])
+      await command({
+        type: "addOpenQuestion",
+        id,
+        question: id,
+        about: [],
+        conflict: false,
+      });
+    for (const id of ["who", "why", "when"])
+      await command(candidate(id, "ivo"), RUN);
+    await command({
+      type: "answerOpenQuestion",
+      id: "who",
+      candidateId: "ivo",
+    });
+    await command({
+      type: "addFact",
+      id: "f",
+      text: "It was Ivo",
+      about: [{ kind: "candidate", questionId: "why", id: "ivo" }],
+    });
+    const undone = await undo();
+    expect(stays(undone).sort()).toEqual([
+      "storyRecords/openQuestion/who data:candidates: needed",
+      "storyRecords/openQuestion/why data:candidates: needed",
+    ]);
+    expect(
+      (await story()).openQuestions.map(
+        (q) => `${q.id} ${q.candidates.length}`,
+      ),
+    ).toEqual(["when 0", "who 1", "why 1"]);
+  });
+
   test("leaves writing in Trash alone, and undoes putting it there", async () => {
     const { storage, command, story, undo, write, read } = await world();
     (
@@ -617,7 +788,31 @@ describe.each([
     );
     const undone = await undo();
     expect(undone.outcome).toBe("nothing");
+    expect(stays(undone)).toEqual([
+      `annotations/${branchesAnnotationId("d")} branch:b: needed`,
+    ]);
     expect(await versionsNow(storage)).toEqual(["v0 of v0,v1,v2"]);
+  });
+
+  test("putting alternatives back in order keeps one added since", async () => {
+    const { storage, write, annotate, undo } = await world();
+    const held = (...ids: string[]) =>
+      branches(
+        branch(
+          "v0",
+          ids.map((id) => version(id, id)),
+        ),
+      );
+    await write(doc("d", p("a", "v0")));
+    await annotate(held("v0", "v1", "v2"));
+    await annotate(held("v2", "v0", "v1"), RUN);
+    await annotate(held("v1", "v3", "v2", "v0"));
+    const { stayed } = await undo();
+    expect(stayed).toMatchObject([
+      { part: "versions:b", reason: "changed", older: ["v0", "v1", "v2"] },
+    ]);
+    (await putBack(storage, "run", stayed[0] as Stayed))._unsafeUnwrap();
+    expect(await versionsNow(storage)).toEqual(["v0 of v0,v3,v1,v2"]);
   });
 
   const beats = (
@@ -746,5 +941,72 @@ describe.each([
       expect(put.outcome).toBe("undone");
     }
     expect(await read()).toBe("a:One b:Two c:c");
+  });
+
+  test("putting an older order back keeps what was added since", async () => {
+    const { storage, write, read, undo } = await world();
+    const of = (...ids: string[]) => doc("d", ...ids.map((id) => p(id, id)));
+    await write(of("a", "b", "c"));
+    await write(of("c", "a", "b"), RUN);
+    await write(of("b", "c", "new", "a"));
+    const { stayed } = await undo();
+    expect(stayed).toMatchObject([
+      { part: "order", reason: "changed", older: ["a", "b", "c"] },
+    ]);
+    const [stay] = stayed as [Stayed];
+    const now = async () => (await storage.documents.load("d"))._unsafeUnwrap();
+    expect(canPutBack(stay, await now())).toBe(true);
+    (await putBack(storage, "run", stay))._unsafeUnwrap();
+    expect(await read()).toBe("a:a b:b new:new c:c");
+    // Nothing is left to do, though the list isn't what it was.
+    expect(canPutBack(stay, await now())).toBe(false);
+    const again = (await putBack(storage, "run", stay))._unsafeUnwrap();
+    expect(again.outcome).toBe("already");
+  });
+
+  test("putting back an order inside AI text keeps what was added since", async () => {
+    const { storage, write, read, undo } = await world();
+    const of = (...ids: string[]) =>
+      doc("d", segment("s", ...ids.map((id) => p(id, id))));
+    await write(of("a", "b", "c"));
+    await write(of("c", "a", "b"), RUN);
+    await write(of("b", "c", "new", "a"));
+    const { stayed } = await undo();
+    expect(stayed).toMatchObject([{ part: "children:s", reason: "changed" }]);
+    (await putBack(storage, "run", stayed[0] as Stayed))._unsafeUnwrap();
+    expect(await read()).toBe("s[a:a b:b new:new c:c]");
+  });
+
+  test.each([
+    [
+      "its AI text",
+      [segment("s", p("w", "w"), p("y", "y")), p("b", "b")],
+      "a:a s[w:w x:Old y:y] b:b",
+    ],
+    ["where its AI text stood", [p("b", "b")], "a:a x:Old b:b"],
+    [
+      "among its neighbours, once accepted",
+      [p("b", "b"), p("w", "w"), p("y", "y")],
+      "a:a b:b w:w x:Old y:y",
+    ],
+  ])("puts a removed paragraph back in %s", async (_, since, result) => {
+    const { storage, write, read, undo } = await world();
+    const of = (x: string) =>
+      doc(
+        "d",
+        p("a", "a"),
+        segment("s", p("w", "w"), p("x", x), p("y", "y")),
+        p("b", "b"),
+      );
+    await write(of("Old"));
+    await write(of("Agent"), RUN);
+    await write(doc("d", p("a", "a"), ...since));
+    const { stayed } = await undo();
+    expect(stayed).toMatchObject([
+      { part: "block:x", reason: "removed", older: p("x", "Old") },
+    ]);
+    const put = await putBack(storage, "run", stayed[0] as Stayed);
+    expect(put._unsafeUnwrap().outcome).toBe("undone");
+    expect(await read()).toBe(result);
   });
 });
