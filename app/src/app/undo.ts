@@ -1,0 +1,468 @@
+/**
+ * What each agent run changed, and taking it back (docs/rebuild/history.md,
+ * "Undoing a change"). A conversation asks for its runs (`runsOf`) and shows
+ * each one that changed something (`run-change.tsx`).
+ */
+import { err, ok, type Result, type ResultAsync } from "neverthrow";
+import { loadSessionLog, stepRecordId } from "~/agent/records";
+import { runOrigin } from "~/agent/runner";
+import { type HistoryEntry, splitRecord } from "~/storage/change-log";
+import type { StorageAdapter, StorageError } from "~/storage/types";
+import { storyRecordId } from "~/story/store";
+import {
+  describeChange,
+  describeStay,
+  type Names,
+  type ShownChange,
+  type ShownStay,
+} from "~/undo/describe";
+import { type Stayed, type StayReason, samePart } from "~/undo/plan";
+import {
+  canPutBack,
+  loadStayed,
+  type UndoError,
+  type Undone,
+  undoState,
+  type Written,
+} from "~/undo/undo";
+import {
+  type OpenUndoError,
+  type OpenUndoOptions,
+  putBackInWorkspace,
+  undoInWorkspace,
+} from "~/undo/workspace";
+import { createStore, type Store } from "~/workspace/store";
+import type { Workspace } from "~/workspace/workspace";
+import type { ArticleDrafts, ArticleSubject } from "./article-drafts";
+import type { Articles } from "./articles";
+import type { Bible } from "./bible";
+import type { DocumentWork } from "./document-work";
+import { articleDraftKey, documentDraftKey } from "./draft-key";
+import {
+  describeReadOnly,
+  describeSaveStatus,
+  describeStorageError,
+} from "./environment";
+import type { Generation } from "./generation";
+import type { Manuscript } from "./manuscript";
+import type { SidebarStore } from "./sidebar";
+import type { AppTrees } from "./story-trees";
+import type { AppTalk } from "./talk";
+import type { TitleDrafts } from "./title-drafts";
+import type { Trash } from "./trash";
+
+/** Something an undo, or its undo, left as it is, that still differs. */
+export interface StayView {
+  readonly key: string;
+  readonly shown: ShownStay;
+  readonly canPutBack: boolean;
+  readonly stay: Stayed;
+  /** The change whose undoing left it. */
+  readonly of: string;
+}
+
+export interface RunView {
+  /** The run's change ID. */
+  readonly change: string;
+  readonly shown: ShownChange;
+  readonly undone: boolean;
+  /** What undoing or redoing it takes back. */
+  readonly next: string;
+  readonly stays: readonly StayView[];
+}
+
+/** The runs of one session: what each stored request belonged to. */
+export interface SessionRuns {
+  readonly byRequest: ReadonlyMap<string, string>;
+  /** The last run's change ID. */
+  readonly last: string | null;
+}
+
+export interface AppUndo {
+  readonly readOnly: boolean;
+  /** Each run asked for; null when it changed nothing a reader would see. */
+  readonly runs: Store<ReadonlyMap<string, RunView | null>>;
+  /** What the last command on a run came to, when it needs saying. */
+  readonly notes: Store<ReadonlyMap<string, RunNote>>;
+  /** The run being undone or put back, which nothing else can start on. */
+  readonly working: Store<string | null>;
+  runsOf(session: string): Promise<Result<SessionRuns, string>>;
+  load(change: string): Promise<void>;
+  /** Takes the run back, or brings it again once it is undone. */
+  toggle(change: string): Promise<void>;
+  putBack(change: string, stay: StayView): Promise<void>;
+}
+
+export interface RunNote {
+  readonly kind: "done" | "problem";
+  readonly text: string;
+}
+
+export interface AppUndoInput {
+  readonly workspace: Workspace;
+  readonly bible: Bible;
+  readonly trees: AppTrees;
+  readonly talk: AppTalk;
+  readonly manuscript: Manuscript;
+  readonly generation: Generation;
+  readonly documentWork: DocumentWork;
+  readonly articles: Articles;
+  readonly articleDrafts: ArticleDrafts;
+  readonly titleDrafts: TitleDrafts;
+  readonly sidebar: SidebarStore;
+  readonly trash: Trash;
+}
+
+const REFUSED: Readonly<Record<StayReason, string>> = {
+  changed: "It was changed again since.",
+  removed: "What held it has been removed.",
+  needed: "Something written since uses what is there now.",
+  missing: "It needs something that is gone.",
+  trashed: "Its writing is in Trash. Restore that first.",
+  unreadable: "The story couldn't be read with it.",
+};
+
+export function createAppUndo(input: AppUndoInput): AppUndo {
+  const { workspace, bible, documentWork, generation } = input;
+  const { storage } = bible;
+  const runs = createStore<ReadonlyMap<string, RunView | null>>(new Map());
+  const notes = createStore<ReadonlyMap<string, RunNote>>(new Map());
+  const working = createStore<string | null>(null);
+  /** What a run's undo left when it could undo nothing, so none was stored. */
+  const untouched = new Map<string, readonly Stayed[]>();
+  const reads = new Map<string, number>();
+
+  const setNote = (change: string, note: RunNote | null) => {
+    const next = new Map(notes.get());
+    if (note === null) next.delete(change);
+    else next.set(change, note);
+    notes.set(next);
+  };
+
+  const read = async (change: string): Promise<RunView | null> => {
+    const entries = unwrap(await storage.history.entries(change));
+    const state = unwrap(await undoState(storage, change));
+    const names: Names = {
+      rows: new Map(
+        unwrap(await storage.storyRecords.list()).map((row) => [row.id, row]),
+      ),
+      documents: new Map(workspace.documents.get().map((d) => [d.id, d])),
+    };
+    const annotated = await loadAnnotated(storage, entries);
+    const shown = describeChange(entries, names, annotated);
+    if (shown === null) return null;
+    // An undo that was itself undone left what couldn't be brought again.
+    const again =
+      state.latest === null || state.undone
+        ? null
+        : unwrap(await undoState(storage, state.latest)).latest;
+    const [of, by] = state.undone
+      ? [change, state.latest]
+      : [state.latest, again];
+    const left =
+      of === null || by === null
+        ? ([change, untouched.get(change) ?? []] as const)
+        : ([of, unwrap(await loadStayed(storage, by))] as const);
+    const stays: StayView[] = [];
+    for (const stay of left[1]) {
+      const current = unwrap(await loadCurrent(storage, stay));
+      if (settled(stay, current)) continue;
+      stays.push({
+        key: `${stay.collection}/${stay.key}/${stay.part ?? ""}`,
+        shown: describeStay(stay, entries, names, annotated),
+        canPutBack: canPutBack(stay, current),
+        stay,
+        of: left[0],
+      });
+    }
+    return {
+      change,
+      shown,
+      undone: state.undone,
+      next: state.undone && state.latest !== null ? state.latest : change,
+      stays,
+    };
+  };
+
+  const load = async (change: string) => {
+    const turn = (reads.get(change) ?? 0) + 1;
+    reads.set(change, turn);
+    let view: RunView | null;
+    try {
+      view = await read(change);
+    } catch (cause) {
+      if (!(cause instanceof ReadProblem)) throw cause;
+      if (reads.get(change) === turn)
+        setNote(change, {
+          kind: "problem",
+          text: `What this turn changed couldn't be read. ${describeStorageError(cause.error)}`,
+        });
+      return;
+    }
+    if (reads.get(change) !== turn) return;
+    runs.set(new Map(runs.get()).set(change, view));
+  };
+
+  /** Work on these documents that no session knows of. */
+  const ready = (documents: ReadonlySet<string>): string | null => {
+    if (input.trash.removing.get().size || input.trash.restoring.get().size)
+      return "A Trash operation is still saving. Try again once it finishes.";
+    for (const id of documents)
+      if (generation.active(id).get() !== null)
+        return `Text is being written in “${titleOf(id)}”. Stop it or let it finish, then try again.`;
+    return documentWork.busy(documents)
+      ? "Finish or stop the work on one of these documents first."
+      : null;
+  };
+
+  /** The writer's unsaved words about what would be gone. */
+  const unsavedAbout = ({ closed, removedRecords }: Written) => {
+    const state = bible.state.get();
+    if (state.kind !== "ready") return null;
+    const { story } = state;
+    const gone = new Set(removedRecords);
+    const articles = [
+      ...story.actors.map(({ id, name }) => ({ kind: "actor", id, name })),
+      ...story.objects.map(({ id, name }) => ({ kind: "object", id, name })),
+      ...story.entities.map(({ id, name }) => ({ kind: "entity", id, name })),
+    ] as readonly (ArticleSubject & { readonly name: string })[];
+    for (const { name, ...subject } of articles) {
+      if (!gone.has(storyRecordId(subject.kind, subject.id))) continue;
+      const { dirty, saving } = input.articles.summary(subject).state.get();
+      if (
+        dirty ||
+        saving ||
+        input.articleDrafts.unsaved(subject) ||
+        input.titleDrafts.of(articleDraftKey(subject)).hasPending()
+      )
+        return `“${name}” has unsaved changes. Save or discard them first.`;
+    }
+    for (const id of closed)
+      if (input.titleDrafts.of(documentDraftKey(id)).hasPending())
+        return `Save or discard the edited title of “${titleOf(id)}” first.`;
+    const plan = input.sidebar.get().planTarget;
+    return plan?.kind === "scene" &&
+      plan.id !== undefined &&
+      gone.has(storyRecordId("scene", plan.id))
+      ? "Save or cancel the scene's plan in the sidebar first."
+      : null;
+  };
+
+  const titleOf = (id: string) =>
+    workspace.documents.get().find((document) => document.id === id)?.title ||
+    "Untitled";
+
+  const options: OpenUndoOptions = {
+    ready,
+    beforeCommit: (written) => {
+      const message =
+        ready(
+          new Set([
+            ...written.documents.map(({ id }) => id),
+            ...written.closed,
+          ]),
+        ) ??
+        unsavedAbout(written) ??
+        (written.collections.has("treeRecords") && input.trees.isBusy()
+          ? "Stop the text being written in the story tree first."
+          : null);
+      return message === null ? ok(undefined) : errBlocked(message);
+    },
+  };
+
+  const describe = (error: OpenUndoError | StorageError): string => {
+    switch (error.kind) {
+      case "blocked":
+        return error.message;
+      case "no_change":
+        return "This version of the world has no record of that change.";
+      case "invalid_story":
+        return `The story couldn't be read, so nothing was changed. ${error.message}`;
+      case "refused":
+        return REFUSED[error.reason];
+      case "held_open": {
+        const name = `“${titleOf(error.documentId)}”`;
+        switch (error.refusal.kind) {
+          case "generating":
+            return `Text is being written in ${name}. Stop it or let it finish, then try again.`;
+          case "read_only":
+            return `Nothing was changed. ${name}: ${describeReadOnly(error.refusal.reason)}`;
+          case "unsaved":
+            return `Nothing was changed, because ${name} has writing that isn't saved. ${describeSaveStatus(error.refusal.status)}`;
+          case "closed":
+            return `${name} was closed. Try again.`;
+        }
+        break;
+      }
+      default:
+        return `Nothing was changed. ${describeStorageError(error)}`;
+    }
+  };
+
+  /** One command at a time, with every view that reads the world told after. */
+  const run = async (
+    change: string,
+    command: () => ResultAsync<Undone, OpenUndoError>,
+    done: (result: Undone) => string | null,
+  ) => {
+    if (workspace.readOnly || working.get() !== null) return;
+    working.set(change);
+    setNote(change, null);
+    const release = bible.edits.hold();
+    try {
+      const result = await command();
+      if (result.isErr()) {
+        setNote(change, { kind: "problem", text: describe(result.error) });
+        // Whatever failed, the line says what the world is like now.
+        await load(change);
+        return;
+      }
+      const { written } = result.value;
+      if (written.closed.length > 0)
+        documentWork.removed(new Set(written.closed));
+      const text = done(result.value);
+      await Promise.all([
+        workspace.refreshDocuments(),
+        input.manuscript.refresh(),
+        input.talk.refresh(),
+        input.trash.refresh(),
+        ...(written.collections.has("treeRecords")
+          ? [input.trees.refresh()]
+          : []),
+      ]);
+      await load(change);
+      if (text !== null) setNote(change, { kind: "done", text });
+    } finally {
+      release();
+      working.set(null);
+    }
+  };
+
+  return {
+    readOnly: workspace.readOnly,
+    runs,
+    notes,
+    working,
+    async runsOf(session) {
+      const log = await loadSessionLog(storage, session);
+      return log
+        .map(({ session: { runs: all }, steps }) => ({
+          byRequest: new Map(
+            steps.map((step) => [
+              stepRecordId(session, step.index),
+              changeOf(session, step.run),
+            ]),
+          ),
+          last: all.length === 0 ? null : changeOf(session, all.length),
+        }))
+        .mapErr((error) =>
+          "message" in error ? error.message : "The session can't be read.",
+        );
+    },
+    load,
+    async toggle(change) {
+      const view = runs.get().get(change);
+      if (!view) return;
+      await run(
+        change,
+        () => undoInWorkspace(workspace, storage, view.next, options),
+        ({ outcome, stayed }) => {
+          if (outcome === "nothing") untouched.set(change, stayed);
+          else untouched.delete(change);
+          return outcome === "nothing"
+            ? view.undone
+              ? "Nothing could be brought back: all of it has changed since."
+              : "Nothing was undone: all of it has changed since."
+            : outcome === "already"
+              ? "This was already done."
+              : null;
+        },
+      );
+    },
+    async putBack(change, { stay, of }) {
+      await run(
+        change,
+        () => putBackInWorkspace(workspace, storage, of, stay, options),
+        () => "The older text is back.",
+      );
+    },
+  };
+}
+
+const changeOf = (session: string, run: number) =>
+  runOrigin(session, run).change as string;
+
+const errBlocked = (message: string): Result<void, UndoError> =>
+  err({ kind: "blocked", message });
+
+/** Whether the older text is there again, so nothing is left to say. */
+function settled({ collection, part, older }: Stayed, current: unknown) {
+  if (part === null)
+    return older === null
+      ? current === undefined
+      : current !== undefined &&
+          Object.entries(older).every(([field, value]) =>
+            samePart(splitRecord(collection, current).get(field), value),
+          );
+  const now = splitRecord(collection, current).get(part);
+  return samePart(now, older ?? undefined);
+}
+
+class ReadProblem extends Error {
+  constructor(readonly error: StorageError) {
+    super(error.kind);
+  }
+}
+const unwrap = <T>(result: Result<T, StorageError>): T => {
+  if (result.isErr()) throw new ReadProblem(result.error);
+  return result.value;
+};
+
+/** The document each annotation in a change is about, while it exists. */
+async function loadAnnotated(
+  storage: StorageAdapter,
+  entries: readonly HistoryEntry[],
+): Promise<ReadonlyMap<string, string>> {
+  const found = new Map<string, string>();
+  for (const { records } of entries)
+    for (const { collection, key } of records) {
+      if (collection !== "annotations" || found.has(key)) continue;
+      const record = await storage.annotations.load(key);
+      if (record.isOk()) found.set(key, record.value.documentId);
+      else if (record.error.kind !== "not_found")
+        throw new ReadProblem(record.error);
+    }
+  return found;
+}
+
+async function loadCurrent(
+  storage: StorageAdapter,
+  { collection, key }: Stayed,
+): Promise<Result<unknown, StorageError>> {
+  const read = async <T>(from: ResultAsync<T, StorageError>) => {
+    const record = await from;
+    return record.isErr() && record.error.kind === "not_found"
+      ? ok(undefined)
+      : record;
+  };
+  switch (collection) {
+    case "documents":
+      return read(storage.documents.load(key));
+    case "annotations":
+      return read(storage.annotations.load(key));
+    case "worldEntries":
+      return read(storage.worldEntries.load(key));
+    case "outlines":
+      return read(storage.outlines.load(key));
+    case "timelines":
+      return read(storage.timelines.load(key));
+    case "storyRecords":
+      return read(storage.storyRecords.load(key));
+    case "treeRecords":
+      return read(storage.treeRecords.load(key));
+    // Undo never touches these (`undoable`).
+    case "talkRecords":
+    case "agentRecords":
+      return ok(undefined);
+  }
+}

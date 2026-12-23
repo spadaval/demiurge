@@ -1,0 +1,117 @@
+/* What an agent's turn changed: one quiet line under it, in apparatus type. */
+.run-change {
+  margin: 0 0 12px;
+  font: 400 12.5px / 1.5 var(--font-apparatus);
+  color: var(--ink-3);
+}
+.run-change p,
+.run-change dl,
+.run-change dd {
+  margin: 0;
+}
+.run-change-line,
+.run-change-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+}
+.run-change .text-action[aria-disabled="true"] {
+  color: var(--ink-3);
+  cursor: default;
+  text-decoration: none;
+}
+.run-change :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.run-change-problem,
+.run-change-note {
+  display: block;
+}
+.run-change-problem {
+  color: #f4d9b2;
+}
+.run-change-stays,
+.run-change-records {
+  display: grid;
+  gap: 12px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.run-change-stays > li,
+.run-change-records > li {
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+.run-change-name {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.run-change-kind {
+  margin-left: 8px;
+}
+.run-change-older {
+  margin: 4px 0;
+  color: var(--ink-2);
+}
+p.run-change-older,
+.run-change-older > p,
+.run-change-part dd {
+  padding-left: 10px;
+  border-left: 1px solid var(--rule-strong);
+  white-space: break-spaces;
+}
+.run-change-older summary {
+  cursor: pointer;
+}
+.run-change-part {
+  margin-top: 6px;
+  container-type: inline-size;
+}
+.run-change-part dl {
+  display: grid;
+  gap: 6px 16px;
+}
+.run-change-part dl > div {
+  min-width: 0;
+}
+.run-change-part dd {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.run-change-part del {
+  text-decoration-thickness: 2px;
+}
+.run-change-part ins {
+  text-decoration: underline double;
+  text-underline-offset: 3px;
+}
+.run-change-part ins,
+.run-change-part del {
+  background: var(--rail);
+  color: inherit;
+}
+@container (min-width: 460px) {
+  .run-change-part dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 860px), (any-pointer: coarse) {
+  .run-change .text-action {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .run-change summary {
+    padding-block: 12px;
+  }
+  .run-change-line,
+  .run-change-actions {
+    align-items: center;
+  }
+}

@@ -35,6 +35,7 @@ import type { AppTrees } from "./story-trees";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
 import type { Trash } from "./trash";
+import type { AppUndo } from "./undo";
 import type { createReviewWork } from "./work-guards";
 import type { LegacyAliases } from "./world";
 import type { WorldFile } from "./world-file";
@@ -91,6 +92,8 @@ export interface AppServices {
   readonly scratchpad: ReturnType<typeof createScratchpad>;
   /** Moving writing to Trash and restoring it, one identity at a time. */
   readonly trash: Trash;
+  /** What each agent run changed, and taking it back. */
+  readonly undo: AppUndo;
   /** Per-tab offline shell update status and safe reload action. */
   readonly appUpdate: AppUpdate;
 }

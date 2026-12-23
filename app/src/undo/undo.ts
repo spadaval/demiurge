@@ -52,10 +52,11 @@ import type {
 import {
   inStoryQueue,
   storyFromRecords,
+  storyRecordId,
   storyToRecords,
   storyWrites,
 } from "../story/store";
-import { trashedDocuments } from "../story/trash";
+import { type TrashTarget, trashedDocuments } from "../story/trash";
 import { hashRecord } from "../sync/state";
 import { timelineQueue } from "../time/store";
 import { parseTreeRecord } from "../trees/records";
@@ -115,9 +116,12 @@ export interface Written {
   /** Documents that are gone, or are in Trash now. */
   readonly closed: readonly string[];
   readonly collections: ReadonlySet<LoggedCollectionName>;
+  /** The IDs of story records that are gone, or are in Trash now. */
+  readonly removedRecords: readonly string[];
 }
 
 const NOTHING_WRITTEN: Written = {
+  removedRecords: [],
   documents: [],
   annotations: [],
   removedAnnotations: [],
@@ -202,6 +206,8 @@ interface World {
   readonly records: ReadonlyMap<RecordName, unknown>;
   readonly story: ReadonlyMap<string, StoredStoryRecord>;
   readonly trashed: ReadonlySet<string>;
+  /** The IDs of the story records in Trash. */
+  readonly trash: readonly string[];
   readonly entries: ReadonlyMap<string, WorldEntry>;
   /** Documents an annotation or fact in question is about, by whether they exist. */
   readonly documents: ReadonlySet<string>;
@@ -244,6 +250,12 @@ const run = <T>(work: () => Promise<T>): ResultAsync<T, UndoError> =>
       ? (cause.error as UndoError)
       : failure({ operation: "save" }, cause),
   );
+
+/** The ID of the record a Trash marker hides; a draft has no record. */
+const trashedRecord = (target: TrashTarget) =>
+  target.kind === "document"
+    ? `document/${target.id}`
+    : storyRecordId(target.kind, target.id);
 
 async function readWorld(
   storage: StorageAdapter,
@@ -313,6 +325,7 @@ async function readWorld(
     records,
     story,
     trashed: trashedDocuments(read.value),
+    trash: (read.value.trash ?? []).map(trashedRecord),
     entries,
     documents,
     annotations,
@@ -595,6 +608,7 @@ async function writesOf(
   const removedAnnotations: string[] = [];
   const closed = new Set<string>();
   const collections = new Set<LoggedCollectionName>();
+  const removedRecords: string[] = [];
   for (const { collection, key, current, next } of plan.records.values()) {
     if (next === current) continue;
     collections.add(collection);
@@ -617,7 +631,14 @@ async function writesOf(
     )
       writes.push({ kind: "deleteAnnotation", id: record.id });
   if (changes(plan, "storyRecords").length > 0) {
-    const story = takeNow(readStory(candidateStory(plan, world)));
+    const candidate = candidateStory(plan, world);
+    const story = takeNow(readStory(candidate));
+    for (const id of world.story.keys())
+      if (!candidate.has(id)) removedRecords.push(id);
+    const before = new Set(world.trash);
+    for (const target of story.trash ?? [])
+      if (!before.has(trashedRecord(target)))
+        removedRecords.push(trashedRecord(target));
     const rows = takeNow(storyToRecords(story));
     writes.push(...(await storyWrites([...world.story.values()], rows, now)));
     for (const id of trashedDocuments(story))
@@ -631,6 +652,7 @@ async function writesOf(
       removedAnnotations,
       closed: [...closed],
       collections,
+      removedRecords,
     },
   };
 }

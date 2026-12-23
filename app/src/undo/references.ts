@@ -17,7 +17,7 @@ export interface StoryRow {
 }
 
 /** Fields that hold an ID or a list of IDs, by the kind of record they name. */
-const ID_FIELDS: Readonly<
+export const ID_FIELDS: Readonly<
   Record<string, Readonly<Record<string, StoryRecordKind>>>
 > = {
   actor: { folderId: "folder" },
@@ -55,7 +55,7 @@ const ID_FIELDS: Readonly<
 };
 
 /** The same, for the objects some records list. */
-const NESTED: Readonly<
+export const NESTED: Readonly<
   Record<
     string,
     Readonly<Record<string, Readonly<Record<string, StoryRecordKind>>>>
