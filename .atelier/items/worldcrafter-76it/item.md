@@ -5,7 +5,9 @@ id: worldcrafter-76it
 title: Let outside agents read and change a world through MCP
 status: open
 mission: null
-labels: []
+labels:
+- needs-human
+- feature
 priority: medium
 blocked_by: []
 implementers: []
