@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-cphx
 title: Undo any one change and keep everything written since
-status: open
+status: building
 mission: worldcrafter-cele
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A8ce18856-69d6-4803-b5cd-cb01378b00ce%3Adelegate-task%3Ad841757b-ea27-4fec-b778-178f2d2fa95d
 ready: null
 trivial: null
 caused_by: null
