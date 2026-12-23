@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-opgy
 title: Decide whether timeline values the story agent writes are marked inferred
-status: building
+status: in_review
 mission: null
 labels:
 - decision
