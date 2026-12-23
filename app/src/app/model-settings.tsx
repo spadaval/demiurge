@@ -38,6 +38,7 @@ import { useServices, useStore } from "./hooks";
 import { ModelPicker } from "./model-picker";
 import { type ModelRow, ProviderFields } from "./provider-fields";
 import {
+  MoreSamplers,
   type SamplerDraft,
   SamplerFields,
   samplerText,
@@ -452,7 +453,7 @@ export function RoleSettings({
   // Checked against what is stored, not the rest of the draft, which may hold
   // another field's bad value.
   const validate = (next: ModelDraft) =>
-    samplerText(base.sampler, next).andThen((sampler) =>
+    samplerText(base.sampler, next, base.kind).andThen((sampler) =>
       profileFromForm({ ...stored, ...next, sampler }, profile),
     );
   /** Each field stands alone: a bad value never holds up a good one. */
@@ -487,6 +488,8 @@ export function RoleSettings({
     // Talk's defaults are read as this renders, not subscribed to.
     redraw((n) => n + 1);
   };
+
+  const sampling = { base: base.sampler, kind: base.kind, draft, change };
 
   function change(patch: ModelDraft) {
     const next = { ...draft, ...patch };
@@ -612,11 +615,7 @@ export function RoleSettings({
           {provider && (
             <div>
               <div className="settings-fields">
-                <SamplerFields
-                  base={base.sampler}
-                  draft={draft}
-                  change={change}
-                />
+                <SamplerFields {...sampling} />
                 <div className="settings-field">
                   <label className="settings-label" htmlFor={`${id}-window`}>
                     Context window
@@ -654,6 +653,7 @@ export function RoleSettings({
                     </select>
                   </div>
                 )}
+                <MoreSamplers key={provider.name} {...sampling} />
               </div>
             </div>
           )}
