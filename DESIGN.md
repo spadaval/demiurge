@@ -489,6 +489,8 @@ A story tree is for trying ideas that are not canon. It is an outline of pieces 
 - When something closes or disappears, put focus back on what opened it, or on the nearest thing left. `focus-keeper.ts` does the second when nothing else has.
 - An action that opens somewhere to type puts the caret there, so the next words can't land in the prose.
 - A button that is busy is `aria-disabled`, because `disabled` drops its focus.
+- A field that opens focused uses `focusOnOpen` (`focus-keeper.ts`), not `autoFocus`, which would take the caret from the pane in use when another pane comes back.
+- A form on a page keeps its words through `useFormDraft` (`form-drafts.tsx`), so leaving the page never loses them.
 - State is never colour alone. Give it a word, an icon or a shape as well.
 - Leave keys alone while an input method is composing.
 

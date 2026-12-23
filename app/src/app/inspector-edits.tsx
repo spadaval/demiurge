@@ -16,6 +16,7 @@ import type { Count, Ref } from "~/story/story";
 import type { EditWarnings, SuspectData } from "~/story/tools";
 import { refLabel } from "~/story/touches";
 import { useBibleEdits } from "./bible-edit";
+import { focusOnOpen } from "./focus-keeper";
 import { type OpenForm, useFormDraft, useForms } from "./form-drafts";
 import { useServices, useStore } from "./hooks";
 import { eventRows } from "./inspector-model";
@@ -296,8 +297,7 @@ export function TextForm({
         aria-label={label}
         placeholder={placeholder}
         value={text}
-        // biome-ignore lint/a11y/noAutofocus: the form opens on the action that asks for it
-        autoFocus
+        ref={focusOnOpen}
         // What is typed now would go with the form once it saves.
         readOnly={saving}
         onChange={(e) => setText(e.target.value)}
@@ -480,8 +480,7 @@ export function CountValueForm({
           step="any"
           aria-label="Value"
           value={value}
-          // biome-ignore lint/a11y/noAutofocus: opened from the row's own action
-          autoFocus={opened}
+          ref={opened ? focusOnOpen : null}
           onChange={(e) => setTyped({ ...typed, value: e.target.value })}
         />
       </label>

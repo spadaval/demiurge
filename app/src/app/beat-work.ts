@@ -4,6 +4,7 @@
  * is, so that leaving the page never loses what is typed in them.
  */
 import type { DocumentWork } from "./document-work";
+import { makeBeatId } from "./passages-controller";
 import type { Beat, BeatInput } from "./passages-model";
 
 export interface BeatDraft extends Required<BeatInput> {
@@ -21,6 +22,7 @@ export interface BeatWork {
 export const NO_BEATS: BeatWork = { adding: null, editing: null };
 
 export const beatDraft = (beat?: Beat, anchor = false): BeatDraft => ({
+  id: beat?.id ?? makeBeatId(),
   name: beat?.name ?? "",
   summary: beat?.summary ?? "",
   purpose: beat?.purpose ?? "",

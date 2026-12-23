@@ -4,7 +4,7 @@
  * form, so leaving the page keeps it. The page opens the form again as it
  * was, and Home lists it under Unfinished until it is saved or discarded.
  */
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { createStore } from "~/workspace/store";
 import { useServices, useStore } from "./hooks";
 
@@ -116,16 +116,26 @@ export function useFormDraft<T>(
   const { forms } = useServices();
   const tab = useContext(SheetTab);
   const kept = useStore(forms.all).get(key);
+  // Words changed back to what they were are nothing to keep: what they were
+  // may be rewritten elsewhere before the form opens again.
+  useEffect(
+    () => () => {
+      if (forms.all.get().get(key)?.dirty === false) forms.drop(key);
+    },
+    [forms, key],
+  );
   return [
     // A key has one form, so what it holds is what that form put there.
     kept ? (kept.value as T) : initial,
     (value) =>
-      forms.keep(key, {
-        value,
-        dirty: about.dirty(value),
-        name: about.name,
-        text: about.text(value),
-        tab,
-      }),
+      value === initial
+        ? forms.drop(key)
+        : forms.keep(key, {
+            value,
+            dirty: about.dirty(value),
+            name: about.name,
+            text: about.text(value),
+            tab,
+          }),
   ];
 }

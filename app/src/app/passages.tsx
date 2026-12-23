@@ -61,6 +61,7 @@ import {
 } from "./beat-work";
 import { Chevron } from "./chevron";
 import { dropIndex, useRowDrag } from "./drag";
+import { focusOnOpen } from "./focus-keeper";
 import { useStore } from "./hooks";
 import {
   MenuButton,
@@ -1014,8 +1015,7 @@ function BeatForm({
           value={name}
           onChange={(event) => set({ name: event.target.value })}
           required
-          // biome-ignore lint/a11y/noAutofocus: the writer just asked for this form
-          autoFocus
+          ref={focusOnOpen}
         />
       </label>
       <label className="field" htmlFor={`beat-summary-${mode}`}>
@@ -1201,6 +1201,7 @@ function AlternativeEditor({
       >
         <PlateContent
           className="passages-alt-surface"
+          data-resume=""
           aria-label={`Edit ${opened.label}`}
           placeholder="Write this alternative…"
           readOnly={saving}

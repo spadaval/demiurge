@@ -357,7 +357,8 @@ export function Sources({ session }: { session: DocumentSession }) {
 
   // ── Citation composer ──
   const { documentWork } = useServices();
-  const kept = citationSlot(documentWork, documentId).state;
+  const slot = citationSlot(documentWork, documentId);
+  const kept = slot.state;
   const draft = useStore(kept)?.draft ?? null;
   const setDraft = (next: CitationDraft | null) => {
     const now = kept.get();
@@ -387,6 +388,11 @@ export function Sources({ session }: { session: DocumentSession }) {
   };
 
   const openEditCitation = (citation: Citation) => {
+    if (draft?.id === citation.id) return;
+    if (slot.pending()) {
+      setProblem("Save or cancel the citation you’re writing first.");
+      return;
+    }
     startCitation({
       id: citation.id,
       createdAt: citation.createdAt,

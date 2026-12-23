@@ -46,6 +46,8 @@ export interface Beat {
 }
 
 export interface BeatInput {
+  /** A new one's, chosen before it is saved so that a retry is the same beat. */
+  readonly id?: string;
   readonly name: string;
   readonly summary?: string;
   readonly purpose?: string;
@@ -53,7 +55,7 @@ export interface BeatInput {
   readonly holdsBack?: string;
 }
 
-export type BeatPatch = Partial<BeatInput>;
+export type BeatPatch = Partial<Omit<BeatInput, "id">>;
 
 /** Top-level block ID -> beat ID, or `null` when anchored to the document. */
 export type AnchorMap = Readonly<Record<string, string | null>>;

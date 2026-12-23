@@ -645,3 +645,16 @@ test("a record form refused by the storage keeps its words, and one saving takes
   await until(() => field("Event name") === null);
   expect(JSON.stringify(await f.stored())).toContain("The tide");
 });
+
+test("a form changed back to what it was keeps nothing, so it opens again with what is stored then", async () => {
+  const f = await render("/world?at=actor:mara", [
+    { type: "addActor", id: "mara", name: "Mara", kind: "person", notes: "" },
+  ]);
+  await until(() => page().textContent?.includes("Facts") ?? false);
+  const label = "A new fact about “Mara”";
+  await click(labelled("Add fact"));
+  await type(field(label), "S");
+  expect(f.services.forms.hasPending()).toBe(true);
+  await type(field(label), "");
+  expect(f.services.forms.all.get().size).toBe(0);
+});

@@ -4,8 +4,9 @@
  * draws the box; the form around it owns what sending means.
  */
 import { ArrowUp } from "lucide-react";
-import type { ComponentType, ReactNode } from "react";
+import { type ComponentType, type ReactNode, useState } from "react";
 import "./composer.css";
+import { focusOnOpen } from "./focus-keeper";
 
 export function ComposerBox({
   label,
@@ -51,6 +52,8 @@ export function ComposerBox({
   children?: ReactNode;
 }) {
   const Icon = named ?? ArrowUp;
+  // As it opens only: one that is there already never takes the caret.
+  const [first] = useState(autoFocus);
   return (
     <div className="composer">
       <textarea
@@ -62,8 +65,7 @@ export function ComposerBox({
         rows={2}
         value={value}
         readOnly={readOnly}
-        // biome-ignore lint/a11y/noAutofocus: the page is opened to write here
-        autoFocus={autoFocus}
+        ref={first ? focusOnOpen : null}
         onChange={(event) => onChange(event.target.value)}
       />
       <div className="composer-foot">

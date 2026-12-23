@@ -50,6 +50,7 @@ import {
   treeName,
 } from "~/trees/path";
 import type { StoryTree, TreeNode } from "~/trees/records";
+import { focusOnOpen } from "./focus-keeper";
 import { useServices, useStore } from "./hooks";
 import {
   MenuButton,
@@ -688,8 +689,10 @@ function Piece({
 }
 
 /** Runs once, as the field opens. */
-const caretToEnd = (field: HTMLTextAreaElement | null) =>
+const caretToEnd = (field: HTMLTextAreaElement | null) => {
+  focusOnOpen(field);
   field?.setSelectionRange(field.value.length, field.value.length);
+};
 
 /** What was asked for. Pressing it changes it, to ask again beside this one. */
 function Asked({
@@ -741,8 +744,6 @@ function Asked({
         aria-label="What to ask for"
         rows={1}
         value={changed.direction}
-        // biome-ignore lint/a11y/noAutofocus: the writer pressed the prompt to change it
-        autoFocus
         ref={caretToEnd}
         // Left as it was, there is nothing to send or to keep open.
         onBlur={() => {
@@ -820,8 +821,7 @@ function PieceEditor({
       <textarea
         aria-label="Text"
         value={edit.text}
-        // biome-ignore lint/a11y/noAutofocus: the writer asked to write here
-        autoFocus
+        ref={focusOnOpen}
         onFocus={({ target }) => {
           // Only as it opens: coming back to the window keeps the caret.
           if (opened.current) return;

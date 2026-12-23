@@ -321,6 +321,7 @@ export function WritingTools({
             type="button"
             className="button button-small"
             ref={stopButton}
+            data-resume=""
             onClick={() => slot.state.get().stop?.()}
           >
             Stop

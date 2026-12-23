@@ -340,7 +340,7 @@ export function offerRewriteAlternative(
 /** A command of the writer's, for the change log. */
 const command = (label: string): ChangeOrigin => ({ who: "writer", label });
 const makeBlockId = () => nanoid(10);
-const makeBeatId = () => `beat_${nanoid(10)}`;
+export const makeBeatId = () => `beat_${nanoid(10)}`;
 const makeBranchId = () => `branch_${nanoid(10)}`;
 const makeVersionId = () => `ver_${nanoid(10)}`;
 const fail = (error: PassageError): ResultAsync<never, PassageError> =>
@@ -1341,14 +1341,16 @@ function createPassagesController(
       }
       ensureAnchorsInitialized();
       const now = session.now();
+      // The outline has it even when the storage then refused it.
+      const made = beatsData.beats.find((b) => b.id === input.id);
       const beat: Beat = {
-        id: makeBeatId(),
+        id: input.id ?? makeBeatId(),
         name,
         summary: (input.summary ?? "").trim(),
         purpose: (input.purpose ?? "").trim(),
         learns: (input.learns ?? "").trim(),
         holdsBack: (input.holdsBack ?? "").trim(),
-        createdAt: now,
+        createdAt: made?.createdAt ?? now,
         updatedAt: now,
       };
       const liveSet = new Set(liveTopBlockIds(session));
@@ -1363,7 +1365,9 @@ function createPassagesController(
       }
       beatsData = {
         version: PASSAGES_SCHEMA_VERSION,
-        beats: [...beatsData.beats, beat],
+        beats: made
+          ? beatsData.beats.map((b) => (b === made ? beat : b))
+          : [...beatsData.beats, beat],
         anchors: nextAnchors,
       };
       emit();

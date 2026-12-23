@@ -44,29 +44,46 @@ export function DocumentTools({
   const fromProse = useRef(false);
   /**
    * Puts the caret in work left unfinished. Its page may still be opening, so
-   * it waits for the field, until focus is somewhere the writer put it.
+   * it waits for the field, until the writer presses or types anything: from
+   * then on where the caret goes is theirs.
    */
   const resume = useRef((work: string) => {
     let tries = 40;
+    let timer: ReturnType<typeof setTimeout>;
+    const stop = () => {
+      clearTimeout(timer);
+      document.removeEventListener("pointerdown", stop, true);
+      document.removeEventListener("keydown", stop, true);
+    };
     const look = () => {
-      const field = bar.current
-        ?.closest(".document-tools")
-        ?.querySelector<HTMLElement>(
-          `[data-work="${work}"] :is([data-resume], [contenteditable="true"], textarea, input)`,
-        );
       const at = document.activeElement;
       // Prose that opens with words selected takes focus unasked.
-      if (at && at !== document.body && !at.matches(".pane, .prose")) return;
+      if (at && at !== document.body && !at.matches(".pane, .prose"))
+        return stop();
+      const place = bar.current
+        ?.closest(".document-tools")
+        ?.querySelector(`[data-work="${work}"]`);
+      const field = place?.matches("[data-resume]")
+        ? (place as HTMLElement)
+        : (place?.querySelector<HTMLElement>("[data-resume]:not(:disabled)") ??
+          place?.querySelector<HTMLElement>("textarea, input"));
       field?.focus();
       // One still hidden takes no focus.
-      if (field && document.activeElement === field) return;
-      if (tries-- > 0) setTimeout(look, 50);
-      else
+      if (field && document.activeElement === field) return stop();
+      if (tries-- > 0) {
+        timer = setTimeout(look, 50);
+        return;
+      }
+      stop();
+      // In the prose, the next words typed would press the button.
+      if (!at?.matches(".prose"))
         bar.current
           ?.querySelector<HTMLElement>('[aria-expanded="true"]')
           ?.focus();
     };
-    setTimeout(look, 0);
+    document.addEventListener("pointerdown", stop, true);
+    document.addEventListener("keydown", stop, true);
+    timer = setTimeout(look, 0);
   });
   const setActive = useCallback(
     (value: number | null) => {

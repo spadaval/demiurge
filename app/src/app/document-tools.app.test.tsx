@@ -702,3 +702,85 @@ test("Escape from a tool the selected words opened goes back to the prose, after
   expect(selection?.anchor).toEqual({ path: [0, 0], offset: 12 });
   expect(selection?.focus).toEqual({ path: [0, 0], offset: 12 });
 });
+
+test("editing a citation is refused while another is half typed", async () => {
+  const title = '[data-work="links"] input[name="title"]';
+  await selectWord();
+  await click("Cite", ".selection-toolbar");
+  await until(() => query(title) !== null, "the citation");
+  await typeIn(title, "Tide tables");
+  await typeIn('[data-work="links"] input[name="url"]', "https://tides.test");
+  await click("Save citation");
+  await until(() => query(title) === null, "the save");
+  await selectWord();
+  await click("Cite selection");
+  await typeIn(title, "Second, half typed");
+  await pickMenu(container, "Actions for Tide tables", "Edit");
+  expect(query<HTMLInputElement>(title)?.value).toBe("Second, half typed");
+  expect(query(".sources .tool-problem")?.textContent).toContain(
+    "Save or cancel the citation",
+  );
+});
+
+test("a beat the storage refused is made once by the next try", async () => {
+  await click("Outline", ".document-toolbar");
+  await click("Add beat");
+  await typeIn("#beat-name-create", "The bells ring");
+  const held = holdSaves();
+  held.refuse(true);
+  await click("Add beat", '[data-work="beat"]');
+  await until(() => query(".passages > .tool-problem") !== null, "the refusal");
+  await typeIn("#beat-name-create", "The bells stop");
+  held.refuse(false);
+  await click("Add beat", '[data-work="beat"]');
+  await until(() => query("#beat-name-create") === null, "the save");
+  expect(
+    getPassagesController(session())
+      .state.get()
+      .beats.map((beat) => beat.name),
+  ).toEqual(["The bells stop"]);
+});
+
+test("Return gives up the caret once the writer presses or types in the prose", async () => {
+  // A review that is open but shows no field yet.
+  services.documentWork.slot("doc1", "elsewhere", {
+    title: "Elsewhere",
+    panel: "bookkeeping",
+    initial: () => null,
+    pending: () => true,
+  });
+  const entry = { documentId: "doc1", tool: "elsewhere", panel: "bookkeeping" };
+  const resume = () =>
+    act(async () =>
+      services.documentWork.requested.set({
+        documentId: entry.documentId,
+        tool: entry.panel,
+        resume: entry.tool,
+      }),
+    );
+  const prose = query(".prose");
+  await resume();
+  await act(async () => prose?.focus());
+  await press(prose, { key: "z" });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 2400)));
+  expect(document.activeElement).toBe(prose);
+  // Nor does it end on a button when nothing was typed yet.
+  await resume();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 2400)));
+  expect(document.activeElement).toBe(prose);
+});
+
+test("Return to a review puts focus on its panel, not on a button", async () => {
+  await click("Bookkeeping", ".document-toolbar");
+  await act(async () =>
+    services.documentWork.requested.set({
+      documentId: "doc1",
+      tool: "bookkeeping",
+      resume: "bookkeeping",
+    }),
+  );
+  await until(
+    () => document.activeElement === query(".bookkeeping"),
+    "focus on the review",
+  );
+});
