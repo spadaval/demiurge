@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-2zwj
 title: Keep the earlier text as an alternative when regenerating in a document
-status: open
+status: building
 mission: worldcrafter-cele
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-cphx
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A31e28896-dc37-4481-b49c-86397fd85774%3Adelegate-task%3Ad1ea80fb-6ee8-44da-9a67-753c66b55c96
 ready: null
 trivial: null
 caused_by: null
