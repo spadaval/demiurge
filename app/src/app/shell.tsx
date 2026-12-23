@@ -144,6 +144,7 @@ export function Shell() {
   useEffect(() => sidebar.drawer.set(narrow ? false : null), [narrow, sidebar]);
   useUrlSync();
   useEffect(keepFocus, []);
+  usePaneFocus();
   useSplitShortcut();
   /** `⌘B` and the toggles: collapse on a wide screen, the drawer on a narrow. */
   const toggled = useRef(false);
@@ -879,6 +880,29 @@ const isFailedClose = (message: Message | null, id: string) =>
   message?.kind === "error" &&
   message.error.kind === "unsaved" &&
   message.error.documentId === id;
+
+/**
+ * When a pane opens or goes, what was pressed often goes with it (the button
+ * that splits has no more room, a closed pane takes its tabs). Focus with
+ * nowhere left to be goes to the pane now in use.
+ */
+function usePaneFocus() {
+  const count = useStore(useWorkspace().tabs).panes.length;
+  const before = useRef(count);
+  useEffect(() => {
+    if (before.current === count) return;
+    before.current = count;
+    // The browser lets go of a disabled button only once it has drawn it.
+    const timer = setTimeout(() => {
+      const at = document.activeElement;
+      if (at && at !== document.body && !at.matches(":disabled")) return;
+      document
+        .querySelector<HTMLElement>('.pane[data-focused="true"]')
+        ?.focus({ preventScroll: true });
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [count]);
+}
 
 /**
  * A pane's tab strip. `paneId` is the pane whose tabs these are; with none

@@ -694,3 +694,29 @@ test("Settings opens over split panes without moving either", async () => {
   expect(file()).toBeNull();
   expect(workspace.tabs.get()).toBe(before);
 });
+
+test("focus follows the pane in use when a split or a closed pane takes it away", async () => {
+  mainWidth = 1000;
+  const workspace = await open(await storageWithDocuments(), keyValue());
+  const { view } = await render(workspace, "/doc/doc1");
+  const inUse = () => view.querySelector('.pane[data-focused="true"]');
+  await act(async () => {
+    splitButton(panes(view)[0])?.focus();
+    splitButton(panes(view)[0])?.click();
+  });
+  await until(() => panes(view).length === 2, "the split");
+  await until(() => document.activeElement === inUse(), "focus in the split");
+
+  const closing = panes(view)[1]?.querySelector<HTMLElement>(
+    '[aria-label^="Close"]',
+  );
+  await act(async () => {
+    closing?.focus();
+    closing?.click();
+  });
+  await until(() => panes(view).length === 1, "the close");
+  await until(
+    () => document.activeElement === inUse(),
+    "focus in what is left",
+  );
+});
