@@ -153,6 +153,8 @@ function CommandNote({ documentId }: { documentId: string }) {
   const key = historyKey(documentId);
   const note = useStore(undo.notes).get(key);
   const working = useStore(undo.working) === key;
+  // What was done on an earlier visit is no news on this one.
+  useEffect(() => undo.forget(key), [undo, key]);
   return (
     <output
       className={
@@ -390,6 +392,8 @@ function WholeHistory({ documentId }: { documentId: string }) {
   const [state, setState] = useState<Loaded>({ kind: "loading" });
   const [chosen, setChosen] = useState<string | null>(null);
   const [lost, setLost] = useState<HistoryRow | null>(null);
+  /** The change a command just made, to show once the list has it. */
+  const [awaited, setAwaited] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
@@ -450,22 +454,39 @@ function WholeHistory({ documentId }: { documentId: string }) {
         ? ready.beginning
         : (row ?? (lost?.changes.includes(chosen) ? lost : null));
 
-  // Where the text takes the list's place, focus goes with it.
+  // Focus goes with the text where it takes the list's place, and when the
+  // button that was pressed is gone.
   const moveFocus = useRef(false);
   useLayoutEffect(() => {
     if (!moveFocus.current || at === null) return;
     moveFocus.current = false;
     heading.current?.scrollIntoView?.({ block: "nearest" });
-    if (list.current && getComputedStyle(list.current).display === "none")
+    const { activeElement } = document;
+    if (
+      activeElement === null ||
+      activeElement === document.body ||
+      (list.current && getComputedStyle(list.current).display === "none")
+    )
       heading.current?.focus();
   });
   const choose = (key: string) => {
     moveFocus.current = true;
+    setAwaited(null);
     setChosen(key);
   };
+  const arrived =
+    awaited !== null &&
+    (ready?.rows.some(({ changes }) => changes.includes(awaited)) ?? false);
+  useEffect(() => {
+    if (!arrived) return;
+    moveFocus.current = true;
+    setChosen(awaited);
+    setAwaited(null);
+  }, [arrived, awaited]);
   const back = () => {
     const key = chosen;
     setChosen(null);
+    setAwaited(null);
     requestAnimationFrame(() =>
       list.current
         ?.querySelector<HTMLButtonElement>(
@@ -477,7 +498,7 @@ function WholeHistory({ documentId }: { documentId: string }) {
 
   const name =
     subject.name ??
-    (ready && !subject.exists ? "A deleted document" : undefined);
+    (ready && !subject.exists ? "a deleted document" : undefined);
   return (
     <article className="sheet history-sheet" aria-labelledby={titleId}>
       <header className="sheet-head history-head">
@@ -550,7 +571,7 @@ function WholeHistory({ documentId }: { documentId: string }) {
               subject={subject}
               heading={heading}
               onBack={back}
-              onChange={choose}
+              onChange={setAwaited}
             />
           )}
         </div>
@@ -760,7 +781,7 @@ function Moment({
           <Copy
             label="Copy this text"
             text={shown.blocks
-              .filter(({ mark }) => mark !== "removed" || shown.deleted)
+              .filter(({ mark }) => mark !== "removed")
               .map(({ text }) => text)
               .join("\n\n")}
           />

@@ -113,6 +113,8 @@ export interface AppUndo {
     block: string,
     change: string,
   ): Promise<string | null>;
+  /** Drops the note kept under `key`. */
+  forget(key: string): void;
   /** Takes back what one of the two above did, or does it again. */
   toggleRestore(document: string, change: string): Promise<string | null>;
 }
@@ -511,8 +513,11 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
               options,
             ),
           ),
-        "Done.",
+        "Done. The text is as it was before.",
       ),
+    forget: (key) => {
+      if (working.get() !== key) setNote(key, null);
+    },
   };
 }
 

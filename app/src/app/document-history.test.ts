@@ -412,6 +412,26 @@ test("one text shows what went before what came", () => {
   expect(side("added")).toBe("She went back home at dawn.");
 });
 
+test("a rewritten text shows whole, not as scraps of words", () => {
+  const [before, after] = [
+    "Ivo rowed in at dusk, past the Salt Light, and asked for her.",
+    "The agent wrote this line instead of hers.",
+  ];
+  expect(mergeCompared(compareText(before, after))).toEqual([
+    { text: before, did: "removed" },
+    { text: after, did: "added" },
+  ]);
+  // Words next to each other that changed read as one change.
+  expect(
+    mergeCompared(
+      compareText(
+        "The sea was calm and grey today",
+        "The sea was wild, blue today",
+      ),
+    ).map(({ did }) => did),
+  ).toEqual(["same", "removed", "added", "same"]);
+});
+
 test("the fewest paragraphs are said to have moved", () => {
   expect([...movedItems(["a", "b", "c", "d"], ["d", "a", "b", "c"])]).toEqual([
     "d",

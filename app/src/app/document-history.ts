@@ -528,7 +528,53 @@ export function mergeCompared({
       next.shift();
     }
   }
-  return pieces;
+  return readable(pieces);
+}
+
+const wordsIn = (pieces: readonly Piece[], did?: Piece["did"]) =>
+  countWords(
+    pieces
+      .filter((piece) => did === undefined || piece.did === did)
+      .map(({ text }) => text)
+      .join(" "),
+  ).words;
+
+/** Below this share of words in common, two texts are told apart whole. */
+const ENOUGH_SHARED = 0.3;
+
+/**
+ * Word by word, a rewritten sentence turns into scraps nobody can read. So a
+ * space or a comma two changes share doesn't part them, and texts with little
+ * in common show whole, one after the other.
+ */
+function readable(pieces: readonly Piece[]): Piece[] {
+  const shared = wordsIn(pieces, "same");
+  const longest =
+    shared + Math.max(wordsIn(pieces, "removed"), wordsIn(pieces, "added"));
+  const apart = shared < longest * ENOUGH_SHARED;
+  const result: Piece[] = [];
+  let [removed, added] = ["", ""];
+  const flush = () => {
+    if (removed !== "") result.push({ text: removed, did: "removed" });
+    if (added !== "") result.push({ text: added, did: "added" });
+    [removed, added] = ["", ""];
+  };
+  pieces.forEach(({ text, did }, i) => {
+    if (did === "removed") removed += text;
+    else if (did === "added") added += text;
+    else if (
+      apart ||
+      (i > 0 && i < pieces.length - 1 && !/[\p{L}\p{N}]/u.test(text))
+    ) {
+      removed += text;
+      added += text;
+    } else {
+      flush();
+      result.push({ text, did });
+    }
+  });
+  flush();
+  return result;
 }
 
 const setBlock = (id: string, value: JsonValue | undefined, ai: boolean) => {
@@ -752,7 +798,10 @@ export const loadMoment = (
       blocks: viewOf(document, then, now, own, {
         entry,
         by: (part) => writers.get(part),
-      }),
+      }).map((block) =>
+        // All of it went, so marking each paragraph would say nothing.
+        record === null ? { ...block, mark: "same", pieces: [] } : block,
+      ),
     };
   });
 

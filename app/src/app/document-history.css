@@ -1,5 +1,6 @@
 /* History: a list of changes, and the text as one of them left it. */
-.history-sheet {
+/* Two classes, to win over the columns `.sheet` has in a wide pane. */
+.sheet.history-sheet {
   display: block;
   max-width: 1180px;
   padding: 52px 40px 120px;
@@ -197,6 +198,10 @@
   color: var(--ink-2);
   text-decoration-thickness: 2px;
 }
+/* What came stands clear of what it replaced, which may end mid-line. */
+.history-prose del + ins {
+  margin-inline-start: 0.25em;
+}
 /* A whole paragraph says so in its label, so its words stay easy to read. */
 .history-block[data-mark="added"] .history-prose > ins,
 .history-block[data-mark="removed"] .history-prose > del {
@@ -261,7 +266,7 @@
   font: 400 22px / 1.3 var(--font-prose);
 }
 @container pane (max-width: 819px) {
-  .history-sheet {
+  .sheet.history-sheet {
     padding: 28px 20px 96px;
   }
   .history-body {
