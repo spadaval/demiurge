@@ -22,6 +22,20 @@
     "bindings": [{ "name": "SYNC_WORLDS", "class_name": "SyncWorld" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SyncWorld"] }],
+  // `bunx wrangler preview` puts the current branch at its own workers.dev
+  // address with its own empty Durable Object storage; production's settings
+  // are not inherited, so the bindings are named again here. Sync and the
+  // inference proxy stay refused there, as Access is not configured.
+  "previews": {
+    "durable_objects": {
+      "bindings": [{ "name": "SYNC_WORLDS", "class_name": "SyncWorld" }]
+    },
+    "vars": {
+      "ACCESS_TEAM_DOMAIN": "",
+      "ACCESS_AUD": "",
+      "LLM_UPSTREAMS": []
+    }
+  },
   // The Cloudflare Access application in front of the whole hostname. The
   // sync API refuses every request until both are set: the team domain
   // (`<team>.cloudflareaccess.com`) and the application's AUD tag.
