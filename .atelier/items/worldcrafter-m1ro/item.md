@@ -38,7 +38,13 @@ In: the history of one document or paragraph. Out: the history of the whole worl
 
 ## Report
 
-A scene, an article, a loose draft and the World Scratchpad now have a History that answers what a text said before and who changed it, and any of it can be put back. A paragraph has its own, with the request behind what a model wrote. `document-session.ts` and the storage files were not edited.
+A scene, an article, a loose draft and the World Scratchpad now have a History that answers what a text said before and who changed it, and any of it can be put back. A paragraph has its own, with the request behind what a model wrote. The storage files were not edited. `document-session.ts` was, after approval and in one place, described next.
+
+### After round 1
+
+- **Regenerated text could be recorded as the writer's typing. This is new code no reviewer has seen, in the save path** (`c004cfff`, `app/src/workspace/document-session.ts` lines 386 to 391, 409, 490 and 492). A save with several steps checks the newest text once, before it writes. A generation that ended during that save added its text to a step already settled, so the text was left out and saved later as "Typing". It showed when Regenerate followed typing that wasn't saved yet and the reply was very quick. The text itself was never lost. History can't correct it, because only the log says who wrote what. Such text now gets a step of its own. The bug was on `master` before this item.
+- **1-4969.1 (the condition)** holds, and went further than the text's heading and the row's detail. The leftover title also named the whole History page of a scene in Trash, a deleted scene's prose in Trash's "Deleted writing", and scenes in Undo's messages. A document a scene or an article has now goes by that record's name in all of them (`fcd2362d`).
+- **A regeneration and a version switch, checked against worldcrafter-2zwj.** Both read sensibly in a document's and a paragraph's history, after three changes. A regeneration was listed as "Wrote text" and is now "Regenerated AI text". A version switched to after it was accepted opened the request of the regeneration made from it, and now opens its own. Restoring a text from before the first regeneration left the versions pointing at text no longer on the page, and now moves them back.
 
 ### What was built
 
@@ -84,7 +90,13 @@ A scene of 200 paragraphs with 5,000 changes, in headless Chrome on this machine
 
 ### Validation
 
-With `master` merged at `bdbd8b38`:
+With `master` merged at `7508a922`, after the fixes above:
+
+- `cd app && bun run check` passes as one command: 4,962 tests.
+- `bun run build`, `check:history`, `check:undo` and `check:regenerate` pass. History opened in 73 ms and the newest text in 271 ms.
+- The new tests were each run without their fix and failed. They are in `document-history.app.test.tsx`, `document-history.test.ts`, `run-change.app.test.tsx`, `regenerate.test.ts` (both storages) and `document-session.test.ts`.
+
+Before review, with `master` merged at `bdbd8b38`:
 
 - `cd app && bun run check` passes: 4,894 tests.
 - `bun run check:history` passes at 320, 860 and 1,400 px with touch, mouse and keyboard. I read the screenshots at each width. The first run passed a page whose text column was one letter wide at 1,400 px, so the trial now also checks width and overlap.
