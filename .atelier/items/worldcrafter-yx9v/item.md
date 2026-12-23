@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-yx9v
 title: The agent edits prose directly, and one Undo takes it back
-status: building
+status: in_review
 mission: worldcrafter-cele
 labels:
 - ai
