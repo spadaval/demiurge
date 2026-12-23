@@ -1112,6 +1112,8 @@ function checkFields(
     if (!old || !there || !here || now.collection === "agentRecords") continue;
     if (there === old && here === old) continue;
     if (readConflict(now) || now.key === "sceneOrder") continue;
+    // Messages are numbered again, not combined. Their texts are followed.
+    if (name.includes("/message/")) continue;
     const open = listed.get(name) ?? [];
     const sides: [string, Held][] = [
       ["the server", there],

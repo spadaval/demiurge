@@ -218,6 +218,47 @@ test("two devices each keep a deleted document for an edit of their own", () => 
   agree(server, a, b, c);
 });
 
+test("an alternative kept for being in use gives way to an edit of it", () => {
+  const { server, a, b, c } = setUp();
+  const alternatives = (
+    device: ModelDevice,
+    change: (branch: Json, versions: Json[]) => void,
+  ) =>
+    device.save(
+      edited(
+        device.world,
+        "annotations",
+        "passage-branches:d1",
+        tick(),
+        (record) => {
+          const [branch] = (record.data as Json).branches as Json[];
+          if (branch) change(branch, branch.versions as Json[]);
+          return record;
+        },
+      ),
+      clock,
+    );
+  const inPlace = (world: World) =>
+    JSON.stringify(
+      world.get("annotations/passage-branches:d1")?.parts.get("version:r1/v2"),
+    );
+  alternatives(c, (_, versions) => versions.splice(1, 1));
+  alternatives(b, (branch) => {
+    branch.activeVersionId = "v2";
+  });
+  alternatives(a, (_, versions) => {
+    (versions[1] as Json).blocks = [paragraph("v2-text", "A")];
+  });
+  sync(c, server);
+  pull(b, server);
+  sync(a, server);
+  // B chose the alternative and never wrote in it.
+  sync(b, server);
+  expect(inPlace(b.world)).toContain('"A"');
+  expect(open(b.world).map(({ texts }) => texts)).toEqual([[GONE]]);
+  agree(server, a, b, c);
+});
+
 test("a document kept for an edit comes back as it stood when it was deleted", () => {
   const { server, a, b, c } = setUp();
   write(a, "b1", "A");

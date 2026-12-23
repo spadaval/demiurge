@@ -610,20 +610,46 @@ export function noteDeleted(
     last.set(name, before);
     return;
   }
-  const lost = lostBranches(before, after);
-  if (lost.length === 0) return;
+  const lost = lostParts(before, after);
+  if (lost.size === 0) return;
   const parts = new Map(last.get(name)?.parts);
-  for (const id of lost)
-    for (const [part, value] of branchParts(before.parts, id))
-      parts.set(part, value);
+  // A passage says all there was in it, without what it lost before.
+  for (const id of branchesIn(lost))
+    for (const part of branchParts(parts, id).keys()) parts.delete(part);
+  for (const [part, value] of lost) parts.set(part, value);
   last.set(name, { ...before, parts });
 }
 
-/** The passages of a record that `held` had and `now` hasn't. */
-const lostBranches = (held: Held, now: Held): string[] =>
-  [...held.parts.keys()]
-    .filter((part) => part.startsWith("branch:") && !now.parts.has(part))
+const branchesIn = (parts: Parts): string[] =>
+  [...parts.keys()]
+    .filter((part) => part.startsWith("branch:"))
     .map((part) => part.slice("branch:".length));
+
+/**
+ * The passages and alternatives of a record that `held` had and `now` hasn't.
+ * They can be kept by a device that wrote nothing in them: an alternative
+ * for being in use, a passage for an edit to another of its alternatives.
+ */
+function lostParts(held: Held, now: Held): Parts {
+  const lost = new Map<string, JsonValue>();
+  for (const id of branchesIn(held.parts))
+    if (!now.parts.has(`branch:${id}`))
+      for (const [part, value] of branchParts(held.parts, id))
+        lost.set(part, value);
+  for (const [part, value] of held.parts)
+    if (part.startsWith("version:") && !now.parts.has(part))
+      lost.set(part, value);
+  return lost;
+}
+
+/** Those of `lost` whose passage or alternative every one of `holders` has. */
+const heldBy = (lost: Parts, ...holders: readonly Held[]): Parts =>
+  new Map(
+    [...lost].filter(([part]) => {
+      const owner = part.replace(/^versions:/, "branch:");
+      return holders.every(({ parts }) => parts.has(owner));
+    }),
+  );
 
 /**
  * What the server no longer holds and this device still does, as it was last
@@ -657,14 +683,9 @@ export function stillHeld(
       kept.set(name, held);
       continue;
     }
-    const lost = lostBranches(held, now).filter((id) =>
-      here.parts.has(`branch:${id}`),
-    );
-    if (lost.length === 0) continue;
-    const parts = new Map(kept.get(name)?.parts);
-    for (const id of lost)
-      for (const [part, value] of branchParts(held.parts, id))
-        parts.set(part, value);
+    const lost = heldBy(lostParts(held, now), here);
+    if (lost.size === 0) continue;
+    const parts = new Map([...(kept.get(name)?.parts ?? []), ...lost]);
     kept.set(name, { ...held, parts });
   }
   return kept;
@@ -739,12 +760,8 @@ function remembering(
     const was = agreed.get(name);
     let held: Held = old;
     if (was !== undefined) {
-      const parts = new Map(was.parts);
-      for (const id of lostBranches(old, was))
-        if (there.parts.has(`branch:${id}`) && here.parts.has(`branch:${id}`))
-          for (const [part, value] of branchParts(old.parts, id))
-            parts.set(part, value);
-      held = { ...was, parts };
+      const lost = heldBy(lostParts(old, was), there, here);
+      held = { ...was, parts: new Map([...was.parts, ...lost]) };
     }
     next ??= new Map(agreed);
     next.set(name, held);
