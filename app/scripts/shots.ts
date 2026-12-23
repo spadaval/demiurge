@@ -6,7 +6,8 @@
  *   bun scripts/shots.ts <folder> [--size 1440x900] [--only home,scene]
  *
  * Each page is loaded fresh, so a shot never depends on the one before it.
- * It exits non-zero when a page scrolls sideways or throws.
+ * It exits non-zero when a page scrolls sideways or throws, or when opening
+ * something beside the prose moves the prose (`still`).
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -45,6 +46,8 @@ interface Shot {
   readonly bare?: string;
   /** JavaScript run in the page before the shot; may be async. */
   readonly act?: string;
+  /** The prose mustn't move by a pixel while `act` runs. */
+  readonly still?: true;
 }
 
 /** Clicks the first visible control whose text or label matches. */
@@ -68,18 +71,101 @@ const TREE = seedTree("t", [
   { id: "g", parent: "c" },
 ]);
 
+/** Opens a document tool from its bar. */
+const tool = (name: string) => press(name);
+
+/** Presses a pane control, through the head's "⋯" where that holds it. */
+const open = (label: string) =>
+  `if ([...document.querySelectorAll(".masthead-controls button")].some((b) => visible(b) && b.textContent.trim().startsWith(${JSON.stringify(label)}))) await press(${JSON.stringify(label)}); else { await press("Page actions"); await press(${JSON.stringify(label)}); }`;
+
 const SHOTS: readonly Shot[] = [
   { name: "home", at: "/overview" },
   { name: "scene", at: "/" },
   { name: "scene-layers", at: "/", query: "&layers=all" },
-  { name: "scene-layers-menu", at: "/", act: press("Layers") },
-  { name: "scene-generate", at: "/", query: "&generate=request" },
+  {
+    name: "scene-layers-menu",
+    at: "/",
+    act: `${open("Layers")} for (const b of document.querySelectorAll(".layers-row > button[aria-pressed=false]")) b.click(); await wait(400);`,
+    still: true,
+  },
+  {
+    name: "scene-request",
+    at: "/",
+    query: "&generate=send",
+    act: `await press("Request");`,
+    still: true,
+  },
+  {
+    name: "scene-generate",
+    at: "/",
+    act: `await caret(0); await wait(900); await press("Prompt"); await wait(500);`,
+    still: true,
+  },
   { name: "scene-ai", at: "/", query: "&generate=send" },
+  {
+    name: "scene-caret",
+    at: "/",
+    act: `await caret(1); for (let i = 0; i < 60 && !document.querySelector(".inline-generate[data-visible=true]"); i++) await wait(50); await wait(300);`,
+    still: true,
+  },
+  {
+    name: "scene-selection",
+    at: "/",
+    act: "await select(1, 4, 60);",
+    still: true,
+  },
+  {
+    name: "scene-menu",
+    at: "/",
+    act: `await press("Scene actions");`,
+    still: true,
+  },
+  {
+    name: "scene-count",
+    at: "/",
+    act: `document.querySelector(".writing-count summary").click();`,
+    still: true,
+  },
   { name: "split", at: "/", query: "&split" },
-  { name: "outline-tool", at: "/", act: press("Outline & versions") },
-  { name: "write-tool", at: "/", act: press("Write & revise") },
-  { name: "links-tool", at: "/", act: press("Links & citations") },
-  { name: "bookkeeping-tool", at: "/", act: press("Bookkeeping") },
+  { name: "outline-tool", at: "/", act: tool("Outline"), still: true },
+  {
+    name: "outline-beat",
+    at: "/",
+    act: `${tool("Outline")} await press("Add beat");`,
+    still: true,
+  },
+  {
+    name: "outline-branch",
+    at: "/",
+    act: `await select(1, 4, 60); await press("Branch"); await wait(300);`,
+  },
+  { name: "write-tool", at: "/", act: tool("Write"), still: true },
+  {
+    name: "write-selection",
+    at: "/",
+    act: `await select(1, 4, 60); await press("Rewrite"); await wait(300);`,
+    still: true,
+  },
+  {
+    name: "write-draft",
+    at: "/",
+    act: `await select(1, 4, 60); await press("Rewrite"); await wait(300); document.querySelector(".writing-actions .button-primary").click(); await wait(2500);`,
+    still: true,
+  },
+  { name: "links-tool", at: "/", act: tool("Links"), still: true },
+  {
+    name: "links-cite",
+    at: "/",
+    act: `await select(1, 4, 60); await press("Cite"); await wait(300);`,
+    still: true,
+  },
+  { name: "bookkeeping-tool", at: "/", act: tool("Bookkeeping"), still: true },
+  {
+    name: "article-tool",
+    at: "/world?at=actor:ardelia",
+    act: tool("Outline"),
+    still: true,
+  },
   { name: "talk", at: "/talk" },
   { name: "topics", at: "/topics" },
   { name: "scratchpad", at: "/scratchpad" },
@@ -348,6 +434,27 @@ const type = (field, text) => {
   field.dispatchEvent(new Event("input", { bubbles: true }));
 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const select = async (block, from, to) => {
+  const prose = document.querySelector(".prose");
+  prose.focus({ preventScroll: true });
+  const at = (offset) => {
+    const walk = document.createTreeWalker(prose.children[block], NodeFilter.SHOW_TEXT);
+    let node = walk.nextNode();
+    while (node && (offset > node.length || node.parentElement.closest("[contenteditable=false]"))) {
+      if (!node.parentElement.closest("[contenteditable=false]")) offset -= node.length;
+      node = walk.nextNode();
+    }
+    return [node, offset];
+  };
+  const range = document.createRange();
+  range.setStart(...at(from));
+  range.setEnd(...at(to));
+  const selection = getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  await wait(300);
+};
+const caret = (block) => select(block, 4, 4);
 const visible = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
 const typeIn = async (selector, text) => {
   const field = document.querySelector(selector);
@@ -380,6 +487,9 @@ const wanted = SHOTS.filter((s) => !only || only.includes(s.name));
 const server = serveApp();
 let failed = false;
 
+/** Where every block of the prose is, and how it breaks. */
+const PROSE = `JSON.stringify([...document.querySelectorAll(".prose > *")].map((e) => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; }))`;
+
 async function take({ page }: Chrome, shot: Shot) {
   const query = shot.bare ?? (shot.empty ? "" : `demo${shot.query ?? ""}`);
   const url = `http://127.0.0.1:${server.port}/${query && `?${query}`}${shot.at && `#${shot.at}`}`;
@@ -403,6 +513,13 @@ async function take({ page }: Chrome, shot: Shot) {
   }
   await page.evaluate("document.fonts.ready.then(() => true)");
   await sleep(shot.query?.includes("generate") ? 2500 : 500);
+  // Text still streaming in moves what is under it, and that is right.
+  if (shot.query?.includes("generate"))
+    await page.until(
+      `document.querySelector(".ai-segment[data-status=generating]") === null`,
+      "the text to be written",
+    );
+  const before = shot.still ? await page.evaluate(PROSE) : null;
   if (shot.act)
     await page.evaluate(`(async () => { ${HELPERS} ${shot.act} })()`);
   await sleep(250);
@@ -423,6 +540,12 @@ async function take({ page }: Chrome, shot: Shot) {
     join(folder as string, `${shot.name}.png`),
     Buffer.from(result.data, "base64"),
   );
+  if (shot.still) {
+    if (before === "[]") throw new Error("there is no prose to watch");
+    const after = await page.evaluate(PROSE);
+    if (after !== before)
+      throw new Error(`the prose moved: ${before} to ${after}`);
+  }
 }
 
 const PATIENCE = 20_000;
@@ -435,6 +558,11 @@ async function browser(): Promise<Chrome> {
     height,
     deviceScaleFactor: 1,
     mobile: false,
+  });
+  // Three Chromes can't all have the window focus, and without it no focus
+  // event fires: what shows at the caret never would.
+  await chrome.page.send("Emulation.setFocusEmulationEnabled", {
+    enabled: true,
   });
   return chrome;
 }
@@ -459,7 +587,7 @@ async function worker(queue: Shot[]) {
         }
       } catch (cause) {
         failed = true;
-        console.error(`${shot.name}: ${String(cause).slice(0, 300)}`);
+        console.error(`${shot.name}: ${String(cause).slice(0, 600)}`);
       } finally {
         clearTimeout(late);
       }

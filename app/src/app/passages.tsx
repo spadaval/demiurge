@@ -9,6 +9,21 @@
  * and world-file export.
  */
 
+import {
+  ArrowDown,
+  ArrowUp,
+  Bold,
+  Check,
+  Code,
+  Columns2,
+  Italic,
+  Pencil,
+  Plus,
+  Strikethrough,
+  TextCursorInput,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { ResultAsync } from "neverthrow";
 import type { Value } from "platejs";
 import { Plate, PlateContent } from "platejs/react";
@@ -32,6 +47,14 @@ import { createDocumentEditor } from "~/editor/document-editor";
 import type { DocumentSession } from "~/workspace/document-session";
 import { useReloadGuard } from "~/workspace/reload-guard";
 import { Chevron } from "./chevron";
+import { dropIndex, useRowDrag } from "./drag";
+import {
+  MenuButton,
+  type MenuItem,
+  menuItems,
+  SEPARATOR,
+  useMenu,
+} from "./menu";
 import {
   beatAnchoredBlocks,
   describeSelectionTarget,
@@ -57,6 +80,7 @@ import {
   type PassageBranch,
   type PassageError,
 } from "./passages-model";
+import { ToolTitle } from "./tool-panel";
 import "./passages.css";
 
 export {
@@ -103,11 +127,19 @@ function useControllerState(controller: PassagesController): PassagesState {
  * Per-document optional beat outline and passage branching apparatus.
  * Mount inside a scene sheet or World Wiki article prose section.
  */
-export function Passages({ session }: { readonly session: DocumentSession }) {
+export function Passages({
+  session,
+  branching = false,
+  onBranch,
+}: {
+  readonly session: DocumentSession;
+  /** Asked for by the selection toolbar's Branch: branch what is selected. */
+  readonly branching?: boolean;
+  /** `branching` was taken up. */
+  readonly onBranch?: () => void;
+}) {
   const controller = useMemo(() => getPassagesController(session), [session]);
   const state = useControllerState(controller);
-  const [beatsOpen, setBeatsOpen] = useState(false);
-  const [branchesOpen, setBranchesOpen] = useState(false);
   const [addingBeat, setAddingBeat] = useState(false);
   const [expandedBeats, setExpandedBeats] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -118,16 +150,13 @@ export function Passages({ session }: { readonly session: DocumentSession }) {
     readonly versionId: string;
   } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
-  // Automatically reveal Alternatives if an external caller (e.g. a generated
-  // rewrite helper) adds a branch while this view is mounted.
-  const prevBranchCount = useRef(state.branches.length);
-  useEffect(() => {
-    if (state.branches.length > prevBranchCount.current) {
-      setBranchesOpen(true);
-    }
-    prevBranchCount.current = state.branches.length;
-  }, [state.branches.length]);
+  const [undo, setUndo] = useState<{
+    readonly text: string;
+    readonly run: () => ResultAsync<void, PassageError>;
+  } | null>(null);
+  /** The passage whose other versions are about to be let go. */
+  const [closingBranch, setClosingBranch] = useState<string | null>(null);
+  const menu = useMenu();
 
   const readOnly = session.readOnly;
   const beatsCount = state.beats.length;
@@ -141,6 +170,7 @@ export function Passages({ session }: { readonly session: DocumentSession }) {
     action: () => ResultAsync<unknown, PassageError>,
   ): Promise<boolean> => {
     setNotice(null);
+    setUndo(null);
     const result = await action();
     if (result.isErr()) {
       setNotice(describePassageError(result.error));
@@ -176,7 +206,6 @@ export function Passages({ session }: { readonly session: DocumentSession }) {
       setNotice(describePassageError(res.error));
       return;
     }
-    setBranchesOpen(true);
     setEditingVersion({
       branchId: res.value.branchId,
       versionId: res.value.versionId,
@@ -190,7 +219,6 @@ export function Passages({ session }: { readonly session: DocumentSession }) {
       setNotice(describePassageError(res.error));
       return;
     }
-    setBranchesOpen(true);
     setEditingVersion({
       branchId: res.value.branchId,
       versionId: res.value.versionId,
@@ -202,80 +230,131 @@ export function Passages({ session }: { readonly session: DocumentSession }) {
     [state.beats],
   );
 
+  const branch = useRef({ now: handleBranchSelection, onBranch });
+  branch.current = { now: handleBranchSelection, onBranch };
+  useEffect(() => {
+    if (!branching) return;
+    branch.current.onBranch?.();
+    void branch.current.now();
+  }, [branching]);
+
+  const removeBeat = async (beat: Beat, index: number) => {
+    const blockIds = beatAnchoredBlocks(state, beat.id).map((b) => b.id);
+    if (editingBeatId === beat.id) setEditingBeatId(null);
+    if (await runAction(() => controller.deleteBeat(beat.id)))
+      setUndo({
+        text: `Removed “${beat.name}”.`,
+        run: () => controller.restoreBeat(beat, index, blockIds),
+      });
+  };
+  const removeVersion = async (
+    branch: PassageBranch,
+    version: BranchVersion,
+    index: number,
+  ) => {
+    if (editingVersion?.versionId === version.id) setEditingVersion(null);
+    if (
+      await runAction(() => controller.deleteAlternative(branch.id, version.id))
+    )
+      setUndo({
+        text: `Removed “${version.label}”.`,
+        run: () => controller.restoreAlternative(branch.id, version, index),
+      });
+  };
+  const addAlternative = async (branchId: string) => {
+    setNotice(null);
+    const res = await controller.addAlternative(branchId, { activate: false });
+    if (res.isErr()) return setNotice(describePassageError(res.error));
+    setEditingVersion({ branchId, versionId: res.value.versionId });
+  };
+
+  const beatMenu = (beat: Beat, index: number): MenuItem[] =>
+    menuItems(
+      {
+        label: "Edit",
+        icon: Pencil,
+        run: () => {
+          setExpandedBeats((prev) => new Set([...prev, beat.id]));
+          setEditingBeatId(beat.id);
+        },
+      },
+      {
+        label: "Anchor selected prose",
+        icon: TextCursorInput,
+        disabled: state.selection === null,
+        run: () => void runAction(() => controller.anchorSelection(beat.id)),
+      },
+      beatAnchoredBlocks(state, beat.id).length > 0 && {
+        label: "Branch its prose",
+        icon: Columns2,
+        run: () => void handleBranchBeat(beat.id),
+      },
+      SEPARATOR,
+      {
+        label: "Move up",
+        icon: ArrowUp,
+        disabled: index === 0,
+        run: () => void runAction(() => controller.moveBeat(beat.id, "up")),
+      },
+      {
+        label: "Move down",
+        icon: ArrowDown,
+        disabled: index === state.beats.length - 1,
+        run: () => void runAction(() => controller.moveBeat(beat.id, "down")),
+      },
+      SEPARATOR,
+      {
+        label: "Remove",
+        icon: Trash2,
+        danger: true,
+        run: () => void removeBeat(beat, index),
+      },
+    );
+  const versionMenu = (
+    branch: PassageBranch,
+    version: BranchVersion,
+    index: number,
+  ): MenuItem[] =>
+    version.isOriginal
+      ? []
+      : menuItems(
+          {
+            label: "Edit",
+            icon: Pencil,
+            run: () =>
+              setEditingVersion({ branchId: branch.id, versionId: version.id }),
+          },
+          SEPARATOR,
+          {
+            label: "Remove",
+            icon: Trash2,
+            danger: true,
+            run: () => void removeVersion(branch, version, index),
+          },
+        );
+
+  const { drag, drop } = useRowDrag<string>();
+  const moveBeatTo = (id: string, target: number, after: boolean) => {
+    const order = state.beats.map((beat) => beat.id);
+    const from = order.indexOf(id);
+    if (from < 0) return;
+    order.splice(from, 1);
+    order.splice(dropIndex(from, target, after), 0, id);
+    if (order.some((beat, i) => beat !== state.beats[i]?.id))
+      void runAction(() => controller.reorderBeats(order));
+  };
+
   return (
-    <section
-      className="passages"
-      aria-label="Beat outline and passage alternatives"
-    >
-      <div className="passages-bar">
-        <div className="passages-toggles">
-          <button
-            type="button"
-            className="passages-toggle"
-            aria-expanded={beatsOpen}
-            onClick={() => setBeatsOpen((open) => !open)}
-          >
-            <Chevron />
-            <span>Beats</span>
-            {beatsCount > 0 && (
-              <span className="passages-count">· {beatsCount}</span>
-            )}
-          </button>
-          <button
-            type="button"
-            className="passages-toggle"
-            aria-expanded={branchesOpen}
-            onClick={() => setBranchesOpen((open) => !open)}
-          >
-            <Chevron />
-            <span>Alternatives</span>
-            {branchesCount > 0 && (
-              <span className="passages-count">· {branchesCount}</span>
-            )}
-          </button>
-        </div>
-
-        {!readOnly && (
-          <div className="passages-actions">
-            <button
-              type="button"
-              className="passages-action"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                setBeatsOpen(true);
-                setAddingBeat(true);
-                setNotice(null);
-              }}
-            >
-              + Beat
-            </button>
-            <button
-              type="button"
-              className="passages-action"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => void handleBranchSelection()}
-              title={
-                selectionLabel
-                  ? `Create an editable alternative for ${selectionLabel}`
-                  : "Create an editable alternative for the current passage"
-              }
-            >
-              {state.selection?.kind === "inline"
-                ? "Branch selection"
-                : "Branch passage"}
-            </button>
-          </div>
-        )}
-      </div>
-
+    <section className="passages tool" aria-label="Outline">
+      <ToolTitle>Outline</ToolTitle>
       {state.error !== null && (
-        <div className="passages-problem" role="alert">
-          <span>Could not load passage data: {state.error}</span>
+        <div className="tool-problem" role="alert">
+          Could not load passage data: {state.error}
         </div>
       )}
 
       {state.unreadable !== null && (
-        <div className="passages-problem" role="alert">
+        <div className="tool-problem" role="alert">
           <span>
             Stored passage data could not be read (
             {state.unreadable.beats ?? state.unreadable.branches}). Your prose
@@ -284,7 +363,7 @@ export function Passages({ session }: { readonly session: DocumentSession }) {
           {!readOnly && (
             <button
               type="button"
-              className="passages-action passages-action-strong"
+              className="text-action"
               onClick={() =>
                 void runAction(() => controller.discardUnreadable())
               }
@@ -296,11 +375,11 @@ export function Passages({ session }: { readonly session: DocumentSession }) {
       )}
 
       {notice !== null && (
-        <div className="passages-problem" role="alert">
+        <div className="tool-problem" role="alert">
           <span>{notice}</span>
           <button
             type="button"
-            className="passages-action passages-action-muted"
+            className="text-action"
             onClick={() => setNotice(null)}
           >
             Dismiss
@@ -308,503 +387,387 @@ export function Passages({ session }: { readonly session: DocumentSession }) {
         </div>
       )}
 
-      {beatsOpen && (
-        <section className="passages-section" aria-label="Beat outline">
-          <div className="passages-section-head">
-            <h2 className="passages-label">Beat outline</h2>
-            <div className="passages-actions">
-              {beatsCount > 1 && (
-                <button
-                  type="button"
-                  className="passages-action passages-action-muted"
-                  onClick={toggleAllBeats}
-                >
-                  {allBeatsExpanded ? "Collapse all" : "Expand all"}
-                </button>
-              )}
-              {!readOnly && !addingBeat && (
-                <button
-                  type="button"
-                  className="passages-action"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => setAddingBeat(true)}
-                >
-                  + Add beat
-                </button>
-              )}
-            </div>
-          </div>
-
-          {state.problems.outOfOrder && (
-            <output className="passages-order-warning">
-              <span>
-                Anchored prose is out of beat order in the manuscript.
-              </span>
-              {!readOnly && (
-                <button
-                  type="button"
-                  className="passages-action passages-action-strong"
-                  onClick={() => void runAction(() => controller.repairOrder())}
-                >
-                  Align prose to beats
-                </button>
-              )}
-            </output>
+      <section className="tool-section" aria-label="Beats">
+        <div className="tool-head">
+          <h3>Beats</h3>
+          {beatsCount > 0 && <span className="count">{beatsCount}</span>}
+          {beatsCount > 1 && (
+            <button
+              type="button"
+              className="text-action tool-quiet"
+              onClick={toggleAllBeats}
+            >
+              {allBeatsExpanded ? "Collapse all" : "Expand all"}
+            </button>
           )}
-
-          {addingBeat && !readOnly && (
-            <BeatForm
-              mode="create"
-              selectionLabel={selectionLabel}
-              hasSelection={state.selection !== null}
-              onCancel={() => setAddingBeat(false)}
-              onSubmit={async (input, anchorCurrent) => {
-                const blockIds =
-                  anchorCurrent && state.selection
-                    ? state.selection.kind === "inline"
-                      ? [state.selection.blockId]
-                      : state.selection.blockIds
-                    : undefined;
-                const res = await controller.createBeat(input, blockIds);
-                if (res.isErr()) {
-                  setNotice(describePassageError(res.error));
-                  return;
-                }
-                setAddingBeat(false);
-                setExpandedBeats((prev) => new Set([...prev, res.value.id]));
+          {!readOnly && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Add beat"
+              title="Add beat"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setAddingBeat(true);
+                setNotice(null);
               }}
-            />
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
           )}
+        </div>
 
-          {beatsCount === 0 && !addingBeat ? (
-            <p className="passages-empty">
-              No beats in this document yet. Add a beat to outline purpose,
-              reveals and anchor prose.
-            </p>
-          ) : (
-            <ol className="passages-beat-list">
-              {state.beats.map((beat, index) => {
-                const expanded = expandedBeats.has(beat.id);
-                const anchoredBlocks = beatAnchoredBlocks(state, beat.id);
-                const editing = editingBeatId === beat.id;
-                return (
-                  <li
-                    key={beat.id}
-                    className="passages-beat"
-                    data-beat-id={beat.id}
-                  >
-                    <div className="passages-beat-head">
-                      <button
-                        type="button"
-                        className="passages-beat-trigger"
-                        aria-expanded={expanded}
-                        onClick={() => toggleBeat(beat.id)}
-                      >
-                        <Chevron />
-                        <span className="passages-beat-num">{index + 1}</span>
-                        <span className="passages-beat-name">{beat.name}</span>
-                        {anchoredBlocks.length > 0 && (
-                          <span className="passages-beat-meta">
-                            · {anchoredBlocks.length}{" "}
-                            {anchoredBlocks.length === 1 ? "block" : "blocks"}
-                          </span>
-                        )}
-                      </button>
-
-                      {!readOnly && (
-                        <div className="passages-beat-controls">
-                          <button
-                            type="button"
-                            className="passages-reorder-btn"
-                            aria-label={`Move beat ${beat.name} up`}
-                            disabled={index === 0}
-                            onClick={() =>
-                              void runAction(() =>
-                                controller.moveBeat(beat.id, "up"),
-                              )
-                            }
-                          >
-                            ↑
-                          </button>
-                          <button
-                            type="button"
-                            className="passages-reorder-btn"
-                            aria-label={`Move beat ${beat.name} down`}
-                            disabled={index === state.beats.length - 1}
-                            onClick={() =>
-                              void runAction(() =>
-                                controller.moveBeat(beat.id, "down"),
-                              )
-                            }
-                          >
-                            ↓
-                          </button>
-                          <button
-                            type="button"
-                            className="passages-action"
-                            onMouseDown={(event) => event.preventDefault()}
-                            onClick={() =>
-                              void runAction(() =>
-                                controller.anchorSelection(beat.id),
-                              )
-                            }
-                          >
-                            Anchor selection
-                          </button>
-                          {anchoredBlocks.length > 0 && (
-                            <button
-                              type="button"
-                              className="passages-action"
-                              onClick={() => void handleBranchBeat(beat.id)}
-                            >
-                              Branch beat
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="passages-action passages-action-muted"
-                            onClick={() => {
-                              setExpandedBeats(
-                                (prev) => new Set([...prev, beat.id]),
-                              );
-                              setEditingBeatId(editing ? null : beat.id);
-                            }}
-                          >
-                            {editing ? "Close" : "Edit"}
-                          </button>
-                          <button
-                            type="button"
-                            className="passages-action passages-action-muted"
-                            onClick={() => {
-                              if (editingBeatId === beat.id) {
-                                setEditingBeatId(null);
-                              }
-                              void runAction(() =>
-                                controller.deleteBeat(beat.id),
-                              );
-                            }}
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {expanded && (
-                      <div className="passages-beat-body">
-                        {editing && !readOnly ? (
-                          <BeatForm
-                            mode="edit"
-                            initial={beat}
-                            selectionLabel=""
-                            hasSelection={false}
-                            onCancel={() => setEditingBeatId(null)}
-                            onSubmit={async (patch) => {
-                              const ok = await runAction(() =>
-                                controller.updateBeat(beat.id, patch),
-                              );
-                              if (ok) setEditingBeatId(null);
-                            }}
-                          />
-                        ) : (
-                          <BeatDetails beat={beat} />
-                        )}
-
-                        <div className="passages-beat-prose">
-                          <div className="passages-beat-prose-head">
-                            <span className="passages-label">
-                              Anchored prose
-                            </span>
-                          </div>
-                          {anchoredBlocks.length === 0 ? (
-                            <p className="passages-empty">
-                              No prose anchored to this beat yet.
-                            </p>
-                          ) : (
-                            <ul className="passages-beat-prose-list">
-                              {anchoredBlocks.map((block) => (
-                                <li
-                                  key={block.id}
-                                  className="passages-beat-prose-item"
-                                  data-anchored-block-id={block.id}
-                                >
-                                  <button
-                                    type="button"
-                                    className="passages-prose-jump"
-                                    onClick={() =>
-                                      controller.focusBlock(block.id)
-                                    }
-                                    title="Jump to this block in the manuscript"
-                                  >
-                                    <div className="passages-excerpt">
-                                      <FormattedBlock block={block} />
-                                    </div>
-                                  </button>
-                                  {!readOnly && (
-                                    <button
-                                      type="button"
-                                      className="passages-action passages-action-muted"
-                                      onClick={() =>
-                                        void runAction(() =>
-                                          controller.anchorBlocks(
-                                            [block.id],
-                                            null,
-                                          ),
-                                        )
-                                      }
-                                    >
-                                      Unanchor
-                                    </button>
-                                  )}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-        </section>
-      )}
-
-      {branchesOpen && (
-        <section className="passages-section" aria-label="Passage alternatives">
-          <div className="passages-section-head">
-            <h2 className="passages-label">Passage alternatives</h2>
+        {state.problems.outOfOrder && (
+          <output className="tool-problem">
+            <span>The prose is out of beat order.</span>
             {!readOnly && (
               <button
                 type="button"
-                className="passages-action"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => void handleBranchSelection()}
+                className="text-action"
+                onClick={() => void runAction(() => controller.repairOrder())}
               >
-                + Branch selection
+                Align prose to beats
               </button>
             )}
-          </div>
+          </output>
+        )}
 
-          {branchesCount === 0 ? (
-            <p className="passages-empty">
-              No alternatives yet. Select prose in the manuscript and choose
-              Branch to explore rewrites while keeping the original.
-            </p>
-          ) : (
-            <div className="passages-branch-list">
-              {state.branches.map((branch) => {
-                const activeVersion = branch.versions.find(
-                  (v) => v.id === branch.activeVersionId,
-                );
-                const onOriginal =
-                  branch.activeVersionId === branch.originalVersionId;
-                const scopeTitle = describeBranchScope(branch, beatNamesById);
-                return (
-                  <article
-                    key={branch.id}
-                    className="passages-branch"
-                    data-branch-id={branch.id}
-                    aria-label={scopeTitle}
+        {addingBeat && !readOnly && (
+          <BeatForm
+            mode="create"
+            selectionLabel={selectionLabel}
+            hasSelection={state.selection !== null}
+            onCancel={() => setAddingBeat(false)}
+            onSubmit={async (input, anchorCurrent) => {
+              const blockIds =
+                anchorCurrent && state.selection
+                  ? state.selection.kind === "inline"
+                    ? [state.selection.blockId]
+                    : state.selection.blockIds
+                  : undefined;
+              const res = await controller.createBeat(input, blockIds);
+              if (res.isErr()) {
+                setNotice(describePassageError(res.error));
+                return;
+              }
+              setAddingBeat(false);
+              setExpandedBeats((prev) => new Set([...prev, res.value.id]));
+            }}
+          />
+        )}
+
+        {beatsCount === 0 && !addingBeat ? (
+          <p className="tool-empty">No beats yet.</p>
+        ) : (
+          <ol className="tool-list">
+            {state.beats.map((beat, index) => {
+              const expanded = expandedBeats.has(beat.id);
+              const anchoredBlocks = beatAnchoredBlocks(state, beat.id);
+              const editing = editingBeatId === beat.id;
+              return (
+                <li key={beat.id} data-beat-id={beat.id}>
+                  <div
+                    className="tool-row"
+                    {...(readOnly
+                      ? {}
+                      : {
+                          ...menu.context(beat.name, () =>
+                            beatMenu(beat, index),
+                          ),
+                          ...drag(beat.id),
+                          ...drop("y", (id, after) =>
+                            moveBeatTo(id, index, after),
+                          ),
+                        })}
                   >
-                    <header className="passages-branch-head">
-                      <div className="passages-branch-title">
-                        <span className="passages-branch-scope">
-                          {scopeTitle}
-                        </span>
-                        {activeVersion && (
-                          <span className="passages-branch-active-label">
-                            Active: {activeVersion.label}
-                          </span>
-                        )}
-                      </div>
+                    <button
+                      type="button"
+                      className="tool-row-main"
+                      aria-expanded={expanded}
+                      onClick={() => toggleBeat(beat.id)}
+                    >
+                      <Chevron />
+                      <span className="passages-beat-num">{index + 1}</span>
+                      <span className="passages-beat-name">{beat.name}</span>
+                    </button>
+                    {!readOnly && (
+                      <MenuButton
+                        label={`Actions for ${beat.name}`}
+                        items={() => beatMenu(beat, index)}
+                      />
+                    )}
+                  </div>
 
-                      {!readOnly && (
-                        <div className="passages-actions">
-                          <button
-                            type="button"
-                            className="passages-action"
-                            onClick={async () => {
-                              setNotice(null);
-                              const res = await controller.addAlternative(
-                                branch.id,
-                                { activate: false },
-                              );
-                              if (res.isErr()) {
-                                setNotice(describePassageError(res.error));
-                                return;
-                              }
-                              setEditingVersion({
-                                branchId: branch.id,
-                                versionId: res.value.versionId,
-                              });
-                            }}
-                          >
-                            + Alternative
-                          </button>
-                          {!onOriginal && (
+                  {expanded && (
+                    <div className="passages-beat-body">
+                      {editing && !readOnly ? (
+                        <BeatForm
+                          mode="edit"
+                          initial={beat}
+                          selectionLabel=""
+                          hasSelection={false}
+                          onCancel={() => setEditingBeatId(null)}
+                          onSubmit={async (patch) => {
+                            const ok = await runAction(() =>
+                              controller.updateBeat(beat.id, patch),
+                            );
+                            if (ok) setEditingBeatId(null);
+                          }}
+                        />
+                      ) : (
+                        <BeatDetails beat={beat} />
+                      )}
+                      {anchoredBlocks.length === 0 ? (
+                        <p className="tool-empty">No prose anchored.</p>
+                      ) : (
+                        <ul className="passages-anchored">
+                          {anchoredBlocks.map((block) => (
+                            <li
+                              key={block.id}
+                              data-anchored-block-id={block.id}
+                            >
+                              <button
+                                type="button"
+                                className="passages-excerpt"
+                                onClick={() => controller.focusBlock(block.id)}
+                                title="Go to this paragraph"
+                              >
+                                <FormattedBlock block={block} />
+                              </button>
+                              {!readOnly && (
+                                <button
+                                  type="button"
+                                  className="icon-button"
+                                  aria-label="Unanchor this paragraph"
+                                  title="Unanchor"
+                                  onClick={() =>
+                                    void runAction(() =>
+                                      controller.anchorBlocks([block.id], null),
+                                    )
+                                  }
+                                >
+                                  <X size={14} aria-hidden="true" />
+                                </button>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
+
+      <section className="tool-section" aria-label="Alternatives">
+        <div className="tool-head">
+          <h3>Alternatives</h3>
+          {branchesCount > 0 && <span className="count">{branchesCount}</span>}
+          {!readOnly && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={
+                state.selection?.kind === "inline"
+                  ? "Branch selection"
+                  : "Branch passage"
+              }
+              title={
+                selectionLabel
+                  ? `Write another version of ${selectionLabel}`
+                  : "Select prose to write another version of it"
+              }
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => void handleBranchSelection()}
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        {branchesCount === 0 ? (
+          <p className="tool-empty">
+            No alternatives yet. Select prose to branch it.
+          </p>
+        ) : (
+          state.branches.map((branch) => {
+            const scopeTitle = describeBranchScope(branch, beatNamesById);
+            return (
+              <article
+                key={branch.id}
+                className="passages-branch"
+                data-branch-id={branch.id}
+                aria-label={scopeTitle}
+              >
+                <header className="tool-row">
+                  <h4 className="tool-row-main">{scopeTitle}</h4>
+                  {!readOnly && (
+                    <MenuButton
+                      label={`Actions for ${scopeTitle}`}
+                      items={() => [
+                        {
+                          label: "New alternative",
+                          icon: Plus,
+                          run: () => void addAlternative(branch.id),
+                        },
+                        SEPARATOR,
+                        {
+                          label: "Keep the current version only",
+                          icon: Check,
+                          danger: true,
+                          run: () => setClosingBranch(branch.id),
+                        },
+                      ]}
+                    />
+                  )}
+                </header>
+                {closingBranch === branch.id && (
+                  <fieldset className="tool-confirm">
+                    <p>Let the other versions go? This can’t be undone.</p>
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="button button-small button-danger-solid"
+                        // biome-ignore lint/a11y/noAutofocus: the confirmation replaces the menu that had focus
+                        autoFocus
+                        onClick={() => {
+                          setClosingBranch(null);
+                          if (editingVersion?.branchId === branch.id)
+                            setEditingVersion(null);
+                          void runAction(() =>
+                            controller.removeBranch(branch.id),
+                          );
+                        }}
+                      >
+                        Let them go
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-small button-ghost"
+                        onClick={() => setClosingBranch(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </fieldset>
+                )}
+
+                <ul className="passages-versions">
+                  {branch.versions.map((version, index) => {
+                    const isActive = branch.activeVersionId === version.id;
+                    const isEditing =
+                      editingVersion?.branchId === branch.id &&
+                      editingVersion.versionId === version.id;
+                    return (
+                      <li
+                        key={version.id}
+                        data-version-id={version.id}
+                        data-active={isActive ? "true" : "false"}
+                        {...(readOnly
+                          ? {}
+                          : menu.context(version.label, () =>
+                              versionMenu(branch, version, index),
+                            ))}
+                      >
+                        <div className="tool-row">
+                          <span className="tool-row-main">
+                            <span className="passages-version-label">
+                              {version.label}
+                            </span>
+                            {isActive && (
+                              <span className="passages-version-state">
+                                In the text
+                              </span>
+                            )}
+                          </span>
+                          {!readOnly && !isActive && (
                             <button
                               type="button"
-                              className="passages-action passages-action-strong"
+                              className="button button-ghost button-small"
                               onClick={() =>
                                 void runAction(() =>
-                                  controller.restoreOriginal(branch.id),
+                                  controller.switchAlternative(
+                                    branch.id,
+                                    version.id,
+                                  ),
                                 )
                               }
                             >
-                              Restore original
+                              {version.isOriginal ? "Restore" : "Switch"}
                             </button>
                           )}
-                          <button
-                            type="button"
-                            className="passages-action passages-action-muted"
-                            onClick={() => {
-                              if (editingVersion?.branchId === branch.id) {
-                                setEditingVersion(null);
-                              }
-                              void runAction(() =>
-                                controller.removeBranch(branch.id),
-                              );
-                            }}
-                          >
-                            Keep active & close
-                          </button>
+                          {!readOnly && !version.isOriginal && (
+                            <MenuButton
+                              label={`Actions for ${version.label}`}
+                              items={() => versionMenu(branch, version, index)}
+                            />
+                          )}
                         </div>
-                      )}
-                    </header>
+                        {version.source.kind === "rewrite" && (
+                          <p className="passages-version-source">
+                            {version.source.model
+                              ? `AI · ${version.source.model}`
+                              : "AI rewrite"}
+                            {version.source.prompt
+                              ? `: ${version.source.prompt}`
+                              : ""}
+                          </p>
+                        )}
+                        {isEditing && !version.isOriginal ? (
+                          <AlternativeEditor
+                            branch={branch}
+                            version={version}
+                            onCancel={() => setEditingVersion(null)}
+                            onSave={async (input) => {
+                              const ok = await runAction(() =>
+                                controller.updateAlternative(
+                                  branch.id,
+                                  version.id,
+                                  input,
+                                ),
+                              );
+                              if (ok) setEditingVersion(null);
+                            }}
+                          />
+                        ) : (
+                          <div className="passages-excerpt">
+                            <FormattedVersion version={version} />
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </article>
+            );
+          })
+        )}
+      </section>
 
-                    <ul className="passages-version-list">
-                      {branch.versions.map((version) => {
-                        const isActive = branch.activeVersionId === version.id;
-                        const isEditing =
-                          editingVersion?.branchId === branch.id &&
-                          editingVersion.versionId === version.id;
-                        return (
-                          <li
-                            key={version.id}
-                            className="passages-version"
-                            data-version-id={version.id}
-                            data-active={isActive ? "true" : "false"}
-                          >
-                            <div className="passages-version-head">
-                              <div className="passages-version-meta">
-                                <span className="passages-version-label">
-                                  {version.label}
-                                </span>
-                                {version.isOriginal && (
-                                  <span className="passages-version-badge">
-                                    Preserved
-                                  </span>
-                                )}
-                                {isActive && (
-                                  <span className="passages-version-badge passages-version-badge-active">
-                                    Active
-                                  </span>
-                                )}
-                                {version.source.kind === "rewrite" && (
-                                  <span className="passages-version-source">
-                                    {version.source.model
-                                      ? `Model · ${version.source.model}`
-                                      : "Generated rewrite"}
-                                    {version.source.prompt
-                                      ? ` — ${version.source.prompt}`
-                                      : ""}
-                                  </span>
-                                )}
-                              </div>
-
-                              {!readOnly && (
-                                <div className="passages-version-actions">
-                                  {!isActive && (
-                                    <button
-                                      type="button"
-                                      className="passages-action passages-action-strong"
-                                      onClick={() =>
-                                        void runAction(() =>
-                                          controller.switchAlternative(
-                                            branch.id,
-                                            version.id,
-                                          ),
-                                        )
-                                      }
-                                    >
-                                      {version.isOriginal
-                                        ? "Restore"
-                                        : "Switch"}
-                                    </button>
-                                  )}
-                                  {!version.isOriginal && (
-                                    <button
-                                      type="button"
-                                      className="passages-action"
-                                      onClick={() =>
-                                        setEditingVersion(
-                                          isEditing
-                                            ? null
-                                            : {
-                                                branchId: branch.id,
-                                                versionId: version.id,
-                                              },
-                                        )
-                                      }
-                                    >
-                                      {isEditing ? "Cancel edit" : "Edit"}
-                                    </button>
-                                  )}
-                                  {!version.isOriginal && (
-                                    <button
-                                      type="button"
-                                      className="passages-action passages-action-muted"
-                                      onClick={() => {
-                                        if (isEditing) setEditingVersion(null);
-                                        void runAction(() =>
-                                          controller.deleteAlternative(
-                                            branch.id,
-                                            version.id,
-                                          ),
-                                        );
-                                      }}
-                                    >
-                                      Delete
-                                    </button>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-
-                            {isEditing && !version.isOriginal ? (
-                              <AlternativeEditor
-                                branch={branch}
-                                version={version}
-                                onCancel={() => setEditingVersion(null)}
-                                onSave={async (input) => {
-                                  const ok = await runAction(() =>
-                                    controller.updateAlternative(
-                                      branch.id,
-                                      version.id,
-                                      input,
-                                    ),
-                                  );
-                                  if (ok) setEditingVersion(null);
-                                }}
-                              />
-                            ) : (
-                              <div className="passages-excerpt">
-                                <FormattedVersion version={version} />
-                              </div>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
+      {undo && (
+        <output className="tool-undo">
+          <span>{undo.text}</span>
+          <button
+            type="button"
+            className="text-action"
+            onClick={() => void runAction(undo.run)}
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Dismiss"
+            onClick={() => setUndo(null)}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </output>
       )}
+      {menu.node}
     </section>
   );
 }
@@ -834,27 +797,27 @@ function BeatDetails({ beat }: { readonly beat: Beat }) {
     beat.holdsBack !== "";
   if (!hasFields) return null;
   return (
-    <dl className="passages-beat-dl">
+    <dl className="passages-beat-details">
       {beat.summary !== "" && (
-        <div className="passages-beat-dl-item passages-beat-dl-wide">
-          <dt>Summary</dt>
+        <div>
+          <dt className="visually-hidden">Summary</dt>
           <dd>{beat.summary}</dd>
         </div>
       )}
       {beat.purpose !== "" && (
-        <div className="passages-beat-dl-item passages-beat-dl-wide">
-          <dt>Narrative purpose</dt>
+        <div>
+          <dt>Purpose</dt>
           <dd>{beat.purpose}</dd>
         </div>
       )}
       {beat.learns !== "" && (
-        <div className="passages-beat-dl-item">
+        <div>
           <dt>Reader learns</dt>
           <dd>{beat.learns}</dd>
         </div>
       )}
       {beat.holdsBack !== "" && (
-        <div className="passages-beat-dl-item">
+        <div>
           <dt>Holds back</dt>
           <dd>{beat.holdsBack}</dd>
         </div>
@@ -893,7 +856,7 @@ function BeatForm({
       purpose !== (initial?.purpose ?? "") ||
       learns !== (initial?.learns ?? "") ||
       holdsBack !== (initial?.holdsBack ?? "")
-      ? "Save or cancel the beat in Outline & versions before reloading."
+      ? "Save or cancel the beat in Outline before reloading."
       : null,
   );
 
@@ -906,63 +869,53 @@ function BeatForm({
   };
 
   return (
-    <form className="passages-form" onSubmit={handleSubmit}>
-      <div className="passages-field">
-        <label htmlFor={`beat-name-${mode}`}>Beat name</label>
+    <form className="passages-form tool-form" onSubmit={handleSubmit}>
+      <label className="field" htmlFor={`beat-name-${mode}`}>
+        Name
         <input
           id={`beat-name-${mode}`}
-          className="passages-input"
           value={name}
           onChange={(event) => setName(event.target.value)}
-          placeholder="e.g. Arrival at the pier"
           required
+          // biome-ignore lint/a11y/noAutofocus: the writer just asked for this form
+          autoFocus
         />
-      </div>
-
-      <div className="passages-field">
-        <label htmlFor={`beat-summary-${mode}`}>Summary</label>
+      </label>
+      <label className="field" htmlFor={`beat-summary-${mode}`}>
+        What happens
         <textarea
           id={`beat-summary-${mode}`}
-          className="passages-textarea"
           value={summary}
           onChange={(event) => setSummary(event.target.value)}
-          placeholder="What happens in this beat"
         />
-      </div>
-
-      <div className="passages-field">
-        <label htmlFor={`beat-purpose-${mode}`}>Narrative purpose</label>
-        <input
-          id={`beat-purpose-${mode}`}
-          className="passages-input"
-          value={purpose}
-          onChange={(event) => setPurpose(event.target.value)}
-          placeholder="Why this beat earns its place"
-        />
-      </div>
-
-      <div className="passages-field-grid">
-        <div className="passages-field">
-          <label htmlFor={`beat-learns-${mode}`}>Reader learns</label>
+      </label>
+      <details open={Boolean(purpose || learns || holdsBack) || undefined}>
+        <summary>Purpose and reveals</summary>
+        <label className="field" htmlFor={`beat-purpose-${mode}`}>
+          Purpose
+          <input
+            id={`beat-purpose-${mode}`}
+            value={purpose}
+            onChange={(event) => setPurpose(event.target.value)}
+          />
+        </label>
+        <label className="field" htmlFor={`beat-learns-${mode}`}>
+          Reader learns
           <textarea
             id={`beat-learns-${mode}`}
-            className="passages-textarea"
             value={learns}
             onChange={(event) => setLearns(event.target.value)}
-            placeholder="Facts or shifts revealed here"
           />
-        </div>
-        <div className="passages-field">
-          <label htmlFor={`beat-holds-${mode}`}>Holds back</label>
+        </label>
+        <label className="field" htmlFor={`beat-holds-${mode}`}>
+          Holds back
           <textarea
             id={`beat-holds-${mode}`}
-            className="passages-textarea"
             value={holdsBack}
             onChange={(event) => setHoldsBack(event.target.value)}
-            placeholder="What remains concealed for later"
           />
-        </div>
-      </div>
+        </label>
+      </details>
 
       {mode === "create" && hasSelection && (
         <label className="passages-checkbox">
@@ -971,20 +924,17 @@ function BeatForm({
             checked={anchorCurrent}
             onChange={(event) => setAnchorCurrent(event.target.checked)}
           />
-          <span>
-            Anchor selected prose
-            {selectionLabel ? ` (${selectionLabel})` : ""}
-          </span>
+          <span>Anchor {selectionLabel || "the selected prose"}</span>
         </label>
       )}
 
-      <div className="passages-form-actions">
-        <button type="submit" className="button button-primary">
+      <div className="actions">
+        <button type="submit" className="button button-primary button-small">
           {mode === "create" ? "Add beat" : "Save beat"}
         </button>
         <button
           type="button"
-          className="passages-action passages-action-muted"
+          className="button button-ghost button-small"
           onClick={onCancel}
         >
           Cancel
@@ -993,6 +943,13 @@ function BeatForm({
     </form>
   );
 }
+
+const MARKS = [
+  { mark: "bold", label: "Bold", icon: Bold },
+  { mark: "italic", label: "Italic", icon: Italic },
+  { mark: "strikethrough", label: "Strikethrough", icon: Strikethrough },
+  { mark: "code", label: "Code", icon: Code },
+] as const;
 
 /**
  * Independent rich Plate editor for editing an alternative version without
@@ -1039,11 +996,11 @@ function AlternativeEditor({
   const original = useMemo(() => JSON.stringify(editor.children), [editor]);
   useReloadGuard(() =>
     label !== opened.label || JSON.stringify(editor.children) !== original
-      ? "Save or cancel the alternative in Outline & versions before reloading."
+      ? "Save or cancel the alternative in Outline before reloading."
       : null,
   );
 
-  const toggleMark = (mark: "bold" | "italic" | "strikethrough" | "code") => {
+  const toggleMark = (mark: (typeof MARKS)[number]["mark"]) => {
     editor.tf.toggleMark(mark);
   };
 
@@ -1066,55 +1023,26 @@ function AlternativeEditor({
   };
 
   return (
-    <div className="passages-alt-editor">
-      <div className="passages-field">
-        <label htmlFor={`alt-label-${version.id}`}>Alternative label</label>
-        <input
-          id={`alt-label-${version.id}`}
-          className="passages-input"
-          aria-label="Alternative label"
-          value={label}
-          onChange={(event) => setLabel(event.target.value)}
-        />
-      </div>
-
-      <div
-        className="passages-alt-toolbar"
-        role="toolbar"
-        aria-label="Formatting"
-      >
-        <button
-          type="button"
-          className="passages-mark-btn"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => toggleMark("bold")}
-        >
-          Bold
-        </button>
-        <button
-          type="button"
-          className="passages-mark-btn"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => toggleMark("italic")}
-        >
-          Italic
-        </button>
-        <button
-          type="button"
-          className="passages-mark-btn"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => toggleMark("strikethrough")}
-        >
-          Strike
-        </button>
-        <button
-          type="button"
-          className="passages-mark-btn"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => toggleMark("code")}
-        >
-          Code
-        </button>
+    <div className="passages-alt-editor tool-form">
+      <input
+        aria-label="Alternative label"
+        value={label}
+        onChange={(event) => setLabel(event.target.value)}
+      />
+      <div className="passages-marks" role="toolbar" aria-label="Formatting">
+        {MARKS.map(({ mark, label: name, icon: Icon }) => (
+          <button
+            key={mark}
+            type="button"
+            className="icon-button"
+            aria-label={name}
+            title={name}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => toggleMark(mark)}
+          >
+            <Icon size={14} aria-hidden="true" />
+          </button>
+        ))}
       </div>
 
       <Plate editor={editor}>
@@ -1126,15 +1054,15 @@ function AlternativeEditor({
       </Plate>
 
       {stale && (
-        <p role="alert">
+        <p className="tool-problem" role="alert">
           This reading changed in the manuscript. Copy any edits here, then
           reopen the version to edit the current text.
         </p>
       )}
-      <div className="passages-form-actions">
+      <div className="actions">
         <button
           type="button"
-          className="button button-primary"
+          className="button button-primary button-small"
           onClick={handleSave}
           disabled={stale}
         >
@@ -1142,7 +1070,7 @@ function AlternativeEditor({
         </button>
         <button
           type="button"
-          className="passages-action passages-action-muted"
+          className="button button-ghost button-small"
           onClick={onCancel}
         >
           Cancel

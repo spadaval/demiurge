@@ -1,3 +1,4 @@
+import { History } from "lucide-react";
 import { nanoid } from "platejs";
 import { useCallback, useEffect, useRef } from "react";
 import { type TopBlock, validateDocument } from "~/content/schema";
@@ -6,8 +7,10 @@ import { labelOf } from "~/generate/profile";
 import { readProvenance } from "~/generate/provenance";
 import type { DocumentSession } from "~/workspace/document-session";
 import { useServices, useStore } from "./hooks";
+import { MenuButton } from "./menu";
 import { getPassagesController } from "./passages-controller";
 import { cloneBlocksWithFreshIds, topBlockText } from "./passages-model";
+import { ToolTitle } from "./tool-panel";
 import { WritingComparison } from "./writing-comparison";
 import {
   applyWriting,
@@ -25,6 +28,8 @@ import {
   writingDraftCurrent,
   writingSlot,
 } from "./writing-work";
+
+const JOBS = Object.keys(assignments) as Job[];
 
 export { beatBrief, briefOf } from "./writing-work";
 
@@ -165,21 +170,46 @@ export function WritingTools({
       </p>
     );
   return (
-    <div className="writing-body">
-      <label>
+    <div className="writing-body tool tool-form">
+      <ToolTitle
+        actions={
+          <MenuButton
+            label="More writing actions"
+            items={() => [
+              {
+                label: history
+                  ? "Hide earlier regenerations"
+                  : "Earlier regenerations",
+                icon: History,
+                run: () => (history ? setHistory(null) : void previous()),
+              },
+            ]}
+          />
+        }
+      >
+        Write
+      </ToolTitle>
+      <label className="field">
         Action
         <select
           value={job}
           disabled={pending !== null}
           onChange={(e) => patch({ job: e.target.value as Job })}
         >
-          {(Object.keys(assignments) as Job[]).map((key) => (
-            <option key={key}>{key}</option>
-          ))}
+          <optgroup label="Passage">
+            {JOBS.filter((key) => !idea(key)).map((key) => (
+              <option key={key}>{key}</option>
+            ))}
+          </optgroup>
+          <optgroup label="Ideas">
+            {JOBS.filter(idea).map((key) => (
+              <option key={key}>{key}</option>
+            ))}
+          </optgroup>
         </select>
       </label>
       {job === "Draft beat" && (state.beats.length > 0 || beatId) && (
-        <label>
+        <label className="field">
           Beat
           <select
             value={beatId}
@@ -209,17 +239,17 @@ export function WritingTools({
         </label>
       )}
       {missingBeat && (
-        <p role="alert">
+        <p className="tool-problem" role="alert">
           The selected beat is no longer available. Choose another beat or Free
           direction. Your direction and drafts are kept.
         </p>
       )}
       {excerpt ? (
         <div className="writing-quote">
-          <q>{excerpt}</q>{" "}
+          <q>{excerpt}</q>
           <button
             type="button"
-            className="button"
+            className="text-action"
             disabled={pending !== null}
             onClick={() =>
               patch({
@@ -234,12 +264,9 @@ export function WritingTools({
           </button>
         </div>
       ) : (
-        <small>
-          Select words in the text to work on a passage, or give direction
-          below.
-        </small>
+        <small>Select words in the text to work on them.</small>
       )}
-      <label>
+      <label className="field">
         Direction
         <textarea
           rows={2}
@@ -284,7 +311,7 @@ export function WritingTools({
         </small>
       </div>
       {staleSelection && (
-        <p role="alert">
+        <p className="tool-problem" role="alert">
           The selected passage has changed. Clear the excerpt and select the
           passage again. Your direction is kept.
         </p>
@@ -295,24 +322,19 @@ export function WritingTools({
           start a fresh request before using it.
         </output>
       )}
-      <button
-        type="button"
-        className="button"
-        disabled={slot.busy()}
-        onClick={() => {
-          patch({ cleared: selectionKey });
-          slot.discard();
-        }}
-      >
-        Discard writing work
-      </button>
       {note && <output>{note}</output>}
-      {problem && <p role="alert">{problem}</p>}
+      {problem && (
+        <p className="tool-problem" role="alert">
+          {problem}
+        </p>
+      )}
       {pending !== null && (
-        <p className="writing-output">{pending || "Writing…"}</p>
+        <div className="writing-draft" aria-busy="true">
+          <p className="writing-output">{pending || "Writing…"}</p>
+        </div>
       )}
       {drafts.map((draft) => (
-        <article key={draft.record.id}>
+        <article className="writing-draft" key={draft.record.id}>
           <small>
             {draft.job} · {draft.model ?? "AI draft"}
           </small>
@@ -324,7 +346,7 @@ export function WritingTools({
             {draft.target && (
               <button
                 type="button"
-                className="button"
+                className="button button-small"
                 disabled={
                   (!draft.alternative &&
                     !writingDraftCurrent(slot, session, draft)) ||
@@ -339,7 +361,7 @@ export function WritingTools({
             )}
             <button
               type="button"
-              className="button"
+              className="button button-ghost button-small"
               disabled={
                 (!draft.inserted &&
                   !writingDraftCurrent(slot, session, draft)) ||
@@ -353,7 +375,7 @@ export function WritingTools({
             </button>
             <button
               type="button"
-              className="button"
+              className="button button-ghost button-small"
               onClick={() =>
                 void navigator.clipboard
                   .writeText(draft.text)
@@ -366,7 +388,7 @@ export function WritingTools({
             </button>
             <button
               type="button"
-              className="button"
+              className="button button-ghost button-small"
               disabled={draft.applying || slot.busy()}
               onClick={() =>
                 patch({
@@ -395,7 +417,7 @@ export function WritingTools({
         </article>
       ))}
       {attempts.map((attempt) => (
-        <article key={attempt.record.id}>
+        <article className="writing-draft" key={attempt.record.id}>
           <small>{attempt.job} · Request attempt</small>
           <p>
             {attempt.delivery === "not_sent"
@@ -411,7 +433,7 @@ export function WritingTools({
           </details>
           <button
             type="button"
-            className="button"
+            className="button button-ghost button-small"
             disabled={slot.busy()}
             onClick={() =>
               patch({
@@ -425,27 +447,35 @@ export function WritingTools({
           </button>
         </article>
       ))}
-      {(drafts.length > 0 || attempts.length > 0) && (
-        <small>
-          Directions, drafts and request attempts stay in this world until
-          reload. Return from World home, or discard them when finished.
-        </small>
+      {slot.pending() && (
+        <div className="writing-kept">
+          {(drafts.length > 0 || attempts.length > 0) && (
+            <small>Drafts are kept until this tab reloads.</small>
+          )}
+          <button
+            type="button"
+            className="button button-ghost button-small"
+            disabled={slot.busy()}
+            onClick={() => {
+              patch({ cleared: selectionKey });
+              slot.discard();
+            }}
+          >
+            Discard writing work
+          </button>
+        </div>
       )}
-      <button
-        className="button"
-        type="button"
-        onClick={() => (history ? setHistory(null) : void previous())}
-      >
-        {history ? "Hide earlier attempts" : "Earlier regenerations"}
-      </button>
       {history?.length === 0 && <small>No regenerated passages yet.</small>}
       {history?.map((blocks) => (
-        <article key={blocks.map((b) => b.id).join("/")}>
+        <article
+          className="writing-draft"
+          key={blocks.map((b) => b.id).join("/")}
+        >
           <p className="writing-output">
             {blocks.map(topBlockText).join("\n\n")}
           </p>
           <button
-            className="button"
+            className="button button-ghost button-small"
             type="button"
             disabled={invalidated || !!running}
             onClick={() => {

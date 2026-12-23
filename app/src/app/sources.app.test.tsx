@@ -32,6 +32,7 @@ import {
   loadStory,
 } from "~/story/store";
 import { holdsOnlyStarterRecords } from "~/story/wiki";
+import { pickMenu } from "~/test/menu";
 import { createStorageConnection } from "~/workspace/connection";
 import type { DocumentSession } from "~/workspace/document-session";
 import type { KeyValueStore } from "~/workspace/tabs";
@@ -277,7 +278,7 @@ describe("<Sources /> scene ↔ Wiki linking, suggestions, and live backlinks", 
     // Suggested links detect Ardelia (via alias "the Red Queen") and Saltcombe (by name),
     // but NOT Brass Lamp (which is inside a [[ writer note ]]).
     const suggestions = scenePanel.querySelector(
-      '[aria-label="Suggested links"]',
+      '[aria-label="Mentioned in the text"]',
     );
     expect(suggestions?.textContent).toContain("Ardelia Voss");
     expect(suggestions?.textContent).toContain("the Red Queen");
@@ -300,8 +301,8 @@ describe("<Sources /> scene ↔ Wiki linking, suggestions, and live backlinks", 
       storyAfterActor.scenes.find((s) => s.id === "ferry")?.actors,
     ).toEqual(["ardelia"]);
 
-    // Manual link of Brass Lamp via "+ Link article" with "plants" uses `setSceneLinks`.
-    await clickButton(scenePanel, "+ Link article");
+    // Manual link of Brass Lamp via "Link an article" with "plants" uses `setSceneLinks`.
+    await clickButton(scenePanel, "Link an article");
     setInput(
       scenePanel.querySelector<HTMLSelectElement>(
         'select[aria-label="Wiki article"]',
@@ -330,7 +331,7 @@ describe("<Sources /> scene ↔ Wiki linking, suggestions, and live backlinks", 
     );
 
     // Unlink Ardelia from the article's live backlinks panel; both scene and article update immediately.
-    await clickButton(articlePanel, "Unlink The Ferry");
+    await pickMenu(articlePanel, "Actions for The Ferry", "Unlink");
     await until(
       () =>
         !(
@@ -345,7 +346,8 @@ describe("<Sources /> scene ↔ Wiki linking, suggestions, and live backlinks", 
     ).toEqual([]);
     // Ardelia returns to Suggested links since her alias is still in the scene prose.
     expect(
-      scenePanel.querySelector('[aria-label="Suggested links"]')?.textContent,
+      scenePanel.querySelector('[aria-label="Mentioned in the text"]')
+        ?.textContent,
     ).toContain("Ardelia Voss");
   });
 });
@@ -370,7 +372,7 @@ describe("<Sources /> passage-attached citations", () => {
     });
     await settle();
 
-    await clickButton(view, "+ Cite selection");
+    await clickButton(view, "Cite selection");
     setInput(
       view.querySelector<HTMLInputElement>(
         'input[aria-label="Citation title"]',
@@ -406,7 +408,7 @@ describe("<Sources /> passage-attached citations", () => {
     });
     await settle();
 
-    await clickButton(view, "+ Cite selection");
+    await clickButton(view, "Cite selection");
     await clickButton(view, "Dispute");
     await clickButton(view, "World");
     setInput(
@@ -443,7 +445,7 @@ describe("<Sources /> passage-attached citations", () => {
       });
     });
     const passageButtons = [
-      ...view.querySelectorAll<HTMLButtonElement>(".sources-passage-btn"),
+      ...view.querySelectorAll<HTMLButtonElement>(".sources-passage"),
     ];
     expect(passageButtons).toHaveLength(2);
     await act(async () => {
@@ -493,9 +495,10 @@ describe("<Sources /> passage-attached citations", () => {
     }
 
     // Remove one citation and confirm storage deletion.
-    await clickButton(view, "Remove citation Admiralty Tide Tables");
+    await pickMenu(view, "Actions for Admiralty Tide Tables", "Remove");
     await until(
-      () => !(view.textContent ?? "").includes("Admiralty Tide Tables"),
+      () =>
+        (view.textContent ?? "").includes("Removed “Admiralty Tide Tables”."),
       "citation removed",
     );
     const remaining = (
@@ -503,5 +506,21 @@ describe("<Sources /> passage-attached citations", () => {
     )._unsafeUnwrap();
     expect(remaining).toHaveLength(1);
     expect(remaining[0]?.title).toBe("Saltcombe");
+
+    // Undo puts the same citation back, on the same words.
+    await clickButton(view, "Undo");
+    await until(
+      () => !(view.textContent ?? "").includes("Removed “"),
+      "citation restored",
+    );
+    const restored = (
+      await listDocumentCitations(storage, "ferry")
+    )._unsafeUnwrap();
+    expect(
+      restored.find((c) => c.title === "Admiralty Tide Tables"),
+    ).toMatchObject({
+      locator: "Table IV, p. 18",
+      passage: { blockId: "b2", quote: "six cubits at full moon" },
+    });
   });
 });

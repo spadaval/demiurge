@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
+import { Sparkles, X } from "lucide-react";
 import { ElementApi, NodeApi, RangeApi } from "platejs";
 import {
   useEditorRef,
@@ -210,14 +211,12 @@ export function InlineGenerate({
               if (!unavailable) void fire();
             }}
           >
+            <Sparkles size={14} aria-hidden="true" />
             Generate next
             <span className="inline-generate-key" aria-hidden="true">
               {hint}
             </span>
           </button>
-          <span className="inline-generate-dot" aria-hidden="true">
-            ·
-          </span>
           <button
             type="button"
             className="inline-generate-prompt"
@@ -276,12 +275,19 @@ export function SegmentActions({
  */
 export function RequestSlip({
   slip,
-  style,
+  top = null,
+  room = null,
+  docked = false,
   ref,
   onClose,
 }: {
   slip: Slip;
-  style: CSSProperties | undefined;
+  /** Where it sits in the notes' column, once that is known. */
+  top?: number | null;
+  /** The tallest it can be there. */
+  room?: number | null;
+  /** On a page with no notes' column: docked where the tools are. */
+  docked?: boolean;
   ref: Ref<HTMLElement>;
   onClose: () => void;
 }) {
@@ -314,7 +320,16 @@ export function RequestSlip({
       ref={ref}
       tabIndex={-1}
       className="request-slip"
-      style={style}
+      data-docked={docked ? "" : undefined}
+      // A property, not `top`: a narrow pane shows it as a sheet instead.
+      style={
+        top === null
+          ? undefined
+          : ({
+              "--slip-top": `${top}px`,
+              ...(room === null ? {} : { "--slip-room": `${room}px` }),
+            } as CSSProperties)
+      }
       aria-labelledby="request-slip-title"
       onKeyDown={(event) => {
         // Not from a field: Escape there mustn't throw away an edit.
@@ -335,23 +350,25 @@ export function RequestSlip({
         {!slip.sending && (
           <button
             type="button"
-            className="request-slip-close"
+            className="icon-button request-slip-close"
+            title="Close (Esc)"
             onClick={onClose}
           >
-            Close
+            <X size={16} aria-hidden="true" />
+            <span className="visually-hidden">Close</span>
           </button>
         )}
       </header>
       <p className="request-slip-where">
         {slip.replaces
-          ? "This made the AI text beside it. Sending it again replaces that text."
+          ? "This made the AI text. Sending it again replaces that text."
           : placeGone
             ? "The text this request continues from is no longer in the document."
             : after === null
-              ? "Sending it continues the text at the end."
+              ? "Continues at the end."
               : after?.trim()
-                ? `Sending it continues the text after “${excerpt(after)}”.`
-                : "Sending it continues the text after an empty paragraph."}
+                ? `Continues after “${excerpt(after)}”.`
+                : "Continues after an empty paragraph."}
       </p>
       {placeGone && !slip.sending && (
         <p className="request-slip-stale">

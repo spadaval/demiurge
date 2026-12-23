@@ -107,7 +107,7 @@ export function bookkeepingPassageMessage(state: PassagesState): string | null {
   if (state.status === "loading")
     return "Passage alternatives are loading. Wait before reviewing or applying.";
   if (bookkeepingBranches(state) === null)
-    return "Passage alternatives could not be read. Reopen the document or resolve the problem in Outline & versions before reviewing or applying.";
+    return "Passage alternatives could not be read. Reopen the document or resolve the problem in Outline before reviewing or applying.";
   return null;
 }
 const branches = (session: DocumentSession) =>

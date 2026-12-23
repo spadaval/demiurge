@@ -1,5 +1,7 @@
+import { Trash2 } from "lucide-react";
 import { Plate } from "platejs/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { bibleScene } from "~/layers/bible";
 import { sceneOfDocument } from "~/story/scenes";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import { articleOfDocument } from "~/story/store";
@@ -12,10 +14,13 @@ import { documentDraftKey } from "./draft-key";
 import { describeCommandError, describeSaveStatus } from "./environment";
 import { Sheet } from "./gloss";
 import { useServices, useStore, useWorkspace } from "./hooks";
+import { formatStoryTime } from "./manuscript";
+import { MenuButton, type MenuItem } from "./menu";
 import { useArticleOwner, useSessionName } from "./names";
+import { useObjectMenu } from "./object-menus";
 import { SceneCheckLink } from "./scene-check";
 import type { TrashIdentity } from "./trash";
-import { InTrash, MoveToTrash, useSuspended } from "./trash-page";
+import { InTrash, TrashConfirm, useSuspended } from "./trash-page";
 import { SceneWritingCount } from "./writing-count";
 
 export { HomePage } from "./world-home-page";
@@ -130,8 +135,11 @@ function DocumentMirror({ session }: { session: DocumentSession }) {
       <div className="sheet-head">
         <div className="document-head">
           <p className="title-field mirror-title">{title}</p>
-          <SceneCheckLink documentId={session.documentId} />
-          <SceneWritingCount documentId={session.documentId} />
+          <div className="page-meta document-meta">
+            <StoryTimeStamp active={session.documentId} />
+            <SceneWritingCount documentId={session.documentId} />
+            <SceneCheckLink documentId={session.documentId} />
+          </div>
           <p className="mirror-note">
             Open in another pane too. Click here to edit it in this pane.
           </p>
@@ -167,83 +175,149 @@ function DocumentView({ session }: { session: DocumentSession }) {
         readOnly={readOnly}
         head={
           <div className="document-head">
-            <div className="head-margin">
+            <div className="document-title">
+              <TitleField session={session} readOnly={readOnly} />
+              {/* Kept while held, so its confirmation can report a rollback. */}
+              {!session.readOnly && (
+                <DocumentMenu documentId={session.documentId} />
+              )}
+            </div>
+            <div className="page-meta document-meta">
               {scene && (
-                <span className="scene-number" aria-hidden="true">
+                <span
+                  className="scene-number"
+                  title={`Scene ${scene.position}`}
+                >
                   {scene.position}
                 </span>
               )}
+              <StoryTimeStamp active={session.documentId} />
+              <SceneWritingCount documentId={session.documentId} />
               <SaveStatusLine session={session} />
+              <SceneCheckLink documentId={session.documentId} />
             </div>
-            <TitleField session={session} readOnly={readOnly} />
-            <SceneCheckLink documentId={session.documentId} />
-            <SceneWritingCount documentId={session.documentId} />
-            <DocumentTools session={session} />
             <SaveProblem session={session} />
             {suspended && (
               <output className="trash-held">
                 Moving to Trash. Nothing more can be written here.
               </output>
             )}
-            {/* Kept while held, so its confirmation can report a rollback. */}
-            {!session.readOnly && (
-              <DocumentRemoval documentId={session.documentId} />
-            )}
           </div>
         }
+        tools={<DocumentTools session={session} />}
       />
     </Plate>
   );
 }
 
 /**
- * Move to Trash for what a document tab shows: its scene, its article, or
- * the loose draft itself. The Scratchpad has none.
+ * When the scene is: from the story bible when the document is a bible
+ * scene's prose and the bible places it, else from the outline's timeline.
  */
-function DocumentRemoval({ documentId }: { documentId: string }) {
+export function StoryTimeStamp({ active }: { active: string | null }) {
+  const { manuscript, bible } = useServices();
+  const state = useStore(manuscript.state);
+  const bibleState = useStore(bible.state);
+  const fromBible = useMemo(
+    () =>
+      active !== null && bibleState.kind === "ready"
+        ? bibleScene(bibleState.story, active)
+        : null,
+    [bibleState, active],
+  );
+  if (!active) return null;
+  const scene =
+    state.kind === "ready" ? state.view.scenes.get(active) : undefined;
+  const time = fromBible?.stamp ?? null;
+  if (!time && !fromBible && !scene) return null;
+  const placed = time
+    ? { text: time.text, inferred: time.inferred }
+    : scene?.time
+      ? {
+          text: formatStoryTime(scene.time),
+          inferred: scene.time.authority.level === "inferred",
+        }
+      : null;
+  if (!placed)
+    return (
+      <p className="stamp stamp-undated">
+        <span className="visually-hidden">Story time: </span>No date
+      </p>
+    );
+  return (
+    <p className="stamp">
+      <span className="visually-hidden">Story time: </span>
+      {placed.text}
+      {placed.inferred && <span className="stamp-inferred">inferred</span>}
+    </p>
+  );
+}
+
+/**
+ * The "⋯" at the title: what can be done to the scene or the article this
+ * document is, or Move to Trash for a loose draft, which has no other home
+ * for it. The Scratchpad has none.
+ */
+function DocumentMenu({ documentId }: { documentId: string }) {
   const { bible, articleDrafts, workspace, manuscript } = useServices();
   const problem = useStore(bible.error);
   const reading = useStore(bible.state);
   const links = useStore(articleDrafts.links);
   const documents = useStore(workspace.documents);
+  const objectMenu = useObjectMenu();
+  const head = useRef<HTMLDivElement>(null);
+  const [removing, setRemoving] = useState(false);
   if (reading.kind !== "ready" || isScratchpadId(documentId)) return null;
   const story = reading.story;
   const scene = sceneOfDocument(story, documentId);
   const article = articleOfDocument(story, documentId);
-  const pendingOwner = links.get(documentId);
-  let target: TrashIdentity;
-  let name: string;
-  let what: string;
-  if (scene) {
-    target = { kind: "scene", id: scene.id };
-    name = scene.title || "Untitled scene";
-    what = "scene";
-  } else if (article) {
-    target = article.ref;
-    name = article.name || "Untitled article";
-    what = "article";
-  } else if (
-    problem ||
-    pendingOwner ||
-    manuscript.pendingSceneId(documentId) !== undefined ||
-    ownedDocuments(story).has(documentId)
-  ) {
+  const loose =
+    !scene &&
+    !article &&
     // Its owner's first link isn't read back yet: no loose action on it.
-    return null;
-  } else {
-    target = { kind: "document", id: documentId };
-    name = documents.find((d) => d.id === documentId)?.title || "Untitled";
-    what = "draft";
-  }
+    !problem &&
+    !links.get(documentId) &&
+    manuscript.pendingSceneId(documentId) === undefined &&
+    !ownedDocuments(story).has(documentId);
+  if (!scene && !article && !loose) return null;
+  const target: TrashIdentity = { kind: "document", id: documentId };
+  const name = documents.find((d) => d.id === documentId)?.title || "Untitled";
+  const items = (): readonly MenuItem[] =>
+    scene
+      ? objectMenu({ kind: "scene", id: scene.id }, { at: "page" })
+      : article
+        ? objectMenu({ kind: "article", ref: article.ref }, { at: "page" })
+        : [
+            {
+              label: "Move to Trash",
+              icon: Trash2,
+              danger: true,
+              run: () => setRemoving(true),
+            },
+          ];
   return (
-    <div className="document-removal">
-      <MoveToTrash
-        key={`${target.kind}:${target.id}`}
-        target={target}
-        name={name}
-      >
-        {what}
-      </MoveToTrash>
+    <div className="document-menu" ref={head}>
+      <MenuButton
+        label={
+          scene
+            ? "Scene actions"
+            : article
+              ? "Article actions"
+              : "Draft actions"
+        }
+        items={items}
+      />
+      {loose && removing && (
+        <TrashConfirm
+          target={target}
+          name={name}
+          onCancel={() => {
+            setRemoving(false);
+            head.current?.querySelector("button")?.focus();
+          }}
+          onRemoved={() => setRemoving(false)}
+        />
+      )}
     </div>
   );
 }

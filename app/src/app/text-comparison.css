@@ -1,98 +1,113 @@
-.text-comparison {
-  min-width: 0;
-  margin-block: 0.75rem;
-  color: var(--ink);
-  font: var(--text-base) / 1.55 var(--font-apparatus);
-}
-.comparison-key,
-.comparison-notice,
-.comparison-label {
-  margin-block: 0.4rem;
-  overflow-wrap: anywhere;
-}
-.comparison-key {
-  color: var(--ink-2);
-}
-.comparison-label {
-  font-weight: 600;
-}
-.comparison-whitespace,
-.writing-body .comparison-whitespace {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 32px;
-  cursor: pointer;
-}
-.comparison-versions {
+/* Two versions of a text, one above the other, with what changed marked. */
+
+.text-comparison,
+.writing-comparison {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.75rem;
+  gap: 8px;
+  min-width: 0;
 }
+
+.comparison-key,
+.comparison-label,
+.comparison-notice,
+.writing-comparison > p,
+.writing-comparison details > p {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+.comparison-notice {
+  color: var(--warn);
+}
+
+.comparison-versions {
+  display: grid;
+  gap: 12px;
+}
+
 .comparison-side {
   min-width: 0;
 }
+
+.comparison-label {
+  margin-bottom: 4px;
+}
+
 .comparison-text,
-.writing-raw {
+.writing-raw,
+.writing-formatted {
+  padding: 0 0 0 12px;
+  border-left: 1px solid var(--rule-strong);
+  font: 400 var(--text-base) / 1.6 var(--font-prose);
   white-space: break-spaces;
   overflow-wrap: anywhere;
-  min-width: 0;
-  padding: 0.5rem;
-  border-inline-start: 1px solid var(--rule-strong);
+  color: var(--ink);
 }
+
+.comparison-side:first-child .comparison-text {
+  color: var(--ink-2);
+}
+
 .comparison-text del {
   text-decoration: line-through;
-  text-decoration-thickness: 2px;
+  text-decoration-color: var(--ink-3);
+  color: var(--ink-3);
 }
+
 .comparison-text ins {
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.08);
   text-decoration: underline double;
+  text-decoration-color: var(--ink-3);
   text-underline-offset: 3px;
 }
-.comparison-text ins,
-.comparison-text del {
-  background: var(--rail);
-  color: inherit;
+
+/* What the model wrote, wherever it is shown. */
+.writing-comparison .comparison-side:last-child .comparison-text,
+.writing-raw {
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--ai-wash);
+  box-shadow: inset 2px 0 var(--ai);
 }
+
+.comparison-whitespace {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.comparison-descriptions ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
 .comparison-descriptions li {
   white-space: break-spaces;
   overflow-wrap: anywhere;
 }
-.comparison-descriptions summary {
-  cursor: pointer;
+
+:is(.text-comparison, .writing-comparison) summary {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
 }
-.text-comparison :focus-visible,
-.writing-raw:focus-visible,
-.writing-comparison summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+
+.writing-comparison details[open] > summary {
+  margin-bottom: 8px;
 }
-.writing-comparison {
-  min-width: 0;
-}
-.writing-comparison .comparison-side:last-child .comparison-text,
-.writing-raw {
-  border-inline-start: 2px solid var(--ai);
-  font: var(--text-md) / 1.55 var(--font-prose);
-}
-.writing-formatted {
-  white-space: break-spaces;
-  overflow-wrap: anywhere;
-}
-.writing-link-targets {
-  font: var(--text-base) / 1.55 var(--font-apparatus);
-  color: var(--ink-2);
-}
+
 .writing-link-targets dd {
-  margin-inline-start: 1rem;
+  color: var(--ink-3);
 }
-.writing-comparison summary {
-  cursor: pointer;
-}
-@media (max-width: 860px), (pointer: coarse) {
+
+@media (any-pointer: coarse) {
   .comparison-whitespace,
-  .writing-body .comparison-whitespace,
-  .comparison-descriptions summary,
-  .writing-comparison summary {
+  :is(.text-comparison, .writing-comparison) summary {
     min-height: 44px;
   }
 }

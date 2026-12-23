@@ -42,7 +42,7 @@ export function LinkElement(props: PlateElementProps) {
 }
 
 /**
- * AI-made text: the "double-ruled plate". The caption says what made it and
+ * AI-made text, on its own plate. The caption says what made it and
  * whether it is still arriving, with the segment's actions; provenance
  * lives in the sidecar, not here.
  */
@@ -66,7 +66,7 @@ export function AiSegmentElement(props: PlateElementProps) {
     >
       <span className="ai-segment-label" contentEditable={false}>
         <span className="ai-segment-source">
-          {generating ? "AI · generating" : "AI segment"}
+          {generating ? "AI · writing" : "AI"}
           {model && <span className="ai-segment-model"> · {model}</span>}
         </span>
         <span className="ai-segment-actions">

@@ -20,6 +20,7 @@ import type {
   StorageAdapter,
   StoredDocument,
 } from "~/storage/types";
+import { pickMenu } from "~/test/menu";
 import { createStorageConnection } from "~/workspace/connection";
 import {
   type DocumentSession,
@@ -154,8 +155,8 @@ describe("<Passages session={session} /> UI", () => {
     const session = await openTestSession(storage, "scene-1", DOC_BLOCKS);
     const view = await mountPassages(session);
 
-    // Optional & quiet by default: sections collapsed, zero annotation records written.
-    expect(view.querySelector(".passages-section")).toBeNull();
+    // Optional: nothing is written until the writer adds something.
+    expect(view.textContent).toContain("No beats yet.");
     expect(
       (await storage.annotations.listForDocument("scene-1"))._unsafeUnwrap(),
     ).toEqual([]);
@@ -165,7 +166,7 @@ describe("<Passages session={session} /> UI", () => {
     await settle();
 
     await act(async () => {
-      clickButton(view, "+ Beat");
+      clickButton(view, "Add beat");
     });
     const nameInput = view.querySelector<HTMLInputElement>("#beat-name-create");
     const summaryInput = view.querySelector<HTMLTextAreaElement>(
@@ -217,7 +218,7 @@ describe("<Passages session={session} /> UI", () => {
     session.editor.tf.select({ path: [1, 0], offset: 0 });
     await settle();
     await act(async () => {
-      clickButton(view, "+ Add beat");
+      clickButton(view, "Add beat");
     });
     await act(async () => {
       setNativeValue(
@@ -248,9 +249,7 @@ describe("<Passages session={session} /> UI", () => {
     expect(view.querySelectorAll(".passages-beat-body")).toHaveLength(2);
 
     // Reorder Beat 2 up -> moves prose b2 ahead of b1
-    await act(async () => {
-      clickButton(view, "Move beat The silent ledger up");
-    });
+    await pickMenu(view, "Actions for The silent ledger", "Move up");
     await settle();
     expect(liveIds(session)).toEqual(["b2", "b1"]);
 
@@ -271,11 +270,7 @@ describe("<Passages session={session} /> UI", () => {
     const reloaded = await openTestSession(storage, "scene-1", DOC_BLOCKS);
     const reloadedView = await mountPassages(reloaded);
 
-    // Toggle Beats open and confirm reloaded beats and count
-    expect(reloadedView.textContent).toContain("· 2");
-    await act(async () => {
-      clickButton(reloadedView, /Beats/);
-    });
+    expect(reloadedView.querySelector(".count")?.textContent).toBe("2");
     expect(reloadedView.textContent).toContain("Toll at the eaves");
     expect(reloadedView.textContent).toContain("The silent ledger");
   });
@@ -300,9 +295,8 @@ describe("<Passages session={session} /> UI", () => {
 
     // Alternatives section opens automatically and displays preserved Original + offered rewrite
     expect(view.textContent).toContain("Original");
-    expect(view.textContent).toContain("Preserved");
     expect(view.textContent).toContain("AI rewrite · prose-v2");
-    expect(view.textContent).toContain("Model · prose-v2");
+    expect(view.textContent).toContain("AI · prose-v2: Sharper phrasing");
     // Active prose is still Original until switched
     expect(liveProse(session)).toContain("Nobody spoke of the missing ledger.");
     expect(liveProse(session)).not.toContain("vanished ledger");
@@ -319,16 +313,14 @@ describe("<Passages session={session} /> UI", () => {
 
     // Click Restore original to bring back original text cleanly
     await act(async () => {
-      clickButton(view, "Restore original");
+      clickButton(view, "Restore");
     });
     await settle();
     expect(liveProse(session)).toContain("Nobody spoke of the missing ledger.");
     expect(liveProse(session)).not.toContain("vanished ledger");
 
     // Edit the inactive alternative independently via the UI editor (rename + save)
-    await act(async () => {
-      clickButton(view, "Edit");
-    });
+    await pickMenu(view, "Actions for AI rewrite · prose-v2", "Edit");
     await settle();
     const labelInput = view.querySelector<HTMLInputElement>(
       'input[aria-label="Alternative label"]',
@@ -369,7 +361,7 @@ for (const kind of ["blocks", "inline"] as const) {
         session.editor.tf.insertText(text, { at: { path: [1, 0], offset: 4 } }),
       );
     await type(" Jane");
-    await act(async () => clickButton(view, "Edit"));
+    await pickMenu(view, "Actions for AI rewrite", "Edit");
     const surface = view.querySelector(".passages-alt-surface");
     expect(surface?.textContent).toContain("Mara Jane");
     await type(" B.");

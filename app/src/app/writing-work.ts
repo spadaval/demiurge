@@ -120,7 +120,7 @@ export interface WritingState {
 }
 export function writingSlot(work: DocumentWork, documentId: string) {
   return work.slot<WritingState>(documentId, "writing", {
-    title: "Write & revise",
+    title: "Write",
     initial: (previous) => ({
       job: "Draft beat",
       direction: "",
@@ -600,7 +600,7 @@ export async function applyWriting(
         });
         updateWriting(slot, {
           note: result.isOk()
-            ? "Kept in Outline & versions. Your current text is unchanged."
+            ? "Kept in Outline. Your current text is unchanged."
             : "",
           problem: result.isErr()
             ? draft.alternative
@@ -676,7 +676,7 @@ export async function applyWriting(
           saved.kind === "failed" || saved.kind === "invalid"
             ? "Draft inserted, but the document has not saved. Retry saves this same insertion."
             : linked?.isErr()
-              ? "Inserted, but could not link the beat. Check its assignment in Outline & versions."
+              ? "Inserted, but could not link the beat. Check its assignment in Outline."
               : "",
       });
     });

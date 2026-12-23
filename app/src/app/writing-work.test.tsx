@@ -582,9 +582,7 @@ for (const kind of ["loose", "scene", "article"] as const) {
       await act(() => router.navigate({ to: "/overview" }));
       await until(() => !!host.querySelector('[aria-label="Unfinished"]'));
       const recovery = host.querySelector('[aria-label="Unfinished"] button');
-      expect(recovery?.getAttribute("aria-label")).toBe(
-        "Return to Write & revise",
-      );
+      expect(recovery?.getAttribute("aria-label")).toBe("Return to Write");
       expect(recovery?.closest("li")?.textContent).toContain(
         kind === "article" ? "Ada" : "Rain",
       );
@@ -773,7 +771,7 @@ test("World home returns directly to Stop during a held request and Trash expose
   expect(recovery?.textContent).not.toContain("Listen closely");
   expect(recovery?.querySelectorAll("button").length).toBe(1);
   expect(recovery?.querySelector("button")?.getAttribute("aria-label")).toBe(
-    "Discard Write & revise",
+    "Discard Write",
   );
 });
 
@@ -860,7 +858,7 @@ test("a collapsed writing tool never captures unrelated selection or overwrites 
   const view = await writingView(f);
   await view.select();
   await act(() => view.button("Clear excerpt").click());
-  await act(() => view.button("Write & revise").click());
+  await act(() => view.button("Write").click());
   await view.select(1, 0, 3);
   expect(f.slot.state.get().excerpt).toBe("");
   expect(f.slot.pending()).toBe(false);
@@ -870,15 +868,15 @@ test("a collapsed writing tool never captures unrelated selection or overwrites 
   window.dispatchEvent(unload);
   stopUnload();
   expect(unload.defaultPrevented).toBe(false);
-  await act(() => view.button("Write & revise").click());
+  await act(() => view.button("Write").click());
   await view.select();
   await act(() => updateWriting(f.slot, { direction: "Keep this target" }));
   const retained = structuredClone(f.slot.state.get().selectionStamp);
-  await act(() => view.button("Write & revise · Pending").click());
+  await act(() => view.button("Write · Pending").click());
   await view.select(1, 0, 3);
   expect(f.slot.state.get().excerpt).toBe("Rain tapped the glass.");
   expect(f.slot.state.get().selectionStamp).toEqual(retained);
-  await act(() => view.button("Write & revise · Pending").click());
+  await act(() => view.button("Write · Pending").click());
   expect(view.host.querySelector("q")?.textContent).toBe(
     "Rain tapped the glass.",
   );
@@ -1523,7 +1521,7 @@ for (const scope of ["inline", "blocks", "beat", "new"] as const) {
     const request = JSON.stringify(d.record.request);
     const view = await writingView(f);
     const comparison = view.host.querySelector(
-      '.comparison-text[aria-label="Keep as alternative"]',
+      '.comparison-text[aria-label="Draft"]',
     );
     const projected =
       scope === "inline"
@@ -1556,11 +1554,13 @@ for (const scope of ["inline", "blocks", "beat", "new"] as const) {
     ).toContain("https://example.invalid/harbor");
     if (scope === "new") {
       expect(comparison).toBeNull();
-      expect(view.host.textContent).toContain("This draft is new material");
+      expect(view.host.textContent).toContain(
+        "New material: it replaces nothing.",
+      );
     } else {
       expect(comparison?.textContent).toBe(projected);
       const source = view.host.querySelector(
-        '.comparison-text[aria-label="Original passage at request"]',
+        '.comparison-text[aria-label="Original"]',
       )?.textContent;
       expect(source).toBe(
         scope === "inline"
@@ -1572,9 +1572,8 @@ for (const scope of ["inline", "blocks", "beat", "new"] as const) {
       const alternative = branch?.versions.at(-1);
       expect(alternative && versionPlainText(alternative)).toBe(projected);
       expect(
-        view.host.querySelector(
-          '.comparison-text[aria-label="Original passage at request"]',
-        )?.textContent,
+        view.host.querySelector('.comparison-text[aria-label="Original"]')
+          ?.textContent,
       ).toBe(source);
       expect(f.session.editor.children).toEqual(content);
     }
@@ -1619,9 +1618,8 @@ test("an anchored beat comparison keeps the request tree after edits, and a miss
   });
   expect(view.host.textContent).toContain("Stale source");
   expect(
-    view.host.querySelector(
-      '.comparison-text[aria-label="Original passage at request"]',
-    )?.textContent,
+    view.host.querySelector('.comparison-text[aria-label="Original"]')
+      ?.textContent,
   ).toBe("Rain tapped the glass.");
   expect(view.button("Keep as alternative").disabled).toBe(true);
   expect(writingComparisonSource({ ...d, tree: [] })).toBeNull();

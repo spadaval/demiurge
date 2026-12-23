@@ -319,6 +319,19 @@
 
 /* ── Notices ──────────────────────────────────────────────────────────── */
 
+/* Shown where a pane is too narrow for its head: see the end. */
+.pane-menu,
+.tabs-button {
+  display: none;
+}
+
+.tabs-button {
+  flex: none;
+  gap: 2px;
+  padding: 2px 4px 2px 8px;
+  flex-direction: row-reverse;
+}
+
 .notices {
   grid-row: 3;
   min-width: 0;
@@ -410,6 +423,45 @@
 @media (max-width: 860px) {
   .split-right {
     display: none;
+  }
+}
+
+/* The controls fold into one "⋯", which presses them where they are. */
+@container pane (max-width: 720px) {
+  .pane-menu {
+    display: contents;
+  }
+
+  .masthead-controls > :is(.talk-action, .icon-button),
+  .layers-button {
+    display: none;
+  }
+
+  .layers {
+    position: absolute;
+    top: 0;
+    right: 8px;
+    height: var(--header-height);
+  }
+}
+
+/* One tab, its whole name, and a list of the others. */
+@container pane (max-width: 540px) {
+  .tab {
+    flex: 1;
+    max-width: none;
+  }
+
+  .tab:not([data-active="true"]) {
+    display: none;
+  }
+
+  .tab-close {
+    opacity: 1;
+  }
+
+  .tabs-button {
+    display: inline-flex;
   }
 }
 

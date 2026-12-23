@@ -1,30 +1,42 @@
-import { BookMarked, ClipboardCheck, ListTree, PenLine } from "lucide-react";
-import { useCallback, useEffect, useId, useState } from "react";
+import { BookMarked, ClipboardCheck, ListTree, PenLine, X } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { DocumentSession } from "~/workspace/document-session";
 import { Bookkeeping } from "./bookkeeping";
 import { useServices, useStore } from "./hooks";
+import { OnPageFrame } from "./page-frame";
 import { Passages } from "./passages";
 import { Sources } from "./sources";
 import { WritingTools } from "./writing-tools";
 
-const tools = [
-  "Outline & versions",
-  "Write & revise",
-  "Links & citations",
-  "Bookkeeping",
+/** The tools in the bar's order. `work` is a tool's key in `documentWork`. */
+const TOOLS = [
+  { title: "Outline", icon: ListTree, work: "outline" },
+  { title: "Write", icon: PenLine, work: "writing" },
+  { title: "Links", icon: BookMarked, work: "links" },
+  { title: "Bookkeeping", icon: ClipboardCheck, work: "bookkeeping" },
 ] as const;
 
+/**
+ * A document's tools: four buttons beside the prose, and the open one's
+ * panel docked under them. In a wide pane that is the notes' column; in a
+ * narrow one a bar along the bottom, with the panel as a sheet above it.
+ *
+ * It is placed on the page's frame, which doesn't scroll, so nothing here
+ * can move the prose.
+ */
 export function DocumentTools({
   session,
 }: {
   session: DocumentSession | null;
 }) {
   const id = useId();
-  const { documentWork } = useServices();
+  const { documentWork, generation } = useServices();
   const panels = useStore(documentWork.panels);
   const pending = useStore(documentWork.all);
   const requested = useStore(documentWork.requested);
+  const slip = useStore(generation.slip);
   const active = session ? (panels.get(session.documentId) ?? null) : null;
+  const bar = useRef<HTMLDivElement>(null);
   const setActive = useCallback(
     (value: number | null) => {
       if (session)
@@ -36,55 +48,108 @@ export function DocumentTools({
   );
   useEffect(() => {
     if (session && requested?.documentId === session.documentId) {
-      const tool = requested.tool === "writing" ? 1 : 3;
-      setActive(tool);
-      documentWork.requested.set(null);
+      const tool = TOOLS.findIndex(({ work }) => work === requested.tool);
+      if (tool >= 0) setActive(tool);
+      // One that asks for more is cleared by the tool that does it.
+      if (!requested.action) documentWork.requested.set(null);
     }
   }, [session, requested, setActive, documentWork]);
+  // A request put together here takes the tools' place.
+  const slipHere = slip !== null && slip.documentId === session?.documentId;
+  useEffect(() => {
+    if (slipHere) setActive(null);
+  }, [slipHere, setActive]);
   const [visited, setVisited] = useState<number[]>([]);
   if (session?.readOnly) return null;
+  const close = () => {
+    const button = bar.current?.querySelectorAll("button")[active ?? 0];
+    setActive(null);
+    button?.focus();
+  };
   return (
-    <div className="document-tools">
-      <div className="document-toolbar">
-        {tools.map((title, i) => {
-          const Icon =
-            [ListTree, PenLine, BookMarked, ClipboardCheck][i] ?? ListTree;
-          return (
-            <button
-              type="button"
-              key={title}
-              disabled={session === null}
-              aria-expanded={active === i}
-              aria-controls={session ? id + i : undefined}
-              onClick={() => {
-                setActive(i === active ? null : i);
-                if (!visited.includes(i)) setVisited([...visited, i]);
-              }}
+    <OnPageFrame>
+      <aside
+        className="document-tools"
+        aria-label="Tools"
+        data-open={active === null ? undefined : ""}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.defaultPrevented) return;
+          if (active === null || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          close();
+        }}
+      >
+        <div className="document-toolbar" ref={bar}>
+          {TOOLS.map(({ title, icon: Icon, work }, i) => {
+            const waiting = pending.some(
+              (p) => p.documentId === session?.documentId && p.tool === work,
+            );
+            return (
+              <button
+                type="button"
+                key={title}
+                title={title}
+                disabled={session === null}
+                aria-expanded={active === i}
+                aria-controls={session ? id + i : undefined}
+                // The words selected in the prose stay the ones it works on.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setActive(i === active ? null : i);
+                  if (!visited.includes(i)) setVisited([...visited, i]);
+                }}
+              >
+                <Icon size={16} aria-hidden="true" />
+                <span className="document-tool-name">{title}</span>
+                {waiting && (
+                  <span className="document-tool-pending"> · Pending</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        {active !== null && (
+          <button
+            type="button"
+            className="icon-button document-tools-close"
+            aria-label="Close tools"
+            title="Close (Esc)"
+            onClick={close}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        )}
+        {session &&
+          [
+            <Passages
+              key="outline"
+              session={session}
+              branching={
+                requested?.documentId === session.documentId &&
+                requested.tool === "outline" &&
+                requested.action === "branch"
+              }
+              onBranch={() => documentWork.requested.set(null)}
+            />,
+            <WritingTools
+              key="write"
+              session={session}
+              active={active === 1}
+            />,
+            <Sources key="links" session={session} />,
+            <Review key="review" session={session} />,
+          ].map((tool, i) => (
+            <div
+              key={tool.key}
+              id={id + i}
+              className="document-tool"
+              hidden={active !== i}
             >
-              <Icon size={15} aria-hidden="true" />
-              {title}
-              {pending.some(
-                (p) =>
-                  p.documentId === session?.documentId &&
-                  p.tool ===
-                    (i === 1 ? "writing" : i === 3 ? "bookkeeping" : ""),
-              ) && <span> · Pending</span>}
-            </button>
-          );
-        })}
-      </div>
-      {session &&
-        [
-          <Passages key="outline" session={session} />,
-          <WritingTools key="write" session={session} active={active === 1} />,
-          <Sources key="links" session={session} />,
-          <Review key="review" session={session} />,
-        ].map((tool, i) => (
-          <div key={tool.key} id={id + i} hidden={active !== i}>
-            {session && (visited.includes(i) || active === i) && tool}
-          </div>
-        ))}
-    </div>
+              {(visited.includes(i) || active === i) && tool}
+            </div>
+          ))}
+      </aside>
+    </OnPageFrame>
   );
 }
 

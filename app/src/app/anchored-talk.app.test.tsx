@@ -1,7 +1,7 @@
 /**
  * Talk anchored where the writer is, in the running app against a stub
- * OpenAI-compatible server: "Talk" in a scene's head row and "Talk about
- * selection" in its prose, "Talk about this record" on a record's detail,
+ * OpenAI-compatible server: "Talk" in a scene's head row and "Discuss" over
+ * selection" in its prose, "Discuss this record" on a record's detail,
  * each opening a topic in that scope whose turns carry the target's context
  * packet; and the open topics shown back on the scene (Talk notes on the
  * Notes layer) and on the record.
@@ -298,10 +298,10 @@ test("selected words talk about their passage, quoted, and the note sits on them
     });
   });
   await until(
-    () => control("Talk about selection", ".talk-selection") !== null,
+    () => control("Discuss", ".selection-toolbar") !== null,
     "the passage action",
   );
-  await click(control("Talk about selection", ".talk-selection"));
+  await click(control("Discuss", ".selection-toolbar"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   expect(text(".topic-scope")).toBe("Scene · 2 The night the light failed");
   expect(query<HTMLTextAreaElement>(".composer textarea")?.placeholder).toBe(
@@ -370,7 +370,7 @@ async function select(
     session.editor.tf.select({ anchor, focus });
   });
   await until(
-    () => control("Talk about selection", ".talk-selection") !== null,
+    () => control("Discuss", ".selection-toolbar") !== null,
     "the passage action",
   );
 }
@@ -379,7 +379,7 @@ test("repeated words: the topic is about the occurrence selected", async () => {
   await echoScene();
   const router = await openScene();
   await select({ path: [0, 0], offset: 0 }, { path: [0, 0], offset: 4 });
-  await click(control("Talk about selection", ".talk-selection"));
+  await click(control("Discuss", ".selection-toolbar"));
   await until(() => query(".topic-sheet") !== null, "the first topic");
   const first = [...services.talk.drafts.get().keys()][0];
 
@@ -391,7 +391,7 @@ test("repeated words: the topic is about the occurrence selected", async () => {
   );
   await until(() => query(".talk-action") !== null, "the scene again");
   await select({ path: [0, 0], offset: 6 }, { path: [0, 0], offset: 10 });
-  await click(control("Talk about selection", ".talk-selection"));
+  await click(control("Discuss", ".selection-toolbar"));
   await until(
     () => !services.talk.drafts.get().has(first ?? ""),
     "the untouched draft can adopt the second selection",
@@ -430,7 +430,7 @@ test("words selected over paragraphs are one passage, quoted whole", async () =>
   await echoScene();
   await openScene();
   await select({ path: [0, 0], offset: 6 }, { path: [1, 0], offset: 7 });
-  await click(control("Talk about selection", ".talk-selection"));
+  await click(control("Discuss", ".selection-toolbar"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   expect(text(".topic-head .excerpt")).toBe("Echo.\n\nNext it");
 
@@ -454,7 +454,7 @@ test("a record's detail talks about the record, and lists its open topics", asyn
   const router = await render("/world?at=drive:keep-light");
   await until(() => query(".record-talk") !== null, "the record's talk");
   expect(query(".record-talk .record-list")).toBeNull();
-  await click(control("Talk about this record", ".record-talk"));
+  await click(control("Discuss this record", ".record-talk"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   expect(text(".topic-scope")).toBe("Drive · Keep the lamp lit");
   expect(text(".composer-sees")).toContain("what it touches");
@@ -484,7 +484,7 @@ test("a record's detail talks about the record, and lists its open topics", asyn
   expect(link?.textContent).toBe("Why keep it?");
   expect(link?.getAttribute("href")).toBe(`/topic/${topic?.id}`);
   // Another topic about it starts afresh.
-  await click(control("Talk about this record", ".record-talk"));
+  await click(control("Discuss this record", ".record-talk"));
   await until(() => query(".composer textarea") !== null, "a new topic");
   expect(router.state.location.pathname).not.toBe(`/topic/${topic?.id}`);
   expect(query(".topic-title-field")).toBeNull();
@@ -493,8 +493,8 @@ test("a record's detail talks about the record, and lists its open topics", asyn
 test("a scene's record talks about the scene, and lists the topics its prose started", async () => {
   await render("/world?at=scene:storm-night");
   await until(() => query(".record-talk") !== null, "the scene's talk");
-  expect(control("Talk about this scene", ".record-talk")).not.toBeNull();
-  await click(control("Talk about this scene", ".record-talk"));
+  expect(control("Discuss this scene", ".record-talk")).not.toBeNull();
+  await click(control("Discuss this scene", ".record-talk"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   expect(text(".topic-scope")).toBe("Scene · 2 The night the light failed");
 });
@@ -539,8 +539,8 @@ test("a read-only tab offers no talk actions", async () => {
   await render("/doc/doc-storm-night", true);
   await until(() => query(".sheet") !== null, "the scene");
   // Talk still opens the page, to read; nothing starts a topic.
-  expect(text(".talk-action")).toBe("Talk");
-  expect(query(".talk-selection")).toBeNull();
+  expect(text(".talk-action")).toBe("Discuss");
+  expect(query(".selection-toolbar")).toBeNull();
   act(() => root?.unmount());
   container?.remove();
   await render("/world?at=drive:keep-light", true);
@@ -583,7 +583,7 @@ test("Talk (N) on a scene opens its Talk page beside it, listing its topics", as
     scene: "storm-night",
   });
   const router = await openScene();
-  await until(() => text(".talk-action") === "Talk1", "the count");
+  await until(() => text(".talk-action") === "Discuss1", "the count");
   await click(query(".talk-action"));
   await until(() => query(".talk-page") !== null, "the Talk page");
   // Beside the scene: one pane split in two, the Talk page focused.
@@ -624,7 +624,7 @@ test("⌘-click on Talk opens the Talk page in the same pane", async () => {
     scene: "storm-night",
   });
   await openScene();
-  await until(() => text(".talk-action") === "Talk1", "the count");
+  await until(() => text(".talk-action") === "Discuss1", "the count");
   const talk = query(".talk-action");
   await act(async () =>
     talk?.dispatchEvent(
@@ -643,10 +643,10 @@ test("⌘-click on Talk opens the Talk page in the same pane", async () => {
   });
 });
 
-test("Talk about selection opens its passage topic beside the scene", async () => {
+test("Discuss opens its passage topic beside the scene", async () => {
   await openScene();
   await select({ path: [0, 0], offset: 9 }, { path: [0, 0], offset: 26 });
-  await click(control("Talk about selection", ".talk-selection"));
+  await click(control("Discuss", ".selection-toolbar"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   const { panes: shown, focused } = panes();
   expect(shown).toHaveLength(2);
@@ -658,7 +658,7 @@ test("Talk about selection opens its passage topic beside the scene", async () =
 test("a Wiki article's Talk starts its first topic beside it", async () => {
   await render("/world?at=actor:mara");
   await until(() => query(".talk-action") !== null, "the article's Talk");
-  expect(text(".talk-action")).toBe("Talk");
+  expect(text(".talk-action")).toBe("Discuss");
   await click(query(".talk-action"));
   await until(() => query(".topic-sheet") !== null, "a new topic");
   expect(text(".topic-scope")).toStartWith("Actor · ");
@@ -682,7 +682,7 @@ test("an article's prose in a document tab has the article's Talk", async () => 
     })
   )._unsafeUnwrap();
   await render("/doc/doc-lamp");
-  await until(() => text(".talk-action") === "Talk1", "the article's Talk");
+  await until(() => text(".talk-action") === "Discuss1", "the article's Talk");
   await click(query(".talk-action"));
   await until(() => query(".talk-page") !== null, "the article's Talk page");
   expect(text(".talk-page .topic-row-title")).toBe("Whose lamp?");
@@ -744,7 +744,7 @@ test("the open-topics index groups open topics by what they are about", async ()
   ]);
 });
 
-test("Talk about selection follows its block when the sheet resizes", async () => {
+test("Discuss follows its block when the sheet resizes", async () => {
   // Records each observer, so the test can say the sheet resized.
   const observers: (() => void)[] = [];
   const Original = globalThis.ResizeObserver;
@@ -772,15 +772,15 @@ test("Talk about selection follows its block when the sheet resizes", async () =
       }) as DOMRect;
     await select({ path: [0, 0], offset: 9 }, { path: [0, 0], offset: 26 });
     await until(
-      () => query<HTMLElement>(".talk-selection")?.style.top === "100px",
-      "the action below the block",
+      () => query<HTMLElement>(".selection-toolbar")?.style.top === "108px",
+      "the toolbar below the block",
     );
     // The pane narrows and the paragraph rewraps; the selection stays.
     bottom = 260;
     await act(async () => {
       for (const notify of observers) notify();
     });
-    expect(query<HTMLElement>(".talk-selection")?.style.top).toBe("260px");
+    expect(query<HTMLElement>(".selection-toolbar")?.style.top).toBe("268px");
   } finally {
     globalThis.ResizeObserver = Original;
   }
@@ -790,7 +790,7 @@ test("a second passage choice preserves the first draft and explains explicit di
   await echoScene();
   const router = await openScene();
   await select({ path: [0, 0], offset: 0 }, { path: [0, 0], offset: 4 });
-  await click(control("Talk about selection", ".talk-selection"));
+  await click(control("Discuss", ".selection-toolbar"));
   await until(() => query(".composer textarea") !== null);
   const [id] = services.talk.drafts.get().keys();
   if (!id) throw Error("No first draft");
@@ -815,7 +815,7 @@ test("a second passage choice preserves the first draft and explains explicit di
   );
   await until(() => query(".talk-action") !== null);
   await select({ path: [0, 0], offset: 6 }, { path: [0, 0], offset: 10 });
-  await click(control("Talk about selection", ".talk-selection"));
+  await click(control("Discuss", ".selection-toolbar"));
   await until(() => query(".composer textarea") !== null);
   expect(services.talk.drafts.get().size).toBe(1);
   expect(services.talk.drafts.get().get(id)).toEqual(first);
@@ -895,7 +895,7 @@ async function hostedPassage(keyValue = keyValueStore()) {
   const router = await render("/doc/doc-storm-night", false, keyValue);
   await until(() => query(".talk-action") !== null);
   await select({ path: [0, 0], offset: 0 }, { path: [0, 0], offset: 4 });
-  await click(control("Talk about selection", ".talk-selection"));
+  await click(control("Discuss", ".selection-toolbar"));
   await until(() => query(".composer textarea") !== null);
   expect(text(".topic-head .excerpt")).toBe("Echo");
   return router;

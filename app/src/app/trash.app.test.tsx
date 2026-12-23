@@ -25,6 +25,7 @@ import {
   loadStory,
 } from "~/story/store";
 import { activeStory, inTrash } from "~/story/trash";
+import { pickMenu } from "~/test/menu";
 import { createStorageConnection } from "~/workspace/connection";
 import { type KeyValueStore, worldTab } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -356,24 +357,9 @@ test("Trash is a permanent workspace control: remove a scene, close Trash, reloa
     }),
   );
   await until(() => titleOf(view)?.value === "Harbour", "the scene");
-  await click(button(view, "Move scene to Trash"));
-  // Cancel first: nothing changes, and focus goes back to the action.
-  await click(button(view, "Cancel"));
-  await settle();
-  expect(document.activeElement?.textContent).toContain("Move scene to Trash");
-  // Escape cancels from the keyboard too.
-  await click(button(view, "Move scene to Trash"));
   await act(async () => {
-    document.activeElement?.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    );
+    await services.trash.remove({ kind: "scene", id: "harbour" }, "Harbour");
   });
-  await settle();
-  expect(view.querySelector(".trash-confirm")).toBeNull();
-  expect(document.activeElement?.textContent).toContain("Move scene to Trash");
-  await click(button(view, "Move scene to Trash"));
-  expect(document.activeElement).toBe(labelled(view, "Move Harbour to Trash"));
-  await confirmRemoval(view, "Harbour");
   await until(
     () => !services.workspace.tabs.get().panes[0]?.open.includes("harbour"),
     "the scene's tab to close",
@@ -660,7 +646,27 @@ test("a planned scene and a loose draft move to Trash from their pages; Scratchp
   );
   await until(() => titleOf(view)?.value === "Loose notes", "the draft");
   expect(view.querySelector("#sidebar-drafts")).not.toBeNull();
-  await click(button(view, "Move draft to Trash"));
+  const actions = labelled(view, "Draft actions");
+  const removeDraft = () => pickMenu(view, "Draft actions", "Move to Trash");
+  // Cancel first: nothing changes, and focus goes back to the menu.
+  await removeDraft();
+  await click(button(view, "Cancel"));
+  await settle();
+  expect(document.activeElement).toBe(actions);
+  // Escape cancels from the keyboard too.
+  await removeDraft();
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+  });
+  await settle();
+  expect(view.querySelector(".trash-confirm")).toBeNull();
+  expect(document.activeElement).toBe(actions);
+  await removeDraft();
+  expect(document.activeElement).toBe(
+    labelled(view, "Move Loose notes to Trash"),
+  );
   await confirmRemoval(view, "Loose notes");
   await until(
     () => view.querySelector("#sidebar-drafts") === null,
@@ -675,12 +681,8 @@ test("a planned scene and a loose draft move to Trash from their pages; Scratchp
     }),
   );
   await until(() => titleOf(view)?.value === "Mara", "the article's document");
-  expect(
-    buttons(view).some((b) => b.textContent === "Move article to Trash"),
-  ).toBe(true);
-  expect(
-    buttons(view).some((b) => b.textContent === "Move draft to Trash"),
-  ).toBe(false);
+  expect(view.querySelector('[aria-label="Article actions"]')).not.toBeNull();
+  expect(view.querySelector('[aria-label="Draft actions"]')).toBeNull();
   await act(() => router.navigate({ to: "/scratchpad" }));
   await settle();
   expect(buttons(view).some((b) => b.textContent?.includes("to Trash"))).toBe(

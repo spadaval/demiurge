@@ -24,6 +24,7 @@ import {
 import { useServices, useStore } from "./hooks";
 import { getPassagesController } from "./passages-controller";
 import { TextComparison } from "./text-comparison";
+import { ToolTitle } from "./tool-panel";
 import "./bookkeeping.css";
 export interface BookkeepingProps {
   readonly session: DocumentSession;
@@ -49,25 +50,6 @@ export interface BookkeepingProps {
   readonly bounds?: BookkeepingBounds;
   /** Clock override for tests. */
   readonly now?: () => number;
-}
-
-function commandLabel(suggestion: BookkeepingSuggestion): string {
-  switch (suggestion.command.type) {
-    case "updateScene":
-      return "updateScene";
-    case "updateActor":
-      return "updateActor";
-    case "updateObject":
-      return "updateObject";
-    case "updateEntity":
-      return "updateEntity";
-    case "addFact":
-      return "addFact";
-    case "addOpenQuestion":
-      return "addOpenQuestion · conflict";
-    default:
-      return suggestion.command.type;
-  }
 }
 
 export function Bookkeeping(props: BookkeepingProps) {
@@ -216,13 +198,19 @@ export function Bookkeeping(props: BookkeepingProps) {
     }).length ?? 0;
   if (availability !== "available")
     return (
-      <section className="bookkeeping" aria-label="Bookkeeping">
+      <section className="bookkeeping tool" aria-label="Bookkeeping">
+        <ToolTitle>Bookkeeping</ToolTitle>
         <p>
           {availability === "trash"
             ? "Restore the source from Trash, then re-review before applying."
             : "The source is unavailable. Discard this orphaned review."}
         </p>
-        <button type="button" disabled={slot.busy()} onClick={clearReview}>
+        <button
+          type="button"
+          className="button button-ghost button-small"
+          disabled={slot.busy()}
+          onClick={clearReview}
+        >
           Discard Bookkeeping
         </button>
       </section>
@@ -253,72 +241,68 @@ export function Bookkeeping(props: BookkeepingProps) {
 
   return (
     <section
-      className="bookkeeping"
+      className="bookkeeping tool"
       aria-label="Bookkeeping"
       data-stale={isStale ? "true" : undefined}
     >
-      <div className="bookkeeping-bar">
-        <div className="bookkeeping-head">
-          <h2 className="bookkeeping-label">Bookkeeping</h2>
-          <span
-            className="bookkeeping-meta"
-            data-stale={isStale ? "true" : undefined}
+      <ToolTitle>Bookkeeping</ToolTitle>
+      <p className="bookkeeping-meta" data-stale={isStale ? "true" : undefined}>
+        {metaText}
+      </p>
+      <div className="actions">
+        {profile !== null && !readOnly && (
+          <label
+            className="bookkeeping-toggle"
+            data-active={autoEnabled ? "true" : undefined}
+            title={
+              autoExhausted
+                ? `Automatic review limit reached (${autoRunsUsed}/${maxAutoRuns} this session). Use Review manually.`
+                : "Opt in to review automatically after you pause writing."
+            }
           >
-            {metaText}
-          </span>
-        </div>
+            <input
+              type="checkbox"
+              checked={autoEnabled}
+              onChange={(event) => setAutoEnabled(event.target.checked)}
+            />
+            <span>
+              Auto on idle
+              {autoEnabled || autoRunsUsed > 0
+                ? ` (${autoRunsUsed}/${maxAutoRuns})`
+                : ""}
+            </span>
+          </label>
+        )}
 
-        <div className="bookkeeping-controls">
-          {profile !== null && !readOnly && (
-            <label
-              className="bookkeeping-toggle"
-              data-active={autoEnabled ? "true" : undefined}
-              title={
-                autoExhausted
-                  ? `Automatic review limit reached (${autoRunsUsed}/${maxAutoRuns} this session). Use Review manually.`
-                  : "Opt in to review automatically after you pause writing."
-              }
-            >
-              <input
-                type="checkbox"
-                checked={autoEnabled}
-                onChange={(event) => setAutoEnabled(event.target.checked)}
-              />
-              <span>
-                Auto on idle
-                {autoEnabled || autoRunsUsed > 0
-                  ? ` (${autoRunsUsed}/${maxAutoRuns})`
-                  : ""}
-              </span>
-            </label>
-          )}
-
-          {running ? (
-            <button
-              type="button"
-              className="bookkeeping-btn"
-              onClick={cancelActiveRun}
-            >
-              Stop
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="bookkeeping-btn"
-              disabled={!canReview}
-              title={
-                profile === null
-                  ? "Configure an agent model in Settings to run bookkeeping."
-                  : liveSnapshot.prose === ""
-                    ? "Write some prose before running bookkeeping."
-                    : undefined
-              }
-              onClick={() => void startReview("manual")}
-            >
-              {reviewButtonLabel}
-            </button>
-          )}
-        </div>
+        {running ? (
+          <button
+            type="button"
+            className="button button-small"
+            onClick={cancelActiveRun}
+          >
+            Stop
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={
+              pendingCount > 0 && !isStale
+                ? "button button-small"
+                : "button button-primary button-small"
+            }
+            disabled={!canReview}
+            title={
+              profile === null
+                ? "Configure an agent model in Settings to run bookkeeping."
+                : liveSnapshot.prose === ""
+                  ? "Write some prose before running bookkeeping."
+                  : undefined
+            }
+            onClick={() => void startReview("manual")}
+          >
+            {reviewButtonLabel}
+          </button>
+        )}
       </div>
 
       {progress !== null && (
@@ -328,15 +312,15 @@ export function Bookkeeping(props: BookkeepingProps) {
       )}
 
       {passageMessage !== null && (
-        <output className="bookkeeping-notice">{passageMessage}</output>
+        <output className="tool-problem">{passageMessage}</output>
       )}
 
       {errorMessage !== null && (
-        <div className="bookkeeping-error" role="alert">
+        <div className="tool-problem" role="alert">
           <span>{errorMessage}</span>
           <button
             type="button"
-            className="bookkeeping-action bookkeeping-action-quiet"
+            className="text-action"
             onClick={() => setErrorMessage(null)}
           >
             Dismiss
@@ -345,7 +329,7 @@ export function Bookkeeping(props: BookkeepingProps) {
       )}
 
       {isStale && (
-        <output className="bookkeeping-notice">
+        <output className="tool-problem bookkeeping-notice">
           <span>
             {proseChanged
               ? "Prose changed since this review. Re-review before applying changes."
@@ -353,21 +337,11 @@ export function Bookkeeping(props: BookkeepingProps) {
                 ? "The source was removed or restored. Re-review before applying changes."
                 : "The page returned from the browser cache. Re-review before applying changes."}
           </span>
-          {profile !== null && !running && !applying && (
-            <button
-              type="button"
-              className="bookkeeping-action"
-              disabled={!canReview}
-              onClick={() => void startReview("manual")}
-            >
-              Re-review
-            </button>
-          )}
         </output>
       )}
 
       {review !== null && visibleSuggestions.length > 0 && (
-        <ul className="bookkeeping-list" aria-label="Suggested bible updates">
+        <ul className="tool-list" aria-label="Suggested bible updates">
           {visibleSuggestions.map((suggestion) => {
             const state = states.get(suggestion.id) ?? { kind: "pending" };
             const applied = state.kind === "applied";
@@ -421,47 +395,41 @@ export function Bookkeeping(props: BookkeepingProps) {
                 </p>
 
                 {suggestion.evidence !== undefined && (
-                  <blockquote className="bookkeeping-excerpt">
+                  <blockquote className="excerpt">
                     {suggestion.evidence}
                   </blockquote>
                 )}
 
-                <div className="bookkeeping-row-foot">
-                  <span className="bookkeeping-row-cmd">
-                    {commandLabel(suggestion)}
-                  </span>
-
-                  <div className="bookkeeping-row-actions">
-                    {applied ? (
-                      <span className="bookkeeping-meta">Applied</span>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          className="bookkeeping-action"
-                          disabled={applyDisabled}
-                          title={
-                            isStale
-                              ? "Re-review current prose before applying."
-                              : readOnly
-                                ? "This tab is read-only."
-                                : undefined
-                          }
-                          onClick={() => void applySuggestion(suggestion)}
-                        >
-                          {applying ? "Applying…" : "Apply"}
-                        </button>
-                        <button
-                          type="button"
-                          className="bookkeeping-action bookkeeping-action-quiet"
-                          disabled={applying}
-                          onClick={() => dismissSuggestion(suggestion)}
-                        >
-                          Dismiss
-                        </button>
-                      </>
-                    )}
-                  </div>
+                <div className="actions">
+                  {applied ? (
+                    <span className="bookkeeping-meta">Applied</span>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="button button-small"
+                        disabled={applyDisabled}
+                        title={
+                          isStale
+                            ? "Re-review current prose before applying."
+                            : readOnly
+                              ? "This tab is read-only."
+                              : undefined
+                        }
+                        onClick={() => void applySuggestion(suggestion)}
+                      >
+                        {applying ? "Applying…" : "Apply"}
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-ghost button-small"
+                        disabled={applying}
+                        onClick={() => dismissSuggestion(suggestion)}
+                      >
+                        Dismiss
+                      </button>
+                    </>
+                  )}
                 </div>
 
                 {state.kind === "applied" && state.note !== undefined && (
@@ -492,7 +460,7 @@ export function Bookkeeping(props: BookkeepingProps) {
           </span>
           <button
             type="button"
-            className="bookkeeping-action bookkeeping-action-quiet"
+            className="button button-ghost button-small"
             disabled={slot.busy()}
             onClick={clearReview}
           >
@@ -526,7 +494,7 @@ export function Bookkeeping(props: BookkeepingProps) {
             {visibleSuggestions.length > 0 && (
               <button
                 type="button"
-                className="bookkeeping-action bookkeeping-action-quiet"
+                className="button button-ghost button-small"
                 disabled={slot.busy()}
                 onClick={clearReview}
               >

@@ -136,14 +136,13 @@ test("the demo scene renders its marks, cues and keyed notes", async () => {
   expect(view.querySelector(".stamp")?.textContent).toBe(
     "Story time: 12 November 1203, 23:00",
   );
-  // Speakers only by default: no notes showing, the hint instead.
+  // Speakers only by default: no notes showing.
   expect(
     view.querySelector(".sheet")?.hasAttribute("data-layer-speakers"),
   ).toBe(true);
   expect(view.querySelectorAll('.gloss-note[data-visible="true"]').length).toBe(
     0,
   );
-  expect(view.querySelector(".gloss-hint")).not.toBeNull();
 });
 
 /** Opens the Layers popover, if it isn't open. */

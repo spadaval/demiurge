@@ -8,6 +8,7 @@ import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
 import { loadStory, saveStory } from "~/story/store";
 import { parseStory } from "~/story/story";
+import { pickMenu } from "~/test/menu";
 import { createStorageConnection } from "~/workspace/connection";
 import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -800,7 +801,10 @@ describe("Edits outside the manuscript autosave", () => {
       const button = Array.from(
         container?.querySelectorAll<HTMLButtonElement>(`${within} button`) ??
           [],
-      ).find((b) => b.textContent?.trim() === label);
+      ).find(
+        (b) =>
+          (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label,
+      );
       if (!button || button.disabled)
         throw new Error(`Unavailable button: ${label}`);
       await act(async () => button.click());
@@ -822,16 +826,16 @@ describe("Edits outside the manuscript autosave", () => {
 
   test("a beat draft survives a reload attempt even after collapsing the outline, then saving releases the guard", async () => {
     const { click, blocked, allowed } = await openEditor();
-    await click("Outline & versions");
-    await click("+ Beat");
+    await click("Outline");
+    await click("Add beat", ".tool-head");
     const name =
       container?.querySelector<HTMLInputElement>("#beat-name-create") ?? null;
     await typeField(name, "The bells ring");
-    await click("Outline & versions");
+    await click("Outline");
     await blocked("beat");
     expect(name?.value).toBe("The bells ring");
-    await click("Outline & versions");
-    await click("Add beat");
+    await click("Outline");
+    await click("Add beat", ".passages-form");
     await until(
       () => !container?.querySelector("#beat-name-create"),
       "beat saved",
@@ -855,7 +859,7 @@ describe("Edits outside the manuscript autosave", () => {
 
   test("an independent alternative edit blocks the update until cancelled", async () => {
     const { session, click, blocked, allowed } = await openEditor();
-    await click("Outline & versions");
+    await click("Outline");
     await act(async () => {
       (
         await offerRewriteAlternative(session, {
@@ -864,7 +868,7 @@ describe("Edits outside the manuscript autosave", () => {
         })
       )._unsafeUnwrap();
     });
-    await click("Edit", ".passages-section");
+    await pickMenu(document, "Actions for AI rewrite", "Edit");
     await typeField(
       container?.querySelector<HTMLInputElement>(
         '[aria-label="Alternative label"]',
@@ -878,14 +882,14 @@ describe("Edits outside the manuscript autosave", () => {
 
   test("a citation draft blocks the update until cancelled", async () => {
     const { session, click, blocked, allowed } = await openEditor();
-    await click("Links & citations");
+    await click("Links");
     await act(async () => {
       session.editor.tf.select({
         anchor: { path: [0, 0], offset: 0 },
         focus: { path: [0, 0], offset: 4 },
       });
     });
-    await click("+ Cite selection");
+    await click("Cite selection");
     await typeField(
       container?.querySelector<HTMLInputElement>(
         '[aria-label="Citation title"]',
@@ -893,7 +897,7 @@ describe("Edits outside the manuscript autosave", () => {
       "A reference",
     );
     await blocked("citation");
-    await click("Cancel", ".sources-cite-form");
+    await click("Cancel", ".sources");
     await allowed();
   });
 });
