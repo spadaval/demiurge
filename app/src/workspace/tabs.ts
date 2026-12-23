@@ -521,6 +521,9 @@ export interface KeyValueStore {
 // Keeps the old product name: renaming it would strand existing data.
 const keyFor = (worldId: string) => `worldcrafter:${worldId}:tabs`;
 
+/** Settings was a tab until it became a dialog over the page. */
+const RETIRED = sheetTab("settings");
+
 const strings = (value: unknown): string[] =>
   Array.isArray(value)
     ? [...new Set(value.filter((id): id is string => typeof id === "string"))]
@@ -528,7 +531,7 @@ const strings = (value: unknown): string[] =>
 
 /** A tab group read from storage: unknown values dropped, IDs once each. */
 function readGroup(value: Record<string, unknown>): TabsState {
-  const open = strings(value.open);
+  const open = strings(value.open).filter((id) => id !== RETIRED);
   const { active } = value;
   return {
     open,
