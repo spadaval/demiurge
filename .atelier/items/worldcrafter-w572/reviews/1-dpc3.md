@@ -34,6 +34,7 @@ Every Done when criterion holds and the change is well-scoped for its value. App
 
 ## Finding 1: Useful: A llama.cpp sampler holding both `repeat_penalty` and `repetition_penalty` blocks saving edits to other fields
 Recommendation: defer
+Dropped by dfb4ff46-665c-48b4-90b6-a58dcbe4805c: Fixed before the merge, in e79f5bde: 'Settle a repetition penalty saved under both names, and allow a minus on phones'.
 
 In `app/src/app/sampler-fields.tsx` (`split`, lines 68–74), when `kind === "llamacpp"` and a saved sampler already contains both `repeat_penalty` and its alias `repetition_penalty` (for example, entered by hand in Sampler JSON before this change, or carried across a provider kind switch to `llama.cpp`), `split` extracts `repeat_penalty` into `saved` and leaves `repetition_penalty` in `extra`. Because `samplerText` (lines 122–125) runs the duplicate-key check on `extra` even when `draft.extra` is untouched, editing any unrelated field (such as Temperature or Context window) fails with `Not saved. Use the Repetition penalty field for repetition_penalty.` until the writer opens the collapsed Additional parameters disclosure and removes `repetition_penalty`.
 
