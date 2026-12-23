@@ -297,32 +297,63 @@
   opacity: 0.6;
 }
 
+/* Nothing to list yet: a night sky (empty-sky.tsx) over the page's name, in
+   the middle of whatever room there is. */
 .report-start {
-  display: grid;
-  justify-items: start;
-  gap: 24px;
-  padding-top: 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: min(calc(100svh - 280px), 1300px);
+  text-align: center;
+}
+
+.empty-sky {
+  display: block;
+  flex: none;
+  /* It may be wider than the lists that will take its place. */
+  width: clamp(min(100%, 880px), 44cqw, 1160px);
+  height: auto;
+  margin-top: -24px;
+  mask-image:
+    linear-gradient(90deg, transparent, #000 18% 82%, transparent),
+    linear-gradient(#000 74%, transparent 99%);
+  mask-composite: intersect;
+}
+
+.empty-sky-number {
+  font: 500 13px var(--font-prose);
+  fill: #e2c38b;
+}
+
+.report-start > .page-title {
+  flex: none;
+  margin-top: 8px;
+  font-size: var(--text-display);
+  line-height: 1.15;
+  letter-spacing: -0.015em;
 }
 
 .report-start > p {
-  font: 400 var(--text-lg) / 1.4 var(--font-prose);
+  max-width: 44ch;
+  margin-top: 12px;
+  font: 400 var(--text-lg) / 1.5 var(--font-prose);
+  text-wrap: balance;
   color: var(--ink-2);
 }
 
 .report-start > .button {
-  padding: 0 12px;
-  font-size: var(--text-sm);
+  min-height: 40px;
+  margin-top: 28px;
+  padding: 0 16px;
+  font-size: var(--text-base);
 }
 
 .report-start .edit-form {
+  width: 100%;
   max-width: 480px;
-}
-
-.report-mark {
-  display: block;
-  margin: 0;
-  color: var(--brass);
-  opacity: 0.75;
+  margin-top: 28px;
+  text-align: left;
 }
 
 /* Cast: a name, and under it what they want. */

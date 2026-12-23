@@ -1,26 +1,37 @@
 import {
+  Atom,
   Bookmark,
   BookOpen,
   CircleHelp,
+  Cog,
   FileText,
+  Flag,
   Folder,
+  Gem,
   History,
   House,
   Info,
+  Landmark,
   ListOrdered,
   ListTree,
   type LucideIcon,
+  MapPin,
   MessagesSquare,
   NotebookText,
+  PawPrint,
+  Sparkles,
   Split,
   StickyNote,
   Tag,
   Timer,
   Trash2,
+  UserRound,
   Users,
 } from "lucide-react";
-import type { Ref } from "~/story/story";
+import type { Ref, Story } from "~/story/story";
+import type { ArticleKind } from "~/story/wiki";
 import { isSheetTab, SCRATCHPAD_TAB } from "~/workspace/tabs";
+import { useServices, useStore } from "./hooks";
 import { type InspectorView, parseAt } from "./inspector-model";
 import {
   containerOfTab,
@@ -50,6 +61,20 @@ export const thingIcons = {
   discussion: MessagesSquare,
   scratchpad: StickyNote,
 } as const;
+
+/** An article's, by its kind, in the kind's colour where it is marked. */
+export const kindIcons = {
+  person: UserRound,
+  organization: Landmark,
+  place: MapPin,
+  culture: Flag,
+  species: PawPrint,
+  magic_system: Sparkles,
+  natural_law: Atom,
+  object: Gem,
+  technology: Cog,
+  note: NotebookText,
+} as const satisfies Record<ArticleKind, LucideIcon>;
 
 /** A record takes the icon of the planning page that lists it. */
 function recordIcon(kind: Ref["kind"]): LucideIcon {
@@ -98,8 +123,28 @@ function tabIcon(tab: string): LucideIcon {
   return isSheetTab(tab) ? thingIcons.discussion : thingIcons.scene;
 }
 
+/** The article a tab is about, whether it shows its page or its text. */
+function articleKind(story: Story, tab: string): ArticleKind | null {
+  const at = worldTabAt(tab);
+  const page = at === null ? null : parseAt(at);
+  const ref = page?.kind === "record" ? page.ref : null;
+  const is = (
+    kind: Ref["kind"],
+    record: { id: string; documentId?: string },
+  ) =>
+    ref ? ref.kind === kind && ref.id === record.id : record.documentId === tab;
+  return (
+    story.actors.find((each) => is("actor", each))?.kind ??
+    story.entities.find((each) => is("entity", each))?.kind ??
+    (story.objects.some((each) => is("object", each)) ? "object" : null)
+  );
+}
+
 export function TabIcon({ tab }: { tab: string }) {
-  const Icon = tabIcon(tab);
+  const { bible } = useServices();
+  const state = useStore(bible.state);
+  const kind = state.kind === "ready" ? articleKind(state.story, tab) : null;
+  const Icon = kind ? kindIcons[kind] : tabIcon(tab);
   return <Icon size={16} aria-hidden="true" />;
 }
 
@@ -123,50 +168,6 @@ export function Emblem({ size = 20 }: { size?: number }) {
       />
       <path d="M4 21Q14 21 20 31Q26 21 36 21V31Q26 31 20 36Q14 31 4 31ZM20 31V36M8 21V17Q12 17 16 21M32 21V17Q28 17 24 21" />
       <path d="M9 6v6M6 9h6M31 7v4M29 9h4" />
-    </svg>
-  );
-}
-
-/** An astronomical dial with a different instrument for each empty page. */
-export function ReportMark({ view }: { view: InspectorView }) {
-  const Icon = viewIcons[view];
-  return (
-    <svg
-      className="report-mark"
-      width="128"
-      height="128"
-      viewBox="0 0 128 128"
-      fill="none"
-      stroke="currentColor"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <g opacity=".5">
-        <ellipse
-          cx="64"
-          cy="64"
-          rx="60"
-          ry="17"
-          transform="rotate(-24 64 64)"
-        />
-        <circle cx="64" cy="64" r="44" />
-        <circle
-          cx="64"
-          cy="64"
-          r="39"
-          strokeDasharray="1 4.1"
-          strokeWidth="4"
-        />
-      </g>
-      <circle cx="64" cy="64" r="30" fill="var(--ground)" />
-      <Icon x="52" y="52" size={24} strokeWidth="1.25" />
-      <path
-        fill="currentColor"
-        stroke="none"
-        d="M64 8l2 10 6 2-6 2-2 10-2-10-6-2 6-2Z"
-      />
-      <circle cx="118.8" cy="39.6" r="3" fill="currentColor" stroke="none" />
-      <circle cx="9.2" cy="88.4" r="2" fill="var(--ground)" />
     </svg>
   );
 }
