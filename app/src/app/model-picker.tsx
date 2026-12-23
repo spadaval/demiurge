@@ -46,10 +46,11 @@ export function ModelPicker(props: PickerProps) {
       if (!inside(event.target)) setOpen(false);
     }
     document.addEventListener("click", dismiss, true);
-    document.addEventListener("keydown", onEscape);
+    // Before the dialog it is in, which closes on a key nobody took.
+    document.addEventListener("keydown", onEscape, true);
     return () => {
       document.removeEventListener("click", dismiss, true);
-      document.removeEventListener("keydown", onEscape);
+      document.removeEventListener("keydown", onEscape, true);
     };
   }, [open]);
   const title = current ? override || current.model || "Server default" : "Off";
