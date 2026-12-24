@@ -18,7 +18,7 @@ created_at: 2026-12-24T05:56:54.675Z
 
 ## Goal
 
-Sync handles the cases a first trial can do without. These lines left worldcrafter-avfl on 2026-12-24 so that Sumeet could try sync sooner. Do this item only if the trial in worldcrafter-zcsu says sync is worth keeping.
+Sync handles the cases a first trial can do without. These lines left worldcrafter-avfl on 2026-12-24 so that Sumeet could try sync sooner. Do this item only if the trial in worldcrafter-3ajr says sync is worth keeping.
 
 ## Done when
 
