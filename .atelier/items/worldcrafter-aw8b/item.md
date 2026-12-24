@@ -30,6 +30,7 @@ Sync handles the cases a first trial can do without. These lines left worldcraft
 - [ ] A device whose storage was cleared, a copied browser profile and an expired sign-in each lead to a tested message and a way on.
 - [ ] Local Chromium trials pass at 320, 860 and 1,400 pixels with keyboard and simulated touch. PRODUCT.md and DESIGN.md describe sync.
 - [ ] The random runs see a text lost from a deleted paragraph, beat or alternative (finding `1-ihoq.2` of worldcrafter-zgie).
+- [ ] When both devices write the first text of the same World article before syncing, the clash shows both texts and links both to the article. Today both sides read "This can't be shown as text" (worldcrafter-avfl's round 1 review, finding 2).
 - [ ] `cd app && bun run check` passes.
 
 ## Scope

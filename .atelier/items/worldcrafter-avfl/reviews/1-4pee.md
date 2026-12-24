@@ -62,6 +62,7 @@ By reading the Worker, someone who does sign in would land on its 503 error, bec
 ## Finding 2: Useful: Two first texts for one article are listed as the same unreadable line
 
 Recommendation: defer
+Dropped by mcp:a74d37f6-8309-493e-a9ef-de12e71d1607: A Done when line of worldcrafter-aw8b
 
 If both devices write the first text of the same article before syncing, the clash shows "This can't be shown as text." for both sides, so the writer chooses blind. Both texts are kept as documents on both devices, but only one is linked to the article.
 
