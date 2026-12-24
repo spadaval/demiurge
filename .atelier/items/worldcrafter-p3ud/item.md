@@ -37,12 +37,19 @@ A discussion can now be carried on from any synced device. A reply where the age
 
 The next-turn preview, and "What was said before" in a Scratchpad discussion, now show the messages such a reply sends. Both would have shown nothing.
 
-Tests: four in `app/src/talk/combined.test.ts`, through the sync client and the Worker's code. All four fail without the fix, two of them on `no_session`. `check:sync` passes too, but has no discussion in it.
+Round 2 fixes two ways a sync could lose words during a send:
+
+- A message that wasn't stored now goes back to the composer with its request edits. `send` in `app/src/app/talk.ts` asks whether this message was stored, where it used to compare message counts.
+- Discussion writes and sync now wait for each other, as do undo and restoring a version, so neither overwrites a message the other just wrote (finding 2, fixed though deferred). All of them take `talkQueue` in `app/src/talk/records.ts`.
+
+Three tests in `app/src/app/talk-sync.test.ts` cover this. The tests for the two faults fail on the old code. The third, a message stored although storage reported an error, passes on both. A probe sending 250 messages while a reply synced in lost 11 before and none now: 10 were refused and went back to the composer.
+
+Round 1's tests: four in `app/src/talk/combined.test.ts`, through the sync client and the Worker's code. All four fail without the fix, two of them on `no_session`. `check:sync` passes too, but has no discussion in it.
 
 Known limits:
 
 - The new session has what was said, not the older session's tool results (decision 10).
 - A prompt, model or sampler edited for one discussion stays on the device it was edited on. The other device starts from its own profile's. A question waiting for its answer keeps its edits.
 - Each time the discussion changes device, the next reply starts another session.
-- If both devices answer the same waiting question, an answer that comes in after the other device's has synced is not added to the discussion. It stays in its session on that device.
+- Pressing "Go on" on a second device, for a question the first is still answering, drops the first device's answer once that syncs, even if the second device's try fails. Both devices then show the question unanswered, and it can be asked again. If both answer before either syncs, both answers are kept.
 - What the model was told for an older turn can still only be opened on the device that ran it (worldcrafter-qzzq).

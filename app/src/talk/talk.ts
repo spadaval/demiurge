@@ -60,8 +60,10 @@ import {
 } from "../agent/runner";
 import { mergeSampler } from "../llm/client";
 import type { ChatMessage, Fetch, Sampler } from "../llm/types";
+import { canonicalJson } from "../storage/canonical";
 import type { ChangeOrigin } from "../storage/change-log";
 import { describeStorageError } from "../storage/describe";
+import { failure } from "../storage/internal";
 import { recordedAs, rootStorage } from "../storage/origin";
 import type { StorageAdapter, StorageError } from "../storage/types";
 import { parseRef } from "../story/refs";
@@ -84,6 +86,7 @@ import {
   type TopicScope,
   type TopicStatus,
   type TurnCall,
+  talkQueue,
   topicVersion,
 } from "./records";
 import {
@@ -217,7 +220,10 @@ function providerHistory(session: AgentSession | null) {
 export type TurnOptions = {
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
-  /** A durable question can be shown and renamed before its reply arrives. */
+  /**
+   * Called once the question is stored, and never if it wasn't. It can then
+   * be shown and renamed before its reply arrives.
+   */
   onStored?: (topic: Topic, message: TalkMessage) => void;
   /**
    * The writer's edits from the next-turn slip, sent with the message
@@ -415,10 +421,6 @@ function runText(steps: readonly AgentStep[]): string {
 
 // Shared by every Talk instance on an adapter.
 const adapterRuns = new WeakMap<StorageAdapter, Set<string>>();
-const adapterQueues = new WeakMap<
-  StorageAdapter,
-  Map<string, Promise<unknown>>
->();
 
 export function createTalk(options: TalkOptions): Talk {
   const { storage } = options;
@@ -492,34 +494,11 @@ export function createTalk(options: TalkOptions): Talk {
     return ok({ ...state, stop: { reason: stopped, error } });
   }
 
-  const queues =
-    adapterQueues.get(rootStorage(storage)) ??
-    new Map<string, Promise<unknown>>();
-  adapterQueues.set(rootStorage(storage), queues);
-
-  /**
-   * Runs `work` after every earlier write of topic `id` has finished, so two
-   * read-modify-writes of a topic (a turn's bookkeeping and a rename, say)
-   * never overwrite each other.
-   */
-  function serial<T>(id: string, work: () => Promise<T>): Promise<T> {
-    const before = queues.get(id) ?? Promise.resolve();
-    const next = before.then(work, work);
-    const tail = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    queues.set(id, tail);
-    void tail.then(() => {
-      if (queues.get(id) === tail) queues.delete(id);
-    });
-    return next;
-  }
-
   /**
    * Reads topic `id` as stored (null when it isn't), applies `change`, and
-   * saves the topic with the messages it adds, as one write, after every
-   * earlier write of the topic. `change` returning null writes nothing.
+   * saves the topic with the messages it adds, as one write, with no other
+   * write of a discussion in between, nor a sync (`talkQueue`). `change`
+   * returning null writes nothing.
    */
   function commit(
     id: string,
@@ -528,8 +507,10 @@ export function createTalk(options: TalkOptions): Talk {
     ) => Result<{ topic: Topic; messages: TalkMessage[] } | null, TalkError>,
     /** Who changes it; the writer unless said. */
     by: ChangeOrigin = { who: "writer" },
+    /** Told once the change is stored, even if storage then reports an error. */
+    onLanded?: (topic: Topic) => void,
   ): Promise<Result<Topic | null, TalkError>> {
-    return serial(id, async () => {
+    const work = async (): Promise<Result<Topic | null, TalkError>> => {
       const stored = await loadTopicRecord(storage, id);
       if (stored.isErr()) return err(stored.error);
       const changed = change(stored.value);
@@ -549,8 +530,23 @@ export function createTalk(options: TalkOptions): Talk {
         topic,
         messages,
       );
-      return saved.isErr() ? err(saved.error) : ok(topic);
-    });
+      if (saved.isOk()) {
+        onLanded?.(topic);
+        return ok(topic);
+      }
+      // The write may have gone through and only its answer been lost.
+      const now = onLanded ? await loadTopicRecord(storage, id) : null;
+      if (now?.isOk() && canonicalJson(now.value) === canonicalJson(topic))
+        onLanded?.(topic);
+      return err(saved.error);
+    };
+    return Promise.resolve(
+      talkQueue(
+        storage,
+        () => new ResultAsync(work()),
+        (cause) => failure({ operation: "save" }, cause),
+      ),
+    );
   }
 
   /** Every stored step of the session's writer message `run`, in order. */
@@ -839,7 +835,7 @@ export function createTalk(options: TalkOptions): Talk {
     };
     const at = now();
     let savedMessage: TalkMessage | undefined;
-    const saved = await commit(id, (stored) => {
+    const store = (stored: Topic | null) => {
       // The session was chosen for the topic as it was read.
       if (
         stored &&
@@ -874,9 +870,11 @@ export function createTalk(options: TalkOptions): Talk {
         },
         messages: [message],
       });
+    };
+    const saved = await commit(id, store, undefined, (topic) => {
+      if (savedMessage) onStored?.(topic, savedMessage);
     });
     if (saved.isErr()) return err(saved.error);
-    if (saved.value && savedMessage) onStored?.(saved.value, savedMessage);
     return recover(id, model, options);
   }
 
