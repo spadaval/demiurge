@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-zg88
 title: Change a beat to match when its text is changed by hand
-status: in_review
+status: changes_requested
 mission: null
 labels: []
 priority: medium
