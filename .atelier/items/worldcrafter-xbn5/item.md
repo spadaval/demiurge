@@ -22,7 +22,7 @@ Sumeet asked on 2026-12-24 for "a general redesign pass over this app": as intui
 
 ## Ready for review
 
-- [x] The interface's text is one pixel larger at every size below titles (13, 14, 15 and 17px), and the writing's own size is unchanged. Nothing is cut off or overlaps at 1440, 860, 390 or 320px.
+- [x] The interface's text is one pixel larger at every size below titles (13, 14, 15 and 17px), and the writing's own size is unchanged. Nothing is cut off or covered at 1440, 860 or 390px, and 320px is no worse than `master` (see the Report).
 - [x] Discussions is a named row with the other planning pages, in both halves of the sidebar, instead of an unlabelled icon at the foot.
 - [x] History is one labelled button in a document and in the Scratchpad. It asks which: the whole text, or the paragraph at the caret, which can't be chosen with no caret.
 - [x] A document's History opens on its newest change where the list and the text are side by side. On a narrow page the list still comes first.
@@ -46,4 +46,4 @@ Three things stay confusing, because putting them right would change what the fe
 - An article's Links panel covers its facts and repeats its "In the manuscript" list.
 - A beat's Redraft and the Regenerate under the text it drafted do nearly the same thing.
 
-Checked at 320px as well, which the project doesn't ask for: every page fits and no control is covered. Seven shots fail there. Five say the prose moved when the Scratchpad's review opened, and `master` reports the same movement on the three of its review shots tried: the shot script scrolls to a button before it presses it. Two look for a story tree's Delete button, which is in the "⋯" menu at that width.
+Checked at 320px as well, which the project doesn't ask for. 20 of the 148 shots fail there, and all 20 fail on `master` too, which fails 22. In 18 of them the prose moves as a panel or the Scratchpad's notices open. The likely cause is the shot script, which scrolls to a button before it presses it, but that isn't confirmed. The other two look for a story tree's Delete button, which is in the "⋯" menu at that width.
