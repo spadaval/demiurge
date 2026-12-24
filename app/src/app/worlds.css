@@ -95,6 +95,10 @@
   color: var(--danger);
 }
 
+.world-list .world-failed {
+  color: var(--danger);
+}
+
 .world-list .world-detail {
   padding: 0 12px 8px;
 }

@@ -17,7 +17,7 @@ A scene or an article has a bar along the bottom: whether it is saved, how long 
 - **Links** connects scenes and articles. Follow backlinks or confirm a mention. Select the passage a source bears on, then cite a URL, a World record or a note. Record the page, timecode or quotation and mark the source as support, dispute or inspiration.
 - **Check scene** asks Pi to check active prose against the story bible. It can inspect story records and propose a summary, an inferred fact or a discrepancy. Inspect its calls and apply or dismiss each proposal. Automatic checks after a pause are opt-in. Discussions remain available for directed work with the story tools.
 
-The browser saves each world locally. Install the web app from your browser after the first online load. Once the service worker finishes caching the shell, you can reload and edit offline. Model calls still need a reachable endpoint. Use **Settings → World file → Export as JSON** for backups. A new hostname, browser profile or local edition has its own storage. Use **Import JSON…** there before starting another world. Reconfigure model credentials separately.
+The browser saves each world locally. Install the web app from your browser after the first online load. Once the service worker finishes caching the shell, you can reload and edit offline. Model calls still need a reachable endpoint. Use **Settings → Worlds → Export as JSON** for backups. A new hostname, browser profile or local edition has its own storage. Use **Import JSON…** there before starting another world. Reconfigure model credentials separately.
 
 Demiurge checks for updates when you open it, return to it or reconnect. Once an update finishes downloading, new tabs use it. In an older tab, choose **Reload this tab** to save and update in place, or **Later** to keep working. If a save fails or a draft needs your attention, the tab stays open. [How offline updates work](docs/rebuild/offline-updates.md)
 
@@ -27,7 +27,7 @@ Open **Versions**, the branch icon at the foot of the sidebar, to see every chan
 
 To try a different direction, choose **New version** and switch to it. You can change the manuscript, Wiki, citations and passage alternatives together, and compare the version with the one you left. **Use this version as Main** makes Main say what it says, and can be undone too.
 
-**Settings → World file → Export as JSON** saves the world with the history of every version. That history can hold text you have deleted, so turn it off for a file you mean to share. Importing the file makes a separate world with everything in it. [How versions and history work](docs/rebuild/history.md).
+**Settings → Worlds → Export as JSON** saves the world with the history of every version. That history can hold text you have deleted, so turn it off for a file you mean to share. Importing the file makes a separate world with everything in it. [How versions and history work](docs/rebuild/history.md).
 
 ## Choose models
 

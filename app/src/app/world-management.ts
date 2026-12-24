@@ -11,12 +11,14 @@ import {
 import {
   type RegisteredWorld,
   type WorldRegistry,
+  type WorldSync,
   worldDatabaseName,
 } from "~/storage/world-registry";
 import { downloadWorld, listWorlds, putDownloaded } from "~/sync/client";
 import { thisDevice } from "~/sync/device";
 import type { ListedWorld } from "~/sync/protocol";
 import type { SyncTransport } from "~/sync/transport";
+import { createStore, type Store } from "~/workspace/store";
 import {
   acquireWriterLease,
   type LockRequester,
@@ -24,7 +26,10 @@ import {
   type WriterRole,
 } from "~/workspace/writer-lock";
 import { describeStorageError } from "./environment";
+import { clearOldHistory } from "./old-history";
+import { switchOff, switchOn } from "./sync-switch";
 import { describeSyncError, SYNC_WORDS } from "./sync-words";
+import { describeImportError } from "./world-file";
 import type { WorldUnavailable } from "./world-startup";
 
 export type WorldManagementError =
@@ -49,7 +54,18 @@ export interface ServerWorlds {
   list(): Promise<ServerList>;
   /** Makes a new world here from one there. */
   open(world: ListedWorld): WorldResult<RegisteredWorld>;
+  /** Sends a world that isn't open to the server, and keeps it in sync
+   * whenever it is open from then on. */
+  turnOn(id: string): WorldResult<void>;
+  /** For a world that isn't open. Its copy on the server stays. */
+  turnOff(id: string): WorldResult<void>;
+  /** The worlds being turned on or off, and those that couldn't be, by ID.
+   * Kept here because an upload outlasts the page that asked for it. */
+  readonly turning: Store<ReadonlyMap<string, Turning>>;
 }
+export type Turning =
+  | { readonly kind: "busy" }
+  | { readonly kind: "problem"; readonly message: string };
 export type ServerList =
   /** Nobody is signed in to a sync API here, as far as this site has said. */
   | { readonly kind: "unavailable" }
@@ -57,6 +73,15 @@ export type ServerList =
   | { readonly kind: "worlds"; readonly worlds: readonly ListedWorld[] };
 const refused = (message: string) =>
   err<never, WorldUnavailable>({ kind: "world_unavailable", message });
+
+export const describeWorldError = (error: WorldManagementError): string =>
+  error.kind === "world_unavailable"
+    ? error.message
+    : error.kind === "invalid_world_file" ||
+        error.kind === "unsupported_world_version" ||
+        error.kind === "store_not_empty"
+      ? describeImportError(error)
+      : describeStorageError(error);
 
 const lockUnavailable =
   "This browser could not lock the world. Use a browser with Web Locks to manage worlds.";
@@ -169,26 +194,119 @@ export function createWorldManagement(options: {
         );
   };
   const { server } = options;
+  const turning = createStore<ReadonlyMap<string, Turning>>(new Map());
+  const turn = (id: string, now: Turning | null) => {
+    const next = new Map(turning.get());
+    if (now) next.set(id, now);
+    else next.delete(id);
+    turning.set(next);
+  };
+  /** Runs `work` on a world nothing else has open, as its only writer. */
+  const switching = async (
+    id: string,
+    work: (
+      storage: StorageAdapter,
+      row: RegisteredWorld,
+      link: (sync: WorldSync) => Promise<string | null>,
+    ) => WorldResult<void>,
+  ): WorldResult<void> => {
+    // Its own page has its storage open, and syncs it (`sync.ts`).
+    if (id === current?.id) throw new Error("the open world syncs by itself");
+    if (turning.get().get(id)?.kind === "busy")
+      return refused("Another change is still running.");
+    turn(id, { kind: "busy" });
+    const done = await withLease<void>(id, async (role) => {
+      if (role !== "writer")
+        return refused(
+          role === "reader" ? SYNC_WORDS.openElsewhere : lockUnavailable,
+        );
+      const found = await rowOf(id);
+      if (found.isErr()) return err(found.error);
+      if (found.value.state !== "active")
+        return refused("This world is removed or awaiting recovery.");
+      const opened = await open({
+        name: worldDatabaseName(id),
+        create: false,
+        device: thisDevice,
+      });
+      if (opened.isErr()) return err(opened.error);
+      try {
+        return await work(opened.value, found.value, async (sync) => {
+          const linked = await registry.setSync(id, sync);
+          return linked.isErr() ? describeStorageError(linked.error) : null;
+        });
+      } finally {
+        opened.value.close();
+      }
+    });
+    turn(
+      id,
+      done.isErr()
+        ? { kind: "problem", message: describeWorldError(done.error) }
+        : null,
+    );
+    return done;
+  };
   const serverWorlds = server && {
     async list(): Promise<ServerList> {
       const { transport, account } = server;
       await account.check();
-      // Only this comes from the API itself. Cloudflare Access can stand in
-      // front of a site without one, and sends everybody to sign in.
-      if (account.state.get().kind !== "signed_in")
-        return { kind: "unavailable" };
-      const listed = await listWorlds(transport);
-      if (listed.isErr())
-        return { kind: "problem", message: describeSyncError(listed.error) };
       const rows = await registry.list();
       if (rows.isErr())
         return { kind: "problem", message: describeStorageError(rows.error) };
+      const { kind } = account.state.get();
+      // Only this comes from the API itself. Cloudflare Access can stand in
+      // front of a site without one, and sends everybody to sign in.
+      if (kind !== "signed_in")
+        // A device that has synced knows there is a server, even offline.
+        return kind !== "signed_out" &&
+          rows.value.some(({ sync }) => sync?.world)
+          ? { kind: "problem", message: SYNC_WORDS.unreachable }
+          : { kind: "unavailable" };
+      const listed = await listWorlds(transport);
+      if (listed.isErr())
+        return { kind: "problem", message: describeSyncError(listed.error) };
       const here = new Set(rows.value.map(({ sync }) => sync?.world));
       return {
         kind: "worlds",
         worlds: listed.value.filter(({ world }) => !here.has(world)),
       };
     },
+    turning,
+    turnOn: (id: string) =>
+      switching(id, async (storage, row, link) => {
+        // As opening it would: what an old build kept of replaced text is
+        // not to be sent.
+        await (await clearOldHistory(storage, "writer")).rest;
+        const outcome = await switchOn({
+          storage,
+          transport: server.transport,
+          name: row.name ?? "",
+          link,
+        });
+        switch (outcome.kind) {
+          case "stopped":
+            return ok(undefined);
+          case "not_begun":
+            return refused(outcome.problem);
+          case "refused":
+            return refused(describeSyncError(outcome.error));
+          case "begun": {
+            const { error, unlinked, world } = outcome;
+            if (error === null)
+              return unlinked === null ? ok(undefined) : refused(unlinked);
+            // Said to have failed, it mustn't go on by itself when the world
+            // is next opened. Turning it on again goes on from here.
+            const left = await link({ world: world ?? "", on: false });
+            return refused(left ?? describeSyncError(error));
+          }
+        }
+      }),
+    turnOff: (id: string) =>
+      switching(id, async (storage, _row, link) => {
+        const problem = await switchOff(storage, link);
+        return problem === null ? ok(undefined) : refused(problem);
+      }),
     async open({ world, name }: ListedWorld): WorldResult<RegisteredWorld> {
       if (!options.locks) return refused(lockUnavailable);
       const rows = await registry.list();

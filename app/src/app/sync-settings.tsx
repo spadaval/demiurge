@@ -1,20 +1,20 @@
 /**
- * Settings, Sync: turning it on and off for this world, how it is going, and
- * what two devices wrote in one place. Its words are in `sync-words.ts`.
+ * Sync for the open world: the sidebar's icon, and its part of Settings,
+ * Worlds, with what two devices wrote in one place. The words are in
+ * `sync-words.ts`.
  */
 import { Link } from "@tanstack/react-router";
-import {
-  Cloud,
-  CloudAlert,
-  CloudCheck,
-  CloudOff,
-  LogIn,
-  RefreshCw,
-} from "lucide-react";
+import { Cloud, CloudAlert, CloudCheck, CloudOff } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import type { RegisteredWorld } from "~/storage/world-registry";
 import { useServices, useStore } from "./hooks";
 import type { ShownConflict, SyncStatus } from "./sync";
-import { SYNC_WORDS, statusHint, statusTitle } from "./sync-words";
+import {
+  SYNC_WORDS,
+  statusHint,
+  statusTitle,
+  whereItLives,
+} from "./sync-words";
 import { CONFLICTS_KEY } from "./undo";
 import "./sync.css";
 
@@ -41,7 +41,7 @@ export function SyncIcon() {
   return (
     <Link
       to="/settings"
-      search={{ section: "sync" }}
+      search={{ section: "worlds" }}
       className="icon-button"
       aria-label={
         conflicts > 0
@@ -61,111 +61,121 @@ export function SyncIcon() {
   );
 }
 
-export function SyncSettings({ signIn }: { signIn: () => void }) {
-  const { account, sync } = useServices();
-  const { mode, status, historyArriving, problem } = useStore(sync.state);
-  const conflicts = useStore(sync.conflicts);
-  const settled = useStore(sync.settled);
+/** The open world's place in the list of worlds: how its sync goes, and the
+ * controls for it. */
+export function OpenWorldSync({ here }: { here: RegisteredWorld | undefined }) {
+  const { account, sync, worldFile } = useServices();
+  const { mode, status, historyArriving } = useStore(sync.state);
   const who = useStore(account.state).kind;
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (mode === "on") void sync.look();
   }, [sync, mode]);
+  const expired = status.kind === "signed_out";
+  useEffect(() => {
+    // The line above the list then offers to sign in.
+    if (mode === "on" && expired) void account.check();
+  }, [account, mode, expired]);
   const act = async (what: () => Promise<void>) => {
     setBusy(true);
     await what();
     setBusy(false);
   };
+  // Offered only once the API itself has answered: a site without one can
+  // still send everybody to sign in.
+  const usable =
+    sync.possible && (who === "signed_in" || mode !== "none" || !!here?.sync);
+  const hints =
+    mode === "on"
+      ? [
+          statusHint(status),
+          historyArriving ? SYNC_WORDS.historyArriving : null,
+        ]
+      : !usable
+        ? []
+        : sync.refusal !== null
+          ? [sync.refusal]
+          : mode === "off"
+            ? [
+                SYNC_WORDS.turnedOff,
+                who === "signed_out" ? SYNC_WORDS.signInFirst : null,
+              ]
+            : [];
   return (
     <>
-      <h3 className="section-title">{SYNC_WORDS.heading}</h3>
-      <div className="settings-card">
-        {mode === "on" ? (
-          <>
-            <div className="settings-line" aria-live="polite">
-              <div>
-                <strong>{statusTitle(status)}</strong>
-                <p className="field-hint">{statusHint(status)}</p>
-                {historyArriving && (
-                  <p className="field-hint">{SYNC_WORDS.historyArriving}</p>
-                )}
-              </div>
-              {status.kind === "signed_out" ? (
-                <button
-                  type="button"
-                  className="button button-primary"
-                  disabled={busy}
-                  onClick={() => void act(account.signIn)}
-                >
-                  <LogIn {...icon} />
-                  {SYNC_WORDS.signIn}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="button"
-                  disabled={busy || status.kind === "syncing"}
-                  onClick={() => void act(sync.now)}
-                >
-                  <RefreshCw {...icon} />
-                  {SYNC_WORDS.syncNow}
-                </button>
-              )}
-            </div>
-            <div className="settings-line">
-              <div>
-                <strong>{SYNC_WORDS.turnOffTitle}</strong>
-                <p className="field-hint">{SYNC_WORDS.turnOffHint}</p>
-              </div>
-              <button
-                type="button"
-                className="button"
-                onClick={() => void sync.turnOff()}
-              >
-                {SYNC_WORDS.turnOff}
-              </button>
-            </div>
-          </>
-        ) : (
-          <div className="settings-line">
-            <div>
-              <strong>
-                {mode === "off"
-                  ? SYNC_WORDS.turnedOffTitle
-                  : SYNC_WORDS.offTitle}
-              </strong>
-              <p className="field-hint">
-                {sync.refusal ??
-                  (mode === "off" ? SYNC_WORDS.turnedOff : SYNC_WORDS.consent)}
+      <div aria-live="polite">
+        <p>
+          {worldFile.importBlocked === "demo"
+            ? SYNC_WORDS.demo
+            : mode === "on"
+              ? statusTitle(status)
+              : mode === "off"
+                ? SYNC_WORDS.offHere
+                : whereItLives(here)}
+        </p>
+        {hints.map(
+          (hint) =>
+            hint && (
+              <p key={hint} className="field-hint">
+                {hint}
               </p>
-              {sync.refusal === null && who === "signed_out" && (
-                <p className="field-hint">{SYNC_WORDS.signInFirst}</p>
-              )}
-            </div>
-            {sync.refusal !== null ? null : who === "signed_out" ? (
-              <button type="button" className="button" onClick={signIn}>
-                {SYNC_WORDS.signIn}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="button button-primary"
-                disabled={busy}
-                onClick={() => void act(sync.turnOn)}
-              >
-                {mode === "off" ? SYNC_WORDS.turnOnAgain : SYNC_WORDS.turnOn}
-              </button>
-            )}
-          </div>
+            ),
         )}
       </div>
+      {mode === "on" ? (
+        <div className="settings-world-controls">
+          {who !== "signed_out" && (
+            <button
+              type="button"
+              className="button button-small"
+              disabled={busy || status.kind === "syncing"}
+              onClick={() => void act(sync.now)}
+            >
+              {SYNC_WORDS.syncNow}
+            </button>
+          )}
+          <button
+            type="button"
+            className="button button-small button-ghost"
+            title={SYNC_WORDS.turnOffHint}
+            onClick={() => void sync.turnOff()}
+          >
+            {SYNC_WORDS.turnOff}
+          </button>
+        </div>
+      ) : (
+        usable &&
+        sync.refusal === null &&
+        who !== "signed_out" && (
+          <div className="settings-world-controls">
+            <button
+              type="button"
+              className="button button-small button-primary"
+              disabled={busy}
+              onClick={() => void act(sync.turnOn)}
+            >
+              {SYNC_WORDS.turnOn}
+            </button>
+          </div>
+        )
+      )}
+    </>
+  );
+}
+
+/** Under the list: what stopped the open world's sync, and what was written in
+ * two places. */
+export function OpenWorldNotes() {
+  const { sync } = useServices();
+  const { problem } = useStore(sync.state);
+  const conflicts = useStore(sync.conflicts);
+  const settled = useStore(sync.settled);
+  return (
+    <>
       {problem !== null && (
         <p className="settings-outcome settings-problem" role="alert">
           {problem}
         </p>
-      )}
-      {mode !== "none" && (
-        <p className="settings-outcome field-hint">{SYNC_WORDS.notSynced}</p>
       )}
       {(conflicts.length > 0 || settled !== null) && <Conflicts />}
     </>

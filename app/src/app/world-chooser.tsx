@@ -2,6 +2,7 @@ import { ChevronDown, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { RegisteredWorld } from "~/storage/world-registry";
+import type { ListedWorld } from "~/sync/protocol";
 import type { AppUpdate } from "./app-update";
 import { describeStorageError } from "./environment";
 import { useServices, useStore } from "./hooks";
@@ -12,11 +13,10 @@ import { closeModal, modalEscape } from "./modal";
 import { type Renames, worldKey } from "./renames";
 import { SYNC_WORDS } from "./sync-words";
 import { Emblem } from "./view-icons";
-import { describeImportError } from "./world-file";
 import {
+  describeWorldError,
   type ServerList,
   type WorldManagement,
-  type WorldManagementError,
   type WorldResult,
   worldUrl,
 } from "./world-management";
@@ -109,15 +109,6 @@ export function WorldSwitcher() {
     </>
   );
 }
-
-export const describeWorldError = (error: WorldManagementError): string =>
-  error.kind === "world_unavailable"
-    ? error.message
-    : error.kind === "invalid_world_file" ||
-        error.kind === "unsupported_world_version" ||
-        error.kind === "store_not_empty"
-      ? describeImportError(error)
-      : describeStorageError(error);
 
 function WorldDialog({
   close,
@@ -219,6 +210,11 @@ export function WorldChooser({
   const [name, setName] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  /** The world on its way from the server, and the one that didn't arrive. */
+  const [bringing, setBringing] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ world: string; why: string } | null>(
+    null,
+  );
   /** The row the writer chose Rename for; another comes back by itself. */
   const asked = useRef<string | null>(null);
   const running = useRef(false);
@@ -270,15 +266,18 @@ export function WorldChooser({
     // A new name leaves nothing, and is itself the unfinished work that
     // leaving would wait for.
     guarded = true,
+    /** Where what went wrong is said. */
+    say: (text: string) => void = setProblem,
   ): Promise<string | null> => {
     if (running.current) return "Another change is still running.";
     running.current = true;
     let refused: string | null = null;
     const refuse = (text: string) => {
       refused = text;
-      setProblem(text);
+      say(text);
     };
     setBusy(true);
+    setFailed(null);
     setProblem("");
     setNotice("");
     try {
@@ -368,6 +367,19 @@ export function WorldChooser({
       setEditing(null);
     },
   });
+  /** Downloads a world that is only on the server, and opens it. */
+  const bring = async (world: ListedWorld) => {
+    const { server } = worlds;
+    if (!server) return;
+    setBringing(world.world);
+    await run(
+      () => server.open(world),
+      true,
+      true,
+      (why) => setFailed({ world: world.world, why }),
+    );
+    setBringing(null);
+  };
   /** What is on the server and not here; nothing where a site has none. */
   const [remote, setRemote] = useState<ServerList>({ kind: "unavailable" });
   useEffect(() => {
@@ -453,7 +465,35 @@ export function WorldChooser({
             {confirmRemoval(row)}
           </li>
         ))}
+        {remote.kind === "worlds" &&
+          remote.worlds.map((world) => (
+            <li key={world.world}>
+              <div className="world-row">
+                <button
+                  type="button"
+                  className="world-open"
+                  disabled={busy}
+                  onClick={() => void bring(world)}
+                >
+                  <span className="rail-title">{world.name}</span>
+                  <span className="count" aria-live="polite">
+                    {bringing === world.world
+                      ? SYNC_WORDS.opening
+                      : SYNC_WORDS.onlyThere}
+                  </span>
+                </button>
+              </div>
+              {failed?.world === world.world && (
+                <p className="world-detail world-failed" role="alert">
+                  {failed.why}
+                </p>
+              )}
+            </li>
+          ))}
       </ul>
+      {remote.kind === "problem" && (
+        <p className="world-detail">{SYNC_WORDS.unlisted}</p>
+      )}
       <form
         className="world-create"
         onSubmit={(e) => {
@@ -478,7 +518,7 @@ export function WorldChooser({
         </button>
       </form>
       <p className="world-detail">
-        Worlds are kept in this browser. To bring one from a file,{" "}
+        To bring a world from a file,{" "}
         <button
           type="button"
           className="text-action"
@@ -489,46 +529,6 @@ export function WorldChooser({
         </button>
         .
       </p>
-      {remote.kind !== "unavailable" &&
-        !(remote.kind === "worlds" && remote.worlds.length === 0) && (
-          <section>
-            <h2 className="section-title">{SYNC_WORDS.serverWorlds}</h2>
-            {remote.kind === "worlds" ? (
-              <>
-                <ul className="world-list" aria-label={SYNC_WORDS.serverWorlds}>
-                  {remote.worlds.map((world) => (
-                    <li key={world.world}>
-                      <div className="world-row">
-                        <span className="world-name rail-title">
-                          {world.name}
-                        </span>
-                        <button
-                          type="button"
-                          className="button button-small"
-                          disabled={busy}
-                          aria-label={`${SYNC_WORDS.open}: ${world.name}`}
-                          onClick={() =>
-                            void run(
-                              () =>
-                                worlds.server?.open(world) ??
-                                Promise.reject(new Error("no server")),
-                              true,
-                            )
-                          }
-                        >
-                          {SYNC_WORDS.open}
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-                <p className="world-detail">{SYNC_WORDS.serverHint}</p>
-              </>
-            ) : (
-              <p className="world-detail">{remote.message}</p>
-            )}
-          </section>
-        )}
       {recoverable.length > 0 && (
         <section>
           <h2 className="section-title">Removed</h2>

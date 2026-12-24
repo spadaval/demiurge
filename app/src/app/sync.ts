@@ -9,14 +9,7 @@
 import { err, errAsync, ok, type Result, ResultAsync } from "neverthrow";
 import type { AnnotationRecord } from "~/storage/types";
 import type { WorldRegistry, WorldSync } from "~/storage/world-registry";
-import { prepareWiki } from "~/story/wiki";
-import {
-  fetchLog,
-  type Hold,
-  type SyncError,
-  syncWorld,
-  turnOn,
-} from "~/sync/client";
+import { fetchLog, type Hold, type SyncError, syncWorld } from "~/sync/client";
 import { listConflicts, type OpenConflict, type Text } from "~/sync/conflicts";
 import type { SyncTransport } from "~/sync/transport";
 import { describeStay, type Names } from "~/undo/describe";
@@ -26,6 +19,7 @@ import type { OutsideError, Workspace } from "~/workspace/workspace";
 import type { Bible } from "./bible";
 import type { Environment } from "./environment";
 import { describeStorageError } from "./environment";
+import { switchOff, switchOn } from "./sync-switch";
 import { describeSyncError, SYNC_WORDS } from "./sync-words";
 import type { AppUndo } from "./undo";
 
@@ -47,6 +41,11 @@ export interface SyncView {
    */
   readonly mode: "none" | "off" | "on";
   readonly status: SyncStatus;
+  /**
+   * Whether the server holds a whole copy that is kept up from here, or by
+   * the tab that may write. Null until storage has said.
+   */
+  readonly onServer: boolean | null;
   /** Whether the log from before this device opened the world is on its way. */
   readonly historyArriving: boolean;
   /** Why turning it on or off didn't work. */
@@ -131,6 +130,7 @@ export function createAppSync(input: AppSyncInput): AppSync {
   const state = createStore<SyncView>({
     mode: "none",
     status: { kind: "syncing" },
+    onServer: possible ? null : false,
     historyArriving: false,
     problem: null,
   });
@@ -271,7 +271,7 @@ export function createAppSync(input: AppSyncInput): AppSync {
       change({ status });
       if (status.kind === "waiting") whenFree();
       else if (status.kind === "syncing") later(delays.retry);
-    } else change({ status: { kind: "synced" } });
+    } else change({ status: { kind: "synced" }, onServer: true });
     await loadConflicts();
     void fetchHistory();
   };
@@ -315,16 +315,20 @@ export function createAppSync(input: AppSyncInput): AppSync {
     conflicts,
     settled,
     async start() {
-      if (!usable || !server) return () => {};
+      if (!possible || !server) return () => {};
       const kept = await storage.sync.state();
+      const begun = kept.isOk() ? kept.value : null;
+      const rows = begun ? await server.registry.list() : null;
+      const row = rows
+        ?.unwrapOr([])
+        .find(({ id }) => id === workspace.worldId)?.sync;
       // It is on for any world that has begun, unless it was turned off here.
-      if (kept.isOk() && kept.value) {
-        const rows = await server.registry.list();
-        const row = rows
-          .unwrapOr([])
-          .find(({ id }) => id === workspace.worldId)?.sync;
-        const { world } = kept.value;
-        on = row?.on !== false;
+      const syncs = begun !== null && row?.on !== false;
+      change({ onServer: syncs && begun.upload === null });
+      if (!usable) return () => {};
+      if (begun) {
+        const { world } = begun;
+        on = syncs;
         change({ mode: on ? "on" : "off" });
         // The page closed before this was written.
         if (world !== null && row?.world !== world) await link({ world, on });
@@ -347,7 +351,7 @@ export function createAppSync(input: AppSyncInput): AppSync {
       ];
       document.addEventListener("visibilitychange", seen);
       window.addEventListener("online", online);
-      if (kept.isOk() && kept.value) await loadConflicts();
+      if (begun) await loadConflicts();
       void run();
       return () => {
         on = false;
@@ -361,46 +365,43 @@ export function createAppSync(input: AppSyncInput): AppSync {
     async turnOn() {
       if (!usable || on) return;
       change({ problem: null });
-      // What it moves would otherwise be moved again on every other device.
-      const prepared = await prepareWiki(storage);
-      if (prepared.isErr()) return change({ problem: SYNC_WORDS.notReady });
-      const refused = (problem: string) => {
-        on = false;
-        change({ mode: before ? "off" : "none", problem });
-      };
-      const kept = await storage.sync.state();
-      const before = kept.isOk() && kept.value !== null;
-      if (before && kept.value?.world) {
-        const problem = await link({ world: kept.value.world, on: true });
-        if (problem) return change({ problem });
-      }
-      on = true;
-      change({ mode: "on", status: { kind: "syncing" } });
-      await workspace.flushAll();
-      const begun = await turnOn({
+      const before = state.get().mode;
+      const outcome = await switchOn({
         ...connection,
-        name: input.name().trim() || "Untitled world",
+        name: input.name(),
+        link,
+        starting: async () => {
+          on = true;
+          change({ mode: "on", status: { kind: "syncing" } });
+          await workspace.flushAll();
+        },
+        stopped: () => !on,
       });
-      // Turned off meanwhile.
-      if (!on) return;
-      const now = await storage.sync.state();
-      const world = now.isOk() ? now.value?.world : undefined;
-      if (world) await link({ world, on: true });
+      if (outcome.kind === "stopped") return;
+      if (outcome.kind === "not_begun")
+        return change({ problem: outcome.problem });
+      if (outcome.kind === "refused") {
+        on = false;
+        return change({
+          mode: before,
+          problem: describeSyncError(outcome.error),
+        });
+      }
       // Begun, it goes on by itself, whatever stopped it.
-      if (begun.isErr() && !(now.isOk() && now.value))
-        return refused(describeSyncError(begun.error));
       await run(true);
     },
     async turnOff() {
       if (!on) return;
-      const kept = await storage.sync.state();
-      const world = kept.isOk() ? kept.value?.world : undefined;
-      // Without a world there is nothing on the server to remember.
-      const problem = await link({ world: world ?? "", on: false });
+      const problem = await switchOff(storage, link);
       if (problem) return change({ problem });
       on = false;
       clearTimeout(timer);
-      change({ mode: "off", historyArriving: false, problem: null });
+      change({
+        mode: "off",
+        onServer: false,
+        historyArriving: false,
+        problem: null,
+      });
     },
     now: () => run(true),
     look: loadConflicts,

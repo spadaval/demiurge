@@ -75,12 +75,13 @@ function world() {
     const transport = createFetchTransport({ fetch });
     const open: typeof openIndexedDbStorage = (options) =>
       openIndexedDbStorage({ ...options, factory });
+    const held = new Set<string>();
     const locks = {
       request: async (
-        _name: string,
+        name: string,
         _options: unknown,
         callback: (lock: unknown) => unknown,
-      ) => void (await callback({})),
+      ) => void (await callback(held.has(name) ? null : {})),
     };
     const worlds = createWorldManagement({
       registry,
@@ -168,7 +169,7 @@ function world() {
         JSON.stringify((await value(storage.documents.load(document))).content);
       return { id, storage, full, workspace, services, sync, say, text };
     }
-    return { registry, worlds, net, asked, sent, page };
+    return { registry, worlds, net, asked, sent, page, held };
   }
   return { browser };
 }
@@ -499,4 +500,125 @@ test("a clash is listed with both texts, and taking one can be undone", async ()
   await on.sync.now();
   expect(await on.text("one")).toBe(await at.text("one"));
   expect(on.sync.conflicts.get()).toEqual([]);
+});
+
+/** A laptop with a world that has a scene, and isn't open. */
+async function closed() {
+  const { browser } = world();
+  const [laptop, phone] = [await browser(), await browser()];
+  const { id } = await value(laptop.worlds.create("Ninefold"));
+  const open = () => laptop.page(id);
+  const first = await open();
+  await value(first.storage.documents.save(scene("one", "Bells", "Water")));
+  first.storage.close();
+  const { server } = laptop.worlds;
+  if (!server || !phone.worlds.server) throw new Error("no server");
+  const row = async () =>
+    (await value(laptop.registry.list())).find((each) => each.id === id);
+  const listed = async () => {
+    const list = await phone.worlds.server?.list();
+    if (list?.kind !== "worlds") throw new Error("not listed");
+    return list.worlds;
+  };
+  return { laptop, phone, id, server, row, listed, open };
+}
+
+test("sync turned on for a world that isn't open sends it, and goes on when it opens", async () => {
+  const { phone, id, server, row, listed, open } = await closed();
+  const turned = server.turnOn(id);
+  expect(server.turning.get().get(id)).toEqual({ kind: "busy" });
+  expect((await server.turnOn(id)).isErr()).toBe(true);
+  await value(turned);
+  expect(server.turning.get().size).toBe(0);
+  expect((await row())?.sync?.on).toBe(true);
+  const [there] = await listed();
+  if (!there || !phone.worlds.server) throw new Error("not on the server");
+  expect(there.name).toBe("Ninefold");
+  const on = await phone.page(
+    (await value(phone.worlds.server.open(there))).id,
+  );
+  const at = await open();
+  expect(at.sync.state.get()).toMatchObject({ mode: "on", onServer: true });
+  await (await at.say("one", " rising")).held.release();
+  await at.sync.now();
+  // Typed before the other's words arrived, so one text is kept as a clash.
+  await (await on.say("one", " falling")).held.release();
+  await on.sync.now();
+  await at.sync.now();
+  await on.sync.now();
+  expect(await on.text("one")).toBe(await at.text("one"));
+  for (const each of [at, on]) {
+    const clashes = JSON.stringify(each.sync.conflicts.get());
+    for (const words of ["Water rising", "Water falling"])
+      expect((await each.text("one")) + clashes).toContain(words);
+  }
+});
+
+test("turned off and on again while closed, a world keeps what both sides wrote", async () => {
+  const { phone, id, server, row, listed, open, laptop } = await closed();
+  await value(server.turnOn(id));
+  const [there] = await listed();
+  if (!there || !phone.worlds.server) throw new Error("not on the server");
+  const on = await phone.page(
+    (await value(phone.worlds.server.open(there))).id,
+  );
+  await value(server.turnOff(id));
+  expect((await row())?.sync).toEqual({ world: there.world, on: false });
+  laptop.asked.length = 0;
+  const off = await open();
+  expect(off.sync.state.get()).toMatchObject({ mode: "off", onServer: false });
+  await (await off.say("one", " alone")).held.release();
+  await off.sync.now();
+  expect(laptop.asked).toEqual([]);
+  off.storage.close();
+  await value(on.storage.documents.save(scene("two", "Elsewhere")));
+  await on.sync.now();
+  await value(server.turnOn(id));
+  const at = await open();
+  await at.sync.now();
+  await on.sync.now();
+  expect(await at.text("two")).toContain("Elsewhere");
+  expect(await on.text("one")).toContain("Water alone");
+});
+
+test("a world another tab has open refuses to be turned on or off from here", async () => {
+  const { laptop, id, server, row } = await closed();
+  laptop.held.add(`worldcrafter:${id}:writer`);
+  for (const turn of [server.turnOn, server.turnOff]) {
+    const refused = (await turn(id))._unsafeUnwrapErr();
+    expect(refused).toMatchObject({ message: SYNC_WORDS.openElsewhere });
+    expect(server.turning.get().get(id)).toEqual({
+      kind: "problem",
+      message: SYNC_WORDS.openElsewhere,
+    });
+  }
+  expect(laptop.asked).toEqual([]);
+  expect((await row())?.sync).toBeUndefined();
+});
+
+test.each([
+  "create",
+  "push",
+  "upload",
+  "finish",
+])("an upload that fails at %s leaves a closed world unsynced and says why", async (step) => {
+  const { laptop, id, server, row, listed, open } = await closed();
+  laptop.net.before = async (operation) => {
+    if (operation === step) laptop.net.site = "offline";
+  };
+  const failed = (await server.turnOn(id))._unsafeUnwrapErr();
+  expect(failed).toMatchObject({ message: SYNC_WORDS.unreachable });
+  expect((await row())?.sync?.on).toBe(false);
+  expect(await listed()).toEqual([]);
+  laptop.net.before = async () => {};
+  laptop.net.site = "up";
+  laptop.asked.length = 0;
+  const at = await open();
+  expect(at.sync.state.get()).toMatchObject({ mode: "off", onServer: false });
+  expect(laptop.asked).toEqual([]);
+  at.storage.close();
+  // Asked again, it finishes what it began.
+  await value(server.turnOn(id));
+  expect((await row())?.sync?.on).toBe(true);
+  expect(await listed()).toHaveLength(1);
 });

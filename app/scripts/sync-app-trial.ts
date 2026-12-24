@@ -3,8 +3,9 @@
  * with a profile of its own, at 1,400 pixels, over the Worker's real code and
  * SQL (`src/worker/testing.ts`), which this script starts and stops. It
  * guards what the tests can't see without real pages: a world made and turned
- * on in one browser is opened from the chooser of the other, writing goes
- * both ways under open editors, and a clash is listed and settled.
+ * on in one browser is opened from the chooser of the other, one that isn't
+ * open is turned on from its row, writing goes both ways under open editors,
+ * and a clash is listed and settled.
  *
  * Run `bun run build` first, then `bun run check:sync`. With a folder as its
  * argument it saves screenshots there.
@@ -32,17 +33,21 @@ const built = await Bun.build({
 const inPage = await built.outputs[0]?.text();
 
 const WORLD = "Lighthouse";
+/** Never open while it is turned on. */
+const CLOSED = "Harbor";
 const PROSE = ".prose[contenteditable=true]";
 const SHOWN = `(document.querySelector(${quoted(PROSE)})?.textContent ?? "")`;
-const BODY = `(document.querySelector(".settings-section[data-section=sync]")?.textContent ?? "")`;
+const BODY = `(document.querySelector(".settings-section[data-section=worlds]")?.textContent ?? "")`;
 const named = (name: string) =>
   `[...document.querySelectorAll("button, a")].find((b) => b.offsetWidth > 0 && (b.textContent.trim() === ${quoted(name)} || (b.getAttribute("aria-label") ?? "").startsWith(${quoted(name)})))`;
 const status = (title: string) =>
   `(document.querySelector("[data-sync]")?.getAttribute("aria-label") ?? "").startsWith(${quoted(`Sync: ${title}`)})`;
 
 const worker = inProcessWorker();
+let signedOut = false;
 const server = serveApp(async (request) => {
   if (!new URL(request.url).pathname.startsWith("/api/")) return null;
+  if (signedOut) return new Response("", { status: 401 });
   return worker.fetch(request.url, {
     method: request.method,
     headers: request.headers,
@@ -81,8 +86,8 @@ function driver(page: Page) {
       "the app",
     );
   const settings = async () => {
-    await go("#/settings?section=sync");
-    await page.until(`${BODY} !== ""`, "Settings, Sync");
+    await go("#/settings?section=worlds");
+    await page.until(`${BODY} !== ""`, "Settings, Worlds");
   };
   const scene = async () => {
     await go("#/doc/doc-arrival");
@@ -115,16 +120,21 @@ const shot = (page: Page, name: string) =>
 
 try {
   const laptop = await device(`${origin}/?worlds`);
-  await laptop.page.until(
-    `!!document.querySelector(".world-create input")`,
-    "the world chooser",
-  );
-  await laptop.page.evaluate(
-    `document.querySelector(".world-create input").focus(); true`,
-  );
-  await laptop.type(WORLD);
-  await laptop.tap("Create");
-  await laptop.app();
+  for (const name of [CLOSED, WORLD]) {
+    await laptop.page.evaluate(
+      `if (new URLSearchParams(location.search).has("world")) location.href = ${quoted(`${origin}/?worlds`)}; true`,
+    );
+    await laptop.page.until(
+      `!!document.querySelector(".world-create input")`,
+      "the world chooser",
+    );
+    await laptop.page.evaluate(
+      `document.querySelector(".world-create input").focus(); true`,
+    );
+    await laptop.type(name);
+    await laptop.tap("Create");
+    await laptop.app();
+  }
   await laptop.page.evaluate(`${inPage}; trial.seed()`);
   await laptop.page.evaluate("location.reload(); true");
   await sleep(500);
@@ -132,17 +142,41 @@ try {
   if (await laptop.page.evaluate(`!!document.querySelector("[data-sync]")`))
     throw new Error("a world that doesn't sync shows a status");
 
+  const notice = `!!document.querySelector(".storage-notice")`;
+  const warned = await laptop.page.evaluate(notice);
+
+  signedOut = true;
+  await laptop.settings();
+  await laptop.page.until(`!!(${named("Sign in")})`, "the way in");
+  await shot(laptop.page, "signed-out");
+  signedOut = false;
+  await laptop.page.evaluate("location.reload(); true");
+  await sleep(500);
+  await laptop.app();
   await laptop.settings();
   await laptop.page.until(`!!(${named("Turn on sync")})`, "the offer");
   await shot(laptop.page, "offer");
   await laptop.tap("Turn on sync");
   await laptop.page.until(status("Synced"), "the first upload");
+  if (await laptop.page.evaluate(notice))
+    throw new Error("a world on the server still warns about storage");
   await shot(laptop.page, "on");
+  await laptop.tap(`Turn on sync: ${CLOSED}`);
+  await laptop.page.until(
+    `!!(${named(`Turn off sync: ${CLOSED}`)})`,
+    "the closed world's upload",
+  );
+  await shot(laptop.page, "both-on");
 
   const phone = await device(`${origin}/?worlds`);
-  await phone.page.until(`!!(${named(`Open here: ${WORLD}`)})`, "the offer");
+  await phone.page.until(
+    `document.querySelectorAll(".world-open").length === 2`,
+    "both worlds in one list",
+  );
+  const offered = `[...document.querySelectorAll(".world-open")].find((b) => b.textContent.startsWith(${quoted(WORLD)}))`;
+  await phone.page.until(`!!(${offered})`, "the world in the chooser");
   await shot(phone.page, "chooser");
-  await phone.tap(`Open here: ${WORLD}`);
+  await press(phone.page, offered, false);
   await phone.app();
   await phone.page.until(status("Synced"), "the phone's sync");
   await Promise.all([laptop.scene(), phone.scene()]);
@@ -243,8 +277,35 @@ try {
   await same("settling");
 
   await laptop.tap("Turn off sync");
-  await laptop.page.until(`!!(${named("Turn sync on again")})`, "it to be off");
+  await laptop.page.until(`!!(${named("Turn on sync")})`, "it to be off");
   await shot(laptop.page, "off");
+  await phone.settings();
+  await phone.page.until(`!!(${named(`Open ${CLOSED}`)})`, "the other world");
+  await shot(phone.page, "one-here");
+  await phone.page.send("Emulation.setDeviceMetricsOverride", {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 2,
+    mobile: true,
+  });
+  await sleep(300);
+  if (
+    await phone.page.evaluate(
+      `document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll(".settings-section")].some((s) => s.scrollWidth > s.clientWidth)`,
+    )
+  )
+    throw new Error("Settings scrolls sideways at 390 pixels");
+  await shot(phone.page, "narrow");
+  // Chosen from the list of worlds, one that isn't here opens in one step.
+  await phone.tap(`Open ${CLOSED}`);
+  await phone.page.until(
+    `document.querySelector(".rail-world")?.textContent === ${quoted(CLOSED)}`,
+    "the other world to open",
+  );
+  if (!warned)
+    console.log(
+      "This Chrome keeps storage, so the storage notice wasn't seen.",
+    );
   console.log(
     "Two browsers kept one world the same: opened, written on both, a clash settled, undone and settled, and turned off.",
   );

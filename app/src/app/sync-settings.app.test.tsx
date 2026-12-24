@@ -1,11 +1,12 @@
-/** Settings, Sync and its icon, rendered over a stand-in for `AppSync`. */
+/** Settings, Worlds and the sidebar's icon, over a stand-in for `AppSync`. */
 import { afterEach, expect, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { okAsync } from "neverthrow";
+import { ok, okAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { type Account, createAccount } from "~/account/account";
 import { createMemoryStorage } from "~/storage/memory";
+import type { RegisteredWorld } from "~/storage/world-registry";
 import { createStorageConnection } from "~/workspace/connection";
 import { createStore } from "~/workspace/store";
 import { createWorkspace } from "~/workspace/workspace";
@@ -15,6 +16,7 @@ import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
 import type { AppSync, ShownConflict, SyncStatus, SyncView } from "./sync";
 import { SYNC_WORDS, statusTitle } from "./sync-words";
+import type { Turning, WorldManagement } from "./world-management";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -37,7 +39,16 @@ const answering = (answer: () => Response) =>
 
 async function render(
   view: Partial<SyncView>,
-  { account, ...more }: { account: Account } & Partial<AppSync>,
+  {
+    account,
+    worlds,
+    persistence = "granted",
+    ...more
+  }: {
+    account: Account;
+    worlds?: WorldManagement;
+    persistence?: "granted" | "refused";
+  } & Partial<AppSync>,
 ) {
   const storage = createMemoryStorage();
   const keys = new Map<string, string>();
@@ -56,9 +67,10 @@ async function render(
     keyValue,
     account,
     layerSource: createLayerSource(),
+    ...(worlds ? { worlds } : {}),
     environment: {
       role: "writer",
-      persistence: "granted",
+      persistence,
       storage: "indexeddb",
       worldName: "Ninefold",
     },
@@ -71,6 +83,7 @@ async function render(
     state: createStore<SyncView>({
       mode: "none",
       status: { kind: "synced" },
+      onServer: view.mode === "on",
       historyArriving: false,
       problem: null,
       ...view,
@@ -112,11 +125,14 @@ const sections = () =>
     (link) => link.textContent,
   );
 const section = () =>
-  container?.querySelector<HTMLElement>("[data-section=sync]") ?? null;
+  container?.querySelector<HTMLElement>("[data-section=worlds]") ?? null;
 const press = (label: string) =>
   act(async () =>
     [...(section()?.querySelectorAll("button") ?? [])]
-      .find((button) => button.textContent === label)
+      .find(
+        (button) =>
+          (button.getAttribute("aria-label") ?? button.textContent) === label,
+      )
       ?.click(),
   );
 const mark = () => container?.querySelector("[data-sync]");
@@ -131,15 +147,17 @@ test.each([
   ["a stray JSON body", () => Response.json({ hello: "world" })],
 ] as const)("Settings doesn't offer sync after %s", async (_, answer) => {
   await render({}, { account: answering(answer) });
-  expect(sections()).toContain("Models");
-  expect(sections()).not.toContain("Sync");
-  expect(section()).toBeNull();
+  expect(sections()).toEqual(["Models", "Worlds"]);
+  expect(section()?.hidden).toBe(false);
+  expect(section()?.textContent).toContain("Ninefold");
+  expect(section()?.textContent).toContain("Download manuscript");
+  expect(section()?.textContent).not.toContain(SYNC_WORDS.turnOn);
   expect(mark()).toBeNull();
 });
 
 test("turning it on says first what will be stored, and where keys stay", async () => {
   const { calls } = await render({}, { account: answering(signedIn) });
-  expect(sections()).toContain("Sync");
+  expect(section()?.textContent).toContain(SYNC_WORDS.onlyHere);
   expect(section()?.textContent).toContain(SYNC_WORDS.consent);
   expect(mark()).toBeNull();
   await press(SYNC_WORDS.turnOn);
@@ -149,11 +167,8 @@ test("turning it on says first what will be stored, and where keys stay", async 
 test("signed out, a world that synced here still leads to signing in", async () => {
   await render({ mode: "off" }, { account: answering(signedOut) });
   expect(section()?.textContent).toContain(SYNC_WORDS.signInFirst);
-  await press(SYNC_WORDS.signIn);
-  expect(sections()).toContain("Account");
-  expect(
-    container?.querySelector<HTMLElement>("[data-section=account]")?.hidden,
-  ).toBe(false);
+  expect(section()?.textContent).toContain("Not signed in");
+  expect(section()?.textContent).not.toContain(SYNC_WORDS.turnOn);
 });
 
 test("the sidebar and Settings say how it is going", async () => {
@@ -180,7 +195,6 @@ test("the sidebar and Settings say how it is going", async () => {
   }
   expect(section()?.textContent).toContain("Reload this page.");
   await press(SYNC_WORDS.syncNow);
-  expect(section()?.textContent).toContain(SYNC_WORDS.turnOffHint);
   await press(SYNC_WORDS.turnOff);
   expect(calls).toEqual(["now", "turnOff"]);
 });
@@ -211,4 +225,95 @@ test("a clash shows both texts, and that a settled one can come back", async () 
   await press(SYNC_WORDS.keep);
   await press(SYNC_WORDS.take);
   expect(calls).toEqual(["keep", "take"]);
+});
+
+/** A list of worlds, with only what Settings asks of it. */
+function listOf(rows: RegisteredWorld[]) {
+  const calls: string[] = [];
+  const turning = createStore<ReadonlyMap<string, Turning>>(new Map());
+  const worlds = {
+    registry: { list: () => okAsync(rows) },
+    server: {
+      turning,
+      list: async () => ({
+        kind: "worlds",
+        worlds: [{ world: "s9", name: "Lighthouse" }],
+      }),
+      open: async () => ({
+        isErr: () => true,
+        error: { kind: "world_unavailable", message: "It didn't arrive." },
+      }),
+      turnOn: async (id: string) => {
+        calls.push(`on ${id}`);
+        return ok(undefined);
+      },
+      turnOff: async (id: string) => {
+        calls.push(`off ${id}`);
+        return ok(undefined);
+      },
+    },
+  } as unknown as WorldManagement;
+  return { worlds, turning, calls };
+}
+const row = (
+  id: string,
+  name: string,
+  sync?: RegisteredWorld["sync"],
+): RegisteredWorld => ({
+  id,
+  name,
+  state: "active",
+  source: "new",
+  ...(sync ? { sync } : {}),
+});
+
+test("every world is listed once with where it lives, and closed ones have their own switch", async () => {
+  const { worlds, turning, calls } = listOf([
+    row("w2", "Harbor"),
+    row("w1", "Ninefold", { world: "s1", on: true }),
+    row("w3", "Atoll", { world: "s3", on: true }),
+    { ...row("w4", "Gone"), state: "removed" },
+  ]);
+  await render({ mode: "on" }, { account: answering(signedIn), worlds });
+  const rows = () =>
+    [...(section()?.querySelectorAll(".settings-worlds > li") ?? [])].map(
+      (each) => each.textContent ?? "",
+    );
+  expect(rows()).toHaveLength(4);
+  expect(rows()[0]).toContain("NinefoldOpen now");
+  expect(rows()[1]).toContain(`Harbor${SYNC_WORDS.onlyHere}`);
+  expect(rows()[2]).toContain(`Atoll${SYNC_WORDS.onBoth}`);
+  expect(rows()[3]).toContain(`Lighthouse${SYNC_WORDS.onlyThere}`);
+  await press("Turn on sync: Harbor");
+  await press("Turn off sync: Atoll");
+  expect(calls).toEqual(["on w2", "off w3"]);
+  await act(async () => turning.set(new Map([["w2", { kind: "busy" }]])));
+  expect(rows()[1]).toContain(SYNC_WORDS.turningOn);
+  await act(async () =>
+    turning.set(new Map([["w2", { kind: "problem", message: "No luck." }]])),
+  );
+  expect(rows()[1]).toContain("No luck.");
+  await press("Open Lighthouse");
+  expect(rows()[3]).toContain("It didn't arrive.");
+});
+
+test("the storage notice shows for a world that doesn't sync, and not for one that does", async () => {
+  const notice = () => container?.querySelector(".storage-notice");
+  const { sync } = await render(
+    { mode: "none" },
+    { account: answering(signedIn), persistence: "refused" },
+  );
+  expect(notice()?.querySelector("a")?.getAttribute("href")).toContain(
+    "section=worlds",
+  );
+  const state = sync.state as ReturnType<typeof createStore<SyncView>>;
+  const say = (next: Partial<SyncView>) =>
+    act(async () => state.set({ ...state.get(), ...next }));
+  // Turned on, but the first upload hasn't finished.
+  await say({ mode: "on" });
+  expect(notice()).not.toBeNull();
+  await say({ onServer: true });
+  expect(notice()).toBeNull();
+  await say({ mode: "off", onServer: false });
+  expect(notice()).not.toBeNull();
 });
