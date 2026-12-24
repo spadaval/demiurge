@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-ipub
 title: Review what Process proposes in a column beside the Scratchpad, in the writer's words
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: high
