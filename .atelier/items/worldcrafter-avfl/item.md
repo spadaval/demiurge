@@ -72,7 +72,7 @@ A writer can now turn sync on in Settings, open the world in another browser fro
 
 | Check | Result |
 |---|---|
-| `cd app && bun run check`, on top of `origin/master` at `bbe6f86e` | exit 0, 5,645 pass, 0 fail |
+| `cd app && bun run check`, on top of `origin/master` at `bbe6f86e` | exit 0, 5,657 pass, 0 fail (after the round 1 fix) |
 | `bun run check:sync` (new): two Chrome profiles at 1,400 pixels, over the built app | passes: opened, written on both, a clash settled, undone and settled, turned off |
 | `bun run check:undo` and `bun run check:settings`, on a server without the API | PASS, PASS |
 | `bun scripts/sync-trial.ts memory 5000 60 60` | nothing lost in 60 seeds |
