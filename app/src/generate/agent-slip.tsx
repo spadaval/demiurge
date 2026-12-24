@@ -81,13 +81,16 @@ function SlipHead({
   );
 }
 
-/** Escape puts the slip away, unless it comes from a field being edited. */
-function closeOnEscape(onClose: (() => void) | undefined) {
+/**
+ * Escape puts a slip away, unless it comes from a field being edited. For
+ * the element that takes focus when the slip opens.
+ */
+export function closeOnEscape(onClose: () => void) {
   return (event: KeyboardEvent<HTMLElement>) => {
     const inField =
       event.target instanceof HTMLTextAreaElement ||
       event.target instanceof HTMLInputElement;
-    if (event.key === "Escape" && onClose && !inField) {
+    if (event.key === "Escape" && !inField) {
       event.preventDefault();
       onClose();
     }
@@ -280,7 +283,6 @@ export function AgentTurnSlip({
     <section
       className="context-viewer agent-slip"
       aria-label={`${title}: request and tool calls`}
-      onKeyDown={closeOnEscape(onClose)}
     >
       <SlipHead
         title={title}
@@ -561,7 +563,6 @@ export function NextTurnSlip({
     <section
       className="context-viewer agent-slip"
       aria-label="Next turn: request"
-      onKeyDown={closeOnEscape(onClose)}
     >
       <SlipHead title="Next turn" target={target} onClose={onClose} />
 

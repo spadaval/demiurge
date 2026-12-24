@@ -8,7 +8,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { AgentTurn, Reference } from "~/agent/inspect";
-import { nextTurnEdits } from "~/generate/agent-slip";
+import { closeOnEscape, nextTurnEdits } from "~/generate/agent-slip";
 import { ContextViewer } from "~/generate/context-viewer";
 import { parseRef } from "~/story/refs";
 import type { Story } from "~/story/story";
@@ -934,7 +934,13 @@ function Turn({
  * What a turn sends or sent, in the side column. Closing it goes back to
  * what opened it.
  */
-function SlipHost({ children }: { children: ReactNode }) {
+function SlipHost({
+  onClose,
+  children,
+}: {
+  onClose: () => void;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const opener = document.activeElement;
@@ -946,7 +952,13 @@ function SlipHost({ children }: { children: ReactNode }) {
   }, []);
   return (
     <OnPageFrame>
-      <div ref={ref} className="side-panel topic-slip" tabIndex={-1}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the slip from anywhere in it, its own focus included */}
+      <div
+        ref={ref}
+        className="side-panel topic-slip"
+        tabIndex={-1}
+        onKeyDown={closeOnEscape(onClose)}
+      >
         {children}
       </div>
     </OnPageFrame>
@@ -1045,7 +1057,7 @@ function TurnSlip({
   }, [talk, author]);
   if (turn === null) return null;
   return (
-    <SlipHost>
+    <SlipHost onClose={onClose}>
       {turn.ok ? (
         <ContextViewer
           kind="turn"
@@ -1101,7 +1113,7 @@ function NextSlip({ id, next }: { id: string; next: NextTurn | undefined }) {
   const close = () => talk.showSlip(id, null);
   if (next === undefined) return null;
   return (
-    <SlipHost>
+    <SlipHost onClose={close}>
       {next.kind === "ready" ? (
         <ContextViewer
           kind="next"

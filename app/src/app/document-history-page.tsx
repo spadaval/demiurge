@@ -454,6 +454,17 @@ function WholeHistory({ documentId }: { documentId: string }) {
     )
       heading.current?.focus();
   });
+  // Beside the list there is room for a text, so the newest is there already.
+  // Where they take turns the list comes first.
+  const newest = ready?.rows[0]?.key;
+  const opened = useRef(false);
+  useLayoutEffect(() => {
+    if (opened.current || newest === undefined) return;
+    opened.current = true;
+    const body = list.current?.parentElement;
+    if (body && getComputedStyle(body).display === "grid")
+      setChosen((before) => before ?? newest);
+  }, [newest]);
   const choose = (key: string) => {
     moveFocus.current = true;
     setAwaited(null);

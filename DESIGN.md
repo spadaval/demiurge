@@ -62,37 +62,37 @@ typography:
     lineHeight: 1.7
   excerpt:
     fontFamily: "Literata Variable, Literata, Georgia, serif"
-    fontSize: "14px" # italic
+    fontSize: "15px" # italic
     fontWeight: 400
     lineHeight: 1.6
   talk:
     fontFamily: "Schibsted Grotesk Variable, Schibsted Grotesk, system-ui, sans-serif"
-    fontSize: "16px"
+    fontSize: "17px"
     fontWeight: 400
     lineHeight: 1.6
   section-title:
     fontFamily: "Schibsted Grotesk Variable, Schibsted Grotesk, system-ui, sans-serif"
-    fontSize: "14px"
+    fontSize: "15px"
     fontWeight: 600
     lineHeight: 1.4
   apparatus:
     fontFamily: "Schibsted Grotesk Variable, Schibsted Grotesk, system-ui, sans-serif"
-    fontSize: "13px"
+    fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.5
   control:
     fontFamily: "Schibsted Grotesk Variable, Schibsted Grotesk, system-ui, sans-serif"
-    fontSize: "13px"
+    fontSize: "14px"
     fontWeight: 500
     lineHeight: 1.4
   label:
     fontFamily: "Schibsted Grotesk Variable, Schibsted Grotesk, system-ui, sans-serif"
-    fontSize: "12px"
+    fontSize: "13px"
     fontWeight: 600
     lineHeight: 1.4
   code:
     fontFamily: "ui-monospace, SF Mono, Menlo, Consolas, monospace"
-    fontSize: "12px"
+    fontSize: "13px"
     fontWeight: 400
     lineHeight: 1.6
 rounded:
@@ -223,15 +223,15 @@ Demiurge is a place to write for hours, so the writer's words are the brightest 
 - **One way to do each thing.** A thing's actions are in one menu, reached from its row, from its page and by right-click. The writer learns it once.
 - **Colour carries meaning.** The interface is neutral, so a hue always tells the writer something.
 - **Actions stand where the thing ends.** What can be done with a text stands right under it, from its left edge: a paragraph at the caret, a selection, AI text, a story tree's page, a turn in a discussion.
-- **Say only what helps.** Leave out text that explains the interface, zero counts, and lines saying that nothing is there.
+- **Say only what helps.** Leave out text that explains the interface, zero counts, and lines saying that nothing is there. A count carries its unit (“28 words”), and a status shows only when it isn't the usual one.
 
 ### Adding a page
 
-1. Wrap it in `.page-sheet`, or `.page-sheet-wide` for lists and records. Every page then shares one left edge.
+1. Wrap it in `.page-sheet`. Add `.page-sheet-wide` only when the page has columns to fill it. Every page then shares one left edge.
 2. Put the title in `.page-head` as `.page-title`, then one `.page-meta` line. Nothing goes above the title.
 3. Put the page's actions in a `MenuButton` ("⋯") at the right of the title. Show a button only for the main action.
 4. Head each part with `.section-title`. Its "+" is an `.icon-button` at the right.
-5. List things with `ObjectRow`, or `.rows` and `.row`, and take their actions from `useObjectMenu()`.
+5. List things with `ObjectRow`, or `.rows` and `.row`, and take their actions from `useObjectMenu()`. End a list that can grow with an `AddRow`, which names what it adds. It acts at once when there is one thing to add, and opens a menu when there are more.
 6. Write text the author owns in a `.bare-field`, and settings in a `.field`.
 7. When there is nothing yet, show one short sentence and at most one action.
 8. Add the page to `app/scripts/shots.ts`, build, and look at it at 1440px and 390px wide.
@@ -270,10 +270,10 @@ There are two voices. **Literata** (`--font-prose`) sets what the writer wrote: 
 
 | Token | Size | Use |
 | --- | --- | --- |
-| `--text-xs` | 12px | Counts, metadata, speaker cues |
-| `--text-sm` | 13px | The interface: rows, tabs, buttons, fields |
-| `--text-base` | 14px | Reading text in the interface, section headings, quotations |
-| `--text-md` | 16px | Discussions, dialog titles |
+| `--text-xs` | 13px | Counts, metadata, speaker cues |
+| `--text-sm` | 14px | The interface: rows, tabs, buttons, fields |
+| `--text-base` | 15px | Reading text in the interface, section headings, quotations |
+| `--text-md` | 17px | Discussions, dialog titles |
 | `--text-prose` | 18px | The manuscript, at a line height of 1.7 |
 | `--text-lg` | 20px | Small prose headings, a record whose title is a sentence |
 | `--text-title` | 30px | A page's title, always Literata at weight 500 |
@@ -282,7 +282,7 @@ There are two voices. **Literata** (`--font-prose`) sets what the writer wrote: 
 - Use sentence case everywhere. Don't use capitals or letter spacing for labels, because weight and colour already separate them.
 - Interface weights are 400, 500 and 600. An open tab has the same weight as a closed one, so choosing it moves nothing.
 - Numbers that line up use `font-variant-numeric: tabular-nums`, as `.count` does.
-- The writer's `[[ notes ]]` are the one crossover: italic Schibsted at 14px inside the prose, because they are not part of the text. They look the same whether or not the Notes layer is on.
+- The writer's `[[ notes ]]` are the one crossover: italic Schibsted at 15px inside the prose, because they are not part of the text. They look the same whether or not the Notes layer is on.
 
 ## Layout
 
@@ -290,7 +290,7 @@ Space comes from 2, 4, 8, 12, 16, 24, 32, 48 and 64. A gap from this list always
 
 The window is the sidebar (272px) and one page. Over the page is a tab strip (44px), and under it a foot for notices.
 
-- **Writing is in the middle.** Prose is 640px wide and centred, in a scene and in an article. Every other page is centred too, with its text from the left: 640px wide, or 960px for lists, records and planning pages. Every page starts 56px down. Look at a new page at 2560px as well as 1440px, because a page that hugs the left edge looks right only at 1440px.
+- **Writing is in the middle.** Prose is 640px wide and centred, in a scene and in an article. Every other page is centred too, with its text from the left: 640px wide, or 960px where a page has columns. Every page starts 56px down. Look at a new page at 2560px as well as 1440px, because a page that hugs the left edge looks right only at 1440px.
 - **Fills hang outside the text edge.** A field's or a hovered row's padding goes into the margin, so words stay aligned whether or not a box shows.
 - **The writing page** has three columns: what is planned on the left ([beats](#beats)), the text, and what it is checked against on the right (notes, Links, an article). The side columns share what the prose leaves, are kept when they are empty, and never move the text.
 - **A bar along the foot** of a document holds what is about the whole of it. See [the bar and the right column](#the-bar-and-the-right-column).
@@ -438,7 +438,7 @@ Under its text and its beats, a scene says where the story goes from there (`nex
 
 ### The bar and the right column
 
-- At the left are whether the writing is saved, as one mark, and its word count. A failed save is said in words. At the right are Check scene, Links and the ways into [History](#history). Earlier versions is there while some passage has any that no beat's arrows on the page can reach, and Write while it holds unfinished work.
+- At the left are whether the writing is saved, as one mark, and its word count. A failed save is said in words. At the right are Check scene, Links and [History](#history). Earlier versions is there while some passage has any that no beat's arrows on the page can reach, and Write while it holds unfinished work.
 - One thing is open on the right at a time, and it covers the notes. A dot means work is waiting in it, and closing it keeps that work. See [document work](docs/rebuild/document-work.md).
 - An article opened from its name in the text shows its kind, its summary or first paragraph, its facts and its scenes. It is changed on its own page.
 
@@ -460,8 +460,8 @@ The sidebar shows one half of the world at a time, so a name has the width and t
 - **World** has each top folder as a heading, then articles in no folder. The starter folders that nobody has used wait under one folded heading, Empty folders. A folder the writer made, renamed or described always shows.
 - **Rows** are 32px high and 44px with a coarse pointer. What a heading holds stands flush under it: nothing indents except a folder inside a folder, so names aren't cut off. A row that comes after a chapter but isn't in it has a gap before it. A scene shows its number, an article its kind's icon in the kind's hue, and a folded heading its count. A scene not written yet is quieter.
 - **The last row** of each half adds to it. In World, dropping a row there takes it out of its folder.
-- **Lenses** are the half's planning pages, in sight under the scroll: Scene order, Open questions and Scratchpad, or Timeline, Cast and Contradictions. Only the questions and contradictions that wait for an answer are counted.
-- **Foot:** one row of icons for Home, Discussions, Versions, Trash and Settings, and how sync is going for a world that syncs. Discussions counts only what a model raised, and sync only what waits to be settled. A line above them says that a demo isn't saved, or which version is being written when it isn't Main.
+- **Lenses** are the half's planning pages, in sight under the scroll: Scene order, Open questions and Scratchpad, or Timeline, Cast and Contradictions. Discussions ends both lists. Only what waits for an answer is counted: open questions, contradictions, and discussions a model raised.
+- **Foot:** one row of icons for Home, Versions, Trash and Settings, and how sync is going for a world that syncs. Sync counts only what waits to be settled. A line above them says that a demo isn't saved, or which version is being written when it isn't Main.
 - **Creating** a book, chapter or folder starts with its name open for typing. No forms open in the sidebar.
 - **Moving** works by dragging, by the menu, and with Alt+↑ or Alt+↓, which crosses into the next chapter at an edge.
 - **Undo** has one stack for moves, filing and removals. Ctrl or ⌘+Z in the sidebar reaches the older ones.
@@ -556,7 +556,8 @@ The Scratchpad is one private page for each world, kept out of the book and out 
 
 A document's history (`/history/<id>`, `document-history-page.tsx`) is a tab, so it can stand beside the document. It also works for writing with no open page: in Trash, deleted, or in a read-only tab. With `?block=` it is one paragraph's.
 
-- **Ways in.** History and Paragraph history end the document tools and stand in the Scratchpad's head. Paragraph history takes the paragraph at the caret when it is pressed. Trash leads to History too, and lists deleted writing that only the log still has.
+- **Ways in.** History ends the document tools and stands in the Scratchpad's head. It opens a menu of two: the whole text, or the paragraph at the caret. Trash leads to History too, and lists deleted writing that only the log still has.
+- **It opens on the newest change** where the list and the text are side by side, so the text's column is never empty.
 - **The list** says under each day what was done, who did it and what it came to. A command nobody has worded says only "Edited", because the list never guesses.
 - **The text then** marks each paragraph the change touched with a word such as Changed or Moved. Removals are struck through and additions double-underlined.
 - **Restore this text** is the one button. A paragraph's own Put back and Earlier wordings are in its "⋯". Nothing asks first, because everything can be undone. In Trash and read-only tabs, Copy takes the place of what can't be done.

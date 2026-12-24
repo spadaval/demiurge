@@ -16,7 +16,7 @@ import { createStore } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { Bible } from "./bible";
 import { describeCommandError, describeSaveStatus } from "./environment";
-import { HistoryLinks } from "./history-links";
+import { HistoryMenu } from "./history-links";
 import { useServices, useStore } from "./hooks";
 import { SaveProblem, SaveStatusLine } from "./save-status";
 import { ScratchpadDiscussion } from "./scratchpad-discussion";
@@ -226,7 +226,9 @@ export function ScratchpadPage() {
     <section className="page-sheet scratchpad">
       <header className="page-head">
         <h1 className="page-title">Scratchpad</h1>
-        {session && <HistoryLinks session={session} />}
+        {session && (
+          <HistoryMenu session={session} className="button button-ghost" />
+        )}
         <ScratchpadProcess
           editor={editor}
           writable={Boolean(tools)}

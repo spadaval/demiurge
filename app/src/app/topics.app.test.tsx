@@ -836,6 +836,20 @@ test("Context opens the next turn's slip; the composer's Send sends its edits", 
   expect(slip()).toBeNull();
   await click(control("Context", ".composer"));
   await until(() => slipField("System prompt") !== null, "the next slip");
+  // Escape does too, from the focus the slip takes as it opens.
+  expect(document.activeElement).toBe(slip());
+  await act(async () => {
+    slip()?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(slip()).toBeNull();
+  await click(control("Context", ".composer"));
+  await until(() => slipField("System prompt") !== null, "the next slip");
 
   // Discard edits drops them.
   const prompt = slipField("System prompt")?.value ?? "";

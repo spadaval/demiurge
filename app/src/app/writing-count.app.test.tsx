@@ -266,7 +266,7 @@ test("scene count follows rapid typing, selection, Undo, and alternatives while 
     [...f.view.querySelectorAll(".document-ways button")].map(
       (b) => b.getAttribute("aria-label") ?? b.textContent,
     );
-  const listed = ["Check scene", "Links", "History", "Paragraph history"];
+  const listed = ["Check scene", "Links", "History"];
   expect(ways()).toEqual(listed);
   const readBefore = reads;
   await act(async () => {
@@ -320,7 +320,7 @@ test("scene count follows rapid typing, selection, Undo, and alternatives while 
   expect(local(f, "scene").querySelector("summary")?.textContent).toBe(
     "Current scene · 1 word",
   );
-  expect(f.view.querySelectorAll(".document-toolbar button")).toHaveLength(6);
+  expect(f.view.querySelectorAll(".document-toolbar button")).toHaveLength(5);
   expect(f.requests()).toBe(0);
 });
 
@@ -441,7 +441,7 @@ test("a plan becomes prose once and counts its first character while its first l
     [...f.view.querySelectorAll(".document-ways button")].map(
       (b) => b.getAttribute("aria-label") ?? b.textContent,
     ),
-  ).toEqual(["Check scene", "Links", "History", "Paragraph history"]);
+  ).toEqual(["Check scene", "Links", "History"]);
   hold = false;
   gate.resolve();
   await act(async () => f.services.manuscript.refresh());

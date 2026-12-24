@@ -255,7 +255,12 @@ const SHOTS: readonly Shot[] = [
     act: `document.querySelector(".prose [data-entry]").click(); await wait(400);`,
     still: true,
   },
-  { name: "history", at: "/", act: press("History") },
+  {
+    name: "history",
+    at: "/",
+    act: `${press("History")} ${press("The whole text")}`,
+  },
+  { name: "history-menu", at: "/", act: press("History") },
   {
     name: "write-caret",
     at: "/",
@@ -423,7 +428,7 @@ const SHOTS: readonly Shot[] = [
   {
     name: "book-new",
     at: "/book?id=ninefold%3Abook-one",
-    act: press("New in Book One"),
+    act: press("New scene or chapter in Book One"),
   },
   {
     name: "chapter-row-menu",

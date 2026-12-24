@@ -216,7 +216,12 @@ test("a fresh world: its name, one switch, and only the chosen half's things, wi
   expect(view.querySelector(".rail-heading h2")?.textContent).toBe(
     "Story trees",
   );
-  expect(lenses(view)).toEqual(["Scene order", "Open questions", "Scratchpad"]);
+  expect(lenses(view)).toEqual([
+    "Scene order",
+    "Open questions",
+    "Scratchpad",
+    "Discussions",
+  ]);
   await openMenu(view, "New scene or chapter");
   expect(menuLabels()).toEqual(["New scene", "New chapter", "New book"]);
   await pressKey(required(document.activeElement ?? undefined), "Escape");
@@ -226,7 +231,12 @@ test("a fresh world: its name, one switch, and only the chosen half's things, wi
   await until(() => railLines(view, "World").length > 0, "the tree");
   expect(railLines(view, "World")).toEqual(["Empty folders +"]);
   expect(view.querySelector("#sidebar-trees")).toBeNull();
-  expect(lenses(view)).toEqual(["Timeline", "Cast", "Contradictions"]);
+  expect(lenses(view)).toEqual([
+    "Timeline",
+    "Cast",
+    "Contradictions",
+    "Discussions",
+  ]);
   await openMenu(view, "New article or folder");
   expect(menuLabels()).toContain("New place");
   await pressKey(required(document.activeElement ?? undefined), "Escape");
@@ -409,13 +419,13 @@ test("Discussions, with no count at zero, and the foot's Trash and Settings", as
   const foot = findElement(view, ".rail-foot");
   expect(
     [...foot.querySelectorAll("a")].map((a) => a.getAttribute("aria-label")),
-  ).toEqual(["Home", "Discussions", "Trash", "Settings"]);
+  ).toEqual(["Home", "Trash", "Settings"]);
   await click(findElement(foot, '[aria-label="Settings"]'));
   await until(() => router.state.location.pathname === "/settings");
   expect(
     findElement(foot, '[aria-label="Settings"]').getAttribute("aria-current"),
   ).toBe("page");
-  const worldTalk = footIcon(view, "Discussions");
+  const worldTalk = findElement(view, '.rail-places a[href="/talk"]');
   expect(worldTalk.querySelector(".rail-count")).toBeNull();
   await click(worldTalk);
   await until(() => router.state.location.pathname === "/talk");
@@ -459,9 +469,11 @@ test("Discussions counts model-raised topics and opens its composer and lists", 
     view.querySelectorAll<HTMLAnchorElement>('.rail a[href="/talk"]');
   const current = () =>
     view.querySelectorAll<HTMLAnchorElement>(
-      '.rail-foot [aria-current="page"]',
+      '.rail-places [aria-current="page"]',
     );
-  const count = view.querySelector<HTMLElement>(".rail-foot .rail-count");
+  const count = view.querySelector<HTMLElement>(
+    '.rail-places a[href="/talk"] .rail-count',
+  );
   expect(count?.textContent).toBe("1");
   expect(links()).toHaveLength(1);
   expect(count?.closest("a")).toBe(links()[0]);

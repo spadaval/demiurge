@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Feather, Plus } from "lucide-react";
+import { Feather } from "lucide-react";
 import { useMemo, useState } from "react";
 import { activeStory } from "~/story/trash";
 import { useServices, useStore } from "./hooks";
@@ -14,7 +14,7 @@ import {
 } from "./manuscript-pages";
 import { MenuButton } from "./menu";
 import { useNewItems, useObjectMenu } from "./object-menus";
-import { ObjectRow } from "./object-row";
+import { AddRow, ObjectRow } from "./object-row";
 import type { PageField } from "./page-field";
 import { PageFieldEditor } from "./page-field-editor";
 import {
@@ -264,15 +264,12 @@ export function ContainerPage({
           ) : (
             <Contents entries={entries} />
           )}
-          {!homeless && newItems({ kind, id }).length > 0 && (
-            <MenuButton
-              label={`New in ${name}`}
-              icon={Plus}
-              className="add-row"
+          {!homeless && (
+            <AddRow
+              place={name}
+              text="New scene or chapter"
               items={() => newItems({ kind, id })}
-            >
-              New
-            </MenuButton>
+            />
           )}
         </section>
       )}
@@ -367,9 +364,12 @@ function Contents({ entries }: { entries: readonly ManuscriptEntry[] }) {
               detail={
                 scenes.length === 0
                   ? "Empty"
-                  : scenes
-                      .reduce((sum, s) => sum + (words.get(s.id) ?? 0), 0)
-                      .toLocaleString()
+                  : wordsText(
+                      scenes.reduce(
+                        (sum, s) => sum + (words.get(s.id) ?? 0),
+                        0,
+                      ),
+                    )
               }
             />
             {scenes.length > 0 && (
@@ -381,6 +381,12 @@ function Contents({ entries }: { entries: readonly ManuscriptEntry[] }) {
     </ul>
   );
 }
+
+/** A bare number in a list could be a page or a chapter. */
+const wordsText = (words: number | undefined) =>
+  words === undefined
+    ? undefined
+    : `${words.toLocaleString()} ${words === 1 ? "word" : "words"}`;
 
 function SceneItem({
   scene,
@@ -416,7 +422,7 @@ function SceneItem({
       name={scene.title || "Untitled scene"}
       lead={<span className="scene-position">{scene.position}</span>}
       note={summary}
-      detail={planned ? "Planned" : words?.toLocaleString()}
+      detail={planned ? "Planned" : wordsText(words)}
       quiet={planned}
       problem={problem}
       items={

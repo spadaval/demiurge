@@ -24,7 +24,7 @@
   position: absolute;
   right: calc(100% + var(--beat-gap));
   width: var(--beat-width);
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 
 .beat textarea {
@@ -44,7 +44,7 @@
 .beat > .beat-name {
   display: block;
   margin-top: 6px;
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 
 .beat:hover {

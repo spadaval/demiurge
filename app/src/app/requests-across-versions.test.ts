@@ -40,7 +40,7 @@ test("accepted text leads to its request after a switch, a restore, a new versio
         from: { version: "main", ...(seq === undefined ? {} : { seq }) },
       })
     )._unsafeUnwrap();
-  /** What the paragraph leads to now, as Paragraph history shows it. */
+  /** What the paragraph leads to now, as its history shows it. */
   const behind = async () => {
     const { wordings, earliest } = (
       await loadParagraph(storage, "d", "a")

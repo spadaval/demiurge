@@ -79,6 +79,7 @@ function Question({ question: q }: { question: OpenQuestion }) {
   const forms = useForms(`question:${q.id}`);
   const adding = forms.open("answer");
   const subject: Ref = { kind: "openQuestion", id: q.id };
+  const status = questionStatus(story, q);
   return (
     <li className="question">
       <ul className="record-rows">
@@ -89,7 +90,9 @@ function Question({ question: q }: { question: OpenQuestion }) {
               <p className="row-line">{q.leftOpen}</p>
             )}
           </div>
-          <span className="row-note row-end">{questionStatus(story, q)}</span>
+          {status !== "open" && (
+            <span className="row-note row-end">{status}</span>
+          )}
         </ActionRow>
       </ul>
       <Candidates question={q} adding={adding} />
