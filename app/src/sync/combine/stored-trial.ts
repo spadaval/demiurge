@@ -475,7 +475,8 @@ class TrialDevice {
     if (now === "writerFirst") {
       count(now);
       await this.act({
-        id: 100_000 + ++this.steps,
+        // Another device's must differ: the text it writes is told by it.
+        id: 100_000 * (this.id.charCodeAt(0) - 64) + ++this.steps,
         device: 0,
         act: "editBlock",
         pick: [plan.change, plan.change, 1],
