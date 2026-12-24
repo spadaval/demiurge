@@ -271,7 +271,12 @@ textarea.settings-code {
   min-height: 64px;
 }
 
+/* It opens what is under the name, so it stands with the name and not beside
+   the model, which has arrows of its own. */
 .role-toggle > svg:last-child {
+  order: -1;
+  margin-right: -4px;
+  transform: rotate(-90deg);
   transition: transform var(--fade) var(--ease-out);
 }
 
@@ -280,7 +285,7 @@ textarea.settings-code {
 }
 
 .role-toggle[aria-expanded="true"] > svg:last-child {
-  transform: rotate(180deg);
+  transform: none;
 }
 
 .unsaved {

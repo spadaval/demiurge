@@ -402,6 +402,7 @@ export function MenuButton({
   className = "icon-button",
   disabled = false,
   tabIndex,
+  title,
   children,
 }: {
   /** What the menu is for, read out and shown as a tooltip. */
@@ -411,6 +412,8 @@ export function MenuButton({
   className?: string;
   disabled?: boolean;
   tabIndex?: number;
+  /** A tooltip for a button whose words a narrow page hides. */
+  title?: string;
   /** Words beside the icon; without them it is an icon button. */
   children?: ReactNode;
 }) {
@@ -421,7 +424,7 @@ export function MenuButton({
         type="button"
         className={className}
         aria-label={label}
-        title={children ? undefined : label}
+        title={children ? title : label}
         aria-haspopup="menu"
         aria-expanded={menu.isOpen}
         disabled={disabled}

@@ -210,11 +210,7 @@ for (const readOnly of [false, true]) {
       [...view.querySelectorAll(".document-ways button")].map(
         (b) => b.getAttribute("aria-label") ?? b.textContent,
       ),
-    ).toEqual([
-      ...(readOnly ? [] : ["Check scene", "Links"]),
-      "History",
-      "Paragraph history",
-    ]);
+    ).toEqual([...(readOnly ? [] : ["Check scene", "Links"]), "History"]);
     const before = (await storage.dump())._unsafeUnwrap();
     await openDetails(view);
     await openCheck(view);

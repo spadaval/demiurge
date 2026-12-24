@@ -66,10 +66,10 @@
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   /* The whole type scale. */
-  --text-xs: 12px; /* metadata, counts */
-  --text-sm: 13px; /* the interface: rows, tabs, buttons, fields */
-  --text-base: 14px; /* reading text in the interface */
-  --text-md: 16px; /* section headings, talk */
+  --text-xs: 13px; /* metadata, counts */
+  --text-sm: 14px; /* the interface: rows, tabs, buttons, fields */
+  --text-base: 15px; /* reading text in the interface */
+  --text-md: 17px; /* section headings, talk */
   --text-prose: 18px; /* the manuscript */
   --text-lg: 20px; /* dialog and settings titles */
   --text-title: 30px; /* a page's title, always in the prose face */

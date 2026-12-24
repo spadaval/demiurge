@@ -37,7 +37,7 @@ import {
   treeTab,
   worldTab,
 } from "./tab-routes";
-import { thingIcons } from "./view-icons";
+import { kindIcons, thingIcons } from "./view-icons";
 import { ARTICLE_KINDS, flatFolders, suggestedKind } from "./wiki-model";
 
 export type { ObjectTarget } from "./objects";
@@ -380,7 +380,7 @@ export function useNewItems(): (inside: NewItemPlace) => readonly MenuItem[] {
       folder?: string,
     ) => ({
       label: `New ${kind.label.toLowerCase()}`,
-      icon: thingIcons.article,
+      icon: kindIcons[kind.kind],
       run: () => void articles.create({ inside: folder, kind: kind.kind }),
     });
     const folder = (parentId: string | null): MenuItem => ({

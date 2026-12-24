@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useServices } from "./hooks";
 import { useRowRename } from "./inline-rename";
@@ -12,6 +13,47 @@ import {
 import { type ObjectTarget, useObjectMenu } from "./object-menus";
 import { useRow } from "./row";
 import { tabRoute } from "./tab-routes";
+
+/**
+ * What a list ends with: a menu of what can be added to it, or the one thing
+ * itself where there is only one.
+ */
+export function AddRow({
+  place,
+  text,
+  items,
+}: {
+  /** The name of what it adds to. */
+  place: string;
+  /** Its words, when it offers more than one thing. */
+  text: string;
+  items: () => readonly MenuItem[];
+}) {
+  const [first, ...others] = items();
+  if (!first) return null;
+  if (others.length === 0 && "run" in first)
+    return (
+      <button
+        type="button"
+        className="add-row"
+        aria-label={`${first.label} in ${place}`}
+        onClick={first.run}
+      >
+        <Plus size={16} aria-hidden="true" />
+        {first.label}
+      </button>
+    );
+  return (
+    <MenuButton
+      label={`${text} in ${place}`}
+      icon={Plus}
+      className="add-row"
+      items={items}
+    >
+      {text}
+    </MenuButton>
+  );
+}
 
 type Named = Exclude<ObjectTarget, { kind: "tree" | "topic" }>;
 

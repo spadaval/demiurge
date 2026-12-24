@@ -132,7 +132,7 @@ const SMALL: readonly Seed[] = [
 const LAID_OUT = (touch: boolean) => `(() => {
   const wrong = [];
   if (document.documentElement.scrollWidth > innerWidth) wrong.push("the window scrolls sideways");
-  for (const part of document.querySelectorAll(".story-tree, .tree-toolbar, .tree-page, .tree-outline, .tree-outline-rows, .tree-toast, .dialog, .dialog-body"))
+  for (const part of document.querySelectorAll(".story-tree, .tree-toolbar, .tree-piece-tools, .tree-page, .tree-outline, .tree-outline-rows, .tree-toast, .dialog, .dialog-body"))
     if (part.scrollWidth > part.clientWidth + 1) wrong.push(part.className + " scrolls sideways");
   const seen = (b) => b.checkVisibility({ visibilityProperty: true });
   for (const b of document.querySelectorAll(".story-tree-sheet :is(button, summary, [role=treeitem], .tree-add textarea), .menu-item")) {
@@ -144,6 +144,10 @@ const LAID_OUT = (touch: boolean) => `(() => {
   }
   const bar = document.querySelector(".tree-toolbar")?.getBoundingClientRect();
   if (bar && (bar.top < 0 || bar.bottom > innerHeight)) wrong.push("the toolbar is out of view");
+  // Under the text, or at the page's foot while the text runs past it. They
+  // scroll away upward with the text.
+  const tools = document.querySelector(".tree-piece-tools");
+  if (tools?.checkVisibility() && tools.getBoundingClientRect().bottom > document.querySelector(".tree-page").getBoundingClientRect().bottom + 1) wrong.push("the page's tools are out of view");
   return wrong;
 })()`;
 

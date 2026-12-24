@@ -2,20 +2,12 @@ import { Link } from "@tanstack/react-router";
 import {
   House,
   type LucideIcon,
-  MessagesSquare,
   PanelLeftClose,
   Search,
   Settings2,
   Trash2,
 } from "lucide-react";
-import {
-  type ReactNode,
-  use,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-} from "react";
+import { use, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { storyContradictions } from "~/story/contradictions";
 import { activeStory } from "~/story/trash";
 import { isRaised } from "~/talk/inbox";
@@ -249,20 +241,27 @@ function LensRow({
   label,
   icon: Icon,
   count = 0,
+  name,
+  isCurrent = (open) => open === tab,
 }: {
   tab: string;
   label: string;
   icon: LucideIcon;
   count?: number;
+  /** What a screen reader says, when it is more than the label. */
+  name?: string | undefined;
+  /** Whether the open tab is this place, when more than one is. */
+  isCurrent?: (open: string | null) => boolean;
 }) {
   const { workspace } = useServices();
-  const current = activeTab(useStore(workspace.tabs)) === tab;
+  const current = isCurrent(activeTab(useStore(workspace.tabs)));
   const state = { "aria-current": current ? ("page" as const) : undefined };
   return (
     <li>
       <Link
         {...tabRoute(tab)}
         className="rail-place"
+        aria-label={name}
         activeOptions={{ exact: true }}
         activeProps={state}
         inactiveProps={state}
@@ -283,8 +282,9 @@ const COUNTED: ReadonlySet<InspectorView> = new Set([
 
 /** The half's planning pages, which stay in sight under its list. */
 function Lenses({ mode }: { mode: SidebarMode }) {
-  const { bible } = useServices();
+  const { bible, talk } = useServices();
   const state = useStore(bible.state);
+  const raised = useStore(talk.topics).filter(isRaised).length;
   const counts = useMemo(() => {
     if (state.kind !== "ready") return null;
     const story = activeStory(state.story);
@@ -308,6 +308,15 @@ function Lenses({ mode }: { mode: SidebarMode }) {
           label="Scratchpad"
         />
       )}
+      {/* In both halves: a discussion can be about either. */}
+      <LensRow
+        tab={WORLD_TALK_TAB}
+        isCurrent={isDiscussionsTab}
+        icon={thingIcons.discussion}
+        label="Discussions"
+        count={raised}
+        name={raised > 0 ? `Discussions, ${raised} raised by model` : undefined}
+      />
     </ul>
   );
 }
@@ -316,39 +325,32 @@ function PlaceIcon({
   tab,
   current,
   label,
-  name = label,
   icon: Icon,
-  children,
 }: {
   tab: string;
   current: boolean;
   label: string;
-  /** What a screen reader says, when it is more than the label. */
-  name?: string;
   icon: LucideIcon;
-  children?: ReactNode;
 }) {
   const state = { "aria-current": current ? ("page" as const) : undefined };
   return (
     <Link
       {...tabRoute(tab)}
       className="icon-button"
-      aria-label={name}
+      aria-label={label}
       title={label}
       activeOptions={{ exact: true }}
       activeProps={state}
       inactiveProps={state}
     >
       <Icon size={16} aria-hidden="true" />
-      {children}
     </Link>
   );
 }
 
 /** The places in neither half, and what becomes of the writing in the demo. */
 function Foot() {
-  const { environment, history, talk, workspace } = useServices();
-  const waiting = useStore(talk.topics).filter(isRaised).length;
+  const { environment, history, workspace } = useServices();
   const tab = activeTab(useStore(workspace.tabs));
   return (
     <footer className="rail-foot">
@@ -361,21 +363,6 @@ function Foot() {
         icon={House}
         label="Home"
       />
-      <PlaceIcon
-        tab={WORLD_TALK_TAB}
-        current={isDiscussionsTab(tab)}
-        icon={MessagesSquare}
-        label="Discussions"
-        {...(waiting > 0
-          ? { name: `Discussions, ${waiting} raised by model` }
-          : {})}
-      >
-        {waiting > 0 && (
-          <span className="rail-count" aria-hidden="true">
-            {waiting}
-          </span>
-        )}
-      </PlaceIcon>
       {history && <HistoryTrigger />}
       <PlaceIcon
         tab={TRASH_TAB}

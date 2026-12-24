@@ -200,6 +200,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
 
     // Its History, from the toolbar.
     await tap(named("History", ".document-toolbar"));
+    await tap(named("The whole text", ".menu"));
     await page.until(listed, "the list");
     await laidOut("list");
     const titles = (await page.evaluate(
@@ -310,7 +311,8 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
 
     // What a model wrote leads to its request, from the caret.
     await caretIn(MADE);
-    await tap(named("Paragraph history", ".document-toolbar"));
+    await tap(named("History", ".document-toolbar"));
+    await tap(named("The paragraph at the caret", ".menu"));
     await page.until(
       `document.querySelector(".history-wordings li") !== null`,
       "the paragraph the model wrote",

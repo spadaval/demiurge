@@ -590,6 +590,20 @@ test("History leads from an agent's wording to its turn and conversation", async
     () => texts(".history-request")[0]?.includes("updateActor") === true,
     "the turn",
   );
+  // Escape puts it away from anywhere in it, back to what opened it.
+  await act(async () => {
+    container
+      .querySelector(".history-request .request-slip-close")
+      ?.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+  });
+  expect(texts(".history-request")).toEqual([]);
+  expect(document.activeElement).toBe(inPage("Request") as Element);
   await open("/history/doc-arrival");
   await until(() => texts(".history-row").length > 0, "the list");
   await act(async () =>

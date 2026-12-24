@@ -200,6 +200,14 @@ async function type(
 }
 const page = () => view.querySelector<HTMLElement>(".manuscript-page") ?? view;
 /** Opens the menu a page's control names, and picks from it. */
+/** The one thing a chapter adds is its button's own work, with no menu. */
+async function press(control: string) {
+  const button = page().querySelector<HTMLButtonElement>(
+    `[aria-label="${control}"]`,
+  );
+  if (!button) throw Error(control);
+  await act(async () => button.click());
+}
 async function pick(control: string, item: string) {
   const opener = page().querySelector<HTMLButtonElement>(
     `[aria-label="${control}"]`,
@@ -511,7 +519,7 @@ test("a new chapter opens to be named, moves from its page, and a planned scene 
     await act(async () =>
       f.router.navigate({ to: "/book", search: { id: ID } }),
     );
-    await openMenu(page(), "New in Book");
+    await openMenu(page(), "New scene or chapter in Book");
     await chooseMenuItem("New chapter");
     await until(() => page().getAttribute("aria-label") === "Chapter page");
     await type(control(page(), "Chapter title"), title);
@@ -820,7 +828,7 @@ for (const width of [320, 860]) {
 
 test("chapter creation fills its own empty boundary while book creation stays a direct child", async () => {
   const f = await render({ path: "/chapter?id=empty" });
-  await pick("New in Empty", "New scene");
+  await press("New scene in Empty");
   await until(() => !!view.querySelector(".prose"));
   const first = (await loadStory(f.storage))._unsafeUnwrap();
   const scene = first.scenes.find((s) => s.documentId);
@@ -837,7 +845,7 @@ test("chapter creation fills its own empty boundary while book creation stays a 
   ]);
   expect(view.querySelector(".scene-number")?.textContent).toBe("2.1");
   await act(async () => f.router.navigate({ to: "/book", search: { id: ID } }));
-  await pick("New in Same", "New scene");
+  await pick("New scene or chapter in Same", "New scene");
   await until(
     () =>
       f.services.manuscript.state.get().kind === "ready" &&
@@ -883,7 +891,7 @@ test("editing a synopsis during a held committed creation keeps the book and off
       }),
   };
   const f = await render({ storage });
-  await pick("New in Same", "New scene");
+  await pick("New scene or chapter in Same", "New scene");
   await until(() => held);
   const synopsis = control<HTMLTextAreaElement>(page(), "Synopsis");
   await act(async () => synopsis.focus());
@@ -897,7 +905,7 @@ test("editing a synopsis during a held committed creation keeps the book and off
   expect(saved).not.toBeNull();
   expect(button(view, "Open saved scene")).toBeDefined();
   // A normally completed departure is an independent new request, not retry.
-  await pick("New in Same", "New scene");
+  await pick("New scene or chapter in Same", "New scene");
   await until(() => !f.services.manuscript.creation.get().pending);
   expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(2);
   expect(f.router.state.location.pathname).not.toBe(`/doc/${saved}`);
@@ -1017,7 +1025,7 @@ test("a stale page refuses a removed parent and follows a chapter's current stor
     })
   )._unsafeUnwrap();
   // The page still has the old book. The serialized creation checks the current chapter.
-  await pick("New in Empty", "New scene");
+  await press("New scene in Empty");
   await until(() => !!view.querySelector(".prose"));
   const created = (await loadStory(f.storage))
     ._unsafeUnwrap()
@@ -1032,7 +1040,7 @@ test("a stale page refuses a removed parent and follows a chapter's current stor
       books: current.books.filter((b) => b.id !== ID),
     })
   )._unsafeUnwrap();
-  await pick("New in Same", "New scene");
+  await pick("New scene or chapter in Same", "New scene");
   expect(view.querySelector(".scene-creation-notice")?.textContent).toContain(
     "The chosen book is unavailable",
   );

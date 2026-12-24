@@ -27,7 +27,7 @@ import {
 import type { DocumentSession } from "~/workspace/document-session";
 import { Bookkeeping } from "./bookkeeping";
 import { EarlierVersions, hiddenVersions } from "./earlier-versions";
-import { HistoryLinks } from "./history-links";
+import { HistoryMenu } from "./history-links";
 import { useServices, useStore } from "./hooks";
 import { OnPageFrame } from "./page-frame";
 import { PAGE_VIEWS } from "./page-view";
@@ -315,7 +315,7 @@ export function DocumentTools({
               if (work === "bookkeeping" && !scene && !waiting) return null;
               return (listed && !locked) || waiting ? button : null;
             })}
-            {session && <HistoryLinks session={session} />}
+            {session && <HistoryMenu session={session} className="" />}
           </div>
         </div>
       </aside>

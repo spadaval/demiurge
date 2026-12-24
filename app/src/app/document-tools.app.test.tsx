@@ -163,7 +163,7 @@ const tools = (...names: string[]) =>
     [...container.querySelectorAll(".document-ways button")].map(
       (b) => b.getAttribute("aria-label") ?? b.textContent,
     ),
-  ).toEqual([...names, "History", "Paragraph history"]);
+  ).toEqual([...names, "History"]);
 const session = () => {
   const found = workspace.session("doc1");
   if (!found) throw new Error("the document isn't open");

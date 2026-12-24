@@ -274,56 +274,9 @@
   font-weight: 500;
 }
 
-/* ── The ways in, from an open document ───────────────────────────────── */
-
-.history-ways {
-  position: relative;
-  display: flex;
-}
-
-/* Over the page, so that saying it moves nothing. */
-.history-asked {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 1;
-  padding: 8px 12px;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius-lg);
-  background: var(--popover);
-  box-shadow: var(--shadow-popover);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-  color: var(--ink-2);
-}
-
-/* In the row of tools they are two icons at its end: words would not fit. */
-.document-toolbar .history-ways button {
-  display: inline-grid;
-  width: var(--control-sm);
-  padding: 0;
-}
-
-.document-toolbar .history-ways svg {
-  display: block;
-}
-
 @container pane (max-width: 1139px) {
   .history-body {
     gap: 0 32px;
-  }
-}
-
-/* The tools are a bar along the bottom here. */
-@container pane (max-width: 1059px) {
-  .document-toolbar .history-ways button {
-    flex: none;
-    width: 40px;
-  }
-
-  .document-toolbar .history-asked {
-    top: auto;
-    bottom: calc(100% + 8px);
   }
 }
 
@@ -365,9 +318,5 @@
     align-items: center;
     min-width: 44px;
     min-height: 44px;
-  }
-
-  .document-toolbar .history-ways button {
-    width: 44px;
   }
 }

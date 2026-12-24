@@ -1390,7 +1390,7 @@ div.writing-quote {
     display: block;
   }
 
-  .document-tool-name {
+  .document-ways .document-tool-name {
     position: absolute;
     width: 1px;
     height: 1px;
