@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-avfl
 title: Turn on sync, open a world on another device, and settle conflicts
-status: open
+status: building
 mission: worldcrafter-ezlm
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-zgie
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A1dc74a8f-fd83-4054-8baa-cf881ed93b48%3Adelegate-task%3A01d2d62d-27c6-4017-969b-2e3a9f45753a
 ready: null
 trivial: null
 caused_by: null
