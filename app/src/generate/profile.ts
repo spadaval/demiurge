@@ -3,8 +3,9 @@
  * model) and with what sampler. It is configuration of this browser, not
  * part of the world: like the open tabs (`workspace/tabs.ts`) it lives in a
  * key-value store (localStorage) per world, outside documents and outside
- * the world store. The API key is kept only here; the LLM client keeps it
- * out of stored requests, and so out of provenance. A proxied profile keeps
+ * the world store. A world that syncs also has it in one record of its own,
+ * key included (`shared-settings.ts`). The LLM client keeps the key out of
+ * stored requests, and so out of provenance. A proxied profile keeps
  * none: the Worker adds it from its secrets (`worker/proxy.ts`).
  *
  * The provider catalog resolves a profile for each role. The role keeps

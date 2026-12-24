@@ -2,6 +2,7 @@ import { err, ok } from "neverthrow";
 import { type Account, noAccount } from "~/account/account";
 import { createAgentDefaultsStore } from "~/agent/defaults";
 import { createProviderStore } from "~/generate/providers";
+import { createSharedSettings } from "~/generate/shared-settings";
 import { createLayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
 import { registerTrashGuard } from "~/story/store";
@@ -339,6 +340,13 @@ export async function createAppServices(
         ? { transport: input.transport, registry: input.worlds.registry }
         : null,
     name: () => home.name.get() ?? "",
+    providers,
+    settings: createSharedSettings(
+      bible.storage,
+      providers,
+      keyValue,
+      workspace.worldId,
+    ),
     waitsFor: () => holdsOffSync(services),
     async refresh(written) {
       await refreshViews(

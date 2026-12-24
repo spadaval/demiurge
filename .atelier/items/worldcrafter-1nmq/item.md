@@ -22,15 +22,33 @@ A world opened on a second device has no models: providers, API keys, and each r
 
 ## Done when
 
-- [ ] With sync on, a world's providers, API keys, and each role's models, guidance and samplers reach every device that opens it. A second device can generate without any setup.
-- [ ] A change on one device reaches the other. When both changed them while apart, one whole set wins and both devices end with the same one. No key or provider is half-merged.
-- [ ] A world that doesn't sync sends nothing, and behaves as before. Turning sync on sends the settings the device already has.
-- [ ] The backup export still holds no provider connection or key, and its sentence stays true.
-- [ ] The sentence shown before sync is turned on (`consent` in `sync-words.ts`) says that model connections and keys are stored in the account too.
-- [ ] `app/scripts/sync-server.ts` and `sync-live.ts` don't print a key: where they would show this record, they show that it is there and how long it is.
-- [ ] `docs/rebuild/sync.md` says where the keys are kept on the server (plain text in the database, behind the sign-in), and that anyone added to the site's sign-in list has an account of their own and sees only their own worlds' keys.
-- [ ] `bun run check`, `bun run build` and `bun run check:sync` pass.
+- [x] With sync on, a world's providers, API keys, and each role's models, guidance and samplers reach every device that opens it. A second device can generate without any setup.
+- [x] A change on one device reaches the other. When both changed them while apart, one whole set wins and both devices end with the same one. No key or provider is half-merged.
+- [x] A world that doesn't sync sends nothing, and behaves as before. Turning sync on sends the settings the device already has.
+- [x] The backup export still holds no provider connection or key, and its sentence stays true.
+- [x] The sentence shown before sync is turned on (`consent` in `sync-words.ts`) says that model connections and keys are stored in the account too.
+- [x] `app/scripts/sync-server.ts` and `sync-live.ts` don't print a key: where they would show this record, they show that it is there and how long it is.
+- [x] `docs/rebuild/sync.md` says where the keys are kept on the server (plain text in the database, behind the sign-in), and that anyone added to the site's sign-in list has an account of their own and sees only their own worlds' keys.
+- [x] `bun run check`, `bun run build` and `bun run check:sync` pass.
 
 ## Scope
 
 In: how the settings are stored on the device, if they have to move into the world's records to sync, with existing settings carried over so nobody loses their setup. Out: encrypting keys, the inference proxy, settings shared between worlds, and the Cloudflare account.
+
+## Report
+
+- **A second device needs no setup.** Providers, API keys, each role's models, guidance and samplers, and the agent's instructions and step limit are now one record of a synced world. The change log, push, pull and combining already carry it. `combine/`, the Worker and the migrations are unchanged.
+- **Each device still reads its own copy in `localStorage`.** `app/src/generate/shared-settings.ts` writes a local change to the record before a sync and takes over what the record says after it. A world that never synced keeps no settings in its records or its history. The one new thing it has is a `:changed` mark beside the settings in `localStorage`.
+- **The record is an agent record** under the prefix of the story's identity markers. An annotation would have listed a conflict that shows the key. Agent records already take one device's whole record with no conflict, and undo and restoring skip them.
+- **Existing settings go up** when sync is turned on, also for a world that is closed. For a world that already syncs they go up after its next successful sync, if the server has none.
+- **Reversed on purpose:** the test that no key is ever sent now says that turning sync on sends them.
+- **Checked:** `bun run check` (5,696 tests), `bun run build`, and `bun run check:sync`, which now also waits for the laptop's key and models on the second browser. `trial-sweep.ts` wasn't run, since `combine/` didn't change. Not tried on the live site.
+
+Known limits:
+
+- If two devices of a synced world were both set up before this build, the first to sync gives its settings and the other's are replaced, its key included. The app doesn't show the replaced ones.
+- When both changed settings while apart, the losing set is only in the change log. Nothing in the app shows it.
+- Earlier keys stay in the log, here and on the server, after a key is replaced.
+- A tab still running an older build doesn't know the record: a backup exported there would hold the keys. Reloading fixes it.
+- A read-only tab shows new settings after a reload.
+- If turning sync on is refused by the server, the record stays in that world's local storage. It isn't sent, and no backup has it.

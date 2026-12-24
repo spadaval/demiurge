@@ -7,6 +7,8 @@
  * reaches the server until the writer has turned sync on for this world.
  */
 import { err, errAsync, ok, type Result, ResultAsync } from "neverthrow";
+import type { ProviderStore } from "~/generate/providers";
+import type { SharedSettings } from "~/generate/shared-settings";
 import type { AnnotationRecord } from "~/storage/types";
 import type { WorldRegistry, WorldSync } from "~/storage/world-registry";
 import { fetchLog, type Hold, type SyncError, syncWorld } from "~/sync/client";
@@ -97,6 +99,9 @@ export interface AppSyncInput {
     readonly registry: WorldRegistry;
   } | null;
   readonly name: () => string;
+  /** The world's model settings, which sync as one record. */
+  readonly providers: Pick<ProviderStore, "changed" | "subscribe">;
+  readonly settings: SharedSettings;
   /** Why what arrived can't be written now (`holdsOffSync`). */
   readonly waitsFor: () => string | null;
   /** Shows what was written, wherever it isn't in an open document. */
@@ -264,7 +269,13 @@ export function createAppSync(input: AppSyncInput): AppSync {
     // A try nobody asked for leaves what is wrong on show until it isn't.
     if (asked || state.get().status.kind === "synced")
       change({ status: { kind: "syncing" } });
+    await input.settings.put();
+    if (!on) return;
     const result = await syncWorld(connection);
+    if (!on) return;
+    // Taken from the records even if it failed: an earlier try may have
+    // brought them just before the page closed.
+    if (await input.settings.take(result.isOk())) again = true;
     if (!on) return;
     if (result.isErr()) {
       const status = statusOf(result.error);
@@ -361,6 +372,9 @@ export function createAppSync(input: AppSyncInput): AppSync {
           if (workspace.documentChanges.get()?.kind === "saved") saved();
         }),
         bible.committed.subscribe(saved),
+        input.providers.subscribe(() => {
+          if (on && input.providers.changed()) later(delays.save);
+        }),
       ];
       document.addEventListener("visibilitychange", seen);
       window.addEventListener("online", online);
@@ -387,6 +401,7 @@ export function createAppSync(input: AppSyncInput): AppSync {
           on = true;
           change({ mode: "on", status: { kind: "syncing" } });
           await workspace.flushAll();
+          await input.settings.put(true);
         },
         stopped: () => !on,
       });

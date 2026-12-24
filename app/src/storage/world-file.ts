@@ -7,8 +7,9 @@ import {
  * import of docs/rebuild/data-model-boundaries.md (Boundary 3). It holds
  * every record of every `StorageAdapter` collection as storage keeps it, so
  * importing a file into an empty store and exporting again gives the same
- * file: block IDs, annotations, story-bible records and all. The exception is
- * `snapshots`, below.
+ * file: block IDs, annotations, story-bible records and all. The exceptions are
+ * `snapshots`, below, and the model settings of a world that syncs, which hold
+ * API keys and are never in a file (`model-settings.ts`).
  *
  *     {
  *       "format": "demiurge-world",
@@ -61,6 +62,7 @@ import {
   type WorldFileError,
 } from "./file-checks";
 import { checkHistory } from "./history-file";
+import { withoutModelSettings } from "./model-settings";
 import {
   type AnnotationRecord,
   COLLECTION_NAMES,
@@ -169,11 +171,12 @@ export function exportWorld(
     : storage.dump().map((records) => serializeWorldFile(records));
 }
 
-/** `records` as world-file JSON. */
+/** A world as world-file JSON, without its model settings and their keys. */
 export function serializeWorldFile(
-  records: WorldRecords,
-  history: WorldHistory | null = null,
+  world: WorldRecords,
+  past: WorldHistory | null = null,
 ): string {
+  const { records, history } = withoutModelSettings(world, past);
   const { treeRecords, ...others } = records;
   // The key goes where older builds put it (see the top of this file).
   const rest = Object.fromEntries(

@@ -8,6 +8,8 @@
  * Like the profile itself (`generate/profile.ts`), this is configuration of
  * this browser, kept per world in a key-value store (localStorage), keyed by
  * the profile's stable `name`, so relabelling the profile keeps its defaults.
+ * In a world that syncs, `generate/shared-settings.ts` carries it to other
+ * devices, once `ProviderStore.save` has marked the settings as changed.
  */
 
 import { err, ok, type Result } from "neverthrow";
@@ -115,6 +117,35 @@ function parse(text: string | null): Saved {
   return saved;
 }
 
+/** All that is saved for a world, for its other devices
+ * (`generate/shared-settings.ts`). */
+export const readAgentDefaults = (keyValue: KeyValueStore, worldId: string) =>
+  parse(keyValue.getItem(keyFor(worldId)));
+
+/** Puts what another device saved in place of what is saved here. */
+export function replaceAgentDefaults(
+  keyValue: KeyValueStore,
+  worldId: string,
+  saved: unknown,
+): Result<void, string> {
+  return write(keyValue, keyFor(worldId), parse(JSON.stringify(saved ?? {})));
+}
+
+function write(
+  keyValue: KeyValueStore,
+  key: string,
+  saved: Saved,
+): Result<void, string> {
+  try {
+    keyValue.setItem(key, JSON.stringify(saved));
+  } catch (cause) {
+    return err(
+      `The browser refused to store the default (${cause instanceof Error ? cause.message : String(cause)}).`,
+    );
+  }
+  return ok(undefined);
+}
+
 export function createAgentDefaultsStore(
   keyValue: KeyValueStore,
   worldId: string,
@@ -144,14 +175,7 @@ export function createAgentDefaultsStore(
       else if (model !== undefined) next.model = model;
       roles[role] = next;
       saved[profile] = roles;
-      try {
-        keyValue.setItem(key, JSON.stringify(saved));
-      } catch (cause) {
-        return err(
-          `The browser refused to store the default (${cause instanceof Error ? cause.message : String(cause)}).`,
-        );
-      }
-      return ok(undefined);
+      return write(keyValue, key, saved);
     },
   };
 }

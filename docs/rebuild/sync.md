@@ -87,6 +87,22 @@ With `deletions`, devices do little else than delete what others write in, which
 
 **Turning it off** is for one device. Nothing is sent or taken in there until it is turned on again, which goes on from the same place.
 
+## Model settings
+
+A world's providers with their API keys, each role's models, guidance and samplers, and the agent's instructions and step limit go with it, so a second device needs no setup.
+
+**They are one record**, `agentRecords/story-identities/settings/models` (`MODEL_SETTINGS_KEY` in `app/src/storage/change-log.ts`, which says why there). It holds the whole set. If two devices changed it while apart, the set of the device that syncs second wins, whole. No conflict is listed, since that would show a key. History doesn't list changes of it, and undo and restoring an earlier moment leave it alone.
+
+**Each device goes on reading its own copy**, in the browser's `localStorage`. `app/src/generate/shared-settings.ts` writes what was changed here to the record before each sync, and takes over what the record says after it. A world that never synced has no such record. On another version than Main, a change waits for Main to be opened again.
+
+**Two devices that were both set up before this was built** each have settings and no record. The first to sync puts its own there, and the other takes those in place of its own.
+
+**The keys are plain text in the server's database**: in `records`, and compressed but not encrypted in `bundles`, where earlier keys stay with the rest of the log. Only the sign-in protects them. Whoever can read the database or an export of it can read them. Replace a key at its provider if an export gets out.
+
+Anyone added to the site's sign-in list has an account of their own. They see only their own worlds, and so only those worlds' keys.
+
+**No file has them.** `serializeWorldFile` leaves the record out of every backup, with its history, and out of what `sync-server.ts restore` writes. `sync-live.ts record` says only that it is there and how long it is, and `mend` refuses it.
+
 ## Conflicts
 
 A conflict is a record, so it travels, is recorded and reaches a new device like any other. It is an annotation of the kind `sync_conflict`, about the document it is in, or about `""` for any other record. Its ID is made from the place it is about, so a place never has two. It stays when all its texts are settled, and then no reader lists it.
@@ -288,11 +304,11 @@ bun scripts/sync-server.ts check ~/sync-dump.sql
 bun scripts/sync-server.ts restore ~/sync-dump.sql <world> ~/restored.json [revision]
 ```
 
-`check` lists every world with its ID and newest revision, makes each again from its log, and names every record that the `records` rows have differently. It exits with 1 if there are any. `restore` writes a file for the world chooser's import, which makes a new world on the device. The file has the text and the story but not the history, which stays on the server.
+`check` lists every world with its ID and newest revision, makes each again from its log, and names every record that the `records` rows have differently. It exits with 1 if there are any. `restore` writes a file for the world chooser's import, which makes a new world on the device. The file has the text and the story but not the history or the model settings, which stay on the server.
 
 To go on syncing the restored world, turn sync on for it. It then gets a copy of its own on the server. Turn sync off for the old one, or rename it, so that nobody goes on writing there.
 
-The export holds everything anybody wrote. Keep it out of the repository and delete it afterwards. The database can't be used while the export runs.
+The export holds everything anybody wrote, and their API keys as plain text. Keep it out of the repository and delete it afterwards. The database can't be used while the export runs.
 
 If the database itself was damaged, Cloudflare's Time Travel can put all of it back to an earlier minute: `bunx wrangler d1 time-travel info demiurge --env ink`.
 

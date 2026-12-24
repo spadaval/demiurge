@@ -86,6 +86,7 @@ function recovery(
       worlds={createWorldManagement({
         registry,
         locks: navigator.locks,
+        keyValue: window.localStorage,
         server,
       })}
       {...(problem ? { problem } : {})}
@@ -179,6 +180,7 @@ async function openWorld(root: HTMLElement): Promise<Opened | null> {
       registry,
       current: { id: world.id, role },
       locks: navigator.locks,
+      keyValue: window.localStorage,
       server,
     }),
     history,
