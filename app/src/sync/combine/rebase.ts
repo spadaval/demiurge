@@ -11,17 +11,24 @@
  * Only clusters the server changed are worked out again. An entry that
  * touched none of them is returned as the same object.
  */
-import type { HistoryEntry, RecordChange } from "../../storage/change-log";
+import type {
+  HistoryEntry,
+  LoggedCollectionName,
+  RecordChange,
+} from "../../storage/change-log";
 import {
   type Conflict,
   conflictName,
   conflictRecord,
+  type Dismissed,
   type ListedText,
   readConflict,
+  type Settled,
   sameText,
   type Text,
   type TextSource,
   THERE,
+  textKey,
   type Unit,
   unitOfConflict,
 } from "./conflicts";
@@ -42,6 +49,8 @@ import {
   nameOf,
   put,
   type RecordName,
+  replay,
+  same,
   sameParts,
   type World,
 } from "./world";
@@ -75,20 +84,33 @@ export function rebase(
     server: new Map<RecordName, Held>(),
     local: new Map<RecordName, Held>(),
   };
-  const ended = {
-    server: new Map<RecordName, readonly Text[]>(),
-    local: new Map<RecordName, readonly Text[]>(),
+  const settled = {
+    server: new Map<RecordName, Changing>(),
+    local: new Map<RecordName, Changing>(),
   };
+  /** What was in a record its device made and then took back altogether. */
+  const undone = new Map<RecordName, Held>();
+  /** The conflicts there are or were about each record. */
+  const about = new Map<RecordName, Map<RecordName, Unit>>();
+  const isAbout = (collection: LoggedCollectionName, key: string) => {
+    const unit = unitOfConflict(collection, key);
+    if (unit === null) return;
+    const name = nameOf(unit.collection, unit.key);
+    const all = about.get(name) ?? new Map<RecordName, Unit>();
+    about.set(name, all.set(nameOf(collection, key), unit));
+  };
+  for (const { collection, key } of agreed.values()) isAbout(collection, key);
+  for (const { records } of [...arrived, ...entries])
+    for (const { collection, key } of records) isAbout(collection, key);
   const stepOn = (
     side: Map<RecordName, Held>,
     last: Map<RecordName, Held>,
-    ended: Map<RecordName, readonly Text[]>,
+    settled: Map<RecordName, Changing>,
   ) => {
     /** What was last said of records before they were made anew. */
     const earlier = new Map<RecordName, Held | undefined>();
     /** The same, as it was when a change deleted one: its undo goes back. */
     const deletions = new Map<string, Held | undefined>();
-    const units = new Map<RecordName, Unit>();
     const step = (made: string, change: RecordChange) => {
       const name = nameOf(change.collection, change.key);
       const before = side.get(name);
@@ -105,9 +127,13 @@ export function rebase(
         );
       // An undo that takes a record away takes back what made it, texts and
       // all. Not if it only does again a deletion that had been undone.
-      if (after === undefined && old && isUndo(made) && !undoes)
+      if (before && !after && isUndo(made) && !undoes && old)
         last.set(name, old);
-      else {
+      else if (before && !after && takesBack(made)) {
+        // What it said before it was made is long forgotten.
+        last.delete(name);
+        if (side === server) undone.set(name, before);
+      } else {
         noteDeleted(last, name, before, after);
         if (before && after === undefined) deletions.set(deletion, old);
       }
@@ -117,40 +143,70 @@ export function rebase(
       change: made,
       records,
     }: Pick<HistoryEntry, "change" | "records">) => {
-      const settled = records.flatMap(({ collection, key }) => {
-        const unit = unitOfConflict(collection, key);
-        const name = nameOf(collection, key);
-        return unit ? [{ unit, name, was: side.get(name) }] : [];
-      });
+      const names = records.map(({ collection, key }) =>
+        nameOf(collection, key),
+      );
+      const touched = new Map(
+        names.flatMap((name, index) => {
+          const { collection, key } = records[index] as RecordChange;
+          const unit = unitOfConflict(collection, key);
+          return unit ? [[name, unit] as const] : [...(about.get(name) ?? [])];
+        }),
+      );
+      const texts = (name: RecordName, unit: Unit) => {
+        const place = placeOf(unit, side);
+        return {
+          place: place && textKey(place),
+          listed: new Map(
+            readConflict(side.get(name))?.texts.map((text) => [
+              textKey(text),
+              text,
+            ]),
+          ),
+        };
+      };
+      const stood = new Map(
+        [...touched].map(([name, unit]) => [name, texts(name, unit)]),
+      );
       for (const change of records) step(made, change);
-      for (const { unit, name, was } of settled) {
-        units.set(name, unit);
-        if (side.has(name)) ended.delete(name);
-        else if (placeOf(unit, side) === null)
-          ended.set(name, readConflict(was)?.texts ?? []);
-      }
-      // A dismissed text that stands there again is not dismissed any more.
-      for (const [name, texts] of ended) {
-        const place = placeOf(units.get(name) as Unit, side);
-        if (place && texts.some((text) => sameText(text, place)))
-          ended.set(
-            name,
-            texts.filter((text) => !sameText(text, place)),
-          );
+      for (const [name, unit] of touched) {
+        const [was, is] = [stood.get(name), texts(name, unit)];
+        const { taken, dismissed } = settled.get(name) ?? {
+          taken: new Set<string>(),
+          dismissed: new Map<string, Dismissed>(),
+        };
+        settled.set(name, { taken, dismissed });
+        // One that is there again with its document is not taken from the list,
+        // nor is one that stands again where it did, its edit undone.
+        const stands = placeOf(unit, agreed);
+        const back = isUndo(made) && stands && is.place === textKey(stands);
+        if (is.place && was?.place && is.place !== was.place && !back)
+          taken.add(is.place);
+        for (const [key, text] of was?.listed ?? [])
+          if (!is.listed.has(key) && is.place !== key)
+            dismissed.set(key, { text, whenGone: is.place === null });
+        // One that is listed or stands there again is not dismissed any more.
+        for (const key of [...is.listed.keys(), is.place])
+          if (key !== null) dismissed.delete(key);
       }
     };
   };
   const server = new Map(agreed);
   const local = new Map(agreed);
-  const onServer = stepOn(server, deleted.server, ended.server);
-  const onLocal = stepOn(local, deleted.local, ended.local);
+  const onServer = stepOn(server, deleted.server, settled.server);
+  const onLocal = stepOn(local, deleted.local, settled.local);
   for (const entry of arrived) onServer(entry);
-  const memory = { ...deleted, outlived, ended };
+  const memory = {
+    ...deleted,
+    outlived,
+    settled,
+    inTheEnd: replay(agreed, entries),
+  };
   const contested = clustersChanged(agreed, server);
   // One made and deleted again since is as it was, but for what it said last.
   for (const { collection, key } of deleted.server.values())
     contested.add(clusterOf(collection, key));
-  const names = namesByCluster(contested, [agreed, server]);
+  const names = namesByCluster(contested, [agreed, server, deleted.server]);
   const idle = idleEdits(agreed, server, entries);
   const world = new Map(server);
   const conflicts = new Map<string, readonly Conflict[]>();
@@ -214,12 +270,47 @@ export function rebase(
     outlived: stillHeld(
       server,
       world,
-      inCommon(agreed, server, deleted.server),
+      inCommon(
+        agreed,
+        server,
+        new Map([...inBoth(undone, world), ...deleted.server]),
+      ),
       outlived,
     ),
   };
 }
 
+/** `Settled`, while it is being worked out. */
+interface Changing extends Settled {
+  readonly taken: Set<string>;
+  readonly dismissed: Map<string, Dismissed>;
+}
+
+/**
+ * Records as they stood when their device took them back, without what this
+ * device doesn't say too. Nothing else tells what they said before they were
+ * first deleted, once every device has forgotten that.
+ */
+const inBoth = (undone: World, world: World): World =>
+  new Map(
+    [...undone].flatMap(([name, held]) => {
+      const here = world.get(name);
+      if (here === undefined) return [];
+      const isList = (part: string) =>
+        /^(order|beats|branches|children:.*|versions:.*)$/.test(part);
+      const parts = [...held.parts].filter(
+        ([part, value]) => isList(part) || same(value, here.parts.get(part)),
+      );
+      return [[name, { ...held, parts: new Map(parts) }]];
+    }),
+  );
+
+/**
+ * Whether a change is an undo of an edit, and not an undo of an undo, which
+ * does the edit again.
+ */
+const takesBack = (change: string) =>
+  (/^(?:undo\/\d+\/)*/.exec(change)?.[0].match(/undo/g) ?? []).length % 2 === 1;
 const isUndo = (change: string) => change.startsWith("undo/");
 /** The change an undo is about, also when it undoes another undo of it. */
 const undoneBy = (change: string) => /^(?:undo\/\d+\/)+(.+)$/.exec(change)?.[1];
@@ -262,7 +353,7 @@ function idleEdits(
         continue;
       }
       since.delete(name);
-      if (now === undefined || from === undefined || isUndo(made)) continue;
+      if (now === undefined || from === undefined || takesBack(made)) continue;
       for (let at = from; at < index; at++)
         idle.set(at, [
           ...(idle.get(at) ?? []),

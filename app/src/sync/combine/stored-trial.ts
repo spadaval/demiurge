@@ -376,7 +376,7 @@ class TrialDevice {
     const { tear } = this.shared.options.on;
     if (tear && step.pick[2] % 5 === 0 && step.pick[0] % 2 === 0) {
       const before = await this.snapshot();
-      const repair = tear(1 + (step.pick[1] % 12));
+      const repair = tear(this.raw, 1 + (step.pick[1] % 12));
       const torn = await this.perform(step, "torn");
       repair();
       // The app may have read what is there and found nothing to write.
@@ -483,7 +483,7 @@ class TrialDevice {
     }
     const before = await this.snapshot();
     const repair =
-      now === "writeTorn" ? options.on.tear?.(1 + plan.change) : undefined;
+      now === "writeTorn" ? options.on.tear?.(raw, 1 + plan.change) : undefined;
     const done = await raw.sync.write(options.spoil?.(write) ?? write);
     repair?.();
     if (done.isErr()) {

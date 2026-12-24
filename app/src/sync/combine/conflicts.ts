@@ -138,6 +138,19 @@ export interface Texts {
   readonly listed: readonly ListedText[];
 }
 
+/** What one side did to a unit's texts since both agreed, by `textKey`. */
+export interface Settled {
+  /** Put in place, whether or not it stands there still. */
+  readonly taken: ReadonlySet<string>;
+  /** Taken off the list, and not put in place. */
+  readonly dismissed: ReadonlyMap<string, Dismissed>;
+}
+export interface Dismissed {
+  readonly text: ListedText;
+  /** Whether what it was in was gone by then. */
+  readonly whenGone: boolean;
+}
+
 /** The texts a unit's conflict lists once two devices' changes are combined. */
 export function combineTexts(
   agreed: Texts,
@@ -150,6 +163,10 @@ export function combineTexts(
    * such as a document's with one paragraph edited, and still it did something.
    */
   outlived: boolean,
+  settled: {
+    readonly server?: Settled | undefined;
+    readonly local?: Settled | undefined;
+  } = {},
 ): ListedText[] {
   const texts = new Map<string, ListedText>();
   const setOf = ({ place, listed }: Texts) => {
@@ -174,8 +191,20 @@ export function combineTexts(
   // same as the one in place is one too.
   const unmoved = (side: Texts) =>
     !moved(side) && equal(listedIn(side), listedIn(agreed));
-  // What arrived was about something else, or nothing was done here.
-  if (!outlived) {
+  // Dismissing a text says nothing of the other device's having taken it
+  // meanwhile: taking wins, also if a third has written over it by now.
+  const { server: byThem, local: byUs } = settled;
+  const outlasts = (
+    keys: ReadonlySet<string>,
+    by: Settled | undefined,
+    other: Settled | undefined,
+    key: string,
+  ) => keys.has(key) && by?.taken.has(key) && other?.dismissed.has(key);
+  const apart = (key: string) =>
+    outlasts(theirs, byThem, byUs, key) || outlasts(ours, byUs, byThem, key);
+  // What arrived was about something else, or nothing was done here. A side that
+  // took a text can have ended where it began, once a third had written there.
+  if (!outlived && ![...texts.keys()].some(apart)) {
     if (unmoved(server)) return [...local.listed];
     if (unmoved(local)) return [...server.listed];
   }
@@ -190,6 +219,7 @@ export function combineTexts(
       ([key]) =>
         key !== keyOf(place) &&
         ((theirs.has(key) && ours.has(key)) ||
+          apart(key) ||
           added(server, key, theirs) ||
           added(local, key, ours)),
     )

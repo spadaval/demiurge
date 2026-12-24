@@ -60,7 +60,11 @@ function run(steps: readonly Step[]): RunStats {
     const problem = loadProblem(next, before);
     if (problem) fail(`the trial itself wrote an unreadable world: ${problem}`);
     const undone = step.act === "undo" ? undoneBy(step, device) : undefined;
-    const entry = device.save(next, at, undone && undoOf(undone.change));
+    const entry = device.save(
+      next,
+      at,
+      undone && undoOf(undone.change, device),
+    );
     if (entry === null) return;
     witness.wrote(device, before, entry);
     past.push(before);

@@ -8,15 +8,21 @@
  */
 
 import { canonicalJson } from "../../storage/canonical";
-import { type HistoryEntry, splitRecord } from "../../storage/change-log";
+import {
+  type HistoryEntry,
+  type PartChange,
+  splitRecord,
+} from "../../storage/change-log";
 import type { JsonValue } from "../../storage/types";
 import {
   type Conflict,
   conflictName,
+  GONE,
   isConflictKey,
   readConflict,
   sameText,
   type Text,
+  type Unit,
 } from "./conflicts";
 import { jsonOf } from "./loads";
 import { clusterOf, clustersChanged, placeOf } from "./merge";
@@ -80,6 +86,31 @@ interface Replaced {
   readonly went: RecordName | null;
 }
 
+/** A text that a device wrote or put back, and that may not be lost. */
+interface Put {
+  readonly text: string;
+  readonly entry: string;
+  /** Every entry its device had before it. */
+  readonly known: ReadonlySet<string>;
+  /** For an undo, the entry it took back. */
+  readonly undoes?: string | undefined;
+}
+
+/** What a device did to a text that stood in place or was listed there. */
+interface Taken extends Put {
+  /**
+   * `over`: something else was written there, or what had put it was undone.
+   * `went`: the record it stood in was deleted, and nothing else.
+   * `dismissed`: it was taken off the list, and not put in place.
+   */
+  readonly how: "over" | "went" | "dismissed";
+  /**
+   * The record that was deleted, or what the conflict was about when that was
+   * gone by the time it was dismissed.
+   */
+  readonly gone: Unit | null;
+}
+
 /** A write to one record, as the device that made it saw it. */
 interface Wrote {
   readonly entry: string;
@@ -98,8 +129,13 @@ interface Ended {
   readonly known: ReadonlySet<string>;
   /** What stood in place there from then on. */
   readonly place: Text | null;
-  /** Whether the record or passage it was about was already gone. */
-  readonly gone: boolean;
+  /**
+   * Whether the record or passage it was about was already gone, or went from
+   * its device before it had sent this.
+   */
+  gone: boolean;
+  /** Whether it was listed again there, another device having kept the record. */
+  kept: boolean;
 }
 
 /** Texts a combination listed that its device had not listed before. */
@@ -157,6 +193,11 @@ export class Witness {
   private replaced: Replaced[] = [];
   /** Every text ever saved, with the devices that put it in place. */
   private readonly authors: Map<string, Set<string>>;
+  private readonly puts: Put[] = [];
+  private readonly taken: Taken[] = [];
+  /** Each change's entry, and the parts it wrote in when it was first written. */
+  private readonly entries = new Map<string, string>();
+  private readonly wroteIn = new Map<string, ReadonlySet<string>>();
   private readonly writes = new Map<RecordName, Wrote[]>();
   private readonly ended: Ended[] = [];
   private readonly listed: Listed[] = [];
@@ -236,6 +277,7 @@ export class Witness {
           conflict,
           entry: nameOfEntry(entry),
           gone: placeOf(conflict, next) === null,
+          kept: false,
           place: placeOf(conflict, new Map(held ? [[about, held]] : [])),
           known: earlier,
         });
@@ -252,6 +294,7 @@ export class Witness {
           text,
           (this.authors.get(text) ?? new Set()).add(device.id),
         );
+    this.follow(before, next, entry, earlier, device.agreed.world);
     const undone = this.replaced.filter(
       ({ text, entry }) => back.includes(text) && known.has(entry),
     );
@@ -303,6 +346,93 @@ export class Witness {
     }
   }
 
+  /** Notes what one write did to every text. */
+  private follow(
+    before: World,
+    next: World,
+    entry: HistoryEntry,
+    known: ReadonlySet<string>,
+    agreed: World,
+  ): void {
+    const name = nameOfEntry(entry);
+    const [stood, stands] = [before, next].map((world) =>
+      textsIn(withoutConflicts(world)),
+    ) as [Set<string>, Set<string>];
+    const [was, is] = [before, next].map((world) =>
+      textsIn(new Map([...world].filter(([, held]) => readConflict(held)))),
+    ) as [Set<string>, Set<string>];
+    // Deleting a record is no writing in its parts, nor is it for a passage.
+    const edits = entry.records.flatMap(({ collection, key, ...change }) =>
+      change.after === null
+        ? []
+        : change.parts
+            .filter(({ part }) => {
+              const passage = part.replace(/^version:(.*?)\/.*$/, "branch:$1");
+              if (!passage.startsWith("branch:")) return true;
+              return !change.parts.some(
+                (other) => other.part === passage && other.after === undefined,
+              );
+            })
+            .map((part) => ({
+              place: JSON.stringify([collection, key, part.part]),
+              before: JSON.stringify(part.before ?? null),
+              after: JSON.stringify(part.after ?? null),
+            })),
+    );
+    this.entries.set(entry.change, name);
+    const undone = /^undo\/\d+\/(.*)$/s.exec(entry.change)?.[1];
+    const undoes = undone && this.entries.get(undone);
+    const there = undone && (this.wroteIn.get(undone) ?? new Set());
+    // Undoing an undo is about what the first of them was about, too.
+    this.wroteIn.set(
+      entry.change,
+      new Set([...(there || []), ...edits.map(({ place }) => place)]),
+    );
+    // One that stands again where it did when its device last synced counts as
+    // never written over: nobody else hears of either.
+    const old = textsIn(withoutConflicts(agreed));
+    for (const text of stands)
+      if (!stood.has(text) && !old.has(text))
+        this.puts.push({ text, entry: name, known, undoes });
+    for (const text of stood) {
+      if (stands.has(text)) continue;
+      const from = entry.records.filter(({ parts }) =>
+        JSON.stringify(parts.map((part) => part.before ?? null)).includes(text),
+      );
+      const deleted = from.every(({ after }) => after === null);
+      const [one] = from;
+      const went =
+        deleted && one && one.collection !== "talkRecords" && !undone;
+      this.taken.push({
+        text,
+        entry: name,
+        known,
+        how: went ? "went" : "over",
+        gone: went
+          ? { collection: one.collection, key: one.key, unit: null }
+          : null,
+      });
+      // An undo takes back what its change did, and leaves the paragraphs its
+      // change had not written in to those who have. If one goes, it is listed.
+      const out = edits.find(
+        ({ before, after }) => before.includes(text) && !after.includes(text),
+      );
+      if (there && out && !there.has(out.place) && !is.has(text))
+        fail(
+          `${entry.change} took out ${text}, and its change wrote elsewhere`,
+        );
+    }
+    for (const text of was)
+      if (!is.has(text) && !stands.has(text) && !stood.has(text))
+        this.taken.push({
+          text,
+          entry: name,
+          known,
+          how: "dismissed",
+          gone: dismissedWhenGone(entry, before, next, text),
+        });
+  }
+
   /**
    * `device`, as it is now, took in what others sent. `before` was its world,
    * `from` the agreed one with all of its own that had landed, and `waiting`
@@ -328,10 +458,18 @@ export class Witness {
         nameOfEntry,
       ),
     );
+    for (const end of this.ended)
+      if (waiting.some((entry) => nameOfEntry(entry) === end.entry)) {
+        if (placeOf(end.conflict, device.world) === null) end.gone = true;
+        else if (end.gone) end.kept = true;
+      }
     for (const entry of device.unsent.slice(waiting.length))
       for (const { collection, key } of entry.records) {
         const name = nameOf(collection, key);
-        const old = readConflict(before.get(name))?.texts ?? [];
+        // What the server lists too was listed by another device before.
+        const old = [before, device.agreed.world].flatMap(
+          (world) => readConflict(world.get(name))?.texts ?? [],
+        );
         const texts = (
           readConflict(device.world.get(name))?.texts ?? []
         ).filter((text) => !old.some((other) => sameText(other, text)));
@@ -341,13 +479,18 @@ export class Witness {
     this.heard.set(device.id, device.landed.length);
     checkRebase(from, device, waiting, device.landed.slice(heard));
     checkDeletions(from, device.agreed.world, before, device.world);
-    // Every state the server had until then, for what it said of something
-    // before it was deleted and made anew.
-    const past = [...this.states].flatMap(([rev, world]) =>
-      rev <= device.agreed.rev ? [world] : [],
+    const heardOf = new Set(device.landed.map(nameOfEntry));
+    const writesIn = (name: RecordName) =>
+      (this.writes.get(name) ?? []).filter(({ entry }) => heardOf.has(entry));
+    checkFields(from, device.agreed.world, before, device.world, writesIn);
+    checkPlaces(
+      device,
+      this.madeBy(device.id),
+      device.agreed.world,
+      before,
+      device.landed.slice(heard),
+      writesIn,
     );
-    checkFields(from, device.agreed.world, before, device.world, past);
-    checkPlaces(device, this.madeBy(device.id), device.agreed.world, before);
   }
 
   /** Every device has sent and received all there is. */
@@ -362,7 +505,11 @@ export class Witness {
       if (differs) fail(`${device.id} and the server differ in ${differs}`);
     }
     checkLog(this.first, this.states, final, log);
-    checkTexts(final, this.replaced, this.authors, this.writes);
+    checkTexts(final, this.replaced, this.authors);
+    const start = [...textsIn(this.states.get(this.first) as World)].map(
+      (text): Put => ({ text, entry: "", known: new Set() }),
+    );
+    checkPuts(final, [...start, ...this.puts], this.taken, this.writes);
     let world = this.states.get(this.first) as World;
     const landed = log.map(({ entry }): Landed => {
       const before = world;
@@ -390,7 +537,7 @@ function checkEnded(
   listed: readonly Listed[],
   landed: readonly Landed[],
 ): void {
-  for (const { conflict, entry: end, known, place, gone } of ended) {
+  for (const { conflict, entry: end, known, place, gone, kept: was } of ended) {
     const open = readConflict(final.get(conflictName(conflict)));
     const name = nameOf(conflict.collection, conflict.key);
     const says = (held: Held | undefined) =>
@@ -401,10 +548,14 @@ function checkEnded(
       // they do, only the settled conflict itself can say it.
       const stands = placeOf(conflict, final);
       const replaced = !(stands && sameText(stands, text));
-      // Someone who hadn't heard deleted the record it stood in, and so left
-      // the list as the only place that said it. A third may keep the record.
+      // Someone who hadn't heard deleted the record while it stood there, and so
+      // left the list as the only place that said it. A third may keep the
+      // record.
       const deleted = (wrote.get(name) ?? []).some(
-        ({ entry, after }) => !known.has(entry) && after === undefined,
+        ({ entry, before, after }) =>
+          !known.has(entry) &&
+          after === undefined &&
+          sameText(says(before) ?? GONE, text),
       );
       if (place && sameText(place, text) && (replaced || deleted)) continue;
       const writes = wrote.get(name) ?? [];
@@ -449,11 +600,30 @@ function checkEnded(
       });
       // One dismissed because the record was gone is listed again once another
       // device keeps the record.
-      const anew = gone && back.length > 0;
+      // The log can't tell whether its device had heard that the record was
+      // gone, so one that landed after the deletion counts as such too.
+      const ending = landed.find(({ entry }) => entry === end);
+      const standing = ending && says(ending.after.get(name)) !== null;
+      const anew = was || (standing ? gone : back.length > 0);
       if (!again && !apart && !kept && !anew)
         fail(`${canonicalJson(text)} of ${name} was settled, and is back`);
     }
   }
+}
+
+/** What a text was dismissed for, if that was gone by then. */
+function dismissedWhenGone(
+  { records }: HistoryEntry,
+  before: World,
+  next: World,
+  text: string,
+): Unit | null {
+  for (const { collection, key } of records) {
+    const conflict = readConflict(before.get(nameOf(collection, key)));
+    if (!conflict || !JSON.stringify(conflict.texts).includes(text)) continue;
+    if (placeOf(conflict, next) === null) return conflict;
+  }
+  return null;
 }
 
 const nameOfEntry = ({ device, seq }: Pick<HistoryEntry, "device" | "seq">) =>
@@ -495,6 +665,9 @@ export function checkDevice(device: Pick<DeviceView, "world">): void {
   }
 }
 
+const isLostPassage = ({ part, after }: PartChange) =>
+  part.startsWith("branch:") && after === undefined;
+
 /** What rebasing promises of each entry (`architecture.md`, "Combining"). */
 function checkRebase(
   from: World,
@@ -504,11 +677,12 @@ function checkRebase(
 ): void {
   const server = device.agreed.world;
   const contested = clustersChanged(from, server);
-  // A record can have been made and deleted again in between.
+  // A record or passage can have been made and deleted again in between.
   for (const { device: other, records } of arrived)
     if (other !== entries[0]?.device)
-      for (const { collection, key } of records)
-        contested.add(clusterOf(collection, key));
+      for (const { collection, key, after, parts } of records)
+        if (after === null || parts.some(isLostPassage))
+          contested.add(clusterOf(collection, key));
   let world = server;
   entries.forEach((old, index) => {
     const entry =
@@ -615,7 +789,8 @@ function checkFields(
   server: World,
   local: World,
   combined: World,
-  past: readonly World[],
+  /** What devices wrote in a record, of what the server has taken. */
+  writesIn: (name: RecordName) => readonly Wrote[],
 ): void {
   const was = conflictsIn(agreed);
   const theirs = conflictsIn(server);
@@ -679,7 +854,7 @@ function checkFields(
         { held: there, conflicts: theirs.get(name) ?? [] },
         { held: here, conflicts: ours.get(name) ?? [] },
       ],
-      past.flatMap((world) => world.get(name) ?? []),
+      writesIn(name),
     );
   }
 }
@@ -718,8 +893,7 @@ function checkListed(
   now: Held,
   open: readonly Conflict[],
   [was, theirs, ours]: readonly [View, View, View],
-  /** The record at every revision until then. */
-  past: readonly Held[],
+  writes: readonly Wrote[],
 ): void {
   const says = (a: Text, b: Text) =>
     "gone" in a || "gone" in b
@@ -742,11 +916,16 @@ function checkListed(
         const replaced = !inView(other, unit, text);
         if (replaced && inView(was, unit, text)) continue;
         // The agreed records can lack what it is in, deleted by then. It is
-        // back on the server, where somebody has replaced this text since.
-        const stood = past.some((held) =>
-          inView({ held, conflicts: [] }, unit, text),
+        // back on the server, and somebody wrote over this text where it stood.
+        const over = writes.some(
+          ({ before, after }) =>
+            before &&
+            after &&
+            hasOwner(after, unit) &&
+            inView({ held: before, conflicts: [] }, unit, text) &&
+            !says(textAt(after, unit), text),
         );
-        if (replaced && side === ours && hasOwner(theirs.held, unit) && stood)
+        if (replaced && side === ours && !hasOwner(was.held, unit) && over)
           continue;
         fail(`${canonicalJson(text)} was listed for ${unit} of ${name}`);
       }
@@ -762,7 +941,26 @@ function checkPlaces(
   wrote: ReadonlySet<string>,
   server: World,
   before: World,
+  arrived: readonly HistoryEntry[],
+  writesIn: (name: RecordName) => readonly Wrote[],
 ): void {
+  // One listed and dismissed again since is no clash this device found.
+  const passing = arrived.flatMap(({ records }) =>
+    records.flatMap(({ collection, key, parts }) =>
+      isConflictKey(key)
+        ? parts.flatMap(({ part, before }) =>
+            part === "data" && isObject(before) && Array.isArray(before.texts)
+              ? before.texts.map((text) =>
+                  JSON.stringify([
+                    nameOf(collection, key),
+                    canonicalJson(text),
+                  ]),
+                )
+              : [],
+          )
+        : [],
+    ),
+  );
   const [theirs, ours] = [conflictsIn(server), conflictsIn(before)];
   for (const [name, conflicts] of conflictsIn(device.world))
     for (const { unit, texts } of conflicts) {
@@ -772,12 +970,29 @@ function checkPlaces(
         .filter((other) => other.unit === unit)
         .flatMap((other) => other.texts.map(canonicalJson));
       const found = texts.filter(
-        (text) => !("gone" in text) && !known.includes(canonicalJson(text)),
+        (text) =>
+          !("gone" in text) &&
+          !known.includes(canonicalJson(text)) &&
+          !passing.includes(
+            JSON.stringify([
+              conflictName({
+                collection: held.collection,
+                key: held.key,
+                unit,
+              }),
+              canonicalJson(text),
+            ]),
+          ),
       );
       if (found.length === 0) continue;
       const parts = unit.split("+");
       // The other device's edit stands, and what is listed is this one's.
-      const there = server.get(name);
+      // Of a record the server deleted, that is what it said last.
+      const there =
+        server.get(name) ??
+        writesIn(name)
+          .filter(({ after }) => after === undefined)
+          .at(-1)?.before;
       if (
         there &&
         canonicalJson(textAt(there, unit)) === canonicalJson(textAt(held, unit))
@@ -907,32 +1122,12 @@ function checkTexts(
   final: World,
   replaced: readonly Replaced[],
   authors: ReadonlyMap<string, ReadonlySet<string>>,
-  wrote: ReadonlyMap<RecordName, readonly Wrote[]>,
 ): void {
   const there = textsIn(final);
   const ends = new Set(replaced.map(({ text }) => text));
   for (const text of authors.keys())
     if (!there.has(text) && !ends.has(text))
       fail(`${text} was saved, and is nowhere`);
-  // Deleting a record says nothing of the texts in it: they are there as long
-  // as another device's edit keeps the record.
-  for (const text of ends) {
-    if (there.has(text)) continue;
-    const all = replaced.filter((end) => end.text === text);
-    // Someone who saw it go may have made the record anew without it.
-    const chosen = (name: RecordName) =>
-      wrote
-        .get(name)
-        ?.some(
-          ({ before, known }) =>
-            !before && all.some(({ entry }) => known.has(entry)),
-        );
-    const kept = all.find(
-      ({ went }) => went && final.has(went) && !chosen(went),
-    );
-    if (kept && all.every(({ went }) => went))
-      fail(`${text} went with ${kept.went}, which is still there`);
-  }
   const inPlace = textsIn(withoutConflicts(final));
   // Another device may go back to an older text on purpose.
   const isOnly = (text: string, device: string) =>
@@ -942,5 +1137,68 @@ function checkTexts(
     for (const newer of by)
       if (isOnly(newer, device) && !inPlace.has(newer) && !ends.has(newer))
         fail(`${device}'s ${text} is back in place of its newer ${newer}`);
+  }
+}
+
+/**
+ * Every time a text was written or put back, something did away with it if it
+ * is nowhere now:
+ *
+ * - somebody wrote over it, though not one who had done so before it was put
+ *   back;
+ * - or somebody dismissed it who knew of this. A dismissal says nothing of
+ *   another device that has taken the text meanwhile, unless that only undid
+ *   what the dismissing device never heard of;
+ * - or the record it stood in was deleted, and is gone. Deleting a record says
+ *   nothing of its texts while another device's edit keeps it, and nor does
+ *   dismissing them after that.
+ */
+function checkPuts(
+  final: World,
+  puts: readonly Put[],
+  taken: readonly Taken[],
+  wrote: ReadonlyMap<RecordName, readonly Wrote[]>,
+): void {
+  const there = textsIn(final);
+  const ends = new Map<string, Taken[]>();
+  for (const end of taken)
+    ends.set(end.text, [...(ends.get(end.text) ?? []), end]);
+  for (const { text, entry, known, undoes } of puts) {
+    if (there.has(text)) continue;
+    const all = ends.get(text) ?? [];
+    // One device let it go with its record, and another didn't want it where
+    // something else stood: nobody is left who does.
+    const unwanted =
+      all.some(({ how, gone }) => how === "dismissed" && gone === null) &&
+      all.some(({ how, known }) => how === "went" && known.has(entry));
+    const ended = all.some((end) => {
+      if (end.how === "over") return !known.has(end.entry);
+      if (
+        end.how === "dismissed" &&
+        !end.known.has(entry) &&
+        !(undoes && !end.known.has(undoes))
+      )
+        return false;
+      const { gone } = end;
+      if (gone === null) return true;
+      const name = nameOf(gone.collection, gone.key);
+      const isIn = (held: Held | undefined) =>
+        held !== undefined &&
+        (gone.unit === null || placeOf(gone, new Map([[name, held]])) !== null);
+      if (!isIn(final.get(name))) return true;
+      // Someone who saw it go made the record anew without it.
+      return wrote
+        .get(name)
+        ?.some(
+          ({ known, before, after }) =>
+            known.has(end.entry) && !isIn(before) && isIn(after),
+        );
+    });
+    if (!ended && !unwanted)
+      fail(
+        `${text}, put there by ${entry || "nobody"}, is nowhere, and ${
+          all.map((end) => `${end.entry} (${end.how})`).join(", ") || "nobody"
+        } did away with it`,
+      );
   }
 }

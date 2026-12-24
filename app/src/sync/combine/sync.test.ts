@@ -74,7 +74,7 @@ const undo = (
     device.save(
       undoEntry(device.world, entry, tick()),
       clock,
-      undoOf(entry.change),
+      undoOf(entry.change, device),
     );
 };
 const read = (world: World, block: string) => {

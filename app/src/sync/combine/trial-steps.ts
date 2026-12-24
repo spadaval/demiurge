@@ -513,10 +513,24 @@ export function undoneBy(
   return entries[entries.length - 1 - (step.pick[0] % 6)];
 }
 
-/** What the app calls the undo of `change` (`undo/undo.ts`). */
-export function undoOf(change: string): string {
-  const [, times, undone] = /^undo\/(\d+)\/(.*)$/s.exec(change) ?? [];
-  return times ? `undo/${Number(times) + 1}/${undone}` : `undo/1/${change}`;
+/** Whether the last undo of `change` stands, and so the app has none to do. */
+function isUndone(change: string, made: ReadonlySet<string>): boolean {
+  let last: string | null = null;
+  for (let nth = 1; made.has(`undo/${nth}/${change}`); nth++)
+    last = `undo/${nth}/${change}`;
+  return last !== null && !isUndone(last, made);
+}
+
+/** What the app calls the next undo of `change` (`undo/undo.ts`). */
+export function undoOf(
+  change: string,
+  { landed, unsent }: Own["device"],
+): string {
+  const made = new Set([...landed, ...unsent].map((entry) => entry.change));
+  for (let nth = 1; ; nth++) {
+    const name = `undo/${nth}/${change}`;
+    if (!made.has(name)) return name;
+  }
 }
 
 function undo(
@@ -526,7 +540,9 @@ function undo(
   device: Own["device"],
 ): World {
   const entry = undoneBy(step, device);
-  if (entry === undefined) return world;
+  const { landed, unsent } = device;
+  const made = new Set([...landed, ...unsent].map(({ change }) => change));
+  if (entry === undefined || isUndone(entry.change, made)) return world;
   const next = undoEntry(world, entry, at);
   // The app holds back what it couldn't read afterwards.
   return loadProblem(next, world) === null ? next : world;

@@ -23,6 +23,7 @@ import { combinedProblem } from "./loads";
 import { writesBetween } from "./stored-trial";
 import {
   baseWorld,
+  branch,
   edited,
   type Json,
   messageAt,
@@ -235,6 +236,9 @@ const versions = (change: (versions: Json[]) => Json[]): Edit =>
     const [first] = data.branches as Json[];
     if (first) first.versions = change(first.versions as Json[]);
   });
+const withoutPassages = passages("passage-branches:d1", (data) => {
+  data.branches = [];
+});
 const alternative = (id: string, text: string): Edit =>
   versions((all) =>
     all.map((one) =>
@@ -572,11 +576,9 @@ describe.each([
         ]);
         await a.undo(deletion);
         await agree(a, b);
-        // What the undo puts back depends on who had combined. Neither is lost.
-        const texts = (await a.listed()).flatMap(([, ...listed]) => listed);
-        if (!(await a.says()).includes(t("typed")))
-          expect(texts).toContain("typed");
-        has(await a.says(), "alone");
+        // The document is there already, and "B" wasn't the deletion's to undo.
+        has(await a.says(), "B", "alone");
+        expect(await a.listed()).toContainEqual([B1, "typed"]);
       }
     });
     test("typed, deleted, and the deletion undone while another wrote there", async () => {
@@ -833,6 +835,212 @@ describe.each([
       await c.save(withoutDocument);
       await agree(c, a, b);
       expect(await a.listed()).toContainEqual([B1, "A"]);
+    });
+    test("a passage typed in and deleted here, edited there: undoing it leaves the edit", async () => {
+      const { a, b, agree } = await setUp(open);
+      await a.save(alternative("v2", "typed"));
+      const deletion = await a.save(
+        passages("passage-branches:d1", (data) => {
+          data.branches = [];
+        }),
+      );
+      await b.save(alternative("v2", "B"));
+      await b.sync();
+      await agree(a, b);
+      await a.undo(deletion);
+      await agree(a, b);
+      has(await a.says(), "B");
+      expect(await a.listed()).toContainEqual([
+        "annotations/passage-branches:d1 version:r1/v2",
+        "typed",
+      ]);
+    });
+    test("an edit undone before a lost push says nothing after it", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      await b.save(block("b1", "B"));
+      await b.save(withoutDocument);
+      await b.sync();
+      const typed = await a.save(block("b2", "X"));
+      await a.undo(typed);
+      await a.loses("before");
+      await c.save(block("b1", "C"));
+      await c.sync();
+      expect(await c.listed()).toContainEqual([B1, "B"]);
+      await dismiss(c, "block:b1");
+      await c.sync();
+      await a.sync();
+      await agree(a, b, c);
+      has(await a.says(), "C", "b2");
+      expect(await a.listed()).toEqual([[D1, "gone"]]);
+    });
+    test.each([
+      ["b1", true],
+      ["b1", false],
+      ["b2", true],
+      ["b2", false],
+    ])("a text dismissed once its document was gone is listed when another keeps it for %s, before it hears of that or not (%p)", async (edited, keeperFirst) => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      await a.save(block("b1", "A"));
+      await a.sync();
+      await c.save(block("b1", "C"));
+      await c.loses("before");
+      await c.save(withoutDocument);
+      await dismiss(c, "block:b1");
+      await b.save(block(edited, "B"));
+      for (const device of keeperFirst ? [b, c] : [c, b]) await device.sync();
+      await agree(a, b, c);
+      has(await a.says(), "B");
+      const at = (await a.listed()).find(([unit]) => unit === B1) ?? [];
+      expect([...at]).toContain("A");
+    });
+    test("an edit undone and done again while its document went isn't new", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      const typed = await a.save(block("b2", "X"));
+      await agree(a, b, c);
+      await a.undo((await a.undo(typed)).change ?? "");
+      await b.save(block("b1", "B"));
+      await b.save(withoutDocument);
+      await b.sync();
+      await a.loses("before");
+      await c.save(block("b1", "C"));
+      await c.sync();
+      await dismiss(c, "block:b1");
+      await c.sync();
+      await a.sync();
+      await agree(a, b, c);
+      expect(await a.listed()).toEqual([[D1, "gone"]]);
+    });
+    test("a text taken back into its old place is kept, dismissed elsewhere or not", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      await b.save(block("b1", "B"));
+      await b.sync();
+      await a.save(block("b1", "A"));
+      await a.loses("before");
+      await c.save(block("b1", "C"));
+      await c.sync();
+      await b.sync();
+      const [found] = await b.conflicts();
+      if (!found?.texts[0]) throw new Error("nothing is listed");
+      await value(settleConflict(b.storage, found, found.texts[0]));
+      await b.sync();
+      has(await b.says(), "B");
+      await dismiss(a, "block:b1");
+      await a.sync();
+      await agree(a, b, c);
+      has(await a.says(), "A");
+      expect(await a.listed()).toContainEqual([B1, "B"]);
+    });
+    test("an edit undone and done again takes no text of another device", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      const typed = await a.save(block("b1", "X"));
+      await agree(a, b, c);
+      await a.undo((await a.undo(typed)).change ?? "");
+      await b.save(block("b1", "B"));
+      await b.sync();
+      await a.loses("before");
+      await c.save(block("b1", "C"));
+      await c.sync();
+      expect(await c.listed()).toEqual([[B1, "B"]]);
+      await dismiss(c, "block:b1");
+      await c.sync();
+      await a.sync();
+      await agree(a, b, c);
+      has(await a.says(), "C");
+      expect(await a.listed()).toEqual([]);
+    });
+    test("a text undone with its document and done again is kept", async () => {
+      const { a, b, agree } = await setUp(open);
+      const typed = await b.save(block("b1", "B"));
+      const deletion = await a.save(withoutDocument);
+      await a.sync();
+      await b.sync();
+      await a.undo(deletion);
+      const undone = await b.undo(typed);
+      await b.sync();
+      expect((await b.world()).has("documents/d1")).toBe(false);
+      await a.loses("before");
+      await b.undo(undone.change ?? "");
+      await b.sync();
+      await a.sync();
+      await agree(a, b);
+      const offered = (await a.conflicts()).map(({ texts }) => texts);
+      expect((await a.says()) + JSON.stringify(offered)).toContain(t("B"));
+    });
+    test("a passage kept for an edit has the other's last texts in common", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      const V2 = "annotations/passage-branches:d1 version:r1/v2";
+      await a.save(alternative("v1", "Y"));
+      await b.save(alternative("v2", "X"));
+      await b.save(withoutPassages);
+      await b.sync();
+      await a.loses("before");
+      has(await a.says(), "Y", "X");
+      await c.save(alternative("v2", "Z"));
+      await c.sync();
+      expect(await c.listed()).toContainEqual([V2, "X"]);
+      await dismiss(c, "version:r1/v2");
+      await c.sync();
+      await a.sync();
+      await agree(a, b, c);
+      has(await a.says(), "Y", "Z");
+      expect((await a.listed()).map(([unit]) => unit)).not.toContain(V2);
+    });
+    test("an alternative in use gives way to an edit though another passage went", async () => {
+      const start = baseWorld();
+      const two = passages("passage-branches:d1", (data) => {
+        (data.branches as Json[]).push(
+          branch(
+            "r2",
+            [reading("w1", "‹w1›", true), reading("w2", "‹w2›")],
+            "w1",
+          ),
+        );
+      })(start, 1);
+      const { a, b, join, agree } = await setUp(open, two);
+      const c = await join();
+      const W2 = "version:r2/w2";
+      const second = (change: (passage: Json) => void) =>
+        passages("passage-branches:d1", (data) => {
+          for (const one of data.branches as Json[])
+            if (one.id === "r2") change(one);
+        });
+      await a.save(alternative("v1", "Y"));
+      await a.save(
+        second((passage) => {
+          passage.activeVersionId = "w2";
+        }),
+      );
+      await b.save(
+        both(
+          passages("passage-branches:d1", (data) => {
+            data.branches = (data.branches as Json[]).slice(1);
+          }),
+          second((passage) => {
+            passage.versions = (passage.versions as Json[]).slice(0, 1);
+          }),
+        ),
+      );
+      await b.sync();
+      await a.loses("before");
+      await c.save(
+        second((passage) => {
+          (passage.versions as Json[])[1] = reading("w2", t("Z"));
+        }),
+      );
+      await c.sync();
+      await a.sync();
+      await agree(a, b, c);
+      // A chose the alternative and never wrote in it.
+      has(await a.says(), "Y", "Z");
+      const listed = (await a.conflicts()).filter(({ unit }) => unit === W2);
+      expect(listed.map(({ texts }) => texts.length)).toEqual([1]);
+      expect(listed[0]?.texts[0]).toHaveProperty("gone");
     });
     test("an edit and a deletion both undone leave what another device said last", async () => {
       const { a, b, join, agree } = await setUp(open);
@@ -1120,6 +1328,32 @@ describe.each([
           },
         ]);
     });
+    test("a text taken here and dismissed there is kept when a third writes over it", async () => {
+      for (const order of ["dismissed first", "written over first"]) {
+        const { a, b, join, agree } = await setUp(open);
+        const c = await join();
+        await a.save(block("b1", "A"));
+        await a.sync();
+        await c.save(block("b1", "C"));
+        await c.sync();
+        await a.sync();
+        const settle = async (device: Device, taken: boolean) => {
+          const [conflict] = await device.conflicts();
+          if (!conflict) throw new Error("no conflict");
+          const text = (taken && conflict.texts[0]) || null;
+          await value(settleConflict(device.storage, conflict, text));
+        };
+        await settle(a, true);
+        await settle(c, false);
+        await a.sync();
+        await b.save(block("b1", "B"));
+        for (const device of order === "dismissed first" ? [c, b] : [b, c])
+          await device.sync();
+        await agree(a, b, c);
+        has(await a.says(), "B");
+        expect(await a.listed()).toEqual([["documents/d1 block:b1", "A"]]);
+      }
+    });
     test("still says what was left in place once another device settled part of it", async () => {
       const { a, b, join, agree } = await setUp(open);
       const c = await join();
@@ -1393,7 +1627,7 @@ describe("a write of sync's own that is cut off", () => {
     let mend: (() => void) | undefined;
     device.fault = (asked) => {
       mend?.();
-      mend = asked === operation ? tear?.(nth) : undefined;
+      mend = asked === operation ? tear?.(device.storage, nth) : undefined;
       return null;
     };
     const result = await syncWorld(device);

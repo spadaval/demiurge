@@ -24,10 +24,25 @@ test("three devices lose nothing when they delete what others write in", () => {
   // another device deleted, and 280 a document put back and deleted again.
   trials({ from: 1, count: 300, length: 80, only: DELETIONS });
   // Both typed in it and deleted it (515). A document only this device still
-  // had (1391). One dismissed before its device had pushed (1750).
-  for (const from of [515, 1391, 1750])
+  // had (1391). One dismissed before its device had pushed (1750). A deletion
+  // undone over another device's paragraph (547).
+  for (const from of [515, 547, 1391, 1750])
     trials({ from, count: 1, length: 80, only: DELETIONS });
+  // These need longer runs. An edit undone and done again while its document
+  // went, and then a lost push (2014005). A text taken back into the place it
+  // had when its device last synced, and dismissed elsewhere (942526). One
+  // undone with its document and done again (940074).
+  for (const from of [2014005, 942526, 940074])
+    trials({ from, count: 1, length: 200, only: DELETIONS });
 }, 60_000);
+
+test("a text that a device took outlasts another's dismissal of it", () => {
+  // Without that, 9 fails when it is dismissed on another device, and 98 when
+  // it was dismissed because its document was gone. In the run of 1000 above,
+  // 905, 927 and 980 fail with one of the two or with 547's.
+  for (const from of [9, 98])
+    trials({ from, count: 1, length: 80, only: DELETIONS });
+});
 
 test("a conflict that was dismissed doesn't come back", () => {
   // Compare the listed texts together with the one in place (`unmoved` in
