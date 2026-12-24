@@ -529,7 +529,16 @@ Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+,
 
 ### Scratchpad
 
-The Scratchpad is one private page for each world, kept out of the book and out of what models read. Process and Discuss send only what the writer chose from it, after showing the text and the model. Process says there that the model can also read the world's records. If nothing is selected, never fall back to the whole page. What Process proposes is accepted or declined as one set in a story review, and the page itself is left alone.
+The Scratchpad is one private page for each world, kept out of the book and out of what models read. Process and Discuss send only what the writer chose from it, after showing the text and the model. If nothing is selected, never fall back to the whole page. The page itself is left alone.
+
+- **Asking.** Process opens a `Dialog` with the chosen text, the model, what else that model can read, and the request itself under What is sent. Nothing opens in the page's head.
+- **While it runs, and after,** one `.notice` at the foot of the page says so (`scratchpad-notice.tsx`): Stop while it runs, then Review, or Try again when it failed. The page above gets shorter, so no line moves, and pressing what is in the notice leaves the caret in the writing. A failure is said plainly, with the model's own error under Details. Try again sends the same words, wherever they have moved to, and asks again only if the model has changed. If the words have changed, the writer chooses them afresh.
+- **The review** (`story-review.tsx`) opens at the right in the writing page's column, or on its sheet where the page is too narrow. That room is always kept, so opening it moves nothing. A dot on Process says that a review waits, and the menu opens it.
+- **It reads like the world it would become.** Rows stand under headings in the writer's words, each a name or a sentence with what it is linked to. A link is a name and never an ID, and can be followed once the world has the record. Only a change to a record that exists shows a before and an after.
+- **Leaving out.** Each row has a × that leaves it out and turns into the way to put it back. What needs that record goes with it, and says which record it needs. The one primary button counts what is left and adds it. Nothing keeps what was left out.
+- **After adding,** the column says so with Undo, and the names open their records. Decline and What was sent are in its "⋯". Declining closes it.
+- **A read-only tab** shows the review without ×, Add or Decline.
+- **Home** lists the reviews that wait. Failed, stopped and declined attempts are listed nowhere.
 
 ### Versions, Trash and worlds
 

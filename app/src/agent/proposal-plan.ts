@@ -43,10 +43,16 @@ export const PROPOSAL_MUTATIONS = [
   "describeEvent",
 ] as const;
 
-export type ProposalProblem = { kind: "invalid_proposal"; message: string };
-export const problem = (message: string): ProposalProblem => ({
+export type ProposalProblem = {
+  kind: "invalid_proposal";
+  message: string;
+  /** The world's record that changed since the review, by its record ID. */
+  record?: string;
+};
+export const problem = (message: string, record?: string): ProposalProblem => ({
   kind: "invalid_proposal",
   message,
+  ...(record === undefined ? {} : { record }),
 });
 export const json = (value: unknown): JsonValue =>
   JSON.parse(JSON.stringify(value));
@@ -311,6 +317,75 @@ export function planProposal(
     parsed.push(result.value);
   }
   return planCommands(story, parsed, generations);
+}
+
+/** A set of calls under review, with the plan made of all of them. */
+type ReviewedSet = {
+  calls: readonly ToolCall[];
+  offered: readonly string[];
+  review: ProposalPlan | null;
+};
+
+/** The record each call writes, by its record ID. */
+const targetsOf = ({ calls, offered }: ReviewedSet) =>
+  calls.map((call) =>
+    proposalCommand(call, offered)
+      .map(({ target }): string | null => key(target))
+      .unwrapOr(null),
+  );
+
+/** Every record a set writes, with the set's other records it can't do
+ * without: those it links to that the set itself creates. */
+export function proposalNeeds(set: ReviewedSet): Map<string, Set<string>> {
+  const targets = targetsOf(set);
+  const needs = new Map<string, Set<string>>();
+  for (const [i, target] of targets.entries()) {
+    if (target === null) continue;
+    const needed = needs.get(target) ?? new Set();
+    needs.set(target, needed);
+    for (const at of set.review?.dependencies[i] ?? []) {
+      const other = targets[at];
+      if (other && other !== target) needed.add(other);
+    }
+  }
+  return needs;
+}
+
+/** All that stays out when `chosen` is left out: those records, and any that
+ * need one of them. Each has the left-out records it needs. */
+export function leaveOut(
+  needs: ReadonlyMap<string, ReadonlySet<string>>,
+  chosen: Iterable<string>,
+): Map<string, string[]> {
+  const out = new Set(chosen);
+  for (let before = -1; before !== out.size; ) {
+    before = out.size;
+    for (const [id, needed] of needs)
+      if ([...needed].some((other) => out.has(other))) out.add(id);
+  }
+  return new Map(
+    [...out].map((id) => [
+      id,
+      [...(needs.get(id) ?? [])].filter((other) => out.has(other)),
+    ]),
+  );
+}
+
+/** The calls that are left once `chosen` is left out. */
+export function keptCalls(
+  set: ReviewedSet,
+  chosen: readonly string[],
+): Result<ToolCall[], ProposalProblem> {
+  const needs = proposalNeeds(set);
+  // Adding something the writer meant to leave out is worse than refusing.
+  if (chosen.some((id) => !needs.has(id)))
+    return err(problem("What was left out is no part of this review."));
+  const out = leaveOut(needs, chosen);
+  const targets = targetsOf(set);
+  const kept = set.calls.filter((_, i) => !out.has(targets[i] ?? ""));
+  return kept.length > 0
+    ? ok(kept)
+    : err(problem("Everything is left out, so there is nothing to add."));
 }
 
 /** Immutable typed commands use the same field, identity and effect planner. */
@@ -668,7 +743,10 @@ export function checkGuards(
           (generations[guard.id] ?? null) !== guard.generation)
       )
         return err(
-          problem(`Identity ${guard.id} is occupied or changed since review.`),
+          problem(
+            `Identity ${guard.id} is occupied or changed since review.`,
+            guard.id,
+          ),
         );
       continue;
     }
@@ -677,17 +755,21 @@ export function checkGuards(
       (generations[guard.id] ?? null) !== guard.generation ||
       !object(record.data)
     )
-      return err(problem(`Identity ${guard.id} changed since review.`));
+      return err(
+        problem(`Identity ${guard.id} changed since review.`, guard.id),
+      );
     for (const [name, expected] of Object.entries(guard.fields))
       if (!same(guardedField(record.data, name), expected))
-        return err(problem(`Field ${guard.id}.${name} changed since review.`));
+        return err(
+          problem(`Field ${guard.id}.${name} changed since review.`, guard.id),
+        );
     if (
       !guards.some((g) => g.id === `trash/${guard.id}` && g.fields !== null) &&
       story.trash?.some(
         (t) => `${t.kind}/${encodeURIComponent(t.id)}` === guard.id,
       )
     )
-      return err(problem(`Reference ${guard.id} is in Trash.`));
+      return err(problem(`Reference ${guard.id} is in Trash.`, guard.id));
   }
   return ok(undefined);
 }

@@ -81,6 +81,7 @@ const choice = (text = "SELECTED ONLY") => ({
   kind: "Scratchpad selection" as const,
   text,
   valid: () => true,
+  follow: () => ({ unchanged: () => true, release: () => {} }),
 });
 for (const adapter of ["memory", "indexeddb"]) {
   async function fixture(fetch: Fetch) {
@@ -190,6 +191,44 @@ for (const adapter of ["memory", "indexeddb"]) {
     review.close();
     expect(f.work.operations.pending()).toBe(false);
     f.storage.close();
+  });
+
+  test(`${adapter}: an attempt a closed tab left half-way does not block the next one`, async () => {
+    const hang = Promise.withResolvers<Response>();
+    let reached = Promise.withResolvers<void>();
+    const answers: Promise<Response>[] = [hang.promise];
+    const f = await fixture(async () => {
+      reached.resolve();
+      return (await answers.shift()) ?? response();
+    });
+    void f.process().prepare(choice())._unsafeUnwrap().start();
+    await reached.promise;
+    // Another tab, which knows nothing of that one.
+    const reviews = createStoryReviews({
+      storage: f.storage,
+      work: createReviewWork(),
+      readOnly: false,
+      scope: () => "world:main",
+      active: () => true,
+    });
+    await reviews.refresh();
+    expect(reviews.inventory.get().proposals[0]?.state).toBe("collecting");
+    reached = Promise.withResolvers<void>();
+    answers.push(Promise.resolve(response(calls)));
+    const next = createScratchpadProcess({
+      reviews,
+      profile: f.profiles,
+      readOnly: false,
+      fetch: async () => {
+        reached.resolve();
+        return (await answers.shift()) ?? response();
+      },
+    });
+    await next.prepare(choice("NEXT"))._unsafeUnwrap().start();
+    expect(next.state.get().failed).toBe(false);
+    const states = reviews.inventory.get().proposals.map((p) => p.state);
+    expect(states.sort()).toEqual(["declined", "pending"]);
+    hang.resolve(response());
   });
 
   test(`${adapter}: Process finds the Helios the world has and corrects a dash-written ref`, async () => {
@@ -340,7 +379,21 @@ for (const adapter of ["memory", "indexeddb"]) {
       release.resolve();
       await run;
       expect(f.work.operations.pending()).toBe(false);
-      const id = producer.state.get().review;
+      // Nothing to look over, and only a stop has nothing to say.
+      const over = producer.state.get();
+      expect(over).toMatchObject({
+        running: false,
+        review: null,
+        failed: interruption !== "stop",
+        message: {
+          failure: "The model didn’t answer. Nothing was added to the world.",
+          stop: null,
+          invalidate:
+            "Process was interrupted. Nothing was added to the world.",
+        }[interruption],
+      });
+      if (interruption === "failure") expect(over.details).toContain("503");
+      const id = f.reviews.inventory.get().proposals[0]?.id;
       if (!id) throw Error("No saved attempt");
       const before = (await loadProposal(f.storage, id))._unsafeUnwrap();
       expect(["failed", "cancelled"]).toContain(before.state);
@@ -358,10 +411,18 @@ for (const adapter of ["memory", "indexeddb"]) {
       });
       expect((await runner.resume(id)).isErr()).toBe(true);
       await producer.prepare(choice("FRESH ONLY"))._unsafeUnwrap().start();
-      const fresh = producer.state.get().review;
-      expect(fresh).not.toBe(id);
+      // It proposed nothing, so nothing waits for a decision.
+      expect(producer.state.get()).toMatchObject({
+        review: null,
+        failed: false,
+        message: "The model found nothing to add to the world.",
+      });
+      const fresh = f.reviews.inventory
+        .get()
+        .proposals.find((p) => p.id !== id);
+      expect(fresh?.state).toBe("declined");
       const after = (
-        await loadProposal(f.storage, fresh ?? "")
+        await loadProposal(f.storage, fresh?.id ?? "")
       )._unsafeUnwrap();
       expect(JSON.stringify(after)).not.toContain("SELECTED ONLY");
       expect(after.calls).toHaveLength(0);
@@ -372,37 +433,51 @@ for (const adapter of ["memory", "indexeddb"]) {
     });
   }
 
-  test(`${adapter}: overlapping producers and Stop in a held queue stay guarded`, async () => {
-    let requests = 0;
-    const f = await fixture(async () => {
-      requests++;
-      return response();
+  for (const stops of [false, true])
+    test(`${adapter}: of two producers in a held queue ${stops ? "the second runs once the first is stopped" : "only one runs"}`, async () => {
+      let requests = 0;
+      const f = await fixture(async () =>
+        response(requests++ === 0 ? calls : []),
+      );
+      const entered = Promise.withResolvers<void>(),
+        release = Promise.withResolvers<void>();
+      const held = transactStory(f.storage, (story) => {
+        entered.resolve();
+        return ResultAsync.fromSafePromise(release.promise).map(() => ({
+          story,
+          alongside: [],
+          value: null,
+        }));
+      });
+      await entered.promise;
+      const one = f.process(),
+        two = f.process();
+      const a = one.prepare(choice())._unsafeUnwrap().start();
+      const b = two.prepare(choice())._unsafeUnwrap().start();
+      expect(f.work.operations.pending()).toBe(true);
+      if (stops) one.stop();
+      release.resolve();
+      await held;
+      await Promise.all([a, b]);
+      expect(f.work.operations.pending()).toBe(false);
+      // One set's two requests, and one set to decide on.
+      expect(requests).toBe(2);
+      const waiting = f.reviews.inventory
+        .get()
+        .proposals.filter((p) => p.state === "pending");
+      expect(waiting).toHaveLength(1);
+      const [ran, other] =
+        stops || two.state.get().review ? [two, one] : [one, two];
+      expect(ran.state.get().review).toBe(waiting[0]?.id ?? "");
+      expect(other.state.get().review).toBeNull();
+      if (!stops) {
+        expect(other.state.get().message).toBe(
+          "Process couldn’t start or finish. Nothing was added to the world.",
+        );
+        expect(other.state.get().details).toContain("saved story review");
+      }
+      f.storage.close();
     });
-    const entered = Promise.withResolvers<void>(),
-      release = Promise.withResolvers<void>();
-    const held = transactStory(f.storage, (story) => {
-      entered.resolve();
-      return ResultAsync.fromSafePromise(release.promise).map(() => ({
-        story,
-        alongside: [],
-        value: null,
-      }));
-    });
-    await entered.promise;
-    const one = f.process(),
-      two = f.process();
-    const a = one.prepare(choice())._unsafeUnwrap().start();
-    const b = two.prepare(choice())._unsafeUnwrap().start();
-    expect(f.work.operations.pending()).toBe(true);
-    one.stop();
-    release.resolve();
-    await held;
-    await Promise.all([a, b]);
-    expect(requests).toBe(0);
-    expect(f.work.operations.pending()).toBe(false);
-    expect(two.state.get().message).toContain("saved story review");
-    f.storage.close();
-  });
 }
 
 test("a changed or closed choice and a reader cannot send", async () => {
@@ -445,5 +520,55 @@ test("a changed or closed choice and a reader cannot send", async () => {
       .isErr(),
   ).toBe(true);
   expect(requests).toBe(0);
+  storage.close();
+});
+
+test("Try again sends the same words once more, and asks again when the model has changed", async () => {
+  const storage = createMemoryStorage();
+  const reviews = createStoryReviews({
+    storage,
+    work: createReviewWork(),
+    readOnly: false,
+    scope: () => "world",
+    active: () => true,
+  });
+  const profiles = createStore<BackendProfile | null>(profile);
+  const bodies: string[] = [];
+  const process = createScratchpadProcess({
+    reviews,
+    profile: profiles,
+    readOnly: false,
+    fetch: async (_url, init) => {
+      bodies.push(String(init.body));
+      return new Response("Busy", { status: 503 });
+    },
+  });
+  expect(process.again().isErr()).toBe(true);
+  let unchanged = true;
+  let released = 0;
+  await process
+    .prepare({
+      ...choice("THE SAME WORDS"),
+      follow: () => ({
+        unchanged: () => unchanged,
+        release: () => {
+          released++;
+        },
+      }),
+    })
+    ._unsafeUnwrap()
+    .start();
+  expect(process.state.get().failed).toBe(true);
+  const again = process.again()._unsafeUnwrap();
+  expect(again.agreed).toBe(true);
+  await again.prepared.start();
+  expect(bodies).toHaveLength(2);
+  expect(bodies[1]).toBe(bodies[0] ?? "");
+  // Still followed: it is the same choice, not another.
+  expect(released).toBe(0);
+  profiles.set({ ...profile, model: "another-model" });
+  expect(process.again()._unsafeUnwrap().agreed).toBe(false);
+  unchanged = false;
+  expect(process.again()._unsafeUnwrapErr()).toContain("has changed since");
   storage.close();
 });

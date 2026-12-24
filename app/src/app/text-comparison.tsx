@@ -12,6 +12,7 @@ export function TextComparison({
   beforeLabel = "Before",
   afterLabel = "After",
   stale = false,
+  brief = false,
   children,
 }: {
   /** null means unavailable, never an inferred empty source. */
@@ -20,6 +21,8 @@ export function TextComparison({
   beforeLabel?: string;
   afterLabel?: string;
   stale?: boolean;
+  /** Several stand in one list: only the texts, and the marks in words. */
+  brief?: boolean;
   /** What to do about it, right under the text. */
   children?: ReactNode;
 }) {
@@ -39,6 +42,28 @@ export function TextComparison({
       return <Mark key={`${index}:${part.text.slice(0, 16)}`}>{text}</Mark>;
     });
   }
+  const descriptions = comparison?.fallback ? (
+    <p>
+      The entire Before version is removed and the entire After version is
+      added.
+    </p>
+  ) : (
+    <ul>
+      {(["before", "after"] as const).flatMap((side) =>
+        (comparison?.[side] ?? []).map(
+          (part, index) =>
+            part.changed && (
+              <li key={`${side}:${index}:${part.text.slice(0, 16)}`}>
+                <strong>{side === "before" ? "Removed: " : "Added: "}</strong>
+                <span>
+                  {whitespace ? visibleWhitespace(part.text) : part.text}
+                </span>
+              </li>
+            ),
+        ),
+      )}
+    </ul>
+  );
   return (
     <section className="text-comparison" aria-labelledby={id}>
       <p id={id} className="visually-hidden">
@@ -89,51 +114,32 @@ export function TextComparison({
         </div>
       </div>
       {children}
-      <label className="comparison-whitespace">
-        <input
-          type="checkbox"
-          checked={whitespace}
-          onChange={(e) => setWhitespace(e.target.checked)}
-        />
-        Show whitespace
-      </label>
+      {!brief && (
+        <label className="comparison-whitespace">
+          <input
+            type="checkbox"
+            checked={whitespace}
+            onChange={(e) => setWhitespace(e.target.checked)}
+          />
+          Show whitespace
+        </label>
+      )}
       {whitespace && (
         <p className="comparison-key">
           · = space; [TAB], [CR], [LF] and [U+…] name whitespace characters.
           Line breaks remain visible.
         </p>
       )}
-      {comparison && before !== after && (
-        <details className="comparison-descriptions">
-          <summary>Read additions and removals</summary>
-          {comparison.fallback ? (
-            <p>
-              The entire Before version is removed and the entire After version
-              is added.
-            </p>
-          ) : (
-            <ul>
-              {(["before", "after"] as const).flatMap((side) =>
-                comparison[side].map(
-                  (part, index) =>
-                    part.changed && (
-                      <li key={`${side}:${index}:${part.text.slice(0, 16)}`}>
-                        <strong>
-                          {side === "before" ? "Removed: " : "Added: "}
-                        </strong>
-                        <span>
-                          {whitespace
-                            ? visibleWhitespace(part.text)
-                            : part.text}
-                        </span>
-                      </li>
-                    ),
-                ),
-              )}
-            </ul>
-          )}
-        </details>
-      )}
+      {comparison &&
+        before !== after &&
+        (brief ? (
+          <div className="visually-hidden">{descriptions}</div>
+        ) : (
+          <details className="comparison-descriptions">
+            <summary>Read additions and removals</summary>
+            {descriptions}
+          </details>
+        ))}
     </section>
   );
 }

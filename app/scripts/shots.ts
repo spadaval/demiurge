@@ -45,6 +45,8 @@ interface Shot {
   readonly seed?: string;
   /** Another page of the app, by its query: the import page. */
   readonly bare?: string;
+  /** JavaScript run before the prose is measured, to write what `still` watches. */
+  readonly write?: string;
   /** JavaScript run in the page before the shot; may be async. */
   readonly act?: string;
   /** The prose mustn't move by a pixel while `act` runs. */
@@ -133,6 +135,34 @@ const LAST_SCENE = "/doc/scene-5-1";
 const BEATS = "/doc/scene-4-2";
 /** Beats are in the margin, where opening one moves no text. */
 const BESIDE = width >= 1400;
+
+/** Ideas on the Scratchpad, for Process to read, typed as the editor hears
+ * typing: words put there by `execCommand` never reach it. */
+const WRITE_IDEAS = `
+  await wait(300);
+  const pad = document.querySelector("[aria-label='Scratchpad text']");
+  const input = async (inputType, data) => { pad.dispatchEvent(new InputEvent("beforeinput", { inputType, data, bubbles: true, cancelable: true })); await wait(60); };
+  pad.focus();
+  await select(0, 0, 0);
+  const lines = ["What if the bells aren’t rung by the tide? Someone below is ringing them.", "The drowned keepers. They call themselves the Low Ringers, and they count.", "Orrin Pell went down first. He wants a living keeper to take his place.", "There is a stair under the harbour, dry at the bottom. The sealed door opens onto it."];
+  for (const [i, line] of lines.entries()) {
+    if (i > 0) await input("insertParagraph", null);
+    await input("insertText", line);
+  }
+  await wait(600);`;
+/** Asks for a selection's review, sends it and waits for the line it ends in. */
+const ASK = `await select(1, 0, 40); ${press("Process")} ${press("Process selection")}`;
+const PROCESS = (then: string) =>
+  `${ASK} document.querySelector(".process-ask .button-primary").click(); for (let i = 0; i < 100 && !document.querySelector(".scratchpad-foot .notice")?.textContent.includes(${JSON.stringify(then)}); i++) await wait(50); if (!document.querySelector(".scratchpad-foot .notice")?.textContent.includes(${JSON.stringify(then)})) throw new Error("the notice did not come");`;
+const REVIEW = `${PROCESS("ready")} ${press("Review")}`;
+const pad = (name: string, act: string, query?: string): Shot => ({
+  name,
+  at: "/scratchpad",
+  write: WRITE_IDEAS,
+  act,
+  still: true,
+  ...(query ? { query } : {}),
+});
 
 const SHOTS: readonly Shot[] = [
   { name: "home", at: "/overview" },
@@ -277,12 +307,51 @@ const SHOTS: readonly Shot[] = [
   {
     name: "scratchpad-written",
     at: "/scratchpad",
-    act: `
-      const pad = document.querySelector("[aria-label='Scratchpad text']");
-      pad.focus();
-      document.execCommand("insertText", false, "What if the bell isn’t rung by the tide? Someone below is counting the keepers.");
-      await wait(300);
-      await press("Discuss");`,
+    write: WRITE_IDEAS,
+    act: press("Discuss"),
+    still: true,
+  },
+  // Everything Process shows, and none of it moves the writing.
+  pad("process-dialog", ASK),
+  pad(
+    "process-sent-details",
+    `${ASK} document.querySelector(".process-ask summary").click(); await wait(200);`,
+  ),
+  pad("process-running", PROCESS("Reading your ideas"), "&stall"),
+  pad("process-ready", PROCESS("ready")),
+  pad("process-failed", PROCESS("didn’t answer"), "&refuse"),
+  pad(
+    "process-failed-details",
+    `${PROCESS("didn’t answer")} ${press("Details")}`,
+    "&refuse",
+  ),
+  pad("review", REVIEW),
+  pad(
+    "review-end",
+    `${REVIEW} { const list = document.querySelector(".review-dock .document-tool"); list.scrollTop = list.scrollHeight; } await wait(200);`,
+  ),
+  pad(
+    "review-left-out",
+    `${REVIEW} ${press("Leave out Orrin Pell")} ${press("Leave out The Bell Stair")}`,
+  ),
+  pad(
+    "review-left-out-needs",
+    `${REVIEW} ${press("Leave out The Low Ringers")} [...document.querySelectorAll(".review-dock h3")].find((h) => h.textContent === "Memberships").scrollIntoView({ block: "center" }); await wait(200);`,
+  ),
+  pad("review-menu", `${REVIEW} ${press("Review actions")}`),
+  pad(
+    "review-sent",
+    `${REVIEW} ${press("Review actions")} ${press("What was sent")}`,
+  ),
+  pad(
+    "review-added",
+    `${REVIEW} document.querySelector(".review-foot .button").click(); for (let i = 0; i < 60 && !document.querySelector(".review-dock .run-change"); i++) await wait(50); await wait(200);`,
+  ),
+  {
+    name: "home-review",
+    at: "/scratchpad",
+    write: WRITE_IDEAS,
+    act: `${PROCESS("ready")} location.hash = "#/overview"; await wait(600); document.querySelector("[aria-label='Ideas to look over']").scrollIntoView({ block: "center" }); await wait(200);`,
   },
   { name: "settings", at: "/settings" },
   { name: "cast", at: "/world?at=cast" },
@@ -752,6 +821,8 @@ async function take({ page }: Chrome, shot: Shot) {
       `document.querySelector(".ai-segment[data-status=generating]") === null`,
       "the text to be written",
     );
+  if (shot.write)
+    await page.evaluate(`(async () => { ${HELPERS} ${shot.write} })()`);
   const before = shot.still ? await page.evaluate(PROSE) : null;
   if (shot.act)
     await page.evaluate(`(async () => { ${HELPERS} ${shot.act} })()`);

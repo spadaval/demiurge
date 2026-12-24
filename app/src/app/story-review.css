@@ -1,137 +1,166 @@
-/* A proposed change to the story's records, and what it would touch. */
+/* What Process proposes, in the column beside the Scratchpad. The column, its
+   ✕ and the sheet it is on a narrow page are the writing page's
+   (document.css). */
 
-.saved-reviews {
+.review-dock {
+  grid-column: 1;
+  z-index: 6;
   min-width: 0;
-  margin-block: 24px;
-}
-
-.saved-reviews h2,
-.review-heading h3 {
-  font: 600 var(--text-base) / 1.4 var(--font-apparatus);
-  color: var(--ink);
-}
-
-.story-review {
-  min-width: 0;
-  margin-block: 16px;
-  padding: 16px;
-  border-radius: var(--radius-lg);
-  background: var(--raised);
-}
-
-.story-review,
-.review-list,
-.saved-reviews > p {
-  overflow-wrap: anywhere;
-}
-
-.review-heading,
-.review-actions,
-.review-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.review-heading,
-.review-list li {
-  justify-content: space-between;
-}
-
-.review-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.review-list li {
-  min-height: 40px;
-  padding: 4px 0;
-}
-
-.review-list li + li,
-.review-effects > li + li {
-  border-top: 1px solid var(--rule);
-}
-
-.review-effects {
-  padding-left: 20px;
-}
-
-.review-effects > li {
-  padding-block: 12px;
-}
-
-.review-effects h4 {
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.review-identity,
-.review-value-label,
-.review-related {
   font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.document-tool > .story-review {
+  padding-block: 0;
+}
+
+/* Stays, so no row's × ever passes under the column's ✕. */
+.story-review > .tool-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-bottom: 0;
+  padding-block: 16px 4px;
+  background: var(--ground);
+}
+
+.story-review > .tool-title > h2,
+.story-review > .review-outcome {
+  outline: none;
+}
+
+.review-meta,
+.review-note {
+  font-size: var(--text-xs);
   color: var(--ink-3);
 }
 
-.review-fields,
-.review-related {
-  margin-block: 12px;
+.review-outcome .run-change {
+  margin-top: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
 }
 
-.review-fields dt {
-  font-weight: 500;
+.review-problem {
+  color: var(--warn);
 }
 
-.review-fields dd {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: 8px;
+.review-problem > details > p {
   margin-top: 4px;
+  font-size: var(--text-xs);
+  color: var(--ink-2);
 }
 
-.review-fields dd.review-text-field {
-  display: block;
+.document-tool > .story-review > .tool-section {
+  margin-top: 8px;
 }
 
-.review-related dd,
-.review-fields dd dl dd {
-  margin-left: 16px;
+/* ── One record ───────────────────────────────────────────────────────── */
+
+.review-row {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding-block: 8px;
 }
 
-.review-value,
-.story-review blockquote {
-  white-space: pre-wrap;
+.review-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
 }
 
-.review-field,
-.story-review details {
-  margin-block: 16px;
+.review-line > svg {
+  flex: none;
+  margin-top: 2px;
 }
 
-.story-review blockquote {
-  margin: 0;
-  padding-left: 16px;
-  border-left: 1px solid var(--rule-strong);
+.review-line > p {
+  flex: 1;
+  min-width: 0;
 }
 
-.story-review button,
-.saved-reviews > button,
-.review-list button {
-  max-width: 100%;
-  white-space: normal;
+.review-line > .icon-button {
+  flex: none;
+  margin: -4px -8px -4px 0;
 }
 
-@container pane (max-width: 380px) {
-  .review-fields dd {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
+/* What is said of it hangs under its name. */
+.review-line:has(> svg) ~ * {
+  margin-left: 24px;
+}
+
+.review-name {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.review-sentence {
+  font: 400 var(--text-base) / 1.5 var(--font-prose);
+  color: var(--ink);
+}
+
+.review-link {
+  text-decoration: none;
+  color: inherit;
+}
+
+.review-link:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+
+.review-text {
+  white-space: pre-line;
+}
+
+.review-note :is(.ref, .review-unlinked) {
+  color: var(--ink-2);
+}
+
+.review-row[data-out] :is(.review-name, .review-sentence) {
+  text-decoration: line-through;
+  color: var(--ink-3);
+}
+
+.review-row[data-out] .review-line > svg {
+  stroke: var(--ink-3);
+}
+
+/* ── The decision ─────────────────────────────────────────────────────── */
+
+/* In reach however long the list is. */
+.review-foot {
+  position: sticky;
+  bottom: 0;
+  margin-top: 12px;
+  padding-block: 12px 16px;
+  border-top: 1px solid var(--rule);
+  background: var(--ground);
+}
+
+.review-foot > .button {
+  width: 100%;
+}
+
+@container pane (max-width: 1079px) {
+  .story-review > .tool-title {
+    padding-top: 12px;
   }
 }
 
+/* A finger's 44px, without holding a name and what is said of it apart. */
 @media (pointer: coarse) {
-  :is(.story-review, .saved-reviews, .review-list) :is(button, summary) {
+  .review-row {
+    padding-block: 12px;
+  }
+
+  .tool .review-line > .icon-button {
+    margin: -12px -14px -12px 0;
+  }
+
+  .story-review summary {
     min-height: 44px;
   }
 }

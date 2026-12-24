@@ -106,3 +106,31 @@ const HELD: Readonly<Record<string, string>> = {
  * the story says nothing either way.
  */
 export const heldWords = (status: string): string => HELD[status] ?? "";
+
+/** What a review of proposed records puts its rows under, in this order. */
+export const REVIEW_HEADINGS = {
+  people: "People and groups",
+  things: "Places, things and ideas",
+  motivations: "Motivations",
+  memberships: "Memberships",
+  facts: "Facts",
+  events: "Events",
+  folders: "Folders",
+} as const;
+
+const FIELDS: Readonly<Record<string, string>> = {
+  want: "Motivation",
+  actorId: "Whose it is",
+  folderId: "Folder",
+  parentId: "Outer folder",
+  since: "Start",
+  until: "End",
+  about: "What it is about",
+};
+
+/** What a record's field is called. `kind` is the record's own. */
+export function fieldWords(kind: string, field: string): string {
+  if (field === "text" && kind === "fact") return "Fact";
+  if (field === "label") return "Name";
+  return FIELDS[field] ?? field.replace(/^./, (first) => first.toUpperCase());
+}

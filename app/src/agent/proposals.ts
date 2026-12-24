@@ -63,6 +63,7 @@ import {
   effects,
   effectValues,
   json,
+  keptCalls,
   object,
   PROPOSAL_MUTATIONS,
   type ProposalPlan,
@@ -1010,10 +1011,12 @@ function checkReviewed(
   return ok(undefined);
 }
 
+/** The change that has all proposal `id` wrote, so Undo can take it back. */
+export const proposalChange = (id: string) => `proposal/${id}`;
 /** What the change log records proposal `id` as, from first draft to apply. */
 const proposalOrigin = (id: string): ChangeOrigin => ({
   who: "agent",
-  change: `proposal/${id}`,
+  change: proposalChange(id),
   why: { session: id },
 });
 
@@ -1022,15 +1025,18 @@ export function createProposalDecisions(
   storage: StorageAdapter,
   now = Date.now,
 ) {
+  /** `leftOut` has the record IDs of effects the writer doesn't want. What
+   * needs one of them is left out too. The outcome lists what was added. */
   function accept(
     id: string,
     decision?: ReviewedProposal,
+    leftOut: readonly string[] = [],
   ): ResultAsync<Proposal, ProposalError> {
     // Headless callers also pin the content before joining the writer queue.
     // UI callers supply the earlier copy actually displayed by their controls.
     if (!decision)
       return loadProposal(storage, id).andThen((proposal) =>
-        accept(id, { proposal, valid: () => true }),
+        accept(id, { proposal, valid: () => true }, leftOut),
       );
     return transactStory(
       recordedAs(storage, proposalOrigin(id)),
@@ -1051,16 +1057,22 @@ export function createProposalDecisions(
               return errAsync(
                 problem("Only a complete pending proposal can be accepted."),
               );
+            // Part of a set is planned again on the snapshot the writer saw, so
+            // a change to what only left-out records touch refuses nothing.
+            const kept = leftOut.length ? keptCalls(p, leftOut) : ok(p.calls);
+            if (kept.isErr()) return errAsync(kept.error);
+            const calls = kept.value;
+            const part = leftOut.length
+              ? planProposal(p.snapshot, calls, p.offered, p.generations)
+              : ok(p.review);
+            if (part.isErr()) return errAsync(part.error);
+            const reviewed = part.value;
             return loadStoryIdentities(storage).andThen((generations) => {
-              const checked = checkGuards(
-                story,
-                generations,
-                p.review?.guards ?? [],
-              );
+              const checked = checkGuards(story, generations, reviewed.guards);
               if (checked.isErr()) return err(checked.error);
               const planned = planProposal(
                 story,
-                p.calls,
+                calls,
                 p.offered,
                 generations,
               );
@@ -1068,7 +1080,7 @@ export function createProposalDecisions(
               if (
                 !same(
                   effectValues(planned.value.effects),
-                  effectValues(p.review?.effects ?? []),
+                  effectValues(reviewed.effects),
                 )
               )
                 return err(
@@ -1077,7 +1089,7 @@ export function createProposalDecisions(
               const commands = planned.value.order.map(
                 (i) =>
                   proposalCommand(
-                    p.calls[i] as ToolCall,
+                    calls[i] as ToolCall,
                     p.offered,
                   )._unsafeUnwrap().command,
               );

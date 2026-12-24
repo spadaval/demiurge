@@ -15,7 +15,7 @@ import { ObjectRow } from "./object-row";
 import { objectOfKey } from "./objects";
 import { PageFieldEditor } from "./page-field-editor";
 import { type Rename, worldOfKey } from "./renames";
-import { SavedStoryReviews } from "./story-review";
+import { WaitingReviews } from "./story-review";
 import { folderTab, OVERVIEW_TAB, tabRoute, worldTab } from "./tab-routes";
 import { TabIcon } from "./view-icons";
 import { when } from "./when";
@@ -221,7 +221,7 @@ export function HomePage() {
             </ul>
           </section>
         )}
-        <SavedStoryReviews />
+        <WaitingReviews />
         {story && <HomeDetails story={story} />}
         {writable && !profile && (
           <p className="home-model">

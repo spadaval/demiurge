@@ -6,6 +6,14 @@ export type ScratchpadChoice = {
   kind: "Scratchpad selection" | "Scratchpad whole page";
   text: string;
   valid: () => boolean;
+  /** Follows the chosen words through later edits, so that a failed attempt
+   * can send the same ones again without another selection. */
+  follow: () => FollowedChoice;
+};
+export type FollowedChoice = {
+  /** Whether those words still say what they said when they were chosen. */
+  unchanged: () => boolean;
+  release: () => void;
 };
 const content = (editor: DocumentEditor) => JSON.stringify(editor.children);
 const sameRange = (a: TRange, b: TRange) =>
@@ -31,6 +39,12 @@ export function scratchpadSelection(editor: DocumentEditor) {
         ? null
         : structuredClone(editor.selection);
   }
+  const textOf = (range: TRange | null) =>
+    range &&
+    editor.api
+      .fragment(range)
+      .map((n) => NodeApi.string(n))
+      .join("\n");
   observe();
   const unsubscribe = subscribeEditor(editor, observe);
   function capture(whole: boolean): ScratchpadChoice | null {
@@ -57,12 +71,7 @@ export function scratchpadSelection(editor: DocumentEditor) {
     try {
       text = whole
         ? editor.children.map((n) => NodeApi.string(n)).join("\n")
-        : range
-          ? editor.api
-              .fragment(range)
-              .map((n) => NodeApi.string(n))
-              .join("\n")
-          : "";
+        : (textOf(range) ?? "");
     } catch {
       return null;
     }
@@ -78,6 +87,20 @@ export function scratchpadSelection(editor: DocumentEditor) {
             range !== null &&
             sameRange(chosen, range) &&
             (editor.selection === null || sameRange(editor.selection, range)))),
+      follow: () => {
+        if (whole || range === null)
+          return {
+            unchanged: () =>
+              editor.children.map((n) => NodeApi.string(n)).join("\n") === text,
+            release: () => {},
+          };
+        // Words typed at either end are not part of what was chosen.
+        const ref = editor.api.rangeRef(range, { affinity: "inward" });
+        return {
+          unchanged: () => textOf(ref.current) === text,
+          release: () => void ref.unref(),
+        };
+      },
     };
   }
   return {

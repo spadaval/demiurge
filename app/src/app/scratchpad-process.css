@@ -1,7 +1,7 @@
-/* The Scratchpad: its two tools in the title's line, and what they open
-   between the title and the writing. */
+/* The Scratchpad: its two tools in the title's line, the dialog that shows
+   what Process sends, and the one line at the page's foot. */
 
-/* Each tool's button joins the heading's line; its panels take the next. */
+/* Each tool's button joins the heading's line. */
 .scratchpad-tool {
   display: contents;
 }
@@ -19,23 +19,83 @@
   order: 1;
 }
 
-.scratchpad-panel {
-  order: 2;
-  flex-basis: 100%;
+.scratchpad-tool > .button {
+  position: relative;
+}
+
+/* Something waits behind the button. In its corner, so it moves nothing. */
+.waiting-dot {
+  position: absolute;
+  top: calc(50% - 13px);
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* ── The foot ─────────────────────────────────────────────────────────── */
+
+/* Under the page rather than over it, so it covers no line of the writing. */
+.scratchpad-foot {
+  grid-row: 2;
+  grid-column: 1;
   min-width: 0;
-  margin-top: 16px;
-  font-size: var(--text-sm);
+  max-height: 36dvh;
+  overflow-y: auto;
+}
+
+.scratchpad-foot .notice > p {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.scratchpad-foot summary {
+  color: inherit;
+}
+
+.scratchpad-foot details[open] {
+  flex-basis: 100%;
+}
+
+.scratchpad-foot details > p {
+  margin-top: 4px;
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
   color: var(--ink-2);
 }
 
-.scratchpad-running {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
+/* ── What is sent ─────────────────────────────────────────────────────── */
+
+.process-ask,
+.process-sent {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
 }
 
-/* What is about to be sent, here and before a discussion's first message. */
+.process-ask > *,
+.process-sent > * {
+  min-width: 0;
+}
+
+.process-ask > .actions {
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+.process-ask > details > p {
+  margin-top: 8px;
+}
+
+.process-sent > .excerpt {
+  margin: 0;
+}
+
+/* What goes with a discussion's first message. */
 .process-preview {
   min-width: 0;
   padding: 16px;
@@ -46,17 +106,6 @@
 
 .process-preview > * + * {
   margin-top: 12px;
-}
-
-.process-preview > h2 {
-  font-size: var(--text-base);
-  font-weight: 600;
-  color: var(--ink);
-  outline: none;
-}
-
-.process-preview .button:not(.button-primary, .button-ghost) {
-  background: var(--hover);
 }
 
 .scratchpad-input-preview {
@@ -74,6 +123,10 @@
   margin-top: 12px;
 }
 
+.process-request > p {
+  white-space: pre-line;
+}
+
 .process-request {
   display: grid;
   gap: 8px;
@@ -81,7 +134,7 @@
   color: var(--ink-3);
 }
 
-.process-preview pre {
+:is(.process-preview, .process-request) pre {
   max-height: 24lh;
   margin: 0;
   overflow: auto;
@@ -94,13 +147,32 @@
   grid-column: 1;
 }
 
-/* On a phone the names alone fit beside the title. */
+/* On a phone the tools have a line of their own from the start, so History,
+   which comes with the first save, wraps none of them. */
 @container pane (max-width: 540px) {
+  .scratchpad .page-title {
+    flex-basis: 100%;
+  }
+
+  .scratchpad .page-title + * {
+    margin-left: -8px;
+  }
+
+  .scratchpad-foot .notice-error > p:first-child {
+    flex-basis: 100%;
+  }
+
   .scratchpad-tool > .button {
     padding-inline: 8px;
   }
 
   .scratchpad-tool > .button > svg {
     display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  :is(.scratchpad-foot, .process-ask, .process-sent) summary {
+    min-height: 44px;
   }
 }

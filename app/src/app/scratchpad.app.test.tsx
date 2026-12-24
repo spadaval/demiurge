@@ -298,15 +298,64 @@ async function until(check: () => boolean) {
     await act(() => new Promise((r) => setTimeout(r, 5)));
   expect(check()).toBe(true);
 }
-const modelAnswer = () =>
-  Response.json({
+/** One new person, and once it has its answer, nothing more. */
+const modelAnswer = (body: unknown) => {
+  const done = String(body).includes('"role":"tool"');
+  return Response.json({
     choices: [
       {
-        message: { role: "assistant", content: "Ready" },
-        finish_reason: "stop",
+        message: {
+          role: "assistant",
+          content: done ? "Ready" : "",
+          ...(done
+            ? {}
+            : {
+                tool_calls: [
+                  {
+                    id: "ada",
+                    type: "function",
+                    function: {
+                      name: "addActor",
+                      arguments: JSON.stringify({
+                        id: "ada",
+                        name: "Ada",
+                        kind: "person",
+                        notes: "Keeps the lamp.",
+                      }),
+                    },
+                  },
+                ],
+              }),
+        },
+        finish_reason: done ? "stop" : "tool_calls",
       },
     ],
   });
+};
+const dialog = () =>
+  document.querySelector<HTMLDialogElement>("dialog[open]") ?? null;
+/** What the line at the page's foot says. */
+const foot = (view: ParentNode) =>
+  view.querySelector(".scratchpad-foot")?.textContent ?? "";
+const send = async () => {
+  const ask = document.querySelector(".process-ask");
+  if (!ask) throw Error("Nothing asks to be sent");
+  await act(async () => button(ask, "Process").click());
+};
+/** Opens the review that waits, from the Process menu. */
+const review = async (view: ParentNode) => {
+  await openTool(view, "Process");
+  await act(() => inMenu("Review the changes waiting").click());
+  await until(() => !!view.querySelector(".review-row"));
+};
+const decline = async (view: ParentNode) => {
+  const menu = view.querySelector<HTMLButtonElement>(
+    "[aria-label='Review actions']",
+  );
+  await act(async () => menu?.click());
+  await act(async () => inMenu("Decline").click());
+  await until(() => !view.querySelector(".review-dock"));
+};
 
 for (const width of [320, 860, 1600]) {
   test(`Process keeps an exact selection after whole-page preview and toolbar focus at ${width}px`, async () => {
@@ -320,7 +369,7 @@ for (const width of [320, 860, 1600]) {
         fetch: async (_url, init) => {
           packets.push(String(init.body));
           await release.promise;
-          return modelAnswer();
+          return modelAnswer(init.body);
         },
       },
     );
@@ -332,21 +381,23 @@ for (const width of [320, 860, 1600]) {
       editor.tf.insertText("OUTSIDE chosen");
     });
     await click(view, "Process whole page");
-    expect(view.querySelector(".process-preview blockquote")?.textContent).toBe(
+    expect(dialog()?.querySelector("blockquote")?.textContent).toBe(
       "OUTSIDE chosen",
     );
-    expect(view.querySelector(".process-preview")?.textContent).toContain(
+    expect(dialog()?.textContent).toContain(
       "which can also read this world’s records, such as its people, places, facts and events. The rest of your Scratchpad and the text of your scenes and articles are not sent.",
     );
     expect(packets).toHaveLength(0);
     await act(() =>
-      view
-        .querySelector(".process-preview")
-        ?.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-        ),
+      dialog()?.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
     );
-    expect(document.activeElement).toBe(button(view, "Process"));
+    expect(dialog()).toBeNull();
     await act(async () => {
       editor.tf.select({
         anchor: { path: [0, 0], offset: 8 },
@@ -358,23 +409,18 @@ for (const width of [320, 860, 1600]) {
       editor.tf.deselect();
     });
     await click(view, "Process selection");
-    expect(view.querySelector(".process-preview blockquote")?.textContent).toBe(
-      "chosen",
+    expect(dialog()?.querySelector("blockquote")?.textContent).toBe("chosen");
+    expect(dialog()?.textContent).not.toContain("OUTSIDE");
+    expect(dialog()?.querySelector("h2")?.textContent).toBe(
+      "Process this selection",
     );
-    expect(view.querySelector(".process-preview")?.textContent).not.toContain(
-      "OUTSIDE",
-    );
-    expect(document.activeElement?.textContent).toBe(
-      "Look for story changes in this selection",
-    );
-    expect(view.querySelector(".process-preview")?.textContent).toContain(
-      "configured-agent",
-    );
+    expect(dialog()?.textContent).toContain("configured-agent");
     expect(preventDeparture(services, "leaving this world")).toContain(
       "Close the story review",
     );
-    await click(view, "Send for review");
+    await send();
     await until(() => packets.length > 0);
+    expect(foot(view)).toContain("You can keep writing.");
     expect(preventDeparture(services, "leaving this world")).toContain(
       "still running",
     );
@@ -403,20 +449,19 @@ for (const width of [320, 860, 1600]) {
     expect(
       JSON.stringify((await loadScratchpad(storage))._unsafeUnwrap()),
     ).toContain("OUTSIDE chosen LATER");
-    expect(view.querySelector(".story-review")).toBeNull();
-    await openTool(view, "Process");
+    expect(foot(view)).toContain("1 new record is ready to look over.");
+    expect(view.querySelector(".review-dock")).toBeNull();
     // The changes waiting come before another request.
-    await act(() => inMenu("Review the changes waiting").click());
-    await until(() => !!view.querySelector(".review-state"));
-    await click(view, "Decline changes");
-    await click(view, "Close review");
+    await review(view);
+    expect(foot(view)).toBe("");
+    await decline(view);
     // Writing since then has let the selection go.
     await openTool(view, "Process");
     expect(document.querySelector(".menu")?.textContent).toBe(
       "Process whole page",
     );
-    expect(view.querySelector(".process-preview")).toBeNull();
-    expect(packets).toHaveLength(1);
+    expect(dialog()).toBeNull();
+    expect(packets).toHaveLength(2);
   });
 }
 
@@ -435,16 +480,15 @@ test("readers see no Process producer", async () => {
 
 test("a saved pending set reopens after reload without another model request", async () => {
   let requests = 0;
-  const fetch: Fetch = async () => {
+  const fetch: Fetch = async (_url, init) => {
     requests++;
-    return modelAnswer();
+    return modelAnswer(init.body);
   };
   const first = await render("/scratchpad", "owned", 860, { fetch });
   configureAgent(first.services);
   await click(first.view, "Process whole page");
-  await click(first.view, "Send for review");
+  await send();
   await until(() => !first.services.processScratchpad.state.get().running);
-  await click(first.view, "Close review");
   await act(() => root?.unmount());
   container?.remove();
   const reopened = await render("/scratchpad", undefined, 320, {
@@ -452,26 +496,23 @@ test("a saved pending set reopens after reload without another model request", a
     storage: first.storage,
   });
   await until(() => !reopened.services.reviews.inventory.get().loading);
-  expect(requests).toBe(1);
-  await openTool(reopened.view, "Process");
-  await act(() => inMenu("Review the changes waiting").click());
-  await until(
-    () =>
-      reopened.view.textContent?.includes("Saved and awaiting your decision") ??
-      false,
-  );
-  expect(reopened.view.querySelector(".process-preview")).toBeNull();
-  expect(requests).toBe(1);
-  await click(reopened.view, "Decline changes");
+  expect(requests).toBe(2);
+  // The notice was that tab's. The dot and the menu are what is left.
+  expect(foot(reopened.view)).toBe("");
+  await until(() => !!reopened.view.querySelector(".waiting-dot"));
+  await review(reopened.view);
+  expect(dialog()).toBeNull();
+  expect(requests).toBe(2);
+  await decline(reopened.view);
   expect((await loadScratchpad(first.storage))._unsafeUnwrap()).not.toBeNull();
 });
 
 test("editing or leaving an unsubmitted preview invalidates its send", async () => {
   let requests = 0;
   const f = await render("/scratchpad", "owned", 320, {
-    fetch: async () => {
+    fetch: async (_url, init) => {
       requests++;
-      return modelAnswer();
+      return modelAnswer(init.body);
     },
   });
   configureAgent(f.services);
@@ -481,26 +522,24 @@ test("editing or leaving an unsubmitted preview invalidates its send", async () 
   await act(async () =>
     editor.tf.insertText("new", { at: { path: [0, 0], offset: 0 } }),
   );
-  await click(f.view, "Send for review");
+  await send();
   expect(requests).toBe(0);
-  expect(f.view.textContent).toContain("Choose the text again before sending");
+  expect(foot(f.view)).toContain("Nothing was sent. Choose Process again.");
   await click(f.view, "Process whole page");
   await act(() => window.dispatchEvent(new Event("pagehide")));
-  expect(f.view.querySelector(".process-preview")).toBeNull();
+  expect(dialog()).toBeNull();
   expect(requests).toBe(0);
 });
 
-test("refusing a selection revokes a whole-page preview and its send control", async () => {
+test("a selection let go while the menu is open asks for it again, in the notice at the foot", async () => {
   let calls = 0;
   const { view, services } = await render("/scratchpad", "owned", 320, {
-    fetch: async () => {
+    fetch: async (_url, init) => {
       calls++;
-      return modelAnswer();
+      return modelAnswer(init.body);
     },
   });
   configureAgent(services);
-  await click(view, "Process whole page");
-  const send = button(view, "Send for review");
   const editor = services.scratchpad.state.get().editor;
   if (!editor) throw Error("No editor");
   await act(async () =>
@@ -511,33 +550,54 @@ test("refusing a selection revokes a whole-page preview and its send control", a
   );
   await openTool(view, "Process");
   const choice = inMenu("Process selection");
-  // The words are let go while the menu is open.
   await act(async () => editor.tf.select({ path: [0, 0], offset: 0 }));
   await act(() => choice.click());
-  expect(view.textContent).toContain("Select the words again");
-  expect(view.querySelector(".process-preview")).toBeNull();
-  await act(() => send.click());
+  expect(foot(view)).toContain("Select the words again");
+  expect(dialog()).toBeNull();
   expect(calls).toBe(0);
   expect(preventSwitch(services)).toBeNull();
+  // Discuss speaks from the same place.
+  await click(view, "Dismiss");
+  expect(foot(view)).toBe("");
+  await act(async () =>
+    editor.tf.select({
+      anchor: { path: [0, 0], offset: 0 },
+      focus: { path: [0, 0], offset: 7 },
+    }),
+  );
+  await openTool(view, "Discuss");
+  const discuss = inMenu("Discuss selection");
+  await act(async () => editor.tf.select({ path: [0, 0], offset: 0 }));
+  await act(() => discuss.click());
+  expect(foot(view)).toContain("then choose Discuss selection");
 });
 
-for (const decision of [null, "Decline changes", "Accept all changes"]) {
-  test(`closed Process reviews stay closed on return (${decision ?? "pending"})`, async () => {
+for (const decision of ["none", "decline", "add"]) {
+  test(`a closed review stays closed on return (${decision})`, async () => {
     const { view, services, router } = await render(
       "/scratchpad",
       "owned",
       860,
-      { fetch: async () => modelAnswer() },
+      { fetch: async (_url, init) => modelAnswer(init.body) },
     );
     configureAgent(services);
     await click(view, "Process whole page");
-    await click(view, "Send for review");
-    await until(() => !!view.querySelector(".review-state"));
-    if (decision) {
-      await click(view, decision);
-      await until(() => !!view.querySelector(".review-outcome"));
+    await send();
+    await until(() => foot(view).includes("ready to look over"));
+    await click(view, "Review");
+    await until(() => !!view.querySelector(".review-row"));
+    if (decision === "decline") await decline(view);
+    else {
+      if (decision === "add") {
+        await click(view, "Add 1 to the world");
+        await until(() => !!view.querySelector(".run-change"));
+      }
+      await act(async () =>
+        view
+          .querySelector<HTMLButtonElement>("[aria-label='Close review']")
+          ?.click(),
+      );
     }
-    await click(view, "Close review");
     await act(async () => {
       await router.navigate({ to: "/overview" });
     });
@@ -545,32 +605,145 @@ for (const decision of [null, "Decline changes", "Accept all changes"]) {
       await router.navigate({ to: "/scratchpad" });
     });
     await until(() => !!view.querySelector(".scratchpad-tool"));
-    expect(view.querySelector(".story-review")).toBeNull();
-    expect(view.textContent).not.toContain("Ready to review");
+    expect(view.querySelector(".review-dock")).toBeNull();
+    expect(foot(view)).not.toContain("ready to look over");
     expect(preventSwitch(services)).toBeNull();
     expect(preventDeparture(services, "leaving this world")).toBeNull();
-    expect(view.querySelector(".review-list button")).not.toBeNull();
+    expect(view.querySelector(".waiting-dot") !== null).toBe(
+      decision === "none",
+    );
   });
 }
 
 test("Process completion leaves keyboard focus on Discuss", async () => {
   const reply = Promise.withResolvers<Response>();
   const { view, services } = await render("/scratchpad", "owned", 320, {
-    fetch: () => reply.promise,
+    fetch: async (_url, init) =>
+      String(init.body).includes('"role":"tool"')
+        ? modelAnswer(init.body)
+        : reply.promise,
   });
   configureAgent(services);
   await click(view, "Process whole page");
-  await click(view, "Send for review");
+  await send();
   const discuss = button(view, "Discuss");
   await act(() => discuss.focus());
   await act(async () => {
-    reply.resolve(modelAnswer());
+    reply.resolve(modelAnswer(null));
   });
-  await until(() => !!view.querySelector(".review-list button"));
-  await until(() => !services.processScratchpad.state.get().running);
+  await until(() => foot(view).includes("ready to look over"));
   expect(document.activeElement).toBe(discuss);
-  expect(view.querySelector(".story-review")).toBeNull();
+  expect(view.querySelector(".review-dock")).toBeNull();
   expect(preventSwitch(services)).toBeNull();
+});
+
+test("a failure is said plainly with the model's words under Details, and Try again sends the same words from the writing", async () => {
+  const bodies: string[] = [];
+  let busy = true;
+  const { view, services } = await render("/scratchpad", "owned", 860, {
+    fetch: async (_url, init) => {
+      bodies.push(String(init.body));
+      return busy
+        ? Response.json(
+            { error: { message: "Overloaded, code 77" } },
+            { status: 503 },
+          )
+        : modelAnswer(init.body);
+    },
+  });
+  configureAgent(services);
+  const editor = services.scratchpad.state.get().editor;
+  if (!editor) throw Error("No editor");
+  await act(async () =>
+    editor.tf.select({
+      anchor: { path: [0, 0], offset: 0 },
+      focus: { path: [0, 0], offset: 7 },
+    }),
+  );
+  await click(view, "Process selection");
+  await send();
+  const failed = () => view.querySelector(".scratchpad-foot .notice-error");
+  await until(() => failed() !== null);
+  expect(failed()?.querySelector("p")?.textContent).toBe(
+    "The model didn’t answer. Nothing was added to the world.",
+  );
+  expect(failed()?.querySelector("details")?.textContent).toContain(
+    "Overloaded, code 77",
+  );
+  expect(view.querySelector(".waiting-dot")).toBeNull();
+  // Writing goes on, before the chosen words and in another place.
+  const field = view.querySelector<HTMLElement>(
+    '[aria-label="Scratchpad text"]',
+  );
+  await act(async () => {
+    editor.tf.select({ path: [0, 0], offset: 0 });
+    editor.tf.insertText("Later: ");
+    field?.focus();
+  });
+  busy = false;
+  const again = button(view, "Try again");
+  const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+  await act(async () => {
+    again.dispatchEvent(down);
+    again.click();
+  });
+  // A press there never takes the caret out of the writing.
+  expect(down.defaultPrevented).toBe(true);
+  expect(dialog()).toBeNull();
+  await until(() => foot(view).includes("ready to look over"));
+  expect(document.activeElement).toBe(field);
+  expect(bodies[1]).toBe(bodies[0] ?? "");
+  expect(bodies[1]).toContain("Private");
+  expect(bodies.join()).not.toContain("Later");
+});
+
+test("Try again asks for the words again once they have changed", async () => {
+  let requests = 0;
+  const { view, services } = await render("/scratchpad", "owned", 860, {
+    fetch: async () => {
+      requests++;
+      return new Response("Busy", { status: 503 });
+    },
+  });
+  configureAgent(services);
+  const editor = services.scratchpad.state.get().editor;
+  if (!editor) throw Error("No editor");
+  await click(view, "Process whole page");
+  await send();
+  await until(() => foot(view).includes("didn’t answer"));
+  await act(async () =>
+    editor.tf.insertText("new", { at: { path: [0, 0], offset: 0 } }),
+  );
+  await click(view, "Try again");
+  expect(foot(view)).toContain("has changed since");
+  expect(view.querySelector(".scratchpad-foot .notice-error")).toBeNull();
+  expect(requests).toBe(1);
+});
+
+test("Stop from the notice with the keyboard ends the run quietly and returns to the writing", async () => {
+  const { view, services } = await render("/scratchpad", "owned", 860, {
+    fetch: (_url, init) =>
+      new Promise((_, reject) => {
+        init.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Stopped", "AbortError")),
+        );
+      }),
+  });
+  configureAgent(services);
+  await click(view, "Process whole page");
+  await send();
+  await until(() => foot(view).includes("keep writing"));
+  await act(async () => {
+    const stop = button(view, "Stop");
+    stop.focus();
+    stop.click();
+  });
+  await until(() => !services.processScratchpad.state.get().running);
+  expect(foot(view)).toBe("");
+  expect(view.querySelector(".waiting-dot")).toBeNull();
+  expect(document.activeElement).toBe(
+    view.querySelector('[aria-label="Scratchpad text"]'),
+  );
 });
 
 test("typing immediately after returning to a Process selection preserves the passage", async () => {

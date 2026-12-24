@@ -460,7 +460,7 @@ test("retry after a committed decision loses its acknowledgement does not repeat
   const handle = service.open("review");
   await handle.ready;
   expect((await handle.accept()).isErr()).toBe(true);
-  expect(handle.state.get().message).toContain("Could not confirm");
+  expect(handle.state.get().message).toContain("This may not be saved");
   expect((await loadProposal(db, "review"))._unsafeUnwrap().state).toBe(
     "applied",
   );
