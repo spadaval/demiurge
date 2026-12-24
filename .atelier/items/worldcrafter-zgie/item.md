@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-zgie
 title: Keep a deleted record's last contents, so a deletion merges like any other change
-status: building
+status: in_review
 mission: worldcrafter-ezlm
 labels: []
 priority: high
