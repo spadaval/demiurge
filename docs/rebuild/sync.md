@@ -224,13 +224,33 @@ Until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, the API refuses every reque
 | Current records, before writing can start | 3.8 MB in 6 requests, or 0.9 MB as Cloudflare compresses it. 0.2 s here, and about 1 s at 10 Mbit/s |
 | The log, in the background | 70 MB. About 4 minutes here, and a minute of download at 10 Mbit/s |
 
-Stored requests and agent sessions aren't in these figures, because they don't sync yet (`worldcrafter-qzzq`). A `start` adds one compressed copy of its version's records.
+Stored requests and agent sessions aren't in these figures, because they don't sync yet ("What requests and sessions would cost"). A `start` adds one compressed copy of its version's records.
 
 Most of the log's size is that each save is a bundle of its own. A day's entries compress about 17 times when taken together, and here the log is little more than half its size on the device, so syncing less often would shrink it.
 
 The free plan allows a Worker 10 ms of CPU for a request. Here the Worker's part of a push took 0.5 ms at the median, and the largest request of the first upload 11 ms, database included. Cloudflare's machines will differ, so `worldcrafter-3ajr` should look at the first upload of a real world.
 
 Figures from 2026-12-23, on a 12-core Linux desktop that was busy with other work, so the times are on the high side.
+
+### What requests and sessions would cost
+
+They don't sync yet, because they would take more than the free database holds. `worldcrafter-qzzq` waits for a choice. `bun run measure:requests` measures them.
+
+| A year, 300 heavy days | Records | On the device | Each compressed alone | With repeats said once |
+|---|---|---|---|---|
+| Requests for prose | 14,400 | 1,082 MB | 307 MB | 56 MB |
+| Steps of a discussion, one for each model call | 18,000 | 3,191 MB | 688 MB | 152 MB |
+| Sessions | 1,200 | 422 MB | 77 MB | 39 MB |
+| Suggested changes to the World | 600 | 147 MB | 47 MB | 46 MB |
+| All | 34,200 | 4,842 MB | **1,118 MB** | **293 MB** |
+
+The log and records take another 112 MB. The total is then 1,230 MB, or 405 MB with repeats said once, against the 300 MB the mission allows and the 500 MB D1's free plan allows a database. The last two columns are base64 text, as the server keeps bundles. In a bucket the same bytes take a quarter less.
+
+**Repeats said once** means that a long line already sent for the same session, or in an earlier request of the same document, is sent as a number. Each step holds the whole conversation so far, and each request most of the one before it, too far apart for gzip to notice. No code does this yet except the measurement.
+
+**A heavy day is a guess**: 40 requests for prose, 8 of them edited before sending, 4 discussions of 5 questions with 3 model calls each, and 2 texts processed into suggested changes, for a model set to 32,000 tokens. Nobody's real use has been measured. The size goes up and down with these numbers. The world has 100 people, and a scene, an event and a fact for each day so far. The days are 10, 150 and 290, and the year is their average times 300. The app's own code builds every record. The words are drawn at random, which compresses worse than prose.
+
+Figures from 2026-12-24.
 
 ## Tests
 
