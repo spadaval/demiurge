@@ -1732,6 +1732,28 @@ describe.each([
     expect(await findable(a, B1, "B")).toBe(true);
   });
 
+  test("a document both deleted, after one had typed in it and undone that, keeps the other's text for a third", async () => {
+    const { a, b, join, agree } = await setUp(open);
+    const c = await join();
+    const typed = await a.save(block("b1", "A"));
+    await b.save(block("b1", "B"));
+    await b.sync();
+    await a.loses("before");
+    await a.undo(typed);
+    has(await a.says(), "B");
+    const [found] = await a.conflicts();
+    if (!found) throw new Error("nothing is listed");
+    await value(settleConflict(a.storage, found, null));
+    await b.save(withoutDocument);
+    await b.sync();
+    await a.save(withoutDocument);
+    await a.sync();
+    await c.save(title("C"));
+    await agree(c, a, b);
+    has(await a.says(), "B", "C");
+    hasNot(await a.says(), "A");
+  });
+
   test("a listed text dismissed because it stands there is listed again when another, relying on the list, writes over it", async () => {
     const { a, b, agree } = await setUp(open);
     await a.save(block("b1", "A"));

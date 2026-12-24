@@ -176,6 +176,8 @@ interface Views {
   readonly local: View;
   /** This device's last state; `parts` is empty when that has no record. */
   readonly end: View;
+  /** Whether the server and `end` have both deleted all of this. */
+  readonly gone: boolean;
   readonly wrote: Wrote;
   readonly into: Map<string, JsonValue>;
   readonly clash: Clash;
@@ -197,8 +199,15 @@ function mergeText(views: Views, unit: readonly string[]): void {
     );
     return { value: unit.length === 1 ? (said.get(only) as JsonValue) : value };
   };
+  // What both deleted has to end up as this device last had it, so that is
+  // what it says all along: an entry deletes it with the text it then shows.
+  const gone =
+    views.gone ||
+    unit.every(
+      (part) => isItem(part) && !server.parts.has(part) && !end.parts.has(part),
+    );
   let from = server;
-  if (equal(server, agreed)) from = local;
+  if (equal(server, agreed)) from = gone ? end : local;
   else if (!equal(end, agreed) && !equal(end, server)) {
     // Not where this device deleted what the other one edited.
     const stays = unit.some((part) => end.parts.has(part));
@@ -377,15 +386,17 @@ function withBranch(view: View, id: string): View {
 
 /** A passage: its choice of alternative, and each of them. */
 function mergeBranch(from: Views, id: string): void {
+  const part = `branch:${id}`;
   // Deleting the passage said nothing of its alternatives.
   const views: Views = {
     ...from,
     agreed: withBranch(from.agreed, id),
     server: withBranch(from.server, id),
     local: withBranch(from.local, id),
+    gone:
+      from.gone || [from.server, from.end].every((of) => !of.parts.has(part)),
   };
   const { server, local, into, clash } = views;
-  const part = `branch:${id}`;
   mergeText(views, [part]);
   mergeItems(views, `versions:${id}`, `version:${id}/`);
   // An alternative one device deleted while the other chose it is in use.
@@ -490,6 +501,7 @@ function mergeParts(
         said: whole ? parts : saidIn(kept),
       };
     }),
+    gone: [states.server, states.end].every((state) => state?.deleted),
     wrote,
     into: new Map(),
     clash: isMark(server) ? () => {} : clash,

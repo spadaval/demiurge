@@ -20,7 +20,7 @@ test("three devices lose nothing when they delete what others write in", () => {
   trials({ from: 1, count: 300, length: 80, only: DELETIONS });
   // Each of these lost a text under an earlier rule. 515 still does when a
   // record both devices deleted isn't merged.
-  for (const from of [515, 547, 1391, 1750])
+  for (const from of [515, 547, 1391, 1750, 200104])
     trials({ from, count: 1, length: 80, only: DELETIONS });
   // In 3386 two devices each list the same words, and each has written over
   // them where they stood.
