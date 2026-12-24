@@ -7,7 +7,6 @@
  * reaches the server until the writer has turned sync on for this world.
  */
 import { err, errAsync, ok, type Result, ResultAsync } from "neverthrow";
-import type { ProviderStore } from "~/generate/providers";
 import type { SharedSettings } from "~/generate/shared-settings";
 import type { AnnotationRecord } from "~/storage/types";
 import type { WorldRegistry, WorldSync } from "~/storage/world-registry";
@@ -100,7 +99,6 @@ export interface AppSyncInput {
   } | null;
   readonly name: () => string;
   /** The world's model settings, which sync as one record. */
-  readonly providers: Pick<ProviderStore, "changed" | "subscribe">;
   readonly settings: SharedSettings;
   /** Why what arrived can't be written now (`holdsOffSync`). */
   readonly waitsFor: () => string | null;
@@ -372,8 +370,8 @@ export function createAppSync(input: AppSyncInput): AppSync {
           if (workspace.documentChanges.get()?.kind === "saved") saved();
         }),
         bible.committed.subscribe(saved),
-        input.providers.subscribe(() => {
-          if (on && input.providers.changed()) later(delays.save);
+        input.settings.subscribe(() => {
+          if (on) later(delays.save);
         }),
       ];
       document.addEventListener("visibilitychange", seen);

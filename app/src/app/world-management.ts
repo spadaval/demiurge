@@ -1,6 +1,7 @@
 /** World lifecycle operations never delete data or copy world-scoped settings. */
 import { err, ok, type Result } from "neverthrow";
 import type { Account } from "~/account/account";
+import { createAgentDefaultsStore } from "~/agent/defaults";
 import { createProviderStore } from "~/generate/providers";
 import { createSharedSettings } from "~/generate/shared-settings";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
@@ -294,6 +295,7 @@ export function createWorldManagement(options: {
               await createSharedSettings(
                 storage,
                 createProviderStore(keyValue, id),
+                createAgentDefaultsStore(keyValue, id),
                 keyValue,
                 id,
               ).put(true);

@@ -93,7 +93,7 @@ A world's providers with their API keys, each role's models, guidance and sample
 
 **They are one record**, `agentRecords/story-identities/settings/models` (`MODEL_SETTINGS_KEY` in `app/src/storage/change-log.ts`, which says why there). It holds the whole set. If two devices changed it while apart, the set of the device that syncs second wins, whole. No conflict is listed, since that would show a key. History doesn't list changes of it, and undo and restoring an earlier moment leave it alone.
 
-**Each device goes on reading its own copy**, in the browser's `localStorage`. `app/src/generate/shared-settings.ts` writes what was changed here to the record before each sync, and takes over what the record says after it. A world that never synced has no such record. On another version than Main, a change waits for Main to be opened again.
+**Each device goes on reading its own copy**, in the browser's `localStorage`. `app/src/generate/shared-settings.ts` writes what was changed here to the record before each sync, and takes over what the record says after it. The settings there are written only through `settings-keys.ts`, which marks every change, because the record takes the place of what isn't marked. A world that never synced has no such record. On another version than Main, a change waits for Main to be opened again.
 
 **Two devices that were both set up before this was built** each have settings and no record. The first to sync puts its own there, and the other takes those in place of its own.
 

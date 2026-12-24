@@ -106,6 +106,7 @@ export async function createAppServices(
   const manuscript = createAppManuscript(workspace, world, bible);
   const providers = createProviderStore(keyValue, workspace.worldId);
   const { prose: profile, agent, ideas } = providers.profiles;
+  const defaults = createAgentDefaultsStore(keyValue, workspace.worldId);
   // Talk turns write the bible through the bible service's storage, so what
   // the model changes shows in open scenes and the World inspector at once.
   const talk = createAppTalk({
@@ -145,7 +146,7 @@ export async function createAppServices(
           }),
     },
     profile: agent,
-    defaults: createAgentDefaultsStore(keyValue, workspace.worldId),
+    defaults,
     readOnly: workspace.readOnly,
     ...(input.fetch ? { fetch: input.fetch } : {}),
   });
@@ -340,10 +341,10 @@ export async function createAppServices(
         ? { transport: input.transport, registry: input.worlds.registry }
         : null,
     name: () => home.name.get() ?? "",
-    providers,
     settings: createSharedSettings(
       bible.storage,
       providers,
+      defaults,
       keyValue,
       workspace.worldId,
     ),

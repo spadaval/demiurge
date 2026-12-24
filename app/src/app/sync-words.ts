@@ -18,6 +18,11 @@ export const SYNC_WORDS = {
   /** Shown before sync is turned on: what leaves the device. */
   consent:
     "Sync stores a world, its history and its discussions in your account, so that you can go on writing on another device. Its model connections and API keys are stored there too.",
+  /** Under the API key's field, for a world that doesn't sync and one that does. */
+  keyHere:
+    "Kept in this browser and sent only to this server. Never in backups.",
+  keySynced:
+    "Kept in this browser and in your account, because this world syncs. No other model server gets it. Never in backups.",
   turnOn: "Turn on sync",
   turnedOff: "Changes made on either side wait until you turn sync on again.",
   turningOn: "Sending the world to the server…",

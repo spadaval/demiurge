@@ -9,7 +9,11 @@
  * whole. A change made here is written there before a sync, and what a sync
  * brought is taken over after it.
  */
-import { readAgentDefaults, replaceAgentDefaults } from "~/agent/defaults";
+import {
+  type AgentDefaultsStore,
+  readAgentDefaults,
+  replaceAgentDefaults,
+} from "~/agent/defaults";
 import { canonicalJson } from "~/storage/canonical";
 import { MODEL_SETTINGS_KEY } from "~/storage/change-log";
 import { modelSettingsRecord } from "~/storage/model-settings";
@@ -17,7 +21,8 @@ import { recordedAs } from "~/storage/origin";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
 import { MAIN } from "~/storage/versions";
 import type { KeyValueStore } from "~/workspace/tabs";
-import { type Catalog, type ProviderStore, parseCatalog } from "./providers";
+import { type ProviderStore, parseCatalog } from "./providers";
+import { settingsChanged, settingsRecorded } from "./settings-keys";
 
 export interface SharedSettings {
   /**
@@ -33,18 +38,17 @@ export interface SharedSettings {
    * whether it wrote any, which then have to be sent.
    */
   take(synced: boolean): Promise<boolean>;
+  /** Calls `listener` whenever something was changed here. */
+  subscribe(listener: () => void): () => void;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Whether there is anything in it to spare a writer from setting up again. */
-const isSetUp = ({ providers, roles }: Catalog) =>
-  providers.length > 0 || Object.values(roles).some((role) => role.guidance);
-
 export function createSharedSettings(
   storage: StorageAdapter,
   providers: ProviderStore,
+  defaults: Pick<AgentDefaultsStore, "subscribe">,
   keyValue: KeyValueStore,
   worldId: string,
 ): SharedSettings {
@@ -52,6 +56,17 @@ export function createSharedSettings(
     ...providers.get(),
     agentDefaults: readAgentDefaults(keyValue, worldId),
   });
+  const changed = () => settingsChanged(keyValue, worldId);
+  const recorded = () => settingsRecorded(keyValue, worldId);
+  /** Whether there is anything to spare a writer from setting up again. */
+  const isSetUp = ({
+    providers,
+    roles,
+    agentDefaults,
+  }: ReturnType<typeof local>) =>
+    providers.length > 0 ||
+    Object.keys(agentDefaults).length > 0 ||
+    Object.values(roles).some((role) => role.guidance);
   /** Null when there is none; undefined when it can't be read or used now. */
   const held = async () => {
     const place = await storage.sync.place();
@@ -65,14 +80,14 @@ export function createSharedSettings(
   // A failed read or write here is tried again with the next sync: what was
   // changed stays marked until it is in the records.
   const put = async (first = false): Promise<boolean> => {
-    if (!providers.changed() && !first) return false;
+    if (!changed() && !first) return false;
     const there = await held();
     if (there === undefined) return false;
     const now = local();
-    if (!providers.changed() && (there !== null || !isSetUp(now))) return false;
+    if (!changed() && (there !== null || !isSetUp(now))) return false;
     const says = canonicalJson(now);
     if (there !== null && canonicalJson(there) === says) {
-      providers.recorded();
+      recorded();
       return false;
     }
     const saved = await recordedAs(storage, {
@@ -82,21 +97,20 @@ export function createSharedSettings(
       modelSettingsRecord(JSON.parse(says) as JsonValue, Date.now()),
     );
     if (saved.isErr()) return false;
-    if (canonicalJson(local()) === says) providers.recorded();
+    if (canonicalJson(local()) === says) recorded();
     return true;
   };
 
   return {
     put,
     async take(synced) {
-      if (providers.changed()) return false;
+      if (changed()) return false;
       const there = await held();
       if (there === undefined) return false;
       if (there === null) return synced && put(true);
       const catalog = parseCatalog(there);
       // A newer build may write what this one can't read. It keeps its own.
-      if (catalog === null || !isObject(there) || providers.changed())
-        return false;
+      if (catalog === null || !isObject(there) || changed()) return false;
       const { agentDefaults } = there;
       const now = local();
       if (canonicalJson({ ...catalog, agentDefaults }) === canonicalJson(now))
@@ -105,6 +119,16 @@ export function createSharedSettings(
       const replaced = replaceAgentDefaults(keyValue, worldId, agentDefaults);
       if (replaced.isOk()) providers.adopt(catalog);
       return false;
+    },
+    subscribe(listener) {
+      const heard = () => {
+        // Not what was only taken over from the records.
+        if (changed()) listener();
+      };
+      const stops = [providers, defaults].map((s) => s.subscribe(heard));
+      return () => {
+        for (const stop of stops) stop();
+      };
     },
   };
 }

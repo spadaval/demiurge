@@ -12,6 +12,12 @@ import {
   type ProfileStore,
   parseProfile,
 } from "./profile";
+import {
+  adoptSettings,
+  changeSettings,
+  readSettings,
+  type SettingsName,
+} from "./settings-keys";
 
 export const ROLES = ["prose", "agent", "ideas"] as const;
 export type Provider = Pick<
@@ -36,11 +42,6 @@ export type Catalog = {
 
 export interface ProviderStore extends Store<Catalog> {
   save(next: Catalog): Result<void, string>;
-  /** Whether `save` ran since these settings were last in the world's records
-   * (`shared-settings.ts`). It outlasts the page. */
-  changed(): boolean;
-  /** The world's records have them as they are now. */
-  recorded(): void;
   /** Puts another device's settings in place of these. */
   adopt(next: Catalog): Result<void, string>;
   profiles: Record<ModelRole, ProfileStore>;
@@ -184,9 +185,13 @@ export function selectModel(
   });
 }
 
-function read(keyValue: KeyValueStore, key: string): unknown {
+function read(
+  keyValue: KeyValueStore,
+  worldId: string,
+  name: SettingsName,
+): unknown {
   try {
-    return JSON.parse(keyValue.getItem(key) ?? "null");
+    return JSON.parse(readSettings(keyValue, worldId, name) ?? "null");
   } catch {
     return null;
   }
@@ -291,15 +296,13 @@ export function createProviderStore(
   keyValue: KeyValueStore,
   worldId: string,
 ): ProviderStore {
-  const key = `worldcrafter:${worldId}:backend-profile`;
-  const changedKey = `${key}:changed`;
-  const raw = read(keyValue, key);
+  const raw = read(keyValue, worldId, "models");
   const catalog =
     parseCatalog(raw) ??
     legacyCatalog(
       parseProfile(raw),
-      parseProfile(read(keyValue, `${key}:agent`)),
-      parseProfile(read(keyValue, `${key}:ideas`)),
+      parseProfile(read(keyValue, worldId, "oldAgent")),
+      parseProfile(read(keyValue, worldId, "oldIdeas")),
     );
   const state = createStore(catalog);
   const profiles = {
@@ -307,12 +310,12 @@ export function createProviderStore(
     agent: createStore(resolveProfile(catalog, "agent")),
     ideas: createStore(resolveProfile(catalog, "ideas")),
   };
-  const store = (next: Catalog, own: boolean): Result<void, string> => {
+  const store = (
+    next: Catalog,
+    write: typeof changeSettings,
+  ): Result<void, string> => {
     try {
-      // First: marked without a change does no harm, and a change without
-      // the mark would give way to what another device last said.
-      if (own) keyValue.setItem(changedKey, "true");
-      keyValue.setItem(key, JSON.stringify(next));
+      write(keyValue, worldId, "models", JSON.stringify(next));
     } catch (cause) {
       return err(
         `The browser refused to store the model settings (${cause instanceof Error ? cause.message : String(cause)}).`,
@@ -322,12 +325,11 @@ export function createProviderStore(
     for (const role of ROLES) profiles[role].set(resolveProfile(next, role));
     // Retire old copies of credentials only after the complete catalog is durable.
     try {
-      for (const suffix of [":agent", ":ideas"]) {
-        if (
-          keyValue.getItem(key + suffix) !== null &&
-          keyValue.getItem(key + suffix) !== "null"
-        )
-          keyValue.setItem(key + suffix, "null");
+      for (const name of ["oldAgent", "oldIdeas"] as const) {
+        const old = readSettings(keyValue, worldId, name);
+        // Clearing them says nothing new.
+        if (old !== null && old !== "null")
+          adoptSettings(keyValue, worldId, name, "null");
       }
     } catch {
       return err(
@@ -340,15 +342,7 @@ export function createProviderStore(
     get: state.get,
     subscribe: state.subscribe,
     profiles,
-    save: (next) => store(next, true),
-    adopt: (next) => store(next, false),
-    changed: () => read(keyValue, changedKey) === true,
-    recorded() {
-      try {
-        keyValue.setItem(changedKey, "null");
-      } catch {
-        // Still marked, so they are compared with the records once more.
-      }
-    },
+    save: (next) => store(next, changeSettings),
+    adopt: (next) => store(next, adoptSettings),
   };
 }

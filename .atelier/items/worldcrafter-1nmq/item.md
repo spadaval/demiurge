@@ -41,8 +41,10 @@ In: how the settings are stored on the device, if they have to move into the wor
 - **Each device still reads its own copy in `localStorage`.** `app/src/generate/shared-settings.ts` writes a local change to the record before a sync and takes over what the record says after it. A world that never synced keeps no settings in its records or its history. The one new thing it has is a `:changed` mark beside the settings in `localStorage`.
 - **The record is an agent record** under the prefix of the story's identity markers. An annotation would have listed a conflict that shows the key. Agent records already take one device's whole record with no conflict, and undo and restoring skip them.
 - **Existing settings go up** when sync is turned on, also for a world that is closed. For a world that already syncs they go up after its next successful sync, if the server has none.
+- **No change goes unmarked.** What another device said takes the place of settings not marked as changed here. `app/src/generate/settings-keys.ts` is the only code that writes them, and it marks and writes in one step. A test fails if other code names these keys. This covers defaults saved from a talk page, which also start a sync now.
+- **The API key field** says that the key is in the account too, in a world that syncs or did.
 - **Reversed on purpose:** the test that no key is ever sent now says that turning sync on sends them.
-- **Checked:** `bun run check` (5,696 tests), `bun run build`, and `bun run check:sync`, which now also waits for the laptop's key and models on the second browser. `trial-sweep.ts` wasn't run, since `combine/` didn't change. Not tried on the live site.
+- **Checked:** `bun run check` (5,703 tests), `bun run build`, and `bun run check:sync`, which now also waits for the laptop's key and models on the second browser. `trial-sweep.ts` wasn't run, since `combine/` didn't change. Not tried on the live site.
 
 Known limits:
 

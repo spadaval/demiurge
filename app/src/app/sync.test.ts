@@ -7,6 +7,9 @@ import { afterEach, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync, okAsync, type Result } from "neverthrow";
 import { createAccount } from "~/account/account";
+import { prepareNextTurn } from "~/agent/next-turn";
+import type { AgentSession } from "~/agent/records";
+import type { AgentRunner } from "~/agent/runner";
 import { stateOf } from "~/storage/change-log";
 import { freshWorld } from "~/storage/fresh-world";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
@@ -853,4 +856,44 @@ test("going back to an earlier moment, or to another version, leaves the setting
   await at.sync.now();
   await on.sync.now();
   for (const page of [at, on]) expect(keyOf(page)).toBe("sk-test-newest");
+});
+
+test("a default saved from a talk page's next turn stays, starts a sync, and reaches the other device", async () => {
+  const { at, on } = await together();
+  const { models, talk } = at.services;
+  const profile = models.providers.get().roles.agent.name;
+  const session = { id: "s", role: "plan" } as AgentSession;
+  await value(
+    prepareNextTurn(
+      {
+        // Only the session is the runner's, and none is needed here.
+        runner: { configure: () => okAsync(session) } as unknown as AgentRunner,
+        defaults: talk.defaults,
+        profile,
+      },
+      session,
+      {
+        systemPrompt: { text: "Written in the slip.", scope: "default" },
+        model: { name: "slip-model", scope: "default" },
+        sampler: { value: { temperature: 0.4 }, scope: "default" },
+      },
+    ),
+  );
+  const saved = {
+    systemPrompt: "Written in the slip.",
+    model: "slip-model",
+    sampler: { temperature: 0.4 },
+  };
+  // Nobody presses Sync now: it goes by itself, 3 seconds after the save.
+  await Bun.sleep(3000);
+  await until(
+    async () =>
+      JSON.stringify(await value(at.storage.agentRecords.list())).includes(
+        "Written in the slip.",
+      ) && at.sync.state.get().status.kind === "synced",
+    "the save to start a sync",
+  );
+  await on.sync.now();
+  for (const { services } of [at, on])
+    expect(services.talk.defaults.get(profile, "plan")).toMatchObject(saved);
 });

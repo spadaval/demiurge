@@ -47,6 +47,7 @@ import { useServices, useStore } from "./hooks";
 import { ModelPicker } from "./model-picker";
 import { type ModelRow, ProviderFields } from "./provider-fields";
 import { type SamplerDraft, Samplers, samplerText } from "./sampler-fields";
+import { SYNC_WORDS } from "./sync-words";
 
 const labels = {
   prose: "Writing",
@@ -242,8 +243,9 @@ function ProviderEditor({
   provider: Provider | undefined;
   close: (message?: string) => void;
 }) {
-  const { models, workspace } = useServices();
+  const { models, sync, workspace } = useServices();
   const catalog = useStore(models.providers);
+  const { mode, onServer } = useStore(sync.state);
   const feedback = useFeedback();
   const id = useId();
   const page = useRef<HTMLFormElement>(null);
@@ -422,6 +424,12 @@ function ProviderEditor({
           key={String(visible)}
           form={form}
           change={change}
+          // Turned off here, the server still has what it was sent.
+          keyHint={
+            mode !== "none" || onServer
+              ? SYNC_WORDS.keySynced
+              : SYNC_WORDS.keyHere
+          }
           refusal={refusal}
           extraModels={extraModels}
           setModels={(ids) => {
