@@ -253,7 +253,7 @@ function Copy({ text, label }: { text: string; label: string }) {
 
 /** The request behind a text a model wrote, opened in place. */
 function BehindRequest({ behind }: { behind: Behind }) {
-  const { bible } = useServices();
+  const { behindText } = useServices();
   const references = useReferences();
   const [open, setOpen] = useState(false);
   const [found, setFound] = useState<
@@ -266,7 +266,7 @@ function BehindRequest({ behind }: { behind: Behind }) {
   const show = async () => {
     setOpen(true);
     if (found?.ok) return;
-    const loaded = await loadBehind(bible.storage, behind);
+    const loaded = await loadBehind(behindText, behind);
     setFound(
       loaded.isOk()
         ? { ok: true, request: loaded.value }

@@ -221,6 +221,14 @@ export function createConnectedStorage(
       begin: (token, name) =>
         syncWrite((storage) => storage.sync.begin(token, name)),
       open: (options) => syncWrite((storage) => storage.sync.open(options)),
+      bodies: () => run((storage) => storage.sync.bodies()),
+      keepBodies: (progress) =>
+        write(
+          { kind: "read_only", operation: "save", collection: "requests" },
+          (storage) => storage.sync.keepBodies(progress),
+        ),
+      linkedKeys: (options) =>
+        run((storage) => storage.sync.linkedKeys(options)),
       write: (write) => syncWrite((storage) => storage.sync.write(write)),
       rename: (options) => syncWrite((storage) => storage.sync.rename(options)),
       agreed: (keys) => run((storage) => storage.sync.agreed(keys)),

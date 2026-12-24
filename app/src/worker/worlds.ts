@@ -372,6 +372,37 @@ function open(db: D1Database, owner: string, now: () => number): Handlers {
       return { rows, more };
     },
 
+    async device({ world, device, name }) {
+      await find(world);
+      await run(
+        sql(
+          `INSERT INTO devices (world, device, name) VALUES (?1, ?2, ?3)
+           ON CONFLICT (world, device) DO UPDATE SET name = excluded.name`,
+          world,
+          device,
+          name,
+        ),
+      );
+      return {};
+    },
+
+    async bodies({ world, collection, key, under }) {
+      await findFinished(world);
+      const [bodies, devices] = await run(
+        sql(
+          `SELECT key, device FROM bodies
+           WHERE world = ?1 AND collection = ?2 AND key >= ?3 AND key ${under ? "<" : "<="} ?4
+           ORDER BY key, at DESC`,
+          world,
+          collection,
+          // "0" comes right after "/".
+          ...(under ? [`${key}/`, `${key}0`] : [key, key]),
+        ),
+        sql("SELECT device, name FROM devices WHERE world = ?1", world),
+      );
+      return { bodies, devices } as SyncResponse<"bodies">;
+    },
+
     async records({ world, version, after }) {
       await findFinished(world);
       const { rows, more, also } = await page<

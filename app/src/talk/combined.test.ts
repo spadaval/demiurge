@@ -5,13 +5,19 @@
  */
 import { expect, test } from "bun:test";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
-import { readSession, sessionRecordId } from "../agent/records";
+import {
+  loadSessionLog,
+  readSession,
+  sessionRecordId,
+  stepRecordId,
+} from "../agent/records";
 import type { Complete } from "../agent/runner";
 import type { Completion } from "../llm/types";
 import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter } from "../storage/types";
 import { saveStory } from "../story/store";
 import { newStory } from "../story/story";
+import { readingBodies, sendBodies } from "../sync/bodies";
 import {
   fetchLog,
   listWorlds,
@@ -20,7 +26,7 @@ import {
   turnOn,
 } from "../sync/client";
 import { createFetchTransport } from "../sync/transport";
-import { inProcessWorker } from "../worker/testing";
+import { inProcessWorker, memoryBucket } from "../worker/testing";
 import {
   loadTopic,
   messageRecordId,
@@ -59,7 +65,8 @@ const bodies = async (storage: StorageAdapter) =>
 
 /** A discussion with one turn, on the device it began on and on another. */
 async function together(scope: TopicScope = { kind: "world" }) {
-  const worker = inProcessWorker();
+  const bucket = memoryBucket();
+  const worker = inProcessWorker(undefined, { bucket });
   const transport = createFetchTransport({ fetch: worker.fetch });
   const here = { storage: createMemoryStorage(), transport };
   const there = { storage: createMemoryStorage(), transport };
@@ -128,6 +135,7 @@ async function together(scope: TopicScope = { kind: "world" }) {
     await value(syncWorld(there));
   };
   return {
+    bucket,
     here,
     there,
     talk,
@@ -263,7 +271,7 @@ test("a reply on the device that didn't start it goes on with what was said", as
 });
 
 test("both devices reply while apart, each in its own session, and nothing said is lost", async () => {
-  const { here, there, talk, talkThere, sent } = await together();
+  const { here, there, talk, talkThere, sent, bucket } = await together();
   await value(talk.send(id, "here question"));
   await value(talkThere.send(id, "there question"));
   await value(syncWorld(there));
@@ -279,6 +287,27 @@ test("both devices reply while apart, each in its own session, and nothing said 
   ];
   expect(await bodies(here.storage)).toEqual(said);
   expect(await bodies(there.storage)).toEqual(said);
+  // Whoever answered, and wherever, each device can open what was sent.
+  for (const device of [here, there])
+    await value(sendBodies({ ...device, name: "a device" }));
+  const steps = new Set<string>();
+  for (const device of [here, there]) {
+    const reading = readingBodies(device, ({ kind }) => kind);
+    const { messages } = await value(loadTopic(device.storage, id));
+    for (const { author } of messages) {
+      if (author.kind !== "model" || !author.session) continue;
+      const log = await value(loadSessionLog(reading, author.session));
+      const found = log.steps.map(({ session, index }) =>
+        stepRecordId(session, index),
+      );
+      expect(found).toContain(author.requestId ?? "");
+      for (const step of found) steps.add(step);
+    }
+  }
+  expect(steps.size).toBe(3);
+  // No two devices sent the same one.
+  const keys = [...bucket.held.keys()].map((name) => name.split("/")[3]);
+  expect(new Set(keys).size).toBe(keys.length);
   // Either can go on, having read all of it.
   expect((await value(talkThere.send(id, "and now?"))).status).toBe("done");
   expect(sent.at(-1)?.slice(0, 6)).toEqual(said);

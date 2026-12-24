@@ -2,7 +2,9 @@
  * The Cloudflare Worker (`app/wrangler.jsonc`): serves the built app from
  * `./dist` and the sync API under `/api/sync/` (`src/sync/protocol.ts`),
  * which keeps every world in the D1 database bound as `DB` (`worlds.ts`).
- * While none is bound, its schema is older than this build needs
+ * The bodies of requests and sessions are in the bucket bound as `REQUESTS`
+ * (`bodies.ts`), which nothing else needs.
+ * While no database is bound, its schema is older than this build needs
  * (`schema.ts`) or `SYNC_OFF` is set, sync refuses every request.
  *
  * The app itself is open to anyone. Under `/api/` everything needs somebody
@@ -24,8 +26,9 @@ import {
   SIGN_IN_PATH,
 } from "../account/protocol";
 import { LLM_PROXY_PREFIX } from "../llm/proxy";
-import { ROWS_HEADER, SYNC_API_PREFIX } from "../sync/protocol";
+import { BODY_ROUTE, ROWS_HEADER, SYNC_API_PREFIX } from "../sync/protocol";
 import { type AccessVerifier, createAccessVerifier } from "./access";
+import { handleBody, type R2Bucket } from "./bodies";
 import { personOf } from "./people";
 import { handleLlmProxy, type UpstreamFetch } from "./proxy";
 import { missingMigration } from "./schema";
@@ -40,6 +43,10 @@ export interface Env {
   readonly ASSETS: Fetcher;
   /** The database of people and synced worlds. Only the live site has one. */
   readonly DB?: D1Database;
+  /** The bodies of requests and sessions. Only the live site has it. */
+  readonly REQUESTS?: R2Bucket;
+  /** Set to anything, turns those bodies off and leaves the rest of sync on. */
+  readonly REQUESTS_OFF?: string;
   /**
    * Set to anything, turns sync and accounts off for everyone. It is a Worker
    * secret, because one takes effect at once and outlives later deploys
@@ -140,12 +147,16 @@ export async function handleRequest(
     const answer: AccountResponse = { email: access.email };
     return Response.json(answer, { headers: { "cache-control": "no-store" } });
   }
-  const response = await handleSync(
-    request,
-    url.pathname.slice(SYNC_API_PREFIX.length),
-    db,
-    person,
-  );
+  const operation = url.pathname.slice(SYNC_API_PREFIX.length);
+  const response =
+    operation === BODY_ROUTE
+      ? await handleBody(
+          request,
+          db,
+          env.REQUESTS_OFF ? undefined : env.REQUESTS,
+          person,
+        )
+      : await handleSync(request, operation, db, person);
   // For `scripts/sync-live.ts measure`: D1's limits are in these.
   response.headers.set(
     ROWS_HEADER,

@@ -251,6 +251,8 @@ export interface AppTrees {
 export interface AppTreesOptions {
   /** The bible's storage, which follows the workspace's connection. */
   readonly storage: StorageAdapter;
+  /** `storage` for showing a request or session, which may be fetched. */
+  readonly behindText?: StorageAdapter;
   /** The Writing model. */
   readonly profile: ProfileStore;
   /** The Brainstorm model. */
@@ -1130,7 +1132,9 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
           );
     },
     async requestOf(tree, node) {
-      const loaded = await storage.requests.load(treeRequestId(tree, node));
+      const loaded = await (options.behindText ?? storage).requests.load(
+        treeRequestId(tree, node),
+      );
       if (loaded.isErr()) {
         return loaded.error.kind === "not_found"
           ? ok(null)

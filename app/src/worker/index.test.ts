@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { ROWS_HEADER } from "../sync/protocol";
 import { type Env, handleRequest } from "./index";
 import { NEWEST_MIGRATION } from "./schema";
-import { allowAll, inProcessWorker, sqliteD1 } from "./testing";
+import { allowAll, inProcessWorker, migrations, sqliteD1 } from "./testing";
 
 const post = (path: string, body: unknown, method = "POST") =>
   new Request(`https://app.test${path}`, {
@@ -94,7 +94,7 @@ describe("Worker routing", () => {
       const page = await handleRequest(post("/", null, "GET"), env, allowAll);
       expect(await page.text()).toBe("asset");
     }
-    const db = sqliteD1(1);
+    const db = sqliteD1(migrations().length - 1);
     const { env } = inProcessWorker(allowAll, { db });
     await refusals(env);
     db.sqlite.exec(

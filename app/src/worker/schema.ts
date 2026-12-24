@@ -7,7 +7,7 @@
 import type { D1Database } from "./worlds";
 
 /** The newest file of `app/migrations/`, which a test holds this to. */
-export const NEWEST_MIGRATION = "0002_people.sql";
+export const NEWEST_MIGRATION = "0003_bodies.sql";
 
 /** The databases seen to have it. A schema never goes back. */
 const current = new WeakSet<D1Database>();

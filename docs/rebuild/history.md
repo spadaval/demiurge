@@ -92,7 +92,7 @@ Entries are in the order that device committed them. Don't compare the `seq` or 
 
 Two kinds of entry are not edits. A **start** holds a version's whole state, as it was when the log first met it: a new or imported world, an upgrade, or a switch to a version it hadn't recorded. A version started by the writer begins with one too. A **checkout** records a switch to a version the log knows, as `switchVersion`. In older logs it can also be `restoreVersion`, `adoptVersion` or `restoreActivity`, from when Versions ran on Git.
 
-Stored requests and agent sessions are linked and never copied. A link must lead to a record the world stores, since entries are never removed; `brokenLinks` in `app/src/test/change-log.ts` checks it in tests. A write that changes nothing is not recorded.
+Stored requests and agent sessions are linked and never copied. One that another device wrote is fetched when it is opened ([sync](sync.md), "Requests and sessions"). A link this device wrote must lead to a record the world stores, since entries are never removed; `brokenLinks` in `app/src/test/change-log.ts` checks it in tests. A write that changes nothing is not recorded.
 
 ### Reading it
 

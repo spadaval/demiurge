@@ -101,6 +101,8 @@ export interface AppTalkOptions {
   readonly prose?: TalkOptions["prose"];
   /** The workspace's connected storage. */
   readonly storage: StorageAdapter;
+  /** `storage` for showing a request or session, which may be fetched. */
+  readonly behindText?: StorageAdapter;
   readonly profile: ProfileStore;
   /** What a topic's new agent session starts with (`agent/defaults.ts`). */
   readonly defaults: AgentDefaultsStore;
@@ -817,7 +819,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       if (session === null || requestId === null) {
         return err("This turn has no stored request.");
       }
-      const log = await loadSessionLog(storage, session);
+      const log = await loadSessionLog(options.behindText ?? storage, session);
       if (log.isErr()) return err(describeTalkError(log.error));
       const step = log.value.steps.find(
         (s) => stepRecordId(session, s.index) === requestId,
@@ -826,7 +828,9 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
         (t) => t.run.index === step?.run,
       );
       return found === undefined
-        ? err(`The session has no request ${requestId}.`)
+        ? err(
+            "This turn hasn't reached the server from the device it was sent on. It does once this world is open and online there.",
+          )
         : ok(found);
     },
     async passageStale(scope) {

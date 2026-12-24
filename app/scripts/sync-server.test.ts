@@ -10,6 +10,7 @@ import { createFetchTransport } from "../src/sync/transport";
 import { inProcessWorker, sqliteD1 } from "../src/worker/testing";
 import { compare, worldFileAt, worldsIn } from "./sync-server/dump";
 import {
+  bodies,
   measure,
   measuring,
   mend,
@@ -190,4 +191,10 @@ test("measuring syncs a world between two devices and reports each request", asy
   ])
     expect(lines).toContain(name);
   expect((await compare(db.sqlite, only())).differences).toEqual([]);
+});
+
+test("a request goes to the bucket and comes back", async () => {
+  expect(await bodies(transport)).not.toBe("");
+  const fetch = inProcessWorker(undefined, { bucket: null }).fetch;
+  await expect(bodies(createFetchTransport({ fetch }))).rejects.toThrow();
 });

@@ -10,11 +10,19 @@
  * them with `splitText` and sends the rows as they are, so no answer has to
  * hold a whole one; the device joins them with `createJoiner`.
  *
+ * The bodies of requests and sessions go apart from all that, one to a
+ * request: `PUT` and `GET /api/sync/body`, with a `BodyPlace` as the query and
+ * the body as it is (`bodies.ts`).
+ *
  * Imports here are relative: Wrangler bundles this file with the Worker.
  */
 import { err, ok, type Result } from "neverthrow";
 
 export const SYNC_API_PREFIX = "/api/sync/";
+/** Under the prefix, where one body goes or comes from. */
+export const BODY_ROUTE = "body";
+/** The error of a `GET` for a body the server doesn't have. */
+export const NO_BODY = "no such body";
 /** On each answer, the database rows it took: "12 read, 7 written". */
 export const ROWS_HEADER = "x-sync-rows";
 
@@ -29,6 +37,24 @@ export const ROW_LENGTH = 500_000;
  * many times their size.
  */
 export const PAGE_LENGTH = 1_000_000;
+/** The collections whose bodies are kept in the bucket. */
+export const BODY_COLLECTIONS = ["requests", "agentRecords"] as const;
+export type BodyCollection = (typeof BODY_COLLECTIONS)[number];
+
+/** Which body: the record it is, and the device that sent it. */
+export interface BodyPlace {
+  readonly world: string;
+  readonly device: string;
+  readonly collection: BodyCollection;
+  readonly key: string;
+}
+
+/** A body the server has. */
+export interface ListedBody {
+  readonly key: string;
+  readonly device: string;
+}
+
 /** Most rows in one page. */
 export const PAGE_ROWS = 1000;
 
@@ -162,6 +188,34 @@ export interface SyncApi {
     };
     response: { readonly rows: readonly BundleRow[]; readonly more: boolean };
   };
+  /** Says what a device is called, for the others to name it by. */
+  device: {
+    request: {
+      readonly world: string;
+      readonly device: string;
+      readonly name: string;
+    };
+    response: Record<string, never>;
+  };
+  /**
+   * The bodies the server has of record `key`, or with `under` of all records
+   * whose keys start with `key` and a slash, and what the devices are called.
+   */
+  bodies: {
+    request: {
+      readonly world: string;
+      readonly collection: BodyCollection;
+      readonly key: string;
+      readonly under: boolean;
+    };
+    response: {
+      readonly bodies: readonly ListedBody[];
+      readonly devices: readonly {
+        readonly device: string;
+        readonly name: string;
+      }[];
+    };
+  };
   /**
    * A version's records after `after`, the deleted ones too, and the revision
    * they are at.
@@ -277,6 +331,12 @@ const filled: Check<string> = (value, path) => {
     throw new Invalid(path, "expected a string that isn't empty");
   return text;
 };
+const bodyCollection: Check<BodyCollection> = (value, path) => {
+  const found = BODY_COLLECTIONS.find((known) => known === value);
+  if (!found)
+    throw new Invalid(path, `expected ${BODY_COLLECTIONS.join(" or ")}`);
+  return found;
+};
 const integer =
   (least: number): Check<number> =>
   (value, path) => {
@@ -364,6 +424,13 @@ const REQUESTS: { [Op in SyncOperation]: Check<SyncRequest<Op>> } = {
     after: object({ rev: count, part: integer(-1) }),
     through: orNull(count),
   }),
+  device: object({ world: name, device: name, name }),
+  bodies: object<SyncRequest<"bodies">>({
+    world: name,
+    collection: bodyCollection,
+    key: filled,
+    under: boolean,
+  }),
   records: object<SyncRequest<"records">>({
     world: name,
     version: name,
@@ -392,6 +459,11 @@ const RESPONSES: { [Op in SyncOperation]: Check<SyncResponse<Op>> } = {
     rows: listOf(object({ ...revision, part: count, body: string })),
     more: boolean,
   }),
+  device: object({}),
+  bodies: object({
+    bodies: listOf(object({ key: filled, device: name })),
+    devices: listOf(object({ device: name, name })),
+  }),
   records: object({
     rev: count,
     rows: listOf(object({ ...recordCursor, body: string, deleted: boolean })),
@@ -401,6 +473,19 @@ const RESPONSES: { [Op in SyncOperation]: Check<SyncResponse<Op>> } = {
 
 export const isSyncOperation = (value: string): value is SyncOperation =>
   Object.hasOwn(REQUESTS, value);
+
+export const checkBodyPlace = (
+  value: unknown,
+): Result<BodyPlace, ProtocolError> =>
+  checked(
+    object<BodyPlace>({
+      world: name,
+      device: name,
+      collection: bodyCollection,
+      key: filled,
+    }),
+    value,
+  );
 
 export const checkRequest = <Op extends SyncOperation>(
   operation: Op,
