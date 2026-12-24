@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-zgie
 title: Keep a deleted record's last contents, so a deletion merges like any other change
-status: open
+status: building
 mission: worldcrafter-ezlm
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A16588f61-e123-403a-8f69-a33488ee907a%3Adelegate-task%3A11314ea6-bed2-4722-97b3-675c3ee511c0
 ready: null
 trivial: null
 caused_by: null
