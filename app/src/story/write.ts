@@ -54,6 +54,8 @@ export type StoryPlan = {
   removed: string[];
   restored: string[];
   dropped: Dropped[];
+  /** Text that was written over, and what it said. */
+  replaced: { ref: string; field: string; was: string }[];
   /** What else it did that the call didn't say. */
   notes: string[];
 };
@@ -168,6 +170,7 @@ class Draft {
   readonly created = new Set<string>();
   readonly changed = new Map<string, Set<string>>();
   readonly dropped: Dropped[] = [];
+  readonly replaced: StoryPlan["replaced"] = [];
   readonly notes: string[] = [];
   /** Records this call couldn't make, so links to them aren't news. */
   readonly failed = new Set<string>();
@@ -286,6 +289,7 @@ class Draft {
       removed: [],
       restored: [],
       dropped: this.dropped,
+      replaced: this.replaced,
       notes: this.notes,
     });
   }
@@ -405,6 +409,9 @@ function differing<T extends object, K extends keyof T & string>(
   return found;
 }
 
+/** Text that says something, where a name or a status is only a label. */
+const isProse = (text: string) => text.trim().split(/\s+/).length > 3;
+
 /** One command for the text fields that differ, and which they were. */
 function patch<T extends object, K extends keyof T & string>(
   draft: Draft,
@@ -418,6 +425,13 @@ function patch<T extends object, K extends keyof T & string>(
   const names = Object.keys(found);
   if (names.length === 0) return;
   const make = command(found);
+  if (!draft.created.has(entry.ref))
+    for (const name of names) {
+      const was: unknown = Reflect.get(record, name);
+      const now = String(Reflect.get(found, name) ?? "");
+      if (typeof was === "string" && isProse(was) && !now.includes(was.trim()))
+        draft.replaced.push({ ref: entry.ref, field: name, was: was.trim() });
+    }
   for (const [i, name] of names.entries())
     if (i === 0) draft.change(entry.at, entry.ref, name, make);
     else if (!draft.created.has(entry.ref))

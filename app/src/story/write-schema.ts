@@ -68,7 +68,7 @@ export const idOf = (kind: WriteKind): Schema<string> =>
   });
 
 /** Any record's ref. Words in its place are the likeliest mistake. */
-const anyRef: Schema<Ref> = convert(string(), (text) =>
+const anyRef: Schema<Ref> = convert(string("A ref"), (text) =>
   parseRef(text).mapErr((message) =>
     /^[a-z-]+:\S/.test(text)
       ? message

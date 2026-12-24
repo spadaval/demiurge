@@ -37,7 +37,7 @@ Older unanswered edits may have committed without their log. Even a step stopped
 
 ## The tools
 
-The agent has six tools (`agent/co-author-tools.ts`). They replaced one tool for each story command and query, 111 in all, because one outline then took about 30 commands (`docs/rounds/`, rounds 3 to 5) and the definitions alone came to about 26,000 tokens in every request. The six come to about 5,800. Both are by the app's own estimate, which counts high (`estimateTokens`, two bytes a token). A test keeps them under 6,000.
+The agent has six tools (`agent/co-author-tools.ts`). They replaced one tool for each story command and query, 111 in all, because one outline then took about 30 commands (`docs/rounds/`, rounds 3 to 5) and the definitions alone came to about 26,000 tokens in every request. The six come to about 5,900. Both are by the app's own estimate, which counts high (`estimateTokens`, two bytes a token). A test keeps them under 6,000.
 
 | Tool | What it does |
 |---|---|
@@ -52,7 +52,7 @@ The agent has six tools (`agent/co-author-tools.ts`). They replaced one tool for
 
 **How it is worked out** (`story/write.ts`). `planWrite` compares what was asked with the story as it is, and gives the story commands for the difference. Records are made bare first and linked after, so they can name each other in any order. Every mistake in the call is found in one go, each with the path of its field and the ref most likely meant. With any mistake nothing is saved.
 
-**How it is saved.** `executeStoryPlan` (`story/store.ts`) plans and saves in the story's queue, so no other edit comes between. The records, the session and the step go in one batch, which is one entry in the change log. The answer covers the whole set once: what was created and changed, what the lists dropped, contradictions it added, and what may still say the old version. The model gets it as plain lines.
+**How it is saved.** `executeStoryPlan` (`story/store.ts`) plans and saves in the story's queue, so no other edit comes between. The records, the session and the step go in one batch, which is one entry in the change log. The answer covers the whole set once: what was created and changed, what the lists dropped, what a text that was written over used to say, contradictions it added, and what may still say the old version. The model gets it as plain lines.
 
 **Sessions from before.** A session keeps its prompt, so an old one still teaches the old tools. The runner adds a paragraph saying which tools there are now to what it sends (`promptForTools`), and leaves the stored prompt alone. An old call to a tool that is gone stays in the conversation, and a new one is refused with the names of the six.
 

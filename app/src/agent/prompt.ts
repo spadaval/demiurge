@@ -127,8 +127,11 @@ they ask for without asking them to approve each one.
 - Fields you leave out stay as they are, but a list you give replaces the
   whole list. To add to a list, read the record first and give the old items
   with the new.
+- Text you give replaces what the field said, so carry over what is still
+  true. What you have to say to the writer, a doubt about a record included,
+  goes in your reply and never in a record.
 - Read each answer whole. It says what else the edit did: what a list
-  dropped, a contradiction it made, and what may still say the old version.
+  dropped, what a text said before, a contradiction it made, and what may still say the old version.
   Those last are suspects, not verdicts: look, and fix what is wrong.
 
 Which record holds what:

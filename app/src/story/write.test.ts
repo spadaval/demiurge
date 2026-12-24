@@ -285,6 +285,25 @@ describe("write", () => {
     ]);
   });
 
+  test("text written over is given back, unless the new text still has it", () => {
+    const was = "He ran the light for years.";
+    const { after } = write(lighthouse, {
+      actors: [
+        { ref: "actor:mara", summary: was },
+        { ref: "actor:ivo", summary: was, status: "alive" },
+      ],
+    });
+    const { plan } = write(after, {
+      actors: [
+        { ref: "actor:mara", summary: "He sells rope." },
+        { ref: "actor:ivo", summary: `${was} Then he left.`, status: "dead" },
+      ],
+    });
+    expect(plan.replaced).toEqual([
+      { ref: "actor:mara", field: "summary", was },
+    ]);
+  });
+
   test('"" and null clear a field', () => {
     const { after } = write(lighthouse, {
       actors: [{ ref: "actor:mara", folder: "" }],

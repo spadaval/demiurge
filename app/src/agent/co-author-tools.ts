@@ -172,7 +172,7 @@ export const CO_AUTHOR_TOOLS: readonly CoAuthorTool[] = [
     "edit",
     `Create or change any number of records in one call, saved together or not at all. Send a whole set of connected records at once: they can name each other in any order.
 Every ref is kind:id. A ref that exists is changed; a new one, with an ID you make up, is created. Fields that link to other records take refs, never words: write the fact, event or question as a record of its own. Fields you leave out stay as they are. A list you give replaces the whole list. "" clears a field.
-The answer says what changed, what the lists dropped, contradictions it added and text that may now be wrong.`,
+The answer says what changed, what it dropped or wrote over, contradictions it added and text that may now be wrong.`,
     WRITE,
     (input, args) => edit(input, [], (story) => planWrite(story, args)),
   ),
@@ -560,6 +560,9 @@ function check(
 
 type Mistaken = { readonly kind: "mistaken"; readonly issues: Issue[] };
 
+/** At most this much of a text that was written over is given back. */
+const WAS = 600;
+
 /** At most this many suspects are listed. `check` gives the rest. */
 const SUSPECTS = 20;
 
@@ -663,6 +666,13 @@ function editAnswer(
           ({ ref, field, items }) =>
             `Dropped from ${ref} ${field}: ${items.join(", ")}.`,
         ),
+        ...plan.replaced.map(
+          ({ ref, field, was }) =>
+            `Wrote over ${ref} ${field}, which said: "${was.length > WAS ? `${was.slice(0, WAS)}…` : was}"`,
+        ),
+        ...(plan.replaced.length === 0
+          ? []
+          : ["Put back what is still true of that and nowhere else now."]),
         ...plan.notes,
         ...namedRemoved(before, plan.removed),
         ...editReportLines(
