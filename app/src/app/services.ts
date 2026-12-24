@@ -15,7 +15,7 @@ import type { Workspace } from "~/workspace/workspace";
 import { createWriting } from "~/workspace/writing";
 import { createAppAgentMarks } from "./agent-marks";
 import { type AppUpdate, createAppUpdate } from "./app-update";
-import { createArticleDrafts } from "./article-drafts";
+import { createArticleDrafts, isArticleSubject } from "./article-drafts";
 import { createArticles } from "./articles";
 import { createBible } from "./bible";
 import { createDocumentWork } from "./document-work";
@@ -129,13 +129,16 @@ export async function createAppServices(
       live: (id) =>
         workspace.session(id)?.editor.children ??
         articleDrafts.pending(id)?.children,
-      write: (request) =>
+      write: (request, starting) =>
         workspace
           .writeOutside({
             ...request,
             ready: (documents) =>
               undo.ready(documents) ??
-              ([...documents].some((id) => articleDrafts.pending(id))
+              ([...documents].some((id) => articleDrafts.pending(id)) ||
+              (starting !== undefined &&
+                isArticleSubject(starting) &&
+                articleDrafts.unsaved(starting))
                 ? "The article's first text is still being saved. Try again once it is."
                 : null),
           })

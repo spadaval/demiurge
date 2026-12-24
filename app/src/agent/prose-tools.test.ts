@@ -27,6 +27,7 @@ import {
   addArticleDocument,
   addSceneWithDocument,
   executeStoryCommand,
+  loadStory,
 } from "~/story/store";
 import type { StoryToolResult } from "~/story/tools";
 import { contentBlocks, passageSpans } from "~/talk/passage";
@@ -384,7 +385,7 @@ describe("what may be read and edited", () => {
     // is refused.
     expect(results[2]).toMatchObject({ ok: true });
     expect(JSON.stringify(results[2])).toContain(
-      "prose: actor:ivo has no prose yet. Only the writer can start it.",
+      "prose: actor:ivo has none yet.",
     );
     expect(results[3]).toMatchObject({
       ok: false,
@@ -393,6 +394,98 @@ describe("what may be read and edited", () => {
     // No request carried a note of the writer's.
     expect(JSON.stringify(w.requests)).not.toContain("ask Jo");
     expect(JSON.stringify(w.requests)).not.toContain("only a note");
+  });
+
+  test("a new scene and its text in one turn, and one undo takes back both", async () => {
+    const w = await world(await open("indexeddb"));
+    await w.scene("one", [p("a", "Before.")]);
+    const ask = "Write the scene where they meet";
+    const scene = { ref: "scene:meet", title: "They meet", after: "scene:one" };
+    const { change, results } = await w.say(
+      `${ask}, on the pier.`,
+      { name: "write", args: { scenes: [scene] } },
+      edit("scene:meet", ask, { insert: [{ after: "a", text: "No." }] }),
+      edit("scene:meet", "a question", {
+        insert: [{ after: null, text: "No." }],
+      }),
+      edit("scene:meet", ask, {
+        insert: [{ after: null, text: "The pier was *wet*.\n\nShe waited." }],
+      }),
+      read("scene:meet"),
+      (last) =>
+        edit("scene:meet", ask, {
+          replace: [
+            {
+              block: /\[(\w+)\] She/.exec(JSON.stringify(last))?.[1] ?? "",
+              text: "He waited.",
+            },
+          ],
+        }),
+      "Done.",
+    );
+    expect(results.map(code)).toEqual([
+      null,
+      "no_prose",
+      "not_asked",
+      null,
+      null,
+      null,
+    ]);
+    const made = (await loadStory(w.storage))
+      ._unsafeUnwrap()
+      .scenes.find(({ id }) => id === "meet");
+    const id = made?.documentId ?? "";
+    expect(texts(await w.content(id))).toEqual([
+      "The pier was wet.",
+      "He waited.",
+    ]);
+    expect((await w.storage.documents.load(id))._unsafeUnwrap().title).toBe(
+      "They meet",
+    );
+
+    (await undoChange(w.storage, change))._unsafeUnwrap();
+    const after = (await loadStory(w.storage))._unsafeUnwrap();
+    expect(after.scenes.map((s) => s.id)).toEqual(["one"]);
+    expect((await w.storage.documents.load(id)).isErr()).toBe(true);
+    expect(texts(await w.content("one"))).toEqual(["Before."]);
+  });
+
+  test("the text of a scene opened but never written, in place of its empty line", async () => {
+    const w = await world(await open("indexeddb"));
+    await w.scene("one", [p("blank", "")]);
+    await w.say(
+      "Write it",
+      read("scene:one"),
+      edit("scene:one", "Write it", {
+        insert: [{ after: null, text: "First.\nSecond." }],
+      }),
+      "Done.",
+    );
+    expect(texts(await w.content("one"))).toEqual(["First.", "Second."]);
+  });
+
+  test("an article that has none, started", async () => {
+    const w = await world(await open("indexeddb"));
+    (
+      await executeStoryCommand(w.storage, {
+        type: "addActor",
+        id: "ivo",
+        name: "Ivo",
+        kind: "person",
+        notes: "",
+      })
+    )._unsafeUnwrap();
+    await w.say(
+      "Write Ivo's article",
+      edit("actor:ivo", "Write Ivo's article", {
+        insert: [{ after: null, text: "Ivo rows." }],
+      }),
+      "Done.",
+    );
+    const { actors } = (await loadStory(w.storage))._unsafeUnwrap();
+    expect(texts(await w.content(actors[0]?.documentId ?? ""))).toEqual([
+      "Ivo rows.",
+    ]);
   });
 
   test("not what is in Trash, nor the Scratchpad", async () => {

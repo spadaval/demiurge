@@ -1121,11 +1121,14 @@ export function executeStoryPlan<E extends { readonly kind: string } = never>(
   {
     removals,
     plan,
+    alongside,
     now,
     log,
   }: {
     removals: readonly StoryCommand[];
     plan: (story: Story) => Result<readonly StoryCommand[], E>;
+    /** What else goes in the same batch, given the bible before the edit. */
+    alongside?: (story: Story) => readonly BatchWrite[];
     now: number;
     log?: CommandLog | undefined;
   },
@@ -1155,7 +1158,7 @@ export function executeStoryPlan<E extends { readonly kind: string } = never>(
             storage,
             change.value.story,
             now,
-            [],
+            alongside?.(story),
             log ? (changes) => log(executed(changes)) : undefined,
           )
             .map(({ changes }) => executed(changes))

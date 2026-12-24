@@ -2,7 +2,8 @@
  * How a live session reads and edits prose (docs/rebuild/story-agent.md,
  * "Editing prose"): `read` gives a scene's or an article's text with its
  * record, as blocks with IDs, and `editProse` replaces, inserts and deletes
- * blocks by those IDs. `./co-author-tools.ts` offers both.
+ * blocks by those IDs, or starts a text where there is none.
+ * `./co-author-tools.ts` offers both.
  *
  * - An edit applies only to blocks as the session was last shown them. What
  *   each said is kept on the session as a hash, so a change by anybody since,
@@ -38,6 +39,7 @@ import {
   shownBlock,
 } from "../content/block-edits";
 import { canonicalize } from "../content/canonicalize";
+import { inlinesText } from "../content/inlines";
 import { addressableBlocks, withoutRanges } from "../content/projections";
 import { type ContentDocument, validateDocument } from "../content/schema";
 import type { ToolCall } from "../llm/types";
@@ -48,11 +50,13 @@ import type {
   StorageAdapter,
   StorageError,
   StoredAgentRecord,
+  StoredDocument,
 } from "../storage/types";
 import { formatRef, parseRef } from "../story/refs";
 import { hasScratchpadPurpose, isScratchpadId } from "../story/scratchpad-id";
 import {
   articleDocument,
+  executeStoryPlan,
   inStoryQueue,
   loadStory,
   loadStoryInQueue,
@@ -68,6 +72,7 @@ import {
   string,
 } from "../story/tool-schema";
 import type { ShownProse, StoryToolResult, StoryToolRun } from "../story/tools";
+import { refLabel } from "../story/touches";
 import { activeStory } from "../story/trash";
 import { passagesLost } from "../undo/passages";
 import type {
@@ -81,8 +86,14 @@ import type { AgentSession } from "./records";
 export interface ProseHost {
   /** What an open editor holds now; undefined when none has the document. */
   live(documentId: string): unknown;
-  /** Writes under the open editors (`Workspace.writeOutside`). */
-  write<T, E>(request: OutsideRequest<T, E>): ResultAsync<T, E | OutsideError>;
+  /**
+   * Writes under the open editors (`Workspace.writeOutside`). `starting` is
+   * the record whose first text it is, which the writer may be typing now.
+   */
+  write<T, E>(
+    request: OutsideRequest<T, E>,
+    starting?: Ref,
+  ): ResultAsync<T, E | OutsideError>;
 }
 
 /** Storage with no editors open: a script, or a test. */
@@ -127,7 +138,11 @@ export const EDIT_PROSE = object(
     ),
     insert: array(
       object({
-        after: nullable(string("The ID it goes after; null for the start")),
+        after: nullable(
+          string(
+            "The ID it goes after; null for the start, and for a text that has nothing yet",
+          ),
+        ),
         text: string("New paragraphs, one per line"),
       }),
     ),
@@ -160,11 +175,15 @@ export const refused = (
   changes: [],
 });
 
-/** The document a ref's prose is in, or why there is none to give. */
-function placeOf(
-  whole: Story,
-  asked: Ref,
-): Result<{ of: string; documentId: string }, string> {
+interface Place {
+  readonly target: Ref;
+  readonly of: string;
+  /** Null when nobody has started the text. */
+  readonly documentId: string | null;
+}
+
+/** The document a ref's prose is in, or why it can have none. */
+function placeOf(whole: Story, asked: Ref): Result<Place, string> {
   // The Scratchpad, and what is in Trash, are no part of this story.
   const story = activeStory(whole);
   const target = resolveRef(story, asked);
@@ -178,9 +197,9 @@ function placeOf(
     target.kind === "scene"
       ? story.scenes.find(({ id }) => id === target.id)?.documentId
       : articleDocument(story, target);
-  return documentId === undefined || isScratchpadId(documentId)
-    ? err(`${of} has no prose yet. Only the writer can start it.`)
-    : ok({ of, documentId });
+  return isScratchpadId(documentId)
+    ? err(missing(of))
+    : ok({ target, of, documentId: documentId ?? null });
 }
 
 const missing = (of: string) => `${of} has no prose that can be read.`;
@@ -222,6 +241,7 @@ export function readProse(
   const place = placeOf(story, asked);
   if (place.isErr()) return okAsync(place.error);
   const { of, documentId } = place.value;
+  if (documentId === null) return okAsync(`${of} has none yet.`);
   return loadDocument(storage, documentId).andThen((stored) => {
     if (stored === null) return okAsync(missing(of));
     const open = host.live(documentId);
@@ -302,6 +322,35 @@ function staleBlocks(
   return [...stale];
 }
 
+/**
+ * A text opened but never written holds one empty paragraph for the caret.
+ * What is put in such a text takes its place, and the beat it was on.
+ */
+function withoutBlank(
+  document: ContentDocument,
+  edits: BlockEdits,
+): BlockEdits {
+  const blank = document.every(
+    (block) => block.type === "p" && inlinesText(block.children).trim() === "",
+  );
+  if (!blank || edits.insert.length === 0) return edits;
+  const named = new Set([
+    ...edits.replace.map(({ block }) => block),
+    ...edits.delete,
+  ]);
+  return {
+    ...edits,
+    insert: edits.insert.map(({ after, text }) => ({
+      after: after ?? document[0]?.id ?? null,
+      text,
+    })),
+    delete: [
+      ...edits.delete,
+      ...document.map(({ id }) => id).filter((id) => !named.has(id)),
+    ],
+  };
+}
+
 interface Refusal {
   readonly kind: "refusal";
   readonly run: StoryToolRun;
@@ -374,7 +423,7 @@ export function editProse(
       const at = now();
       const made = editBlocks(
         before,
-        edits,
+        withoutBlank(before, edits),
         await blockIds(
           [session.id, call.id, documentId],
           before,
@@ -471,12 +520,97 @@ export function editProse(
       );
   };
 
+  /** The first text of a record: its document and the link to it, in one. */
+  const start = ({
+    target,
+    of,
+  }: Place): ResultAsync<
+    StoryToolRun,
+    Refusal | StoryStoreError | OutsideError
+  > => {
+    if (
+      edits.replace.length + edits.delete.length > 0 ||
+      edits.insert.some(({ after }) => after !== null)
+    )
+      return errAsync(
+        refuse(
+          "no_prose",
+          `${of} has no prose yet, so there are no blocks to name. To start it, give the text as one insert whose after is null.`,
+        ),
+      );
+    const make = async () => {
+      // The same call makes the same document, so a recorded session replays.
+      const base = [session.id, session.runs.length, call.id, of].join("/");
+      const documentId = `a${(await hashRecord(base)).slice(0, 20)}`;
+      const made = editBlocks([], edits, await blockIds([documentId], [], []));
+      if (made.isErr()) return err(refuse("refused", made.error));
+      const touched = new Set(made.value.inserted.map(({ id }) => id));
+      const shown = await shownAfter(made.value, [], touched);
+      return ok({ documentId, made: made.value, touched, shown });
+    };
+    return new ResultAsync(make()).andThen(
+      ({ documentId, made, touched, shown }) => {
+        const at = now();
+        const documentIn = (story: Story): StoredDocument => ({
+          id: documentId,
+          title: refLabel(story, target),
+          content: made.document,
+          updatedAt: at,
+        });
+        const run = (changes: StoryToolRun["changes"]): StoryToolRun => ({
+          prose: [{ documentId, shown }],
+          result: answer(tool, of, documentId, edits, made, touched, 0, true),
+          changes,
+        });
+        return host.write<StoryToolRun, Refusal | StoryStoreError>(
+          {
+            documents: new Set([documentId]),
+            write: () =>
+              executeStoryPlan<Refusal>(storage, {
+                removals: [],
+                now: at,
+                plan: (story) =>
+                  placeOf(story, target)
+                    .mapErr((message) => refuse("no_prose", message))
+                    .andThen((place) =>
+                      place.documentId === null
+                        ? ok([
+                            target.kind === "scene"
+                              ? {
+                                  type: "setSceneDocument" as const,
+                                  id: target.id,
+                                  documentId,
+                                }
+                              : {
+                                  type: "setArticleDocument" as const,
+                                  ref: target,
+                                  documentId,
+                                },
+                          ])
+                        : err(refuse("changed", stale(of, []))),
+                    ),
+                alongside: (story) => [
+                  { kind: "saveDocument", record: documentIn(story) },
+                ],
+                log: ({ changes, story }) => okAsync(log(run(changes), story)),
+              }).map(({ changes, before }) => ({
+                value: run(changes),
+                written: { ...NOTHING, documents: [documentIn(before)] },
+              })),
+          },
+          target,
+        );
+      },
+    );
+  };
+
   return loadStory(storage)
     .mapErr((error): Refusal | StoryStoreError | OutsideError => error)
     .andThen((story) => {
       const place = placeOf(story, asked);
       if (place.isErr()) return errAsync(refuse("no_prose", place.error));
       const { of, documentId } = place.value;
+      if (documentId === null) return start(place.value);
       const attempt = work(documentId, of);
       return host.write({
         documents: new Set([documentId]),
@@ -583,6 +717,7 @@ function answer(
   touched: ReadonlySet<string>,
   /** Passages whose other versions left the page with their text. */
   closed: number,
+  started = false,
 ): StoryToolResult {
   const count = (n: number, did: string) => (n === 0 ? [] : [`${n} ${did}`]);
   const did = [
@@ -600,7 +735,7 @@ function answer(
     lines: [
       touched.size === 0 && deleted.size === 0
         ? `${of} already says that.`
-        : `Edited ${of}: ${did}. The blocks you wrote are now:`,
+        : `${started ? "Started" : "Edited"} ${of}: ${did}. The blocks you wrote are now:`,
       ...linesOf(document, written),
       ...(closed === 0
         ? []

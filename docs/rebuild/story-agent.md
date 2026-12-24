@@ -37,14 +37,14 @@ Older unanswered edits may have committed without their log. Even a step stopped
 
 ## The tools
 
-The agent has six tools (`agent/co-author-tools.ts`). They replaced one tool for each story command and query, 111 in all, because one outline then took about 30 commands (`docs/rounds/`, rounds 3 to 5) and the definitions alone came to about 26,000 tokens in every request. The six come to about 5,700. Both are by the app's own estimate, which counts high (`estimateTokens`, two bytes a token). A test keeps them under 6,000.
+The agent has six tools (`agent/co-author-tools.ts`). They replaced one tool for each story command and query, 111 in all, because one outline then took about 30 commands (`docs/rounds/`, rounds 3 to 5) and the definitions alone came to about 26,000 tokens in every request. The six come to about 5,750. Both are by the app's own estimate, which counts high (`estimateTokens`, two bytes a token). A test keeps them under 6,000.
 
 | Tool | What it does |
 |---|---|
 | `search` | Finds records and prose by words, or lists a kind. One line each, with its ref. |
 | `read` | Gives records in full with everything that names them, and a scene's or article's prose. With `at`, what the reader has been told before a scene, or by the end. |
 | `write` | Creates and changes any number of records of any kind in one call. |
-| `editProse` | Replaces, inserts and deletes paragraphs of text already written ([Editing prose](#editing-prose)). |
+| `editProse` | Replaces, inserts and deletes paragraphs of a text, or starts one ([Editing prose](#editing-prose)). |
 | `remove` | Takes records away, to Trash where there is one, and restores from it. |
 | `check` | Lists contradictions and gaps. For given records, also what may depend on them. |
 
@@ -63,7 +63,7 @@ The one-per-command tools (`STORY_TOOLS`) are still what Process, bookkeeping an
 Every other story command can be reached through `write` or `remove`; a test compares this list with the commands.
 
 - `moveBook`, `moveChapter`, `moveScene` and `setSceneChapter`: a book, chapter or scene is put in its place with `after`, `chapter` and `book`, which make one `arrangeManuscript`.
-- `setSceneDocument` and `setArticleDocument`: which document holds a record's text is the app's to say. The agent can't make a document, so it has none to name.
+- `setSceneDocument` and `setArticleDocument`: which document holds a record's text is the app's to say. `editProse` makes and links one when it starts a text.
 - `removeDocument` and `restoreDocument`: these are for loose text the bible has no record of, which the agent isn't shown.
 
 Three queries have no counterpart. `span` is answered by the dates `read` prints, `render` was for the CLI's own output, and `check` on a record says what `touches` did, with the prose besides.
@@ -74,9 +74,11 @@ Asked for a change to the text, the agent makes it. There is no accept step: the
 
 `read` gives a scene's text, or an article's that has some, under its record: one block to a line with its ID (the `addressable` projection). With the document open, it gives what the editor holds, unsaved typing included. `editProse` replaces, inserts and deletes blocks of one scene or article by ID. One call applies whole or not at all.
 
+**Starting a text.** For a scene or article that has none, one insert with `after` null makes the document and links it, in one batch. So the agent can make a scene with `write` and then write it, and one Undo takes back both. A text that was opened but never written holds one empty paragraph, which what is put in replaces. An article whose first text the writer is typing at that moment is refused with `busy`.
+
 Both live in `agent/prose-tools.ts`, apart from `STORY_TOOLS`, so proposals and bookkeeping never have them. A binding that allows only queries has no `editProse`. "Ask before edits" covers `editProse` as it does any edit.
 
-**What can't be reached.** Neither tool gives the Scratchpad, anything in Trash, or a passage alternative that isn't on the page. Editing a scene or article without prose is refused: starting one is the writer's. Writer notes (`[[ ]]`) are cut from what is read. Replacing a block keeps its notes in place, deleting one leaves its notes behind, and new text can't contain one.
+**What can't be reached.** Neither tool gives the Scratchpad, anything in Trash, or a passage alternative that isn't on the page. Writer notes (`[[ ]]`) are cut from what is read. Replacing a block keeps its notes in place, deleting one leaves its notes behind, and new text can't contain one.
 
 **Text that changed.** The session keeps a hash of each block as it was last shown (`shownProse`). An edit is refused with `changed` if a block it names says something else now, or if other text now stands where an insert would go. The agent is told which blocks, and can read again and retry. Its own edits count as read. An edit is also refused with `busy` while text is generating in the document or its typing can't be saved.
 
@@ -96,7 +98,7 @@ Topic sheets host it (`worldcrafter-ywt3`, `app/src/app/topics.tsx`): a model tu
 
 - Running sessions in the Worker (`worldcrafter-ji5d`).
 - A running turn's slip: the slip opens on a turn once it is recorded, not while it runs.
-- Starting a scene's or an article's text (`worldcrafter-h0zg` for articles): the prose role's answer is in the log and the conversation, and putting it in the document is the editor's job.
+- Putting the prose role's answer in the document: it is in the log and the conversation, and placing it is the editor's job. The `plan` role starts texts with `editProse`.
 - Completion-endpoint models: every role uses chat. A finetune served only as raw completions would need a prompt layout for the conversation.
 
 ## Staged proposals

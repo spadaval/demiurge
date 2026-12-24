@@ -111,7 +111,7 @@ describe("read", () => {
     expect(said).toContain('viewpoint: actor:mara ("Mara")');
     expect(said).toContain("[b_arr1] Ivo rowed in at dusk");
     expect(said).toContain('scene:confession ("Confession"): actor');
-    expect(said).toContain("prose: actor:mara has no prose yet.");
+    expect(said).toContain("prose: actor:mara has none yet.");
   });
 
   test("names fields as write takes them, so what is read can be sent back", async () => {

@@ -179,7 +179,7 @@ The answer says what changed, what the lists dropped, contradictions it added an
   tool(
     "editProse",
     "edit",
-    "Change text that is already written, by paragraph ID. Only when the writer's latest message asks for the text itself to change, and only what it asks for. Never for a question or a plan. Read it first. All of one call applies, or none.",
+    "Write prose: change text by paragraph ID, or start the text of a scene or article that has none with one insert after null. Only when the writer's latest message asks for the text itself, and only what it asks for. Never for a question or a plan. Read it first. All of one call applies, or none.",
     EDIT_PROSE,
     editProse,
   ),
