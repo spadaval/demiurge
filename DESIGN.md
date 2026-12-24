@@ -507,6 +507,7 @@ Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+,
 - **Models** lists the providers, then the roles Writing, Agent & Discussion and Brainstorm. Adding or editing a provider is a form with Save, and can be tested first.
 - **Roles save as they are changed.** A value that can't be used stays in its field with the reason, the row says "Not saved", and the last good value stays in force. An empty sampling field leaves the choice to the server.
 - **World file** downloads the manuscript, exports a backup and imports one. A checkbox, on by default, includes the history of every version, and the line under it says that this can hold deleted text. Provider connections and keys are never in the file. The import page says how much history a file has before anything is made. An import always makes a separate world ([contract](docs/rebuild/world-registry.md)).
+- **Account** says who is signed in, with Sign in or Sign out. It is there only on a site that has accounts, and it never asks: everything but what is stored on the server works without one.
 
 ### Find
 

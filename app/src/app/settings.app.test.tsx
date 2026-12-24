@@ -12,6 +12,7 @@ import {
 import { errAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { type Account, createAccount } from "~/account/account";
 import { DEFAULT_MAX_STEPS } from "~/agent/runner";
 import { streamed, streamedToolCalls } from "~/agent/stub-llm";
 import { createProviderStore } from "~/generate/providers";
@@ -97,6 +98,7 @@ async function render(
     fetch?: Fetch;
     storage?: StorageAdapter;
     readOnly?: boolean;
+    account?: Account;
   } = {},
 ) {
   const storage = options.storage ?? createMemoryStorage();
@@ -121,6 +123,7 @@ async function render(
     workspace,
     keyValue: settings,
     ...(options.fetch ? { fetch: options.fetch } : {}),
+    ...(options.account ? { account: options.account } : {}),
     layerSource: createLayerSource(),
     environment: {
       role: options.readOnly ? "reader" : "writer",
@@ -1007,4 +1010,51 @@ test("a Settings tab saved by an older build is dropped", async () => {
     open: ["sheet:trash"],
     active: "sheet:trash",
   });
+});
+
+const accountAnswering = (answer: () => Response, went: string[] = []) =>
+  createAccount({
+    fetch: async () => answer(),
+    here: () => "https://app.test/#/settings",
+    go: (url) => void went.push(url),
+    save: async () => undefined,
+  });
+const sectionNames = () =>
+  [...(container?.querySelectorAll(".settings-index-link") ?? [])].map(
+    (b) => b.textContent,
+  );
+const accountSection = () =>
+  container?.querySelector<HTMLElement>("[data-section=account]");
+
+test("Settings has an Account only where the site has accounts", async () => {
+  await render("/settings?section=account", {
+    account: accountAnswering(() => new Response("", { status: 404 })),
+  });
+  await until(() => sectionNames().length === 2, "the sections");
+  expect(sectionNames()).toEqual(["Models", "World file"]);
+  expect(
+    container?.querySelector<HTMLElement>("[data-section=models]")?.hidden,
+  ).toBe(false);
+});
+
+test("Account says who is signed in, and signs in from there", async () => {
+  const went: string[] = [];
+  let answer = () => new Response("", { status: 401 });
+  const account = accountAnswering(() => answer(), went);
+  await render("/settings?section=account", { account });
+  await until(
+    () => accountSection()?.textContent?.includes("Not signed in") === true,
+    "the account",
+  );
+  expect(accountSection()?.hidden).toBe(false);
+  await act(async () => accountSection()?.querySelector("button")?.click());
+  expect(went).toEqual([
+    `/api/sign-in?to=${encodeURIComponent("/#/settings")}`,
+  ]);
+  answer = () => Response.json({ email: "writer@example.com" });
+  await act(() => account.check());
+  expect(accountSection()?.textContent).toContain("writer@example.com");
+  expect(accountSection()?.querySelector("button")?.textContent).toBe(
+    "Sign out",
+  );
 });

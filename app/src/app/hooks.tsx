@@ -5,6 +5,7 @@ import {
   useEffect,
   useSyncExternalStore,
 } from "react";
+import type { Account } from "~/account/account";
 import type { ProfileStore } from "~/generate/profile";
 import type { ProviderStore } from "~/generate/providers";
 import type { LayerStore } from "~/layers/state";
@@ -78,6 +79,8 @@ export interface AppServices {
   readonly environment: Environment;
   readonly history?: HistorySession;
   readonly generation: Generation;
+  /** Who is signed in, for what is stored on the server. */
+  readonly account: Account;
   readonly models: {
     fetch?: Fetch;
     agent: ProfileStore;

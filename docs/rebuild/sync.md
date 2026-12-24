@@ -76,10 +76,11 @@ A browser that opens a world whose entries on the server already carry its ID, f
 
 ## On the server
 
-`app/migrations/0001_worlds.sql` is the schema and explains each column.
+`app/migrations/` is the schema and explains each column.
 
 | Table | One row for |
 |---|---|
+| `people`, `sign_ins` | A person, and an address that leads to one |
 | `worlds` | A world: its owner, name and newest revision |
 | `pushes` | A push: its revision, the device, and its first and last entry |
 | `bundles` | The entries of a push, compressed. The server never opens them |
@@ -105,13 +106,31 @@ A deleted record has no rows. A world whose `finished` is null is still being up
 
 Nothing in a world is too long to sync. Pushes, pages and parts of the first upload are cut by size, and each holds at least one entry or record, however long. The one limit left is on a single entry with all the records it changed, which travel in one request: that has to fit in a Worker's 128 MB of memory, more than once over. A year's whole world is 4 MB. A batch counts as one query towards the 50 that plan allows a request.
 
-## Who can read a world
+## Accounts
 
-Cloudflare Access sits in front of the whole hostname. The Worker also checks Access's signed token itself (`Cf-Access-Jwt-Assertion`: RS256 signature against the team's keys, audience, issuer, expiry), so the `*.workers.dev` URL can't be used to skip Access.
+**The app is open, and only `/api/` needs somebody signed in.** Anyone can load the app, try the demo and write on their own device. An expired sign-in stops syncing and never writing.
 
-A world belongs to the email address in the token of whoever made it, in lower case. For anyone else, every request about it answers 404, the same as for a world that doesn't exist. A token without an email, such as a service token's, is refused, for the inference proxy too.
+Cloudflare Access does the signing in, by a code sent to an email address or with Google. It keeps the list of who may, so there are no passwords here. The Worker also checks Access's signed token itself (`Cf-Access-Jwt-Assertion`: RS256 signature against the team's keys, audience, issuer, expiry), so the `*.workers.dev` URL can't be used to skip Access.
 
-Until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, the API refuses every request. With those set and no database bound as `DB`, sync answers 503.
+**A person is an ID the server makes**, and what is stored belongs to that ID (`people`). `sign_ins` says which person an address leads to, and the first request from a new address makes both. An email address can change, and can be given to somebody else, and neither moves a world. Access's own user ID (`sub`) won't do: it changes when somebody is removed from the team and added again.
+
+When somebody's address changes, change the row, before they sign in with the new one:
+
+```sql
+UPDATE sign_ins SET email = 'new@example.com' WHERE email = 'old@example.com'
+```
+
+For anyone else, every request about a world answers 404, the same as for a world that doesn't exist. A token without an email, such as a service token's, is refused, for the inference proxy too.
+
+| Address | What it does |
+|---|---|
+| `GET /api/account` | Says who is signed in. Settings asks it, and shows Account only if there is something to say |
+| `/api/sign-in?to=<page>` | A page to go to. Access asks who it is, and the Worker goes back to `to`, which has to be a page of this site |
+| `/cdn-cgi/access/logout` | Access's own. It ends the person's session everywhere |
+
+Reloading the app doesn't sign in, because the app isn't behind Access. Go to `signInUrl` (`app/src/account/protocol.ts`).
+
+Until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, the API refuses every request with 503. It does the same for sync and accounts while no database is bound as `DB`. The app then shows no Account.
 
 ## What it costs
 
@@ -152,6 +171,10 @@ On 2026-12-23 the same Worker code, migration and client also ran against D1 in 
 This is `worldcrafter-zcsu`. Don't add a D1 binding to `wrangler.jsonc` before then: pushing `master` deploys, and a binding without a database ID makes `wrangler deploy` create a database in the account. Migrations are applied by a command of their own.
 
 The Access application, its AUD tag and the team domain are needed for the inference proxy as well. They go in `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `app/wrangler.jsonc`.
+
+The Access application covers the path `api` of the hostname, and nothing else of the site. Leave its cookie path setting off, set SameSite to Lax so that another site can't send requests as whoever is signed in, and allow only the addresses that may have an account.
+
+**Everyone on that list can use the inference proxy.** Before adding anyone else, take out of `LLM_UPSTREAMS` every server whose key they shouldn't spend.
 
 ## Inference proxy
 
