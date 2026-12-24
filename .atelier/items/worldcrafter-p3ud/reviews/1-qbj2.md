@@ -41,6 +41,7 @@ What decides it should be whether this message was stored, not the count. `talk.
 
 ## Finding 2: Useful: A reply saved at the same instant as a sync can overwrite the other device's message
 Recommendation: defer
+Dropped by mcp:a74d37f6-8309-493e-a9ef-de12e71d1607: Fixed in round 2 (fde88805): discussion writes and sync share one queue; round 2 review confirmed it.
 
 `commit` in `app/src/talk/talk.ts:523` reads the topic and then writes it with the next message number, in two storage operations. Sync waits in the story's and other queues (`inQueues`, `app/src/undo/undo.ts:856`), but discussions' queue isn't one of them. If a sync writes between the two, both messages get the same number, and the other device's question is overwritten here and then on every device.
 
