@@ -335,6 +335,9 @@ for (const width of [320, 860, 1600]) {
     expect(view.querySelector(".process-preview blockquote")?.textContent).toBe(
       "OUTSIDE chosen",
     );
+    expect(view.querySelector(".process-preview")?.textContent).toContain(
+      "which can also read this world’s records, such as its people, places, facts and events. The rest of your Scratchpad and the text of your scenes and articles are not sent.",
+    );
     expect(packets).toHaveLength(0);
     await act(() =>
       view

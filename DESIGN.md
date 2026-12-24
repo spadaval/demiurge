@@ -416,6 +416,8 @@ A beat is one sentence saying what happens. Its text is a draft of it, so the pl
 - **Drafting** puts the text in the page at once. A new draft replaces the text when it is complete, and the old text stays one press of ‹ away. A draft that fails or is stopped changes nothing. One that finishes after its beat was changed is kept on the beat, with Use it.
 - **Changing a beat that has text changes the text to match**, as soon as the beat is left. The model is asked to change as little as it can, and only this beat's text can change. The beat then says "The text was changed to match", with Put it back and Keep. Text that still fits is left alone.
 - A beat says "The text may not match this now", with Change it to match and It's fine, when nothing was changed for it: it was moved, no model is set, the model failed, its change was put back, or its text has something a model can't give back whole, such as a heading. The warning goes with the version of the text on the page, so Undo and the drafts' arrows bring it back or take it away. A change nobody asked for never leaves an error to dismiss.
+- **Changing a beat's text by hand changes the beat to match**, once the caret leaves that text, and also with the beats hidden. The model says whether the beat still tells what happens. If it does, nothing shows. If not, the beat says "Updated", with Put it back and Keep in the row its controls have, so the text doesn't move under the writer. New punctuation or capitals ask nothing, and a failure says nothing: it is asked again the next time. Every beat whose text changed is asked about, also one the caret was never in, as after Undo or a cut across two beats. Something kept hidden that the text now gives away is taken off the beat.
+- Whatever the writer touched last stays as it is, and the other side moves.
 - Enter adds the next beat, Ctrl or ⌘+Enter drafts, Alt+↑ or Alt+↓ moves the beat with its text, Escape puts the sentence back, and Backspace in an empty one removes it. "+ Beat here" starts one at the paragraph under the pointer, and Beat in the selection's toolbar does the same.
 - "Suggest beats" reads a scene written without any. Nothing is saved until Keep.
 - The bar's **Beats, Both and Text** choose what the page shows. Text is the prose alone, without the names' lines.
@@ -527,7 +529,7 @@ Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+,
 
 ### Scratchpad
 
-The Scratchpad is one private page for each world, kept out of the book and out of what models read. Process and Discuss send only what the writer chose, after showing the text and the model. If nothing is selected, never fall back to the whole page. What Process proposes is accepted or declined as one set in a story review, and the page itself is left alone.
+The Scratchpad is one private page for each world, kept out of the book and out of what models read. Process and Discuss send only what the writer chose from it, after showing the text and the model. Process says there that the model can also read the world's records. If nothing is selected, never fall back to the whole page. What Process proposes is accepted or declined as one set in a story review, and the page itself is left alone.
 
 ### Versions, Trash and worlds
 

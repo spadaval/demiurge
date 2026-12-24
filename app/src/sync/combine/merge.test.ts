@@ -18,7 +18,14 @@ import {
   sceneRecord,
   segment,
 } from "./trial-world";
-import { nameOf, put, recordOf, type World } from "./world";
+import {
+  changesBetween,
+  nameOf,
+  put,
+  recordOf,
+  remember,
+  type World,
+} from "./world";
 
 type Change = (record: Json) => Json | undefined;
 type Edit = (world: World) => World;
@@ -37,28 +44,30 @@ const gone =
   (world) =>
     edited(world, collection, key, 100, () => undefined);
 
-/**
- * Three states combined by themselves, for the rows of decision 3. Only a test
- * may do that: `rebase` also knows what each device has deleted.
- */
+/** Three states combined, for the rows of decision 3. */
 function merge(agreed: World, server: World, local: World) {
-  const nothing = {
-    outlived: new Map(),
-    server: new Map(),
-    local: new Map(),
-    settled: { server: new Map(), local: new Map() },
+  const wrote = (device: string, to: World) => {
+    const records = changesBetween(agreed, to);
+    return remember(agreed, [{ device, change: device, records }]);
+  };
+  const [theirs, ours] = [wrote("server", server), wrote("local", local)];
+  const merging = {
+    agreed,
+    server: theirs.world,
+    end: ours.world,
+    sources: { server: theirs.sources, local: ours.sources },
   };
   const world = new Map(server);
   const conflicts: Conflict[] = [];
-  const names = namesByCluster(clustersChanged(agreed, local), [
+  const names = namesByCluster(clustersChanged(agreed, ours.world), [
     agreed,
-    server,
-    local,
+    theirs.world,
+    ours.world,
   ]);
   for (const [cluster, held] of names) {
-    const merged = mergeCluster(cluster, agreed, server, local, held, nothing);
+    const merged = mergeCluster(cluster, merging, ours, held);
     for (const [name, record] of merged.records) put(world, name, record);
-    conflicts.push(...merged.conflicts);
+    conflicts.push(...merged.conflicts());
   }
   return { world, conflicts };
 }
@@ -84,7 +93,11 @@ const recordIn = (
 const dataIn = (...args: Parameters<typeof recordIn>) =>
   recordIn(...args)?.data as Json;
 const listed = (conflicts: readonly Conflict[]) =>
-  conflicts.map(({ key, unit, texts }) => [key, unit, texts]);
+  conflicts.map(({ key, unit, texts }) => [
+    key,
+    unit,
+    texts.map(({ from: _, ...text }): Text => text),
+  ]);
 const value = (value: JsonValue): Text => ({ value });
 
 const placed = <T>(items: readonly T[], at: number, ...more: T[]): T[] => [
@@ -335,9 +348,7 @@ for (const [what, write, elsewhere, unit, read] of FIELDS)
     test("changed by both: this device's stays and the other is listed", () => {
       const { world, conflicts } = combine(write("A"), write("B"));
       expect(read(world)).toBe("B");
-      expect(conflicts.map(({ unit, texts }) => [unit, texts])).toEqual([
-        [unit, [value("A")]],
-      ]);
+      expect(conflicts).toMatchObject([{ unit, texts: [value("A")] }]);
     });
   });
 

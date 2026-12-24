@@ -280,7 +280,7 @@ for (const adapter of ["memory", "indexeddb"]) {
       ...proposalRecord(p),
       id: "unknown/proposal",
       sessionId: "unknown",
-      data: { ...p, id: "unknown", version: 2 },
+      data: { ...p, id: "unknown", version: 3 },
     };
     raw.records.agentRecords.push(invalid);
     const db = await storage();

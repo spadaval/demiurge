@@ -5,14 +5,16 @@
  * wiring to IndexedDB and D1.
  */
 import type { HistoryEntry, RecordChange } from "../../storage/change-log";
-import { stillHeld } from "./merge";
 import { conflictChanges, rebase } from "./rebase";
 import {
   changesBetween,
   type Held,
+  type KeptWorld,
+  liveWorld,
   nameOf,
   put,
   type RecordName,
+  remember,
   replay,
   type World,
 } from "./world";
@@ -77,9 +79,15 @@ export interface Agreed {
   readonly rev: number;
   /** The server's records at it. */
   readonly world: World;
-  /** What the server had deleted by then and this device kept (`stillHeld`). */
-  readonly outlived: World;
+  /** The same, with what was deleted by then. */
+  readonly kept: KeptWorld;
 }
+
+const agreedOn = (rev: number, kept: KeptWorld): Agreed => ({
+  rev,
+  world: liveWorld(kept),
+  kept,
+});
 
 export class ModelDevice {
   world: World;
@@ -97,7 +105,7 @@ export class ModelDevice {
     start: World,
   ) {
     this.world = start;
-    this.agreed = { rev: 0, world: start, outlived: new Map() };
+    this.agreed = { rev: 0, world: start, kept: start };
   }
 
   /** Records a write, as storage does in its transaction. */
@@ -143,16 +151,16 @@ export class ModelDevice {
       .filter((received) => received.rev > this.agreed.rev)
       .map(({ entry }) => entry);
     if (arrived.length > 0) {
-      const { entries, world, server, conflicts, outlived } = rebase(
-        this.agreed.world,
-        arrived,
+      const server = remember(this.agreed.kept, arrived);
+      const { entries, world, conflicts } = rebase(
+        this.agreed.kept,
+        server,
         this.unsent,
-        this.agreed.outlived,
       );
       this.unsent = [...entries];
       this.world = world;
       this.landed.push(...arrived);
-      this.agreed = { rev, world: server, outlived };
+      this.agreed = agreedOn(rev, server.world);
       const listed = conflictChanges(world, conflicts, at);
       if (listed.length > 0) this.write(listed, at);
     }
@@ -192,14 +200,7 @@ export class ModelDevice {
     const sent = this.unsent.filter((entry) => entry.seq <= seq);
     this.unsent = this.unsent.filter((entry) => entry.seq > seq);
     this.landed.push(...sent);
-    const world = replay(this.agreed.world, sent);
-    const outlived = stillHeld(
-      world,
-      this.world,
-      new Map(),
-      this.agreed.outlived,
-    );
-    this.agreed = { rev, world, outlived };
+    this.agreed = agreedOn(rev, remember(this.agreed.kept, sent).world);
     this.sentUpTo = seq;
   }
 }

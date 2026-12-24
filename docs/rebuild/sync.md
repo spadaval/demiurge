@@ -52,11 +52,13 @@ The device that syncs second combines, once, and every other device takes the re
 
 **The unsent entries are rewritten.** They become the changes that lead from the server's state to the combined one, as Git's rebase does, and keep their names, times and authors. So each `before` is what stood there, undoing the later of two clashing edits brings back the other device's text, and every state in the log is one the app can load. An entry with nothing left to say stays, empty. If the push is refused again, the same entries are rewritten again.
 
-**A record kept after a deletion is remembered.** When this device keeps a record another one deleted, the agreed records no longer hold it. The device stores the text both last had in common (`storage.sync.outlived()`). Without it, an old paragraph this device never touched would go over another device's edit of it.
+**What is deleted keeps what it last said.** The server and each device's agreed records mark a deleted record and keep its contents, forever for now. So a deletion is merged like any other change, by two separate questions: what a part says, and whether it is there. Nothing outside sync sees a deleted record.
 
-**A deletion takes the record, and says nothing about its texts.** If another device's edit keeps a document, a paragraph that was typed and then deleted with it is listed when both devices changed it, and stays in place when only one did. If both deleted the document, what is listed about it stays listed, in case a third device keeps it. Such a conflict can only be dismissed until the document is back.
+**Deleting a document says nothing about its texts.** If another device's edit keeps it, a paragraph that was typed and then deleted with it is listed when both devices changed it, and stays in place when only one did. If both deleted the document, what is listed about it stays listed, in case a third device keeps it. Such a conflict can only be dismissed until the document is back.
 
-**Undoing a deletion that was already sent** puts this device's text back in place and lists what the other device wrote meanwhile. Restoring an earlier state does the same. If the other device's edit had already arrived and kept the document, its text stays in place and this device's is the one listed.
+**Undoing a deletion that was already sent** says only that the thing is there again. What another device wrote in it meanwhile stays in place.
+
+Decision 16 of mission `worldcrafter-ezlm` has the reasons.
 
 **If the combined world wouldn't load**, `syncWorld` answers `cannot_combine` with the records that clashed, and neither side changes.
 
@@ -70,26 +72,24 @@ With `deletions`, devices do little else than delete what others write in, which
 
 ## Conflicts
 
-A conflict is a record, so it travels, is recorded and reaches a new device like any other. It is an annotation of the kind `sync_conflict`, about the document it is in, or about `""` for any other record. Its ID is made from the place it is about, so a place never has two.
+A conflict is a record, so it travels, is recorded and reaches a new device like any other. It is an annotation of the kind `sync_conflict`, about the document it is in, or about `""` for any other record. Its ID is made from the place it is about, so a place never has two. It stays when all its texts are settled, and then no reader lists it.
 
 | Field of `data` | |
 |---|---|
 | `collection`, `key` | The record |
 | `unit` | The part of it, several that only make sense together joined by `+`, or null for the whole record |
-| `texts` | The other texts, oldest first. Each is a `value`, or `gone` for a deletion, and `from` names the device and change it came from |
+| `texts` | The other texts, oldest first. Each is a `value`, or `gone` for a deletion. `from` names the device and change it came from, and `ended` says how it was settled: `taken`, `dismissed`, or `gone` for one dismissed while the place itself was deleted |
 | `kept` | The text that was in place when `texts` were last listed, in the same form. What is in place now is the record's to say |
 
-`listConflicts` gives the ones to settle, and `settleConflict` ends one, by putting a listed text in place or by dismissing it. Ending it deletes the record, which ends it on every device. Editing the place doesn't. If one device takes a text while another dismisses the conflict, the text is taken. If a third has written over it by then, it is listed. If two devices take different texts, that is a new conflict.
+`listConflicts` gives the texts still to settle, and `settleConflict` settles them, by putting one in place or by dismissing them. That marks each text as ended, on every device. Editing the place doesn't. The same words written by another change are another text. If one device takes a text while another dismisses it, the text is taken. If two devices take different texts, that is a new conflict.
 
-A dismissed conflict is listed again if another device, before it heard of the dismissal, did one of these:
+A settled text is listed again if:
 
-- put the text in place, by taking it, typing it or undoing something;
-- found the same clash and listed it;
-- kept a document or passage that was gone when the conflict was dismissed, or when the dismissal was sent;
-- kept a deleted document, which brought the text back in it;
-- wrote over the text, or deleted the document, where the dismissed text also stood in place.
+- it was dismissed while the document or passage it is about was deleted, and that is back;
+- it was settled because it stood in place, and another device that hadn't heard has something else there;
+- a later combination leaves the same text of the same change out again.
 
-Decision 15 of mission `worldcrafter-ezlm` says why each has to be. Now and then one returns for no such reason, which loses nothing. The three-device test counts those and names their seeds, and doesn't fail on them.
+Now and then one returns for no such reason, which loses nothing. The three-device test counts those and names their seeds, and doesn't fail on them.
 
 Undo, restores and emptying Trash leave these records alone.
 
@@ -100,8 +100,7 @@ All of it is in the world's own IndexedDB, so it moves in the same transaction a
 | Kept | Moves when |
 |---|---|
 | The **agreed revision**, the newest whose changes are in this device's records | Received changes are applied, or a push of this device's is known to have landed |
-| The **agreed records**, as they were at that revision | With it |
-| What it last had in common with the server of records that it kept and another device deleted (`syncOutlived`) | With it |
+| The **agreed records**, as they were at that revision, with deleted ones and what was deleted from the others | With it |
 | **Sent up to**, the last of its own entries known to be on the server | A push is known to have landed |
 | Which entries each revision holds, for the order of the whole log | With the entries |
 | How far the first upload or the first download of the log has got | With each part of it |
@@ -142,23 +141,25 @@ A browser that opens a world whose entries on the server already carry its ID, f
 | `worlds` | A world: its owner, name and newest revision |
 | `pushes` | A push: its revision, the device, and its first and last entry |
 | `bundles` | The entries of a push, compressed. The server never opens them |
-| `records` | A current record, as plain JSON |
+| `records` | A record as it is now, or as it was when it was deleted, as plain JSON |
 
 ### Reading the records
 
-Anything that reads `records` later, such as publishing or MCP, has to know two things.
+Anything that reads `records` later, such as publishing or MCP, has to know three things.
+
+**A deleted record is still there.** Its rows have `deleted` set to 1 and hold what it last said. Leave them out.
 
 **A long record is in several rows.** D1 allows 2 MB in a row, so text longer than 500,000 UTF-16 units is cut into rows numbered by `part`, from 0. Join the `body` of all rows with the same `world`, `version`, `collection` and `key`, in the order of `part`, and only then parse it. One row alone may not be valid JSON. No cut falls inside a surrogate pair. `bundles` are cut the same way.
 
 ```sql
 SELECT collection, key, body FROM records
-WHERE world = ? AND version = 'main'
+WHERE world = ? AND version = 'main' AND deleted = 0
 ORDER BY collection, key, part
 ```
 
 **Pages can mix revisions.** Read `rev` from `worlds` in the same batch as each page, and start again if it changed.
 
-A deleted record has no rows. A world whose `finished` is null is still being uploaded and isn't complete. The records can always be made again by replaying the log. The tests compare the two, but no script does so for a real database yet.
+A world whose `finished` is null is still being uploaded and isn't complete. The records can always be made again by replaying the log. The tests compare the two, but no script does so for a real database yet.
 
 ### What fits
 

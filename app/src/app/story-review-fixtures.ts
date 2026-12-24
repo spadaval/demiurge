@@ -70,16 +70,16 @@ export async function seedChoices(storage: StorageAdapter) {
     )._unsafeUnwrap();
   let step = 0;
   const calls = [
-    reviewCall("addMembership", {
-      id: "card",
-      member: "keeper/2",
-      group: "guild",
-    }),
     reviewCall("addActor", {
       id: "guild",
       name: "Guild",
       kind: "organization",
       notes: "",
+    }),
+    reviewCall("addMembership", {
+      id: "card",
+      member: "keeper/2",
+      group: "guild",
     }),
     reviewCall("updateActor", { id: "keeper/1", notes: "" }),
     reviewCall(

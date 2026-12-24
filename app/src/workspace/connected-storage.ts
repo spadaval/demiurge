@@ -224,7 +224,6 @@ export function createConnectedStorage(
       write: (write) => syncWrite((storage) => storage.sync.write(write)),
       rename: (options) => syncWrite((storage) => storage.sync.rename(options)),
       agreed: (keys) => run((storage) => storage.sync.agreed(keys)),
-      outlived: () => run((storage) => storage.sync.outlived()),
       details: (entries) => run((storage) => storage.sync.details(entries)),
       revisions: () => run((storage) => storage.sync.revisions()),
       entries: (range) => run((storage) => storage.sync.entries(range)),

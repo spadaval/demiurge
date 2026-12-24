@@ -24,9 +24,10 @@ import {
 } from "./internal";
 import { createMemoryHistory, MEMORY_VERSION } from "./memory-history";
 import {
+  type AgreedRecord,
+  agreedKey,
   checkReceived,
   documentsIn,
-  type OutlivedRecord,
   type RecordKey,
   type RecordWrite,
   type StoredRevision,
@@ -310,8 +311,7 @@ export function createMemoryStorage(): StorageAdapter {
   function createSync(): SyncStore {
     let state: SyncState | null = null;
     const revisions = new Map<number, StoredRevision>();
-    const agreed = new Map<string, { write: RecordWrite; at: string }>();
-    let outlived: readonly OutlivedRecord[] = [];
+    const agreed = new Map<string, AgreedRecord>();
     const place = ({ collection, key }: RecordKey) => `${collection}/${key}`;
     const live = () =>
       stateOf(
@@ -328,10 +328,12 @@ export function createMemoryStorage(): StorageAdapter {
           deletedAt: 0,
         })),
       );
-    const keep = (write: RecordWrite) => {
-      const at = place(write);
-      if (write.record === null) agreed.delete(at);
-      else agreed.set(at, { write, at });
+    const keep = (record: AgreedRecord) =>
+      agreed.set(place({ ...record, key: agreedKey(record) }), record);
+    const keepState = (records: WorldState) => {
+      for (const collection of LOGGED_COLLECTIONS)
+        for (const record of records[collection])
+          keep({ collection, record: record as unknown as JsonValue });
     };
     const writeLive = ({ collection, key, record, deletedAt }: RecordWrite) => {
       const records: Map<string, unknown> = maps[collection];
@@ -375,7 +377,7 @@ export function createMemoryStorage(): StorageAdapter {
               upload: { through: last, name },
               log: null,
             };
-            structuredClone(writesOf(live())).forEach(keep);
+            keepState(structuredClone(live()));
             return state;
           },
         ),
@@ -387,13 +389,12 @@ export function createMemoryStorage(): StorageAdapter {
             history.place().last === 1 &&
             next.version === MEMORY_VERSION &&
             writesOf(live()).length === 0,
-          ({ state: next, records, device }) => {
+          ({ state: next, records, deleted = [], device }) => {
             history.open(records, device);
             state = next;
-            for (const record of writesOf(records)) {
-              keep(record);
-              writeLive(record);
-            }
+            keepState(records);
+            deleted.forEach(keep);
+            writesOf(records).forEach(writeLive);
           },
         ),
       write: (input) =>
@@ -419,7 +420,6 @@ export function createMemoryStorage(): StorageAdapter {
               revisions.set(revision.rev, revision);
             next.agreed?.forEach(keep);
             next.received?.forEach(history.receive);
-            if (next.outlived) outlived = next.outlived;
             if (!next.live) return;
             const { records, rebased, added } = next.live;
             records.forEach(writeLive);
@@ -446,14 +446,12 @@ export function createMemoryStorage(): StorageAdapter {
         ),
       agreed: (keys) =>
         read(() =>
-          (keys
+          keys
             ? keys.flatMap((key) => agreed.get(place(key)) ?? [])
-            : [...agreed.values()].sort((a, b) => (a.at < b.at ? -1 : 1))
-          ).flatMap(({ write: { collection, record } }) =>
-            record === null ? [] : [{ collection, record }],
-          ),
+            : [...agreed]
+                .sort(([a], [b]) => (a < b ? -1 : 1))
+                .map(([, kept]) => kept),
         ),
-      outlived: () => read(() => [...outlived]),
       details: (entries) => read(() => history.details(entries)),
       revisions: () =>
         read(() => [...revisions.values()].sort((a, b) => a.rev - b.rev)),

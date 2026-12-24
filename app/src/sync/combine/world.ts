@@ -19,12 +19,21 @@ import { type JsonValue, SYNC_FIELDS } from "../../storage/types";
 
 export type Parts = ReadonlyMap<string, JsonValue>;
 
-export interface Held {
+/** A record sync keeps, whether it is there or deleted. */
+export interface Kept {
   readonly collection: LoggedCollectionName;
   readonly key: string;
   /** The record's change time (`SYNC_FIELDS`). It is never compared. */
   readonly at: number;
+  /** What it says, or said when it was deleted. */
   readonly parts: Parts;
+  readonly deleted?: true;
+  /** The paragraphs, beats, passages and alternatives deleted from it. */
+  readonly lost?: Parts;
+}
+/** A record that is there. */
+export interface Held extends Kept {
+  readonly deleted?: never;
 }
 
 export type RecordName = `${LoggedCollectionName}/${string}`;
@@ -34,6 +43,15 @@ export const nameOf = (
 ): RecordName => `${collection}/${key}`;
 
 export type World = ReadonlyMap<RecordName, Held>;
+/** A world with what was deleted from it (`remember`). */
+export type KeptWorld = ReadonlyMap<RecordName, Kept>;
+
+export const liveOf = (kept: Kept | undefined): Held | undefined =>
+  kept?.deleted ? undefined : (kept as Held | undefined);
+export const liveWorld = (world: KeptWorld): Map<RecordName, Held> =>
+  new Map(
+    [...world].filter((one): one is [RecordName, Held] => !one[1].deleted),
+  );
 
 export interface HeldRecord {
   readonly collection: LoggedCollectionName;
@@ -66,7 +84,7 @@ export function worldOf(state: WorldState): World {
   return world;
 }
 
-export const recordOf = ({ collection, key, at, parts }: Held) =>
+export const recordOf = ({ collection, key, at, parts }: Kept) =>
   joinRecord(collection, key, at, parts);
 
 /** The records of a world, ascending by key, as storage lists them. */
@@ -182,4 +200,84 @@ export function replay(
       put(next, name, applyChange(next.get(name), change));
     }
   return next;
+}
+
+// ------------------------------------------------------------------ Deleted
+
+/** A part of a record that is deleted by itself. */
+export const isItem = (part: string) =>
+  /^(block|beat|branch|version):/.test(part);
+
+/** The change a text came from, by the names the log has for them. */
+export interface TextSource {
+  readonly device: string;
+  readonly change: string;
+}
+export interface Source {
+  readonly source: TextSource;
+  /** Its place in the row of changes, to tell which came later. */
+  readonly nth: number;
+}
+/** The last change to each part, and to each record's being there. */
+export type Sources = ReadonlyMap<string, Source>;
+/** `part` is null for the record itself, and "*" for anything in it. */
+export const sourceKey = (
+  name: RecordName,
+  part: string | null,
+  is: "said" | "gone",
+) => JSON.stringify([name, part, is]);
+
+/** A record after a change, with what the change deleted. */
+function keepChange(was: Kept | undefined, change: RecordChange): Kept {
+  const { collection, key, before, parts } = change;
+  const now = applyChange(liveOf(was), change);
+  if (now === undefined) {
+    // A log always says what it deletes, so this is only for one made anew.
+    const said = new Map(
+      parts.flatMap(({ part, before }) =>
+        before === undefined ? [] : [[part, before] as const],
+      ),
+    );
+    return {
+      ...(was ?? { collection, key, at: before ?? 0, parts: said }),
+      deleted: true,
+    };
+  }
+  const lost = new Map(was?.lost);
+  // An AI segment is only a frame around its blocks.
+  const isFrame = (part: string) =>
+    part.startsWith("block:") &&
+    was?.parts.has(part.replace("block:", "children:"));
+  for (const [part, value] of was?.parts ?? [])
+    if ((isItem(part) && !isFrame(part)) || part.startsWith("versions:"))
+      lost.set(part, value);
+  for (const part of now.parts.keys()) lost.delete(part);
+  return lost.size === 0 ? now : { ...now, lost };
+}
+
+/**
+ * A world after `entries`, in order, as `replay` makes it, but nothing in it
+ * is forgotten: what was deleted keeps its last contents.
+ */
+export function remember(
+  world: KeptWorld,
+  entries: readonly Pick<HistoryEntry, "records" | "device" | "change">[],
+): { readonly world: KeptWorld; readonly sources: Sources } {
+  const next = new Map(world);
+  const sources = new Map<string, Source>();
+  let nth = 0;
+  for (const { records, device, change } of entries)
+    for (const record of records) {
+      const name = nameOf(record.collection, record.key);
+      const from = { source: { device, change }, nth: nth++ };
+      const note = (part: string | null, isGone: boolean) =>
+        sources.set(sourceKey(name, part, isGone ? "gone" : "said"), from);
+      next.set(name, keepChange(next.get(name), record));
+      note(null, record.after === null);
+      if (record.after === null) continue;
+      note("*", false);
+      for (const { part, after } of record.parts)
+        note(part, after === undefined);
+    }
+  return { world: next, sources };
 }

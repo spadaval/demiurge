@@ -96,21 +96,22 @@ function open(db: D1Database, owner: string, now: () => number): Handlers {
     rev: number,
     records: readonly SentRecord[],
   ) =>
-    records.flatMap(({ collection, key, json }) => {
-      const parts = json === null ? [] : splitText(json);
+    records.flatMap(({ collection, key, json, deleted }) => {
+      const parts = splitText(json);
       return [
         ...parts.map((body, part) =>
           sql(
-            `INSERT INTO records (world, version, collection, key, part, rev, size, body)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            `INSERT INTO records (world, version, collection, key, part, rev, deleted, size, body)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT (world, version, collection, key, part)
-             DO UPDATE SET rev = excluded.rev, size = excluded.size, body = excluded.body`,
+             DO UPDATE SET rev = excluded.rev, deleted = excluded.deleted, size = excluded.size, body = excluded.body`,
             world,
             version,
             collection,
             key,
             part,
             rev,
+            deleted ? 1 : 0,
             body.length,
             body,
           ),
@@ -369,13 +370,16 @@ function open(db: D1Database, owner: string, now: () => number): Handlers {
 
     async records({ world, version, after }) {
       await findFinished(world);
-      const { rows, more, also } = await page<RecordRow, { rev: number }>(
+      const { rows, more, also } = await page<
+        Omit<RecordRow, "deleted"> & { deleted: number },
+        { rev: number }
+      >(
         {
           table: "records",
           key: "collection, key, part",
           where: `world = ?1 AND version = ?2
             AND (collection, key, part) > (?3, ?4, ?5)`,
-          select: `SELECT collection, key, part, r.body FROM page
+          select: `SELECT collection, key, part, r.deleted, r.body FROM page
             JOIN records r USING (collection, key, part)
             WHERE r.world = ?1 AND r.version = ?2`,
           values: [
@@ -388,7 +392,11 @@ function open(db: D1Database, owner: string, now: () => number): Handlers {
         },
         sql("SELECT rev FROM worlds WHERE world = ?1", world),
       );
-      return { rev: also[0]?.rev ?? 0, rows, more };
+      return {
+        rev: also[0]?.rev ?? 0,
+        rows: rows.map((row) => ({ ...row, deleted: row.deleted === 1 })),
+        more,
+      };
     },
   };
 }

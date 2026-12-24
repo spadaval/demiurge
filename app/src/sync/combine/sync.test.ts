@@ -1,10 +1,11 @@
 /** Named sequences of devices that sync, on the model server. */
 import { describe, expect, test } from "bun:test";
 import { diffStates } from "../../storage/change-log";
-import { conflictName, GONE, readConflict, type Text } from "./conflicts";
+import { GONE, type Text } from "./conflicts";
+import { openConflict } from "./merge";
 import { ModelDevice, ModelServer } from "./model";
 import { rebase } from "./rebase";
-import { takeText } from "./settle";
+import { settle as settleIn } from "./settle";
 import { undoEntry, undoOf } from "./trial-steps";
 import {
   baseWorld,
@@ -18,6 +19,7 @@ import {
 import {
   changesBetween,
   recordOf,
+  remember,
   replay,
   stateOfWorld,
   type World,
@@ -85,7 +87,7 @@ const read = (world: World, block: string) => {
 };
 const open = (world: World) =>
   [...world.values()].flatMap((held) => {
-    const conflict = readConflict(held);
+    const conflict = openConflict(held, world);
     if (conflict === null) return [];
     const texts = conflict.texts.map(({ from: _, ...text }): Text => text);
     return [{ ...conflict, texts }];
@@ -100,10 +102,8 @@ const jsonOfPassages = () =>
 const settle = (device: ModelDevice, text?: Text) => {
   const [conflict] = open(device.world);
   if (!conflict) throw new Error("no conflict");
-  const next = new Map(
-    text ? takeText(device.world, conflict, text, tick()) : device.world,
-  );
-  next.delete(conflictName(conflict));
+  const next = settleIn(device.world, conflict, text ?? null, tick());
+  if (!next) throw new Error("it can't be taken");
   device.save(next, tick());
 };
 function agree(server: ModelServer, ...devices: ModelDevice[]) {
@@ -588,30 +588,38 @@ describe("rebasing", () => {
     write(b, "b1", "‹b1›");
     const before = [...b.unsent];
     const { entries, world } = rebase(
-      b.agreed.world,
-      server.log.map(({ entry }) => entry),
+      b.agreed.kept,
+      remember(
+        b.agreed.kept,
+        server.log.map(({ entry }) => entry),
+      ),
       before,
     );
     expect(entries.map(({ records: _, ...name }) => name)).toEqual(
       before.map(({ records: _, ...name }) => name),
     );
     expect(entries[1]).toBe(before[1] as (typeof before)[number]);
-    expect(entries[0]?.records[0]?.parts).toEqual([
-      {
-        part: "block:b1",
-        before: paragraph("b1", "A"),
-        after: paragraph("b1", "B"),
-      },
-    ]);
-    // The writer went back, so this one brings back what stood there.
-    expect(entries[2]?.records[0]?.parts).toEqual([
-      {
-        part: "block:b1",
-        before: paragraph("b1", "B"),
-        after: paragraph("b1", "A"),
-      },
-    ]);
+    // The writer went back, so all along the other's text is the one there.
+    expect(entries[0]?.records[0]?.parts ?? []).toEqual([]);
+    expect(entries[2]?.records[0]?.parts ?? []).toEqual([]);
+    expect(read(world, "b1")).toBe("A");
     expect(loadProblem(world)).toBeNull();
+  });
+
+  test("an entry from before this device wrote a paragraph has the other's text there", () => {
+    const { server, a, b } = setUp();
+    write(a, "b1", "A");
+    sync(a, server);
+    write(b, "b3", "elsewhere");
+    write(b, "b1", "B");
+    pull(b, server);
+    const changed = b.unsent.map(({ records }) =>
+      records.flatMap(({ key, parts }) =>
+        key === "d1" ? parts.map(({ part }) => part) : [],
+      ),
+    );
+    expect(changed[0]).not.toContain("block:b1");
+    expect(changed[1]).toContain("block:b1");
   });
 
   test("an entry left with no difference stays, empty", () => {

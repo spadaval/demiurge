@@ -29,7 +29,6 @@ const TURNS = [
 ];
 
 const MESSAGE = /^(.*)\/message\/(\d+)$/;
-export const isMessage = (name: RecordName): boolean => MESSAGE.test(name);
 const indexOf = (name: RecordName) => Number(MESSAGE.exec(name)?.[2] ?? 0);
 const topicOf = (cluster: string) => cluster.slice("talk:".length);
 
@@ -55,8 +54,11 @@ export function mergeDiscussion(
   ) => Held | undefined,
 ): {
   readonly records: ReadonlyMap<RecordName, Held | undefined>;
-  /** The topic's key, when one device deleted what the other went on with. */
-  readonly outlived: string | null;
+  /** When one device deleted what the other went on with. */
+  readonly keptTopic: {
+    readonly key: string;
+    readonly deletedBy: "server" | "local";
+  } | null;
 } {
   const topic = names.find((name) => !MESSAGE.test(name)) as RecordName;
   const messages = names
@@ -69,8 +71,8 @@ export function mergeDiscussion(
       const [x, y] = [a.get(name), b.get(name)];
       return x === y || (x && y ? sameParts(x.parts, y.parts) : false);
     });
-  if (equal(local, agreed)) return { records: all(server), outlived: null };
-  if (equal(server, agreed)) return { records: all(local), outlived: null };
+  if (equal(local, agreed)) return { records: all(server), keptTopic: null };
+  if (equal(server, agreed)) return { records: all(local), keptTopic: null };
   const was = agreed.get(topic);
   const theirs = server.get(topic);
   const ours = local.get(topic);
@@ -79,7 +81,13 @@ export function mergeDiscussion(
     const held = left.get(topic);
     return {
       records: all(left),
-      outlived: held !== undefined && was !== undefined ? held.key : null,
+      keptTopic:
+        held !== undefined && was !== undefined
+          ? {
+              key: held.key,
+              deletedBy: theirs === undefined ? "server" : "local",
+            }
+          : null,
     };
   }
 
@@ -171,7 +179,7 @@ export function mergeDiscussion(
       ? theirs
       : { ...merged, at: Math.max(theirs.at, ours.at), parts },
   );
-  return { records, outlived: null };
+  return { records, keptTopic: null };
 }
 
 const pick = ({ parts }: Held, turns: boolean) =>

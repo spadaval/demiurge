@@ -16,7 +16,7 @@ import { FIXTURE_NAME, readStores } from "./fixtures/old-world";
 import { openIndexedDbStorage } from "./indexeddb";
 import { createMemoryStorage } from "./memory";
 import type {
-  OutlivedRecord,
+  AgreedRecord,
   ReceivedEntries,
   RecordWrite,
   SyncState,
@@ -120,6 +120,18 @@ const write = (id: string, record: JsonValue | null): RecordWrite => ({
   deletedAt: 77,
 });
 
+const agreedOn = (record: JsonValue): AgreedRecord => ({
+  collection: "storyRecords",
+  record,
+});
+/** The agreed records that go with `writes`. */
+const agreedWith = (writes: readonly RecordWrite[]): AgreedRecord[] =>
+  writes.map(({ key, record }) =>
+    record === null
+      ? { ...agreedOn(row(key, "one")), deleted: true }
+      : agreedOn(record),
+  );
+
 /** Everything a failed write must leave alone. */
 const everything = async (storage: StorageAdapter) => ({
   records: await value(storage.dump()),
@@ -127,7 +139,6 @@ const everything = async (storage: StorageAdapter) => ({
   state: await value(storage.sync.state()),
   place: await value(storage.sync.place()),
   agreed: await value(storage.sync.agreed()),
-  outlived: await value(storage.sync.outlived()),
   revisions: await value(storage.sync.revisions()),
   log: await value(storage.history.log()),
   changes: await value(storage.history.changes()),
@@ -207,7 +218,7 @@ describe.each(ADAPTERS)("what sync keeps, in %s", (_, open) => {
       storage.sync.write({
         from: state,
         to,
-        agreed: records,
+        agreed: agreedWith(records),
         live: { last: 3, records },
         received: [
           received([theirs(1, "run", "probe/1", [gone])]),
@@ -223,6 +234,18 @@ describe.each(ADAPTERS)("what sync keeps, in %s", (_, open) => {
     expect(await value(storage.storyRecords.list())).toEqual([
       row("probe/2", "phone 2", 2),
     ]);
+    // Sync still has what the deleted one said. No reader above it does.
+    expect(
+      await value(
+        storage.sync.agreed([{ collection: "storyRecords", key: "probe/1" }]),
+      ),
+    ).toEqual([{ ...agreedOn(row("probe/1", "one")), deleted: true }]);
+    const seen = JSON.stringify([
+      await value(storage.dump()),
+      await value(storage.versions.state("main")),
+      await value(storage.history.worldAt()),
+    ]);
+    expect(seen).not.toContain("deleted");
     // Deleted when the other device deleted it.
     expect(await value(storage.storyRecords.listTombstones())).toEqual([
       { key: "probe/1", deletedAt: 77 },
@@ -295,7 +318,7 @@ describe.each(ADAPTERS)("what sync keeps, in %s", (_, open) => {
     const result = await storage.sync.write({
       from: state,
       to: { ...state, agreed: 2 },
-      agreed: records,
+      agreed: agreedWith(records),
       live: { last: 3, records },
       received: [{ ...received(entries), changes: [made("run")], ...more }],
       revisions: [{ rev: 2, device: "phone", first: 1, last: 1 }],
@@ -362,20 +385,18 @@ describe.each(ADAPTERS)("what sync keeps, in %s", (_, open) => {
     await value(storage.storyRecords.save(row("probe/1", "mine", 8), origin));
     const [entry] = await value(storage.history.log({ after: 3 }));
     if (!entry) throw new Error("no entry");
-    const outlived = [
+    const agreed: AgreedRecord[] = [
       {
-        collection: "documents",
-        key: "old",
-        at: 3,
-        parts: [["title", "Old"]],
+        ...agreedOn(row("probe/1", "theirs", 7)),
+        lost: [["beat:old", { id: "old" }]],
       },
-    ] as const satisfies readonly OutlivedRecord[];
+      { ...agreedOn(row("probe/2", "deleted", 3)), deleted: true },
+    ];
     const listed = note("clash", "d", "theirs");
     const combined: SyncWrite = {
       from: state,
       to: { ...state, agreed: 2 },
-      agreed: [write("probe/1", row("probe/1", "theirs", 7))],
-      outlived,
+      agreed,
       live: {
         last: 4,
         records: [
@@ -406,13 +427,17 @@ describe.each(ADAPTERS)("what sync keeps, in %s", (_, open) => {
         },
       },
     };
-    return { storage, entry, outlived, combined };
+    return { storage, entry, agreed, combined };
   }
 
   test("a combining write rewrites unsent entries, adds one and remembers, in one step", async () => {
-    const { storage, entry, outlived, combined } = await combining();
+    const { storage, entry, agreed, combined } = await combining();
     await value(storage.sync.write(combined));
-    expect(await value(storage.sync.outlived())).toEqual([...outlived]);
+    expect(
+      (await value(storage.sync.agreed())).filter(
+        ({ collection }) => collection === "storyRecords",
+      ),
+    ).toEqual(agreed);
     const [again, added, ...none] = await value(
       storage.history.log({ after: 3 }),
     );
@@ -441,18 +466,6 @@ describe.each(ADAPTERS)("what sync keeps, in %s", (_, open) => {
         ),
       ),
     ).toMatchObject({ data: { note: "both" } });
-    // Left out, what was remembered stays; given, it takes the old one's place.
-    const { to } = combined;
-    await value(storage.sync.write({ from: to, to: { ...to, agreed: 3 } }));
-    expect(await value(storage.sync.outlived())).toHaveLength(1);
-    await value(
-      storage.sync.write({
-        from: { ...to, agreed: 3 },
-        to: { ...to, agreed: 4 },
-        outlived: [],
-      }),
-    );
-    expect(await value(storage.sync.outlived())).toEqual([]);
   });
 
   test("a combining write that can't be made changes nothing", async () => {
@@ -535,10 +548,17 @@ describe.each(ADAPTERS)("what sync keeps, in %s", (_, open) => {
       upload: null,
       log: { next: 1, through: 9 },
     };
-    await value(storage.sync.open({ state, records, device: "tablet" }));
+    const gone = {
+      ...agreedOn(row("probe/gone", "x")),
+      deleted: true,
+    } as const;
+    await value(
+      storage.sync.open({ state, records, deleted: [gone], device: "tablet" }),
+    );
     expect(await value(storage.sync.state())).toEqual(state);
     expect(stateOf(await value(storage.dump()))).toEqual(records);
-    expect(await value(storage.sync.agreed())).toHaveLength(2);
+    expect(await value(storage.sync.agreed())).toHaveLength(3);
+    expect(await value(storage.sync.agreed())).toContainEqual(gone);
     expect(await value(storage.history.log())).toEqual([]);
     expect(await value(storage.history.starts())).toEqual([]);
     expect((await value(storage.history.changes())).changes).toEqual([]);

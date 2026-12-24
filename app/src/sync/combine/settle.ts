@@ -1,6 +1,14 @@
-/** What taking a conflict's text does to a world. */
+/** What settling a conflict does to a world. */
 import { splitRecord } from "../../storage/change-log";
-import type { Conflict, Text } from "./conflicts";
+import {
+  type Conflict,
+  conflictName,
+  conflictRecord,
+  endTexts,
+  readConflict,
+  type Text,
+} from "./conflicts";
+import { placeOf } from "./merge";
 import { isObject, nameOf, recordOf, type World } from "./world";
 
 /** Puts one of a conflict's texts in place, if its place is still there. */
@@ -76,4 +84,23 @@ export function takeText(
     }
   next.set(name, { ...held, at, parts });
   return next;
+}
+
+/**
+ * Settles the texts `conflict` lists: `text` goes in place, or all of them are
+ * dismissed when it is null. Null when `text` can't go there.
+ */
+export function settle(
+  world: World,
+  conflict: Conflict,
+  text: Text | null,
+  at: number,
+): World | null {
+  const name = conflictName(conflict);
+  const listed = readConflict(world.get(name));
+  const taken = text ? takeText(world, conflict, text, at) : world;
+  if (listed === null || (text && taken === world)) return null;
+  const gone = placeOf(conflict, world) === null;
+  const ended = endTexts(listed, conflict.texts, text, gone);
+  return new Map(taken).set(name, conflictRecord(ended, at));
 }
