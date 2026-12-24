@@ -67,6 +67,7 @@ With it, "B" is listed in all five cases on both storages, the 311 tests in `src
 ## Finding 2: Useful: The random runs can't see a text lost from a deleted paragraph, beat or alternative
 
 Recommendation: defer
+Dropped by mcp:a74d37f6-8309-493e-a9ef-de12e71d1607: A Done when line of worldcrafter-aw8b
 
 `follow` in `trial-checks.ts` notes a text deleted with its paragraph as written over (`how: "over"`), and `checkPuts` takes that as its end. An undo that brings back another text in its place isn't noticed either, so finding 1 passes every run. A check that undoing a deletion leaves the deleted text in place or listed would catch it. This was so before this item.
 
