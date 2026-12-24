@@ -49,3 +49,4 @@ A writer should be able to change a scene by changing its text, and have its pla
 ### Responses
 
 - 1-1jv4.1: fixed in b44c9b5d1c95d182710837d5874125a5bdb7bb86
+- 1-1jv4.2: fixed in b44c9b5d1c95d182710837d5874125a5bdb7bb86
