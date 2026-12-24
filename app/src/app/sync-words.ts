@@ -63,7 +63,6 @@ export const SYNC_WORDS = {
 
   serverWorlds: "On the server",
   serverHint: "Opening one makes a new world on this device.",
-  serverSignIn: "Sign in to see the worlds you keep on the server.",
   open: "Open here",
   unreachable: "The server can't be reached. Try again when you are online.",
   alreadyHere: "That world is on this device already.",

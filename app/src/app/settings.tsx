@@ -132,12 +132,11 @@ function SettingsPage({ inView }: { inView: SettingsSection }) {
   const { mode } = useStore(sync.state);
   useEffect(() => void account.check(), [account]);
   // Still being asked for counts only for someone who came to see it.
-  const there = (section: "account" | "sync") =>
-    kind === "unknown" ? inView === section : kind !== "unavailable";
   const shown: Partial<Record<SettingsSection, boolean>> = {
-    account: there("account"),
-    // A world that syncs says so even when the server can't be asked.
-    sync: sync.possible && (mode !== "none" || there("sync")),
+    account: kind === "unknown" ? inView === "account" : kind !== "unavailable",
+    // Offered only once the API itself has answered: a site without one can
+    // still send everybody to sign in. A world that syncs always has it.
+    sync: sync.possible && (mode !== "none" || kind === "signed_in"),
   };
   const sections = SETTINGS_SECTIONS.filter(({ id }) => shown[id] !== false);
   const active =

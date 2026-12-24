@@ -49,12 +49,10 @@ export interface ServerWorlds {
   list(): Promise<ServerList>;
   /** Makes a new world here from one there. */
   open(world: ListedWorld): WorldResult<RegisteredWorld>;
-  signIn(): Promise<void>;
 }
 export type ServerList =
-  /** This site has none, or can't be reached to say. */
+  /** Nobody is signed in to a sync API here, as far as this site has said. */
   | { readonly kind: "unavailable" }
-  | { readonly kind: "signed_out" }
   | { readonly kind: "problem"; readonly message: string }
   | { readonly kind: "worlds"; readonly worlds: readonly ListedWorld[] };
 const refused = (message: string) =>
@@ -175,18 +173,13 @@ export function createWorldManagement(options: {
     async list(): Promise<ServerList> {
       const { transport, account } = server;
       await account.check();
-      const state = account.state.get();
-      if (state.kind === "signed_out") return { kind: "signed_out" };
-      if (state.kind === "offline")
-        return { kind: "problem", message: SYNC_WORDS.unreachable };
-      if (state.kind === "problem")
-        return { kind: "problem", message: state.message };
-      if (state.kind !== "signed_in") return { kind: "unavailable" };
+      // Only this comes from the API itself. Cloudflare Access can stand in
+      // front of a site without one, and sends everybody to sign in.
+      if (account.state.get().kind !== "signed_in")
+        return { kind: "unavailable" };
       const listed = await listWorlds(transport);
       if (listed.isErr())
-        return listed.error.kind === "signed_out"
-          ? { kind: "signed_out" }
-          : { kind: "problem", message: describeSyncError(listed.error) };
+        return { kind: "problem", message: describeSyncError(listed.error) };
       const rows = await registry.list();
       if (rows.isErr())
         return { kind: "problem", message: describeStorageError(rows.error) };
@@ -221,7 +214,6 @@ export function createWorldManagement(options: {
         return linked.isErr() ? err(linked.error) : ok(undefined);
       });
     },
-    signIn: () => server.account.signIn(),
   };
   return {
     registry,

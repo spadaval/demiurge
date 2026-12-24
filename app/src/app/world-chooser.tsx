@@ -524,18 +524,6 @@ export function WorldChooser({
                 </ul>
                 <p className="world-detail">{SYNC_WORDS.serverHint}</p>
               </>
-            ) : remote.kind === "signed_out" ? (
-              <p className="world-detail">
-                {SYNC_WORDS.serverSignIn}{" "}
-                <button
-                  type="button"
-                  className="text-action"
-                  disabled={busy}
-                  onClick={() => void worlds.server?.signIn()}
-                >
-                  {SYNC_WORDS.signIn}
-                </button>
-              </p>
             ) : (
               <p className="world-detail">{remote.message}</p>
             )}

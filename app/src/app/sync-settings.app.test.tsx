@@ -25,12 +25,11 @@ afterEach(() => {
   container?.remove();
 });
 
-const answering = (status: number) =>
+const signedIn = () => Response.json({ email: "writer@example.com" });
+const signedOut = () => new Response(null, { status: 302 });
+const answering = (answer: () => Response) =>
   createAccount({
-    fetch: async () =>
-      status === 200
-        ? Response.json({ email: "writer@example.com" })
-        : new Response("", { status }),
+    fetch: async () => answer(),
     here: () => "https://app.test/",
     go: () => undefined,
     save: async () => undefined,
@@ -113,7 +112,7 @@ const sections = () =>
     (link) => link.textContent,
   );
 const section = () =>
-  container?.querySelector<HTMLElement>("[data-section=sync]");
+  container?.querySelector<HTMLElement>("[data-section=sync]") ?? null;
 const press = (label: string) =>
   act(async () =>
     [...(section()?.querySelectorAll("button") ?? [])]
@@ -122,18 +121,24 @@ const press = (label: string) =>
   );
 const mark = () => container?.querySelector("[data-sync]");
 
-test("a site without the API doesn't offer sync", async () => {
-  for (const status of [404, 503]) {
-    await render({}, { account: answering(status) });
-    expect(sections()).toEqual(["Models", "World file"]);
-    expect(mark()).toBeNull();
-    act(() => root?.unmount());
-    container?.remove();
-  }
+test.each([
+  ["Access in front of no API", () => new Response(null, { status: 302 })],
+  ["a refusal as signed out", () => new Response("", { status: 401 })],
+  ["a refusal", () => Response.json({ error: "no" }, { status: 403 })],
+  ["no Worker", () => new Response("", { status: 404 })],
+  ["a broken server", () => new Response("oops", { status: 502 })],
+  ["an API not set up", () => Response.json({ error: "x" }, { status: 503 })],
+  ["a stray JSON body", () => Response.json({ hello: "world" })],
+] as const)("Settings doesn't offer sync after %s", async (_, answer) => {
+  await render({}, { account: answering(answer) });
+  expect(sections()).toContain("Models");
+  expect(sections()).not.toContain("Sync");
+  expect(section()).toBeNull();
+  expect(mark()).toBeNull();
 });
 
 test("turning it on says first what will be stored, and where keys stay", async () => {
-  const { calls } = await render({}, { account: answering(200) });
+  const { calls } = await render({}, { account: answering(signedIn) });
   expect(sections()).toContain("Sync");
   expect(section()?.textContent).toContain(SYNC_WORDS.consent);
   expect(mark()).toBeNull();
@@ -141,10 +146,11 @@ test("turning it on says first what will be stored, and where keys stay", async 
   expect(calls).toEqual(["turnOn"]);
 });
 
-test("signed out, it leads to signing in", async () => {
-  await render({}, { account: answering(401) });
+test("signed out, a world that synced here still leads to signing in", async () => {
+  await render({ mode: "off" }, { account: answering(signedOut) });
   expect(section()?.textContent).toContain(SYNC_WORDS.signInFirst);
   await press(SYNC_WORDS.signIn);
+  expect(sections()).toContain("Account");
   expect(
     container?.querySelector<HTMLElement>("[data-section=account]")?.hidden,
   ).toBe(false);
@@ -153,7 +159,7 @@ test("signed out, it leads to signing in", async () => {
 test("the sidebar and Settings say how it is going", async () => {
   const { sync, calls } = await render(
     { mode: "on" },
-    { account: answering(200) },
+    { account: answering(signedIn) },
   );
   const statuses: SyncStatus[] = [
     { kind: "synced" },
@@ -192,7 +198,7 @@ test("a clash shows both texts, and that a settled one can come back", async () 
   } as ShownConflict;
   const { calls } = await render(
     { mode: "on" },
-    { account: answering(200), conflicts: createStore([conflict]) },
+    { account: answering(signedIn), conflicts: createStore([conflict]) },
   );
   const said = section()?.textContent;
   for (const words of [

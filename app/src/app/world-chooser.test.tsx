@@ -3,9 +3,11 @@ import { IDBFactory } from "fake-indexeddb";
 import { err, okAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { createAccount } from "~/account/account";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import { openWorldRegistry } from "~/storage/world-registry";
+import { createFetchTransport } from "~/sync/transport";
 import { chooseMenuItem, menuLabels, openMenu, press } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace } from "~/workspace/workspace";
@@ -464,8 +466,8 @@ test("retrying recovery after lock denial shows one current error and opens no s
   f.registry.close();
 });
 
-test("the chooser offers the worlds on the server, and signing in to see them", async () => {
-  let list: ServerList = { kind: "signed_out" };
+test("the chooser offers the worlds on the server, once there are any to offer", async () => {
+  let list: ServerList = { kind: "unavailable" };
   const calls: string[] = [];
   const f = await fixture({
     list: async () => list,
@@ -473,15 +475,13 @@ test("the chooser offers the worlds on the server, and signing in to see them", 
       calls.push(name);
       return err({ kind: "world_unavailable", message: "It was refused." });
     },
-    signIn: async () => void calls.push("sign in"),
   });
   const show = async () => {
     await act(async () => root?.render(<WorldChooser worlds={f.worlds} />));
     await act(async () => void window.dispatchEvent(new Event("focus")));
   };
   await show();
-  await until(() => container?.textContent?.includes("On the server") === true);
-  await act(async () => button("Sign in").click());
+  expect(container?.textContent).not.toContain("On the server");
   list = {
     kind: "worlds",
     worlds: [{ world: "s1", name: "Lighthouse" }] as never,
@@ -490,9 +490,54 @@ test("the chooser offers the worlds on the server, and signing in to see them", 
   await until(() => container?.textContent?.includes("Lighthouse") === true);
   await act(async () => button("Open here").click());
   await until(() => container?.textContent?.includes("refused") === true);
-  expect(calls).toEqual(["sign in", "Lighthouse"]);
+  expect(calls).toEqual(["Lighthouse"]);
   list = { kind: "unavailable" };
   await show();
   await until(() => container?.textContent?.includes("Lighthouse") === false);
   expect(container?.textContent).not.toContain("On the server");
+});
+
+test.each([
+  ["Access in front of no API", () => new Response(null, { status: 302 })],
+  ["a refusal as signed out", () => new Response("", { status: 401 })],
+  ["a refusal", () => Response.json({ error: "no" }, { status: 403 })],
+  ["a broken server", () => new Response("oops", { status: 502 })],
+  ["an API not set up", () => Response.json({ error: "x" }, { status: 503 })],
+  ["a stray JSON body", () => Response.json({ hello: "world" })],
+] as const)("the chooser shows nothing of a server after %s", async (_, answer) => {
+  const asked: string[] = [];
+  const fetch = async (url: string) => {
+    asked.push(url);
+    return answer();
+  };
+  const base = await fixture();
+  const { server } = createWorldManagement({
+    registry: base.registry,
+    server: {
+      transport: createFetchTransport({ fetch }),
+      account: createAccount({
+        fetch,
+        here: () => "https://app.test/",
+        go: () => undefined,
+        save: async () => undefined,
+      }),
+    },
+  });
+  if (!server) throw new Error("no server");
+  let listed: ServerList | undefined;
+  const worlds = {
+    ...base.worlds,
+    server: {
+      ...server,
+      list: async () => {
+        listed = await server.list();
+        return listed;
+      },
+    },
+  };
+  await act(async () => root?.render(<WorldChooser worlds={worlds} />));
+  await until(() => listed !== undefined);
+  expect(listed).toEqual({ kind: "unavailable" });
+  expect(container?.textContent).not.toMatch(/server|sign in/i);
+  expect(asked).toEqual(["/api/account"]);
 });

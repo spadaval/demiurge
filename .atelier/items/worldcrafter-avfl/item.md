@@ -64,7 +64,9 @@ A writer can now turn sync on in Settings, open the world in another browser fro
 - Only Main syncs. On another version, sync says that it is paused.
 - The requests and agent sessions behind AI text don't sync (`worldcrafter-qzzq`). Settings says so. On another device, a discussion that depends on one can be read and says why it can't go on.
 - A clash that was settled can be listed again (decision 16). The list says so.
-- On a site without the API, opening the world chooser now makes one request to `/api/account`, as Settings already did. Nothing is shown for it.
+- Sync is offered only to somebody signed in, because only a working API says who that is. A signed-out writer signs in under Settings, Account, and the chooser and Settings then offer sync. A world that has synced here keeps its section and its own sign-in button.
+- On a site without the API, opening the world chooser makes one request to `/api/account`, as Settings already did. Nothing is shown for it.
+- Where Cloudflare Access stands in front of a site without the API, as on the live site, Settings, Account offers a sign-in that ends in an error. It did so before this item.
 
 ### What was run
 

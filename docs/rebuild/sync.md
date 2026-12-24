@@ -73,7 +73,7 @@ With `deletions`, devices do little else than delete what others write in, which
 
 ## In the app
 
-**Settings, Sync** turns it on for the world that is open, after saying what will be stored on the server. The same place says how it is going, has Sync now, lists what clashed, and turns it off. It is there only where the site has accounts, or for a world that syncs already. An icon in the sidebar says the same in short.
+**Settings, Sync** turns it on for the world that is open, after saying what will be stored on the server. The same place says how it is going, has Sync now, lists what clashed, and turns it off. It is there only for somebody signed in, or for a world that has synced already. The world chooser lists the server only for somebody signed in. That is the one answer only a working API gives: Cloudflare Access can stand in front of a site that has none, and sends everybody to sign in. Signing in is under Settings, Account. An icon in the sidebar says the same in short.
 
 **A sync runs** when the world opens, when the page comes back into view or the network returns, 3 seconds after a save, every minute while the page is in view, and on Sync now. Only the tab that may write runs it, one at a time.
 
@@ -204,7 +204,7 @@ For anyone else, every request about a world answers 404, the same as for a worl
 
 Reloading the app doesn't sign in, because the app isn't behind Access. Go to `signInUrl` (`app/src/account/protocol.ts`).
 
-Until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, the API refuses every request with 503. It does the same for sync and accounts while no database is bound as `DB`. The app then shows neither Account nor Sync.
+Until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, the API refuses every request with 503. It does the same for sync and accounts while no database is bound as `DB`. The app then shows neither Account nor Sync. With Access in front of it, Account still shows a sign-in, because Access answers before the Worker does.
 
 ## What it costs
 
