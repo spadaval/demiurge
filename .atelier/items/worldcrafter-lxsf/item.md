@@ -58,3 +58,7 @@ Settings now has two sections, Models and Worlds. Worlds shows who is signed in,
 ### Screenshots
 
 In `screenshots/`, all from `bun run check:sync <folder>`: `signed-out.png`, `synced-and-unsynced.png`, `conflict.png`, `narrow-390x844.png` and `chooser.png`.
+
+### Responses
+
+- 1-miqn.1: fixed in 28786f9fcba26e107c16b6245dc0b40e82619811
