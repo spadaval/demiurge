@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-qzzq
 title: Sync the requests and agent sessions behind the text
-status: building
+status: in_review
 mission: worldcrafter-ezlm
 labels: []
 priority: high
