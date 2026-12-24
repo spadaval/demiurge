@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-zcsu
 title: Prepare the repository to put sync live
-status: building
+status: in_review
 mission: worldcrafter-ezlm
 labels: []
 priority: high
