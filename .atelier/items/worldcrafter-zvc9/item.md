@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-zvc9
 title: Change a scene's text to match when one of its beats is changed
-status: changes_requested
+status: in_review
 mission: null
 labels: []
 priority: medium
