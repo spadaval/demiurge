@@ -56,7 +56,7 @@ The device that syncs second combines, once, and every other device takes the re
 
 **A deletion takes the record, and says nothing about its texts.** If another device's edit keeps a document, a paragraph that was typed and then deleted with it is listed when both devices changed it, and stays in place when only one did. If both deleted the document, what is listed about it stays listed, in case a third device keeps it. Such a conflict can only be dismissed until the document is back.
 
-**Undoing a deletion that was already sent** puts this device's text back in place and lists what the other device wrote meanwhile. Restoring an earlier state does the same.
+**Undoing a deletion that was already sent** puts this device's text back in place and lists what the other device wrote meanwhile. Restoring an earlier state does the same. If the other device's edit had already arrived and kept the document, its text stays in place and this device's is the one listed.
 
 **If the combined world wouldn't load**, `syncWorld` answers `cannot_combine` with the records that clashed, and neither side changes.
 
@@ -79,7 +79,17 @@ A conflict is a record, so it travels, is recorded and reaches a new device like
 | `texts` | The other texts, oldest first. Each is a `value`, or `gone` for a deletion, and `from` names the device and change it came from |
 | `kept` | The text that was in place when `texts` were last listed, in the same form. What is in place now is the record's to say |
 
-`listConflicts` gives the ones to settle, and `settleConflict` ends one, by putting a listed text in place or by dismissing it. Ending it deletes the record, which ends it on every device. Editing the place doesn't. If one device takes a text while another dismisses the conflict, the text is taken. If two devices take different texts, that is a new conflict.
+`listConflicts` gives the ones to settle, and `settleConflict` ends one, by putting a listed text in place or by dismissing it. Ending it deletes the record, which ends it on every device. Editing the place doesn't. If one device takes a text while another dismisses the conflict, the text is taken. If a third has written over it by then, it is listed. If two devices take different texts, that is a new conflict.
+
+A dismissed conflict is listed again only if another device, before it heard of the dismissal, did one of these:
+
+- put the text in place, by taking it, typing it or undoing something;
+- found the same clash and listed it;
+- kept a document or passage that was gone when the conflict was dismissed, or when the dismissal was sent;
+- kept a deleted document, which brought the text back in it;
+- wrote over the text, or deleted the document, where the dismissed text also stood in place.
+
+Decision 15 of mission `worldcrafter-ezlm` says why each has to be. The three-device test fails on any other.
 
 Undo, restores and emptying Trash leave these records alone.
 
