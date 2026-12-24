@@ -7,7 +7,12 @@ import { createRoot, type Root } from "react-dom/client";
 import type { BackendProfile, Fetch } from "~/llm/types";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
-import { addSceneWithDocument, loadStory } from "~/story/store";
+import type { StoryCommand } from "~/story/commands";
+import {
+  addSceneWithDocument,
+  executeStoryCommand,
+  loadStory,
+} from "~/story/store";
 import { activeStory } from "~/story/trash";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace, type Workspace } from "~/workspace/workspace";
@@ -260,6 +265,66 @@ test("Undo stops the writing, takes the scene out and goes back", async () => {
   expect(ideas()).toEqual(["The tide brings back a boat"]);
   expect(services.generation.isBusy()).toBe(false);
   expect(services.generation.notice.get()).toBeNull();
+});
+
+test("a scene added while the writer looks elsewhere is still written", async () => {
+  await render("/doc/two");
+  replies.push("The boat came in with nobody at the oars.");
+  const { creation } = services.manuscript;
+  const adding = creation.subscribe(() => {
+    if (!creation.get().pending) return;
+    adding();
+    queueMicrotask(() =>
+      document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })),
+    );
+  });
+  await act(() => services.whatNext.write("two", "The boat comes in"));
+  expect(heading()).toBe("The flats");
+  const story = (await loadStory(storage))._unsafeUnwrap();
+  const id = story.scenes.at(-1)?.documentId ?? "";
+  expect(JSON.stringify(workspace.session(id)?.editor.children)).toContain(
+    "nobody at the oars",
+  );
+});
+
+test("a want met by then is nowhere in the request that writes a scene", async () => {
+  const run = async (command: StoryCommand) =>
+    (await executeStoryCommand(storage, command, 2))._unsafeUnwrap();
+  await run({
+    type: "addActor",
+    id: "mara",
+    name: "Mara",
+    kind: "person",
+    notes: "",
+  });
+  await run({ type: "addEvent", id: "told", label: "Told", summary: "" });
+  await run({ type: "setSceneEvents", id: "one", depicts: ["told"] });
+  for (const [id, want] of [
+    ["met", "Learn who rang the bell"],
+    ["live", "Leave the island"],
+  ] as const)
+    await run({
+      type: "addDrive",
+      id,
+      actorId: "mara",
+      want,
+      stakes: "",
+      method: "",
+    });
+  await run({
+    type: "addDriveTurn",
+    drive: "met",
+    how: "satisfied",
+    at: "told",
+    note: "",
+  });
+  await run({ type: "setSceneActors", id: "two", actors: ["mara"] });
+  await render("/doc/two");
+  replies.push("She went on.");
+  await act(() => services.generation.generateNext("two"));
+  expect(sent[0]).toContain("## People in it");
+  expect(sent[0]).toContain("Leave the island");
+  expect(sent[0]).not.toContain("Learn who rang the bell");
 });
 
 test("without a model, nothing is added and the page says why", async () => {

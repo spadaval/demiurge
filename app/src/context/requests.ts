@@ -458,7 +458,7 @@ function parseCard(value: JsonValue): CardChoice | null {
       return null;
     }
     const { within } = stored;
-    if (within !== undefined && within !== "task" && within !== "earlier")
+    if (within !== undefined && within !== "about" && within !== "earlier")
       return null;
     mention = {
       name: stored.name,

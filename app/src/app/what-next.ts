@@ -15,6 +15,7 @@ import { readIdeas } from "~/trees/request";
 import { createStore, type Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { Bible } from "./bible";
+import { describeCommandError } from "./environment";
 import type { Generation } from "./generation";
 import type { Manuscript } from "./manuscript";
 import type { Objects } from "./objects";
@@ -201,6 +202,15 @@ export function createWhatNext(options: {
       const { documentId } = made.value;
       // What was typed and offered stays, for Undo to come back to.
       asked.get(id)?.abort.abort();
+      // Adding it leaves the page alone when the writer has gone elsewhere
+      // meanwhile. They still asked for it, so it is written out of sight.
+      const opened = await workspace.commands.openDocument(documentId, {
+        background: true,
+      });
+      if (opened.isErr())
+        return change(id, {
+          problem: `The scene was added but not written. ${describeCommandError(opened.error)}`,
+        });
       const written = generation.generateNext(documentId);
       objects.sceneAdded(documentId, named.title, id, async () => {
         const arriving = generation.active(documentId).get() !== null;

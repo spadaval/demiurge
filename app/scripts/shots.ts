@@ -127,6 +127,9 @@ const ENTER = `${key("Enter")} await wait(400);`;
 const REFUSE = `IDBObjectStore.prototype.put = () => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); };`;
 
 /** The demo's scene with beats, some written and some not. */
+/** The last scene, which ends with what could come next. */
+const LAST_SCENE = "/doc/scene-5-1";
+
 const BEATS = "/doc/scene-4-2";
 /** Beats are in the margin, where opening one moves no text. */
 const BESIDE = width >= 1400;
@@ -155,6 +158,12 @@ const SHOTS: readonly Shot[] = [
     still: true,
   },
   { name: "scene-ai", at: "/", query: "&generate=send" },
+  { name: "scene-next", at: LAST_SCENE, act: `await ideas();`, still: true },
+  {
+    name: "scene-next-written",
+    at: LAST_SCENE,
+    act: `await ideas(); document.querySelectorAll(".what-next li button")[2].click(); for (let i = 0; i < 100 && !document.querySelector(".ai-segment[data-status=ready]"); i++) await wait(100);`,
+  },
   {
     name: "scene-caret",
     at: "/",
@@ -594,6 +603,13 @@ const SHOTS: readonly Shot[] = [
 ];
 
 const HELPERS = `
+const ideas = async () => {
+  const end = () => document.querySelector(".what-next");
+  for (let i = 0; i < 40 && !end(); i++) await wait(50);
+  [...end().querySelectorAll("button")].find((b) => b.textContent.trim() === "Suggest").click();
+  for (let i = 0; i < 100 && !end().textContent.includes("Suggest others"); i++) await wait(100);
+  end().scrollIntoView({ block: "nearest" });
+};
 const type = (field, text) => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, text);
   field.dispatchEvent(new Event("input", { bubbles: true }));

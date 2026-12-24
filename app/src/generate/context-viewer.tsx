@@ -568,7 +568,7 @@ function cardReasons(card: CardChoice): string {
   if (card.reasons.includes("mentioned")) {
     reasons.push(
       card.mention
-        ? `matched “${card.mention.name}” in ${card.mention.within === "task" ? "the task" : card.mention.within === "earlier" ? "the scenes before" : "the story window"}`
+        ? `matched “${card.mention.name}” in ${card.mention.within === "about" ? "the scene’s title or synopsis" : card.mention.within === "earlier" ? "the scenes before" : "the story window"}`
         : "mentioned (matched name not recorded)",
     );
   }

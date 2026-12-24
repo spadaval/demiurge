@@ -487,13 +487,14 @@ export function createGenerator(options: GeneratorOptions): Generator {
             (error): GenerateError => ({ kind: "world_context_failed", error }),
           )
           .andThen((world) => bible().map((packet) => ({ ...world, packet })))
-          .andThen(({ entries, position, earlier, packet }) => {
+          .andThen(({ entries, position, about, earlier, packet }) => {
             const built = buildContext({
               documentId,
               content: document.value,
               cursor: cursor.value,
               entries,
               position,
+              ...(about ? { about } : {}),
               ...(earlier ? { earlier } : {}),
               pins: input.pins,
               bible:

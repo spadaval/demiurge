@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { IDBFactory } from "fake-indexeddb";
+import { p } from "~/content/test-trees";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue } from "~/storage/types";
@@ -203,18 +204,19 @@ test("the scenes before are left out once this one fills the window or the budge
   expect(tight.breakdown.window.earlier).toEndWith("Rain. ");
 });
 
-test("who the task names comes with it, and both kinds of evidence are kept", async () => {
-  const built = buildContext({
+test("who a scene's title names comes with it until it has text, and the evidence is kept", async () => {
+  const input = {
     ...windowInput(),
     content: [],
     earlier: "The tide turned.",
-    task: "Write the scene in which Saltcombe burns.",
-  })._unsafeUnwrap();
+    about: "Saltcombe burns\nThe warden runs.",
+  };
+  const built = buildContext(input)._unsafeUnwrap();
   expect(
     built.breakdown.cards.find((c) => c.title === "Saltcombe"),
   ).toMatchObject({
     included: true,
-    mention: { name: "Saltcombe", within: "task" },
+    mention: { name: "Saltcombe", within: "about" },
   });
   const storage = createMemoryStorage();
   try {
@@ -226,5 +228,22 @@ test("who the task names comes with it, and both kinds of evidence are kept", as
     );
   } finally {
     storage.close();
+  }
+});
+
+test("a task and a title change nothing about a scene that has its own text", () => {
+  for (const { input } of explanationInputs()) {
+    const { task: _task, ...rest } = input;
+    const base = { ...rest, content: [p("p1", { text: "The rain fell." })] };
+    const sentCards = (more: object) =>
+      buildContext({ ...base, ...more }).map((b) =>
+        b.breakdown.cards.filter((c) => c.included).map((c) => c.title),
+      );
+    const task = "Rewrite this passage: Saltcombe burns.";
+    expect(buildContext({ ...base, about: "Saltcombe" })).toEqual(
+      buildContext(base),
+    );
+    const cards = sentCards({ task });
+    if (cards.isOk()) expect(cards.value).not.toContain("Saltcombe");
   }
 });

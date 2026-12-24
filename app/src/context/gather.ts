@@ -43,6 +43,8 @@ import type { ContextEntry, StoryPosition } from "./cards";
 export type WorldContext = {
   entries: ContextEntry[];
   position: StoryPosition;
+  /** This scene's title and synopsis. */
+  about?: string;
   /** The end of the scenes told before this one, nearest last. */
   earlier?: string;
 };
@@ -430,7 +432,11 @@ function enrichWithStory(
       loadEarlierProse(
         storage,
         story.scenes.slice(0, Math.max(sceneIndex, 0)),
-      ).map((earlier) => ({ ...context, ...(earlier ? { earlier } : {}) })),
+      ).map((earlier) => ({
+        ...context,
+        ...(scene ? { about: `${scene.title}\n${scene.summary}` } : {}),
+        ...(earlier ? { earlier } : {}),
+      })),
     );
 }
 
@@ -570,7 +576,7 @@ export function gatherBibleContext(
         : buildContextPacket(
             storage,
             { kind: "scene", scene: scene.id },
-            { prose: false, touches: false },
+            { prose: false, touches: false, endedDrives: false },
           );
     });
 }

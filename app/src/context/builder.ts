@@ -32,7 +32,8 @@
  * Mentions
  * --------
  * An entry is mentioned when its title or one of its aliases appears in the
- * task, the window or the scenes before it as a whole word, ignoring case.
+ * window or the scenes before it as a whole word, ignoring case. A scene with
+ * no prose yet is searched by its title and synopsis (`about`) as well.
  * Both sides are compared in NFC, and any run of whitespace matches any other
  * ("Mira Vale" across a line break). This is deliberately naive: no stemming,
  * possessives only by luck ("Ardelia's" matches, "Ardelias" doesn't), and an
@@ -52,7 +53,7 @@
  * 4. the other bible sections not excluded, in packet order;
  * 5. the window, from its minimum up to its preferred length;
  * 6. the end of the scenes before, up to what the window left of it;
- * 7. cards for mentioned entries: those the task names, then the one
+ * 7. cards for mentioned entries: those `about` names, then the one
  *    mentioned nearest the cursor first (ties by document ID).
  *
  * Within each of 2, 3, 4 and 7, sections and cards are dropped from the
@@ -110,6 +111,11 @@ export type BuildContextInput = {
   content: unknown;
   /** Where generation continues; `null` is the end of the document. */
   cursor: BlockPosition | null;
+  /**
+   * What the scene is about: its title and synopsis. While it has no prose of
+   * its own, the entries they name are mentioned, before any others.
+   */
+  about?: string;
   /** The prose of the scenes before this one, as far back as it was read. */
   earlier?: string;
   /** Every world entry. */
@@ -188,7 +194,7 @@ export type CardChoice = {
   mention: {
     name: string;
     offset: number;
-    within?: "task" | "earlier";
+    within?: "about" | "earlier";
   } | null;
   text: string;
   /** Measured alone, in budget units. */
@@ -493,9 +499,12 @@ export function buildContext(
       }
 
       const mentioned = [
-        ...findMentions(input.task ?? "", input.entries).map((m) => ({
+        ...findMentions(
+          prose.trim() === "" ? (input.about ?? "") : "",
+          input.entries,
+        ).map((m) => ({
           ...m,
-          within: "task" as const,
+          within: "about" as const,
         })),
         ...findMentions(window, input.entries),
         ...findMentions(earlier, input.entries).map((m) => ({
