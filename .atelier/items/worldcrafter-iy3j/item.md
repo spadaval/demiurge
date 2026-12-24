@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-iy3j
 title: Give everything that floated over the page a place of its own
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
