@@ -159,14 +159,11 @@ function containerRule(
   return undefined;
 }
 
-test("the agent slip stands beside its turn where there is room, and in the turns where there isn't", () => {
-  // Out of the turns' flow: never a pane or an overlay.
-  const beside = containerRule("min-width: 1100px", ".topic-slip");
-  expect(beside?.getPropertyValue("position")).toBe("absolute");
-  expect(beside?.getPropertyValue("left")).toContain("100%");
-  expect(css).toMatch(/\.turn-entry,[^{]*\{\s*position: relative/);
-  // Narrower, it takes its own place in the page.
-  expect(rule(".topic-slip")?.getPropertyValue("position")).toBe("");
+test("what a turn sent opens in the side column, off the page's flow", () => {
+  expect(rule(".side-panel")?.getPropertyValue("position")).toBe("absolute");
+  // Narrower, it is a sheet at the page's foot.
+  const sheet = containerRule("max-width: 1059px", ".side-panel");
+  expect(sheet?.getPropertyValue("top")).toBe("auto");
 });
 
 test("the composer stays in sight at the bottom of a discussion", () => {

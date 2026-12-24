@@ -808,7 +808,7 @@ test("with no model set up, Generate next leads to the model settings, which sto
 
   const field = (label: string) =>
     [
-      ...(container?.querySelectorAll<HTMLElement>(".provider-dialog .field") ??
+      ...(container?.querySelectorAll<HTMLElement>(".provider-page .field") ??
         []),
     ]
       .find((f) => f.querySelector("label")?.textContent === label)
@@ -819,8 +819,8 @@ test("with no model set up, Generate next leads to the model settings, which sto
   const key = field("API key") as HTMLInputElement;
   expect(key.type).toBe("password");
   await type(field("Base URL") as HTMLInputElement, "not a url");
-  await click(button("Save", ".provider-dialog"));
-  expect(query(".provider-dialog [role=alert]")?.textContent).toContain(
+  await click(button("Save", ".provider-page"));
+  expect(query(".provider-page [role=alert]")?.textContent).toContain(
     "isn't a URL",
   );
 
@@ -828,7 +828,7 @@ test("with no model set up, Generate next leads to the model settings, which sto
   await type(field("Base URL") as HTMLInputElement, `${PROFILE.baseUrl}/`);
   await type(key, KEY);
   await type(field("Default model") as HTMLInputElement, "stub-model");
-  await click(button("Save", ".provider-dialog"));
+  await click(button("Save", ".provider-page"));
   expect(query(".settings-outcome")?.textContent).toBe("Saved for this world.");
   const saved = createProviderStore(keyValue, "w1").profiles.prose.get();
   expect(saved).toEqual({
@@ -844,7 +844,7 @@ test("with no model set up, Generate next leads to the model settings, which sto
 
   await click(query(".provider-list button"));
   await type(field("Name") as HTMLInputElement, "Renamed");
-  await click(button("Save", ".provider-dialog"));
+  await click(button("Save", ".provider-page"));
   expect(services.generation.profile.get()?.label).toBe("Renamed");
   expect(
     createProviderStore(keyValue, "w1").profiles.prose.get(),
@@ -862,12 +862,12 @@ test("with no model set up, Generate next leads to the model settings, which sto
   ].find((label) => label.textContent === "Through this app's server");
   await click(through?.querySelector("input") ?? null);
   expect((field("API key") as HTMLInputElement).disabled).toBe(true);
-  await click(button("Save", ".provider-dialog"));
-  expect(query(".provider-dialog [role=alert]")?.textContent).toContain(
+  await click(button("Save", ".provider-page"));
+  expect(query(".provider-page [role=alert]")?.textContent).toContain(
     "https://",
   );
   await type(field("Base URL") as HTMLInputElement, "https://llm.example/v1");
-  await click(button("Save", ".provider-dialog"));
+  await click(button("Save", ".provider-page"));
   expect(query(".settings-outcome")?.textContent).toBe("Saved for this world.");
   const proxied = keyValue.data.get("worldcrafter:w1:backend-profile") ?? "";
   expect(
@@ -945,7 +945,7 @@ test("after the model is renamed and moved, earlier AI text still regenerates th
   // The new host must only see credentials supplied for it.
   expect(input("model-api-key").value).toBe("");
   await type(input("model-api-key"), "moved-key");
-  await click(button("Save", ".provider-dialog"));
+  await click(button("Save", ".provider-page"));
   expect(query(".settings-outcome")?.textContent).toBe("Saved for this world.");
   await click(query(".tab a"));
   await until(() => plates().length === 1, "the document again");

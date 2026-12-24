@@ -929,7 +929,7 @@ test("a page above being written is stopped with Escape, and said aloud", async 
 });
 
 test("an open request is read again when a retry stores a new one, not for every word", async () => {
-  await given(idea("a", null));
+  await given(node("a", null));
   const app = await open("/tree/t");
   let loads = 0;
   const { requests } = storage;
@@ -952,8 +952,9 @@ test("an open request is read again when a retry stores a new one, not for every
     () => dialog(app)?.querySelector(".context-viewer") !== null,
     "the new request",
   );
-  // Once when it is stored, and at most once more when the writing ends.
-  expect(loads).toBeLessThanOrEqual(3);
+  // The new version's page, its request once stored, and at most once more
+  // when the writing ends.
+  expect(loads).toBeLessThanOrEqual(4);
 });
 
 // ------------------------------------------------------------------ by hand
@@ -1737,7 +1738,8 @@ test("a page has one menu, from its row, its text and the list it is in", async 
   expect(menuLabels()).toEqual([
     "Write",
     "Type it yourself",
-    ...all.slice(2),
+    "Rename",
+    "Copy text",
     "Delete",
   ]);
   await key("Escape");

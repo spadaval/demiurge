@@ -683,6 +683,10 @@ textarea[aria-invalid="true"],
   font: 600 var(--text-md) / 1.4 var(--font-apparatus);
 }
 
+.dialog-title:focus {
+  outline: none;
+}
+
 .dialog-body {
   padding: 8px 24px 24px;
 }

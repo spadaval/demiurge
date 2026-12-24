@@ -507,11 +507,45 @@ textarea.settings-code {
   color: var(--ink-3);
 }
 
-/* ── The provider dialog ──────────────────────────────────────────────── */
+/* ── A provider's page ────────────────────────────────────────────────── */
 
-.provider-dialog fieldset.settings-fields {
+/* It takes the section's place until it is left. */
+.settings-section:has(> .provider-page) > :not(.provider-page) {
+  display: none;
+}
+
+.settings-section:has(> .provider-page) {
+  padding-bottom: 0;
+}
+
+.provider-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.provider-page-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 56px;
+  margin-left: -8px;
+  /* Clear of the dialog's ✕. */
+  padding-right: 24px;
+  background: var(--ground);
+}
+
+.provider-page-head > h2 {
+  min-width: 0;
+  font: 600 var(--text-md) / 1.4 var(--font-apparatus);
+}
+
+.provider-page fieldset.settings-fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding: 8px 24px 0;
+  padding: 8px 0 0;
 }
 
 .settings-wide {
@@ -551,19 +585,19 @@ textarea.settings-code {
 }
 
 .provider-used {
-  padding: 16px 24px 0;
+  padding: 16px 0 0;
 }
 
-.provider-dialog .settings-actions {
+.provider-page .settings-actions {
   position: sticky;
   bottom: 0;
-  margin-top: 16px;
-  padding: 16px 24px;
+  margin-top: auto;
+  padding: 16px 0;
   border-top: 1px solid var(--rule);
   background: var(--ground);
 }
 
-.provider-dialog :is(input, textarea, select, summary) {
+.provider-page :is(input, textarea, select, summary) {
   scroll-margin-bottom: 96px;
 }
 

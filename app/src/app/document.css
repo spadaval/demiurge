@@ -1000,7 +1000,8 @@ textarea.title-field:focus-visible {
 
 /* Notes and the request wait underneath, out of reach. */
 .page-frame:has(> .document-tools[data-open])
-:is(.gloss-note, .leaders, .request-slip) {
+:is(.gloss-note, .leaders, .request-slip),
+.page-frame:has(> .request-slip) :is(.gloss-note, .leaders) {
   visibility: hidden;
 }
 

@@ -1,51 +1,36 @@
 /*
- * The slips: what a request to a model holds, before or after it is sent.
- * The request slip sits in the notes' column beside the text it is for; the
- * agent slip beside a discussion's turn. One panel for both, all neutrals:
- * a request is not AI-made text.
+ * What a request to a model holds, before or after it is sent: a document's
+ * request (generation-ui.tsx) and a discussion's turn (topics.tsx). Both are
+ * all neutrals: a request is not AI-made text.
  */
 
-.request-slip,
-.agent-slip {
-  padding: 8px 16px 16px;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius-lg);
-  background: var(--raised);
-  font: 400 var(--text-sm) / 1.5 var(--font-apparatus);
-  color: var(--ink-2);
-}
+/* ── The side panel ───────────────────────────────────────────────────── */
 
-.page-frame .request-slip {
+/* The column right of the text, where a document's tools open too. It is on
+   the page's frame, so opening it moves nothing. */
+.side-panel {
   position: absolute;
-  top: var(--slip-top, 0);
-  left: var(--gutter-width);
-  right: 16px;
-  z-index: 3;
-  /* Its last row, Send, stays at its foot and brings its own room. */
-  padding-bottom: 0;
-  max-height: var(--slip-room, none);
+  inset: 0 0 0 var(--dock-left);
+  z-index: 5;
+  padding: 8px 16px 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  box-shadow: var(--shadow-popover);
+  border: 0 solid var(--rule);
+  border-left-width: 1px;
+  --panel: var(--ground);
+  background: var(--panel);
+  font: 400 var(--text-sm) / 1.5 var(--font-apparatus);
+  color: var(--ink-2);
+  animation: slip-arrive var(--fade) var(--ease-out);
 }
 
-.request-slip:focus {
+/* The bar at a document's foot stays in reach. */
+.page-frame:has(> .document-tools) > .side-panel {
+  bottom: var(--bar-height);
+}
+
+.side-panel:focus {
   outline: none;
-}
-
-/* An article has its facts in that column: docked where the tools open. */
-.page-frame .request-slip[data-docked] {
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: var(--dock-left);
-  max-height: none;
-  z-index: 5;
-  overflow-y: auto;
-  border-width: 0 0 0 1px;
-  border-radius: 0;
-  background: var(--ground);
-  box-shadow: none;
 }
 
 .request-slip-head {
@@ -303,12 +288,7 @@
   bottom: 0;
   margin: 0 -16px;
   padding: 12px 16px;
-  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-  background: var(--raised);
-}
-
-.request-slip[data-docked] .context-viewer-actions {
-  background: var(--ground);
+  background: var(--panel, var(--raised));
 }
 
 .request-slip .context-viewer {
@@ -490,30 +470,15 @@
 
 /* A sheet along the bottom: over the prose, never in its way in the flow. */
 @container pane (max-width: 1059px) {
-  .page-frame .request-slip[data-docked] {
+  .side-panel {
     top: auto;
     left: 0;
-    max-height: 70%;
-    border-width: 1px 0 0;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    background: var(--raised);
-    box-shadow: var(--shadow-dialog);
-  }
-}
-
-@container pane (max-width: 959px) {
-  .page-frame .request-slip {
-    position: absolute;
-    top: auto;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 5;
     max-height: 70%;
     padding-inline: max(16px, calc(50% - 320px));
-    overflow-y: auto;
     border-width: 1px 0 0;
+    border-color: var(--rule-strong);
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    --panel: var(--raised);
     box-shadow: var(--shadow-dialog);
   }
 }

@@ -327,7 +327,7 @@ One page shows at a time, and the tabs hold the others.
 
 Depth comes from the surface steps. Only what floats has a shadow.
 
-- `--shadow-popover` is for menus, popovers, toasts and the request slip, with `popover` or `raised` fill and a `rule-strong` edge.
+- `--shadow-popover` is for menus, popovers and toasts, with `popover` or `raised` fill and a `rule-strong` edge.
 - `--shadow-dialog` is for dialogs, bottom sheets and the sidebar drawer. Dialogs dim the page with `scrim`.
 
 Don't put a shadow on anything that sits in the page, because the shadow is what says "this will go away".
@@ -386,6 +386,7 @@ Prefer Undo to a question. Ask only when an action takes something the writer ma
 ### Notices and toasts
 
 - A `.notice` stands at the foot of the page, so it doesn't push the page down. Failures and storage warnings use the `warn` colours and offer the way out.
+- A toast stands in one place on every page: the middle of the foot, above the bar a document has there. That goes for a move, a removed beat, a deleted story tree page and what an edit on a World page left behind. It never covers the sidebar.
 - A toast answers a move or a removal with one Undo. Only the newest shows. A move's leaves after 8 seconds unless the pointer or focus is on it, and a removal's stays until it is dismissed or replaced.
 - An error says what happened and what to do, next to what failed. It never clears what the writer typed.
 
@@ -509,17 +510,17 @@ A discussion is always about one thing: the world, a scene, a chapter, a passage
 
 A slip shows exactly what a request to a model holds, before or after it is sent. The writer can see and change what the model is told, which is the reason to use Demiurge over a chat. The request slip belongs to a passage and the agent slip to a discussion's turn. They share one panel (`slip.css`, `context-viewer.tsx`).
 
-- It stands beside what it explains: in the notes column, or beside a turn when the page is at least 1100px wide. On narrower pages the request slip is a sheet at the bottom and the agent slip opens in the page.
+- It opens in the side column (`.side-panel`), where a document's Links and Write open too. Opening it moves nothing on the page, and it isn't a card. Under 1060px it is a sheet at the bottom.
 - Every part folds to one line with its size. A section of the story bible has a switch that leaves it out, and says why it was included.
 - Send stays at the foot however long the request is. A discussion's next turn has no Send of its own, because the composer sends it with the edits.
 - What was sent is read-only. Changing the system prompt asks whether it is for this session or every new one.
-- Escape closes a slip, except from inside a field.
+- Escape closes a slip, except from inside a field. Closing gives focus back to the text, or to the button that opened it.
 
 ### Settings
 
-Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+, opens it. Escape closes one layer at a time.
+Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+, opens it. Escape goes back one step at a time.
 
-- **Models** lists the providers, then the roles Writing, Agent & Discussion and Brainstorm. Adding or editing a provider is a form with Save, and can be tested first.
+- **Models** lists the providers, then the roles Writing, Agent & Discussion and Brainstorm. Adding or editing a provider is a page of its own inside Settings, with a way back, Save and a test. One dialog never opens another here. Closing Settings with unsaved changes in it says so and stays.
 - **Roles save as they are changed.** A value that can't be used stays in its field with the reason, the row says "Not saved", and the last good value stays in force. An empty sampling field leaves the choice to the server.
 - **World file** downloads the manuscript, exports a backup and imports one. A checkbox, on by default, includes the history of every version, and the line under it says that this can hold deleted text. Provider connections and keys are never in the file. The import page says how much history a file has before anything is made. An import always makes a separate world ([contract](docs/rebuild/world-registry.md)).
 - **Sync** turns sync on for this world, says how it is going, and lists what two devices wrote in one place, with both texts. It is there only for somebody signed in, or for a world that has synced ([sync](docs/rebuild/sync.md)).
