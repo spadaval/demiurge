@@ -1732,6 +1732,53 @@ describe.each([
     expect(await findable(a, B1, "B")).toBe(true);
   });
 
+  // Finding 1-ihoq.3 of worldcrafter-zgie.
+  test.each([
+    ["taken", true],
+    ["dismissed", false],
+  ] as const)("a text %s is listed again once that is undone, and settled once it is redone", async (_, take) => {
+    const { a, b, agree } = await setUp(open);
+    await a.save(block("b1", "A"));
+    await a.sync();
+    await b.save(block("b1", "B"));
+    await b.sync();
+    const [found] = await b.conflicts();
+    if (!found?.texts[0]) throw new Error("nothing is listed");
+    const settled = await value(
+      settleConflict(b.storage, found, take ? found.texts[0] : null),
+    );
+    // The other device hears of it first, so undoing it has to reach there.
+    await agree(a, b);
+    expect(await a.listed()).toEqual([]);
+    const undone = await b.undo(settled.change ?? "");
+    expect(await b.listed()).toEqual([[B1, "A"]]);
+    await agree(a, b);
+    expect(await a.listed()).toEqual([[B1, "A"]]);
+    has(await a.says(), "B");
+    await b.undo(undone.change ?? "");
+    await agree(a, b);
+    expect(await a.listed()).toEqual([]);
+    has(await a.says(), take ? "A" : "B");
+  });
+
+  test("taking a text and typing on, then undoing the taking, lists it again and keeps the typing", async () => {
+    const { a, b, agree } = await setUp(open);
+    await a.save(block("b1", "A"));
+    await a.sync();
+    await b.save(block("b1", "B"));
+    await b.sync();
+    const [found] = await b.conflicts();
+    if (!found?.texts[0]) throw new Error("nothing is listed");
+    const { change } = await value(
+      settleConflict(b.storage, found, found.texts[0]),
+    );
+    await b.save(block("b1", "A, and more"));
+    await b.undo(change ?? "");
+    has(await b.says(), "A, and more");
+    expect(await b.listed()).toEqual([[B1, "A"]]);
+    await agree(a, b);
+  });
+
   // Finding 1-ihoq.1 of worldcrafter-zgie.
   const withoutX2 = beats((all) => all.filter(({ id }) => id !== "x2"));
   const withoutV2 = versions((all) => all.filter(({ id }) => id !== "v2"));

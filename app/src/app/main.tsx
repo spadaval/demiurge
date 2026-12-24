@@ -10,6 +10,7 @@ import {
   openWorldRegistry,
   type WorldRegistry,
 } from "~/storage/world-registry";
+import { createFetchTransport } from "~/sync/transport";
 import { createStorageConnection } from "~/workspace/connection";
 import { requestPersistentStorage } from "~/workspace/persistence";
 import type { KeyValueStore } from "~/workspace/tabs";
@@ -48,6 +49,20 @@ import "./inspector.css";
 import "./topics.css";
 import "./settings.css";
 
+/** Saves the open world before the page is left; there may be none yet. */
+let save = async (): Promise<unknown> => undefined;
+
+/** The server, which a site may not have (`account/account.ts`). */
+const server = {
+  account: createAccount({
+    fetch: (url, init) => fetch(url, init),
+    here: () => window.location.href,
+    go: (url) => window.location.assign(url),
+    save: () => save(),
+  }),
+  transport: createFetchTransport({ fetch: (url, init) => fetch(url, init) }),
+};
+
 interface Opened {
   readonly worldId: string;
   readonly worlds?: WorldManagement;
@@ -68,7 +83,11 @@ function recovery(
 ) {
   createRoot(root).render(
     <WorldRecovery
-      worlds={createWorldManagement({ registry, locks: navigator.locks })}
+      worlds={createWorldManagement({
+        registry,
+        locks: navigator.locks,
+        server,
+      })}
       {...(problem ? { problem } : {})}
     />,
   );
@@ -160,6 +179,7 @@ async function openWorld(root: HTMLElement): Promise<Opened | null> {
       registry,
       current: { id: world.id, role },
       locks: navigator.locks,
+      server,
     }),
     history,
     storage,
@@ -248,6 +268,7 @@ async function start(root: HTMLElement) {
     tabStore: draftTabs(opened.keyValue, opened.history?.tabs),
     readOnly: environment.role === "reader",
   });
+  save = () => workspace.flushAll();
   await workspace.refreshDocuments();
   const services = await createAppServices({
     workspace,
@@ -262,14 +283,11 @@ async function start(root: HTMLElement) {
     ...(params.has("demo")
       ? {}
       : {
-          account: createAccount({
-            fetch: (url, init) => fetch(url, init),
-            here: () => window.location.href,
-            go: (url) => window.location.assign(url),
-            save: () => workspace.flushAll(),
-          }),
+          account: server.account,
+          transport: server.transport,
         }),
   });
+  void services.sync.start();
   // Save what can be saved before the tab goes away, and ask the browser to
   // warn the writer if something is still unsaved.
   document.addEventListener("visibilitychange", () => {

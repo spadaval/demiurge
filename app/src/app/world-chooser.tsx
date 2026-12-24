@@ -10,9 +10,11 @@ import { InlineRename } from "./inline-rename";
 import { MenuButton, type MenuItem, SEPARATOR, useMenu } from "./menu";
 import { closeModal, modalEscape } from "./modal";
 import { type Renames, worldKey } from "./renames";
+import { SYNC_WORDS } from "./sync-words";
 import { Emblem } from "./view-icons";
 import { describeImportError } from "./world-file";
 import {
+  type ServerList,
   type WorldManagement,
   type WorldManagementError,
   type WorldResult,
@@ -366,6 +368,19 @@ export function WorldChooser({
       setEditing(null);
     },
   });
+  /** What is on the server and not here; nothing where a site has none. */
+  const [remote, setRemote] = useState<ServerList>({ kind: "unavailable" });
+  useEffect(() => {
+    let left = false;
+    // Asked again whenever the worlds here change.
+    if (loaded && rows)
+      void worlds.server?.list().then((list) => {
+        if (!left) setRemote(list);
+      });
+    return () => {
+      left = true;
+    };
+  }, [worlds, rows, loaded]);
   const active = rows.filter((r) => r.state === "active");
   const recoverable = rows.filter((r) => r.state !== "active");
   return (
@@ -474,6 +489,58 @@ export function WorldChooser({
         </button>
         .
       </p>
+      {remote.kind !== "unavailable" &&
+        !(remote.kind === "worlds" && remote.worlds.length === 0) && (
+          <section>
+            <h2 className="section-title">{SYNC_WORDS.serverWorlds}</h2>
+            {remote.kind === "worlds" ? (
+              <>
+                <ul className="world-list" aria-label={SYNC_WORDS.serverWorlds}>
+                  {remote.worlds.map((world) => (
+                    <li key={world.world}>
+                      <div className="world-row">
+                        <span className="world-name rail-title">
+                          {world.name}
+                        </span>
+                        <button
+                          type="button"
+                          className="button button-small"
+                          disabled={busy}
+                          aria-label={`${SYNC_WORDS.open}: ${world.name}`}
+                          onClick={() =>
+                            void run(
+                              () =>
+                                worlds.server?.open(world) ??
+                                Promise.reject(new Error("no server")),
+                              true,
+                            )
+                          }
+                        >
+                          {SYNC_WORDS.open}
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                <p className="world-detail">{SYNC_WORDS.serverHint}</p>
+              </>
+            ) : remote.kind === "signed_out" ? (
+              <p className="world-detail">
+                {SYNC_WORDS.serverSignIn}{" "}
+                <button
+                  type="button"
+                  className="text-action"
+                  disabled={busy}
+                  onClick={() => void worlds.server?.signIn()}
+                >
+                  {SYNC_WORDS.signIn}
+                </button>
+              </p>
+            ) : (
+              <p className="world-detail">{remote.message}</p>
+            )}
+          </section>
+        )}
       {recoverable.length > 0 && (
         <section>
           <h2 className="section-title">Removed</h2>

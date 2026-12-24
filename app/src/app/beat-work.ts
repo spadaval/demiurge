@@ -46,6 +46,21 @@ export const beatChanged = ({
   readonly draft: BeatDraft;
 }): boolean => FIELDS.some((field) => draft[field] !== from[field]);
 
+/** Only what was typed: the rest may have been written elsewhere since. */
+export const beatPatch = ({
+  from,
+  draft,
+}: {
+  readonly from: BeatDraft;
+  readonly draft: BeatDraft;
+}): Partial<Omit<BeatDraft, "id">> =>
+  Object.fromEntries(
+    FIELDS.filter((field) => draft[field] !== from[field]).map((field) => [
+      field,
+      draft[field],
+    ]),
+  );
+
 export const beatSlot = (work: DocumentWork, documentId: string) =>
   work.slot<BeatWork>(documentId, "beat", {
     title: "Beat",

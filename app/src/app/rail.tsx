@@ -39,6 +39,7 @@ import { AddButton } from "./rail-tree";
 import { Segmented } from "./segmented";
 import type { SidebarMode } from "./sidebar";
 import { StoryTreeList, useStoryTreeRows } from "./story-tree-sidebar";
+import { SyncIcon } from "./sync-settings";
 import {
   isDiscussionsTab,
   OVERVIEW_TAB,
@@ -382,6 +383,7 @@ function Foot() {
         icon={Trash2}
         label="Trash"
       />
+      <SyncIcon />
       <Link
         to="/settings"
         className="icon-button"

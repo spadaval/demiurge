@@ -54,7 +54,7 @@ import {
   suggestionsSlot,
 } from "./beat-suggestions";
 import { settleTold, tellingSlot } from "./beat-telling";
-import { beatChanged, beatDraft, beatSlot } from "./beat-work";
+import { beatChanged, beatDraft, beatPatch, beatSlot } from "./beat-work";
 import { useServices, useStore } from "./hooks";
 import { MenuButton, type MenuItem, menuItems, SEPARATOR } from "./menu";
 import {
@@ -350,7 +350,7 @@ export function Beats({
       slot.state.set({ ...slot.state.get(), editing: null });
       return true;
     }
-    const { id: _, ...patch } = draft;
+    const patch = beatPatch({ from: now.from, draft });
     const written = hasText(beatAnchoredBlocks(controller.state.get(), now.id));
     // What the text was written for, whatever was tried since.
     if (written)

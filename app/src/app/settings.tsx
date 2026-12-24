@@ -7,6 +7,7 @@ import {
 import {
   Database,
   Download,
+  RefreshCw,
   SlidersHorizontal,
   Upload,
   UserRound,
@@ -26,10 +27,16 @@ import {
   SETTINGS_SECTIONS,
   type SettingsSection,
 } from "./settings-sections";
+import { SyncSettings } from "./sync-settings";
 import { tabRoute } from "./tab-routes";
 import { describeExportError } from "./world-file";
 
-const icons = { models: SlidersHorizontal, file: Database, account: UserRound };
+const icons = {
+  models: SlidersHorizontal,
+  file: Database,
+  sync: RefreshCw,
+  account: UserRound,
+};
 
 /**
  * Settings, over whatever page is open while the URL is `/settings`
@@ -120,19 +127,21 @@ function SettingsDialog({ inView }: { inView: SettingsSection }) {
 
 function SettingsPage({ inView }: { inView: SettingsSection }) {
   const id = useId();
-  const { account } = useServices();
+  const { account, sync } = useServices();
   const { kind } = useStore(account.state);
+  const { mode } = useStore(sync.state);
   useEffect(() => void account.check(), [account]);
   // Still being asked for counts only for someone who came to see it.
-  const hasAccounts =
-    kind === "unknown" ? inView === "account" : kind !== "unavailable";
-  const sections = SETTINGS_SECTIONS.filter(
-    (section) => section.id !== "account" || hasAccounts,
-  );
+  const there = (section: "account" | "sync") =>
+    kind === "unknown" ? inView === section : kind !== "unavailable";
+  const shown: Partial<Record<SettingsSection, boolean>> = {
+    account: there("account"),
+    // A world that syncs says so even when the server can't be asked.
+    sync: sync.possible && (mode !== "none" || there("sync")),
+  };
+  const sections = SETTINGS_SECTIONS.filter(({ id }) => shown[id] !== false);
   const active =
-    inView === "file" || (inView === "account" && hasAccounts)
-      ? inView
-      : "models";
+    sections.find((section) => section.id === inView)?.id ?? "models";
   const navigate = useNavigate();
   const show = (section: SettingsSection) => {
     // Back closes Settings, whatever was looked at in it.
@@ -200,6 +209,8 @@ function SettingsPage({ inView }: { inView: SettingsSection }) {
             </>
           ) : which === "file" ? (
             <WorldFileSettings />
+          ) : which === "sync" ? (
+            <SyncSettings signIn={() => show("account")} />
           ) : (
             <AccountSettings />
           )}

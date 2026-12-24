@@ -5,6 +5,7 @@
  */
 import type { ResultAsync } from "neverthrow";
 import type { StorageAdapter } from "../storage/types";
+import { type Conflict, settleConflict, type Text } from "../sync/conflicts";
 import type { OutsideError, Workspace } from "../workspace/workspace";
 import type { StayedPart } from "./plan";
 import {
@@ -93,6 +94,22 @@ export function makeMainInWorkspace(
 ): ResultAsync<Undone, OpenUndoError> {
   return write(workspace, workspace.loaded.get(), options, (hooks) =>
     makeMain(storage, id, hooks),
+  );
+}
+
+/** `settleConflict`, the same way. */
+export function settleInWorkspace(
+  workspace: Workspace,
+  storage: StorageAdapter,
+  conflict: Conflict,
+  text: Text | null,
+  options: OpenUndoOptions = {},
+): ResultAsync<Undone, OpenUndoError> {
+  return write(
+    workspace,
+    new Set(conflict.collection === "documents" ? [conflict.key] : []),
+    options,
+    (hooks) => settleConflict(storage, conflict, text, hooks),
   );
 }
 

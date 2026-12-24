@@ -9,6 +9,7 @@ import { runOrigin } from "~/agent/runner";
 import type { HistoryEntry } from "~/storage/change-log";
 import type { StorageAdapter, StorageError } from "~/storage/types";
 import { storyRecordId } from "~/story/store";
+import type { Conflict, Text } from "~/sync/conflicts";
 import {
   describeChange,
   describeStay,
@@ -41,6 +42,7 @@ import {
   putBackInWorkspace,
   restoreInWorkspace,
   restoreWorldInWorkspace,
+  settleInWorkspace,
   undoInWorkspace,
 } from "~/undo/workspace";
 import { countFromHere, type WorldMoment } from "~/undo/world";
@@ -62,6 +64,7 @@ import { linkedName } from "./names";
 import { objectKey } from "./objects";
 import type { Renames } from "./renames";
 import type { AppTrees } from "./story-trees";
+import { SYNC_WORDS } from "./sync-words";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
 import type { Trash } from "./trash";
@@ -126,6 +129,14 @@ export interface AppUndo {
    */
   restoreWorld(moment: WorldMoment): Promise<string | null>;
   makeMain(id: string): Promise<string | null>;
+  /**
+   * Puts a conflict's other text in place, or keeps what is there when it is
+   * null (`sync/conflicts.ts`). Gives the change it made, or null, and leaves
+   * its note under `CONFLICTS_KEY`.
+   */
+  settle(conflict: Conflict, text: Text | null): Promise<string | null>;
+  /** Undoes that, which lists the text again, or does it again. */
+  toggleSettled(change: string): Promise<string | null>;
   /** Drops the note kept under `key`. */
   forget(key: string): void;
   /** Takes back what one of the two above did, or does it again. */
@@ -137,6 +148,9 @@ export const historyKey = (document: string) => `history/${document}`;
 
 /** Where `notes` has what Versions last did to the whole world. */
 export const WORLD_KEY = "world";
+
+/** Where `notes` has what the list of conflicts last did. */
+export const CONFLICTS_KEY = "conflicts";
 
 export interface RunNote {
   readonly kind: "done" | "problem";
@@ -402,18 +416,8 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
         return null;
       }
       const { written } = result.value;
-      if (written.closed.length > 0)
-        documentWork.removed(new Set(written.closed));
       const text = done(result.value);
-      await Promise.all([
-        workspace.refreshDocuments(),
-        input.manuscript.refresh(),
-        input.talk.refresh(),
-        input.trash.refresh(),
-        ...(written.collections.has("treeRecords")
-          ? [input.trees.refresh()]
-          : []),
-      ]);
+      await refreshViews(input, written);
       await reload();
       if (text !== null) setNote(change, { kind: "done", text });
       return result.value.change;
@@ -441,6 +445,19 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
               ? "Done, except for what has changed since, which stayed as it is."
               : said,
       async () => {},
+    );
+
+  /** Undoes a change of the writer's, or brings it again once undone. */
+  const toggled = (change: string) =>
+    new ResultAsync<UndoState, OpenUndoError>(
+      undoState(storage, change),
+    ).andThen(({ undone, latest }) =>
+      undoInWorkspace(
+        workspace,
+        storage,
+        undone && latest !== null ? latest : change,
+        options,
+      ),
     );
 
   return {
@@ -530,19 +547,31 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
     toggleRestore: (document, change) =>
       fromHistory(
         document,
-        () =>
-          new ResultAsync<UndoState, OpenUndoError>(
-            undoState(storage, change),
-          ).andThen(({ undone, latest }) =>
-            undoInWorkspace(
-              workspace,
-              storage,
-              undone && latest !== null ? latest : change,
-              options,
-            ),
-          ),
+        () => toggled(change),
         "Done. The text is as it was before.",
       ),
+    settle: (conflict, text) =>
+      run(
+        CONFLICTS_KEY,
+        () => settleInWorkspace(workspace, storage, conflict, text, options),
+        ({ outcome }) =>
+          outcome === "already"
+            ? SYNC_WORDS.settledAlready
+            : text
+              ? SYNC_WORDS.taken
+              : SYNC_WORDS.kept,
+        async () => {},
+      ),
+    async toggleSettled(change) {
+      const state = await undoState(storage, change);
+      const undone = state.isOk() && state.value.undone;
+      return run(
+        CONFLICTS_KEY,
+        () => toggled(change),
+        () => (undone ? SYNC_WORDS.settledAgain : SYNC_WORDS.takenBack),
+        async () => {},
+      );
+    },
     restoreWorld: (moment) =>
       run(
         WORLD_KEY,
@@ -571,6 +600,27 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
       if (working.get() !== key) setNote(key, null);
     },
   };
+}
+
+/** Tells every view that reads the world what a write from outside did. */
+export async function refreshViews(
+  views: Pick<
+    AppUndoInput,
+    "workspace" | "documentWork" | "manuscript" | "talk" | "trash" | "trees"
+  >,
+  { closed, collections }: Written,
+): Promise<void> {
+  if (closed.length > 0) views.documentWork.removed(new Set(closed));
+  await Promise.all([
+    views.workspace.refreshDocuments(),
+    views.manuscript.refresh(),
+    views.talk.refresh(),
+    views.trash.refresh(),
+    ...(collections.has("treeRecords") ? [views.trees.refresh()] : []),
+    ...(collections.has("talkRecords") || collections.has("agentRecords")
+      ? [...views.talk.views.get().keys()].map((id) => views.talk.open(id))
+      : []),
+  ]);
 }
 
 const changeOf = (session: string, run: number) =>
