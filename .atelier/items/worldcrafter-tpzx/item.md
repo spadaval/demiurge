@@ -59,15 +59,120 @@ Out: open editors and any screen (worldcrafter-avfl).
 
 ## Report
 
-The sequences the first review found, where a paragraph was lost with nothing listed, are fixed on memory and IndexedDB, and so are more faults of the same kind that longer runs found. Nearly all had one cause: a deletion was taken to say something about the texts in the document. Now it says only that the document goes (decision 14). Decision 13's shortcut is out.
+No device's writing is lost unlisted, and all devices end up the same, in every seed run on the final code. The three faults of the second review are fixed on memory and IndexedDB, each with a named test on both. Two of them lost or overwrote text. The random runs had reached those two all along, and the checks had let them pass.
+
+**A dismissed conflict can still come back now and then,** which Sumeet accepted for the prototype on 2026-12-23. See "Known limits".
 
 Two devices that wrote apart end with one world holding both devices' work, and what clashed is listed with both texts. This is proved against the Worker's own code over SQLite, with failures injected. It is not proved on Cloudflare's D1, in a real browser or with open editors. Nothing in the app calls it yet, and nothing is deployed.
 
-### Every change to the rule since `7b2915ca`
+### Every change to the rule since round 2
 
-I put each fault back alone on the final code. The tests named are in `stored.test.ts`, on both storages, and fail then. "Random" means that the deletion seeds in `trial.test.ts` fail too.
+I put each one back alone. The test named fails then, in `stored.test.ts` on both storages unless it says otherwise.
 
-**Since round 1:**
+| Change | Fails without it |
+|---|---|
+| **A text one device took outlasts another's dismissal of it,** also when a third has written over it since (`apart` in `combineTexts`, from what `settled` in `rebase` notes). Finding 5 | "a text taken here and dismissed there is kept when a third writes over it" |
+| The same when the text was taken back into the place it had when its device last synced | "a text taken back into its old place is kept, dismissed elsewhere or not" |
+| The same when the text had stood in that place before, so that taking it looks like putting it back (`stepOn`). Seed 6204771 | "a text taken where it stood before is kept, dismissed elsewhere" |
+| The same when a third device had deleted the document meanwhile, so that it is made anew with the text in it (`guessed` in `stepOn`). Seeds 3007692 and 3005934 | "a text taken in a document deleted meanwhile is kept…" (three cases), and "a text dismissed after both deleted it doesn't come back" for the part that forgets it again |
+| **A text dismissed because its document was gone is listed again when another device keeps the document,** whichever syncs first, also when the server had listed and dismissed it before this device heard of either (`sideOf`, `names`). Finding 5's second sequence | "a text dismissed once its document was gone is listed when another keeps it…" (four cases) |
+| **Undoing a deletion leaves the other device's paragraph.** A record this device has deleted in the end has the other's texts in place in every step (`inTheEnd`). Finding 6 | "typed and deleted here, edited there…", which now checks both texts |
+| The same for a passage | "a passage typed in and deleted here, edited there: undoing it leaves the edit" |
+| **An edit that was undone says nothing after a lost push** (`takesBack` in `stepOn`). Finding 4 | "an edit undone before a lost push says nothing after it" |
+| What such a record held is still common ground, as far as this device says it too (`undone`, `inBoth`) | "a document put back here and kept elsewhere is still combined by paragraph" (`sync.test.ts`), "a text undone with its document and done again is kept" |
+| An edit undone and done again while its document went counts as no edit (`idleEdits`). Seed 2014005 | "an edit undone and done again while its document went isn't new" |
+
+**Taken out, because nothing needs it:**
+
+- `isWhole(unit) ? stood : …` in `mergeCluster`, one of the two lines the review found no test for. What was agreed on is now asked the same way for every unit.
+- `matching` in `mergeCluster` (from Grok). It kept the old record when a conflict's texts were the same. The rebuilt record says the same, and at most its time differs.
+- `ended`. `settled` covers it.
+
+The other line without a test, `withBranches` in `inCommon`, is needed, and now has two: "a passage kept for an edit has the other's last texts in common" and "an alternative in use gives way to an edit though another passage went".
+
+**Decision 13** now also says what undoing a deletion does once the other's edit has arrived. **Decision 14** says a text is listed again whichever device syncs first. **Decision 15 is new:** the five reasons a dismissed conflict is listed again, why each has to be, and the known limit. `architecture.md` and `docs/rebuild/sync.md` match.
+
+### Known limits
+
+- **A dismissed conflict sometimes returns for none of the five reasons in decision 15.** It is a nuisance and loses nothing. The random runs now count these and name the seeds, and don't fail. In the pass below that was 2 of 32,000 seeds of the rule, both of deletions at 200 steps, and none of 7,400 on real storage. A writer doesn't make changes at that rate, so it should be rare in use. An example is deletion seed 2015294 at 200 steps.
+- **It got a little more frequent on purpose.** I had a rule that told a real taking from a device putting back what it had found. It stopped six of the known cases, and it lost a text in 1 of 5,000 ordinary seeds at 200 steps (6204771). It is out, and every text put in place counts as taken.
+- **A rarer loss may be left.** An earlier long run of about 270,000 seeds, on a version since corrected, failed 142. Most were returning dismissals or checks that were too strict. 13 of the rule's seeds were texts reported gone, and among those were real losses, now fixed. The final code passes all 142 and has not been through a run of that length.
+
+### Why the random runs missed findings 5 and 6
+
+It was the checks, not the generator.
+
+- **Finding 5:** `checkTexts` took any removal as the reason a text was gone, also a dismissal by a device that didn't know the text had been taken since.
+- **Finding 6:** an undo that put old text over another device's paragraph counted as an ordinary overwrite by a writer who saw it.
+
+With only the checks changed, the round-2 rule fails at these seeds. The final rule passes them all.
+
+| Finding | Deletions, 80 steps | Ordinary, 80 steps |
+|---|---|---|
+| 5, the taken text | 9 | 980 |
+| 5, dismissed because the document was gone | 98 | 355 |
+| 6 | 547 | 927 |
+
+In all, the round-2 rule fails on 40 of the deletion seeds 1 to 2,500, on 6 of the ordinary ones, and on 90 of 940001 to 941000 at 200 steps. The generator's weights are as they were. One thing in it is corrected: a simulated undo now has the name the app gives it, and does nothing when the change is undone already, as in the app. So a seed's steps can differ from round 2's.
+
+`checkPuts` is the new check. Each time a text is put in place, something must have ended it if it is nowhere at the end: somebody wrote over it since, somebody dismissed it who knew of that, or its record was deleted and is gone. It closes Grok's point about `checkTexts`, which let a text through that was both overwritten and deleted with its document.
+
+### The exemptions in the checks (finding 7)
+
+I broke the rule on purpose for each exemption that is left, and the runs still caught it.
+
+| Exemption | Now asks for | Broken rule it still catches |
+|---|---|---|
+| `checkListed` (was `stood`) | A device wrote over that text where it stood, and the agreed records lack the passage | This device's list is dropped for an alternative whose passage came back: 901386, 901617 (ordinary, 200) |
+| `countReturned` (was `checkEnded`), all of its reasons | One of decision 15's five reasons. It only counts now | Dismissals made before a deletion are forgotten: 21 of 2,500 deletion seeds counted. Every dismissal is forgotten: 363 |
+| `checkRebase` | The arrived record was deleted or lost a passage | Scenes are combined anew whenever a story record arrived: 174 (ordinary, 80) |
+| `checkPuts`, unwanted | One device deleted the text with its document, and another dismissed it while something else stood there | A dismissal made because the document was gone is final: 29 of 2,500 deletion seeds |
+| `checkPlaces` | The text was listed and dismissed in what arrived, or is what a deleted record said last | Covered by the runs above only. It is about which text stands, and none is lost through it |
+
+Four checks were too strict and failed correct runs. They now allow these:
+
+- **Two devices that take the same text apart** count as one change (decision 11), so a dismissal that knew of either ends both.
+- **An undo is about the place its change wrote, also after a rebase,** and an undo that only removes an item takes out nobody else's text.
+- **Which alternative of a passage is in use** may differ from what an undo first wrote (seed 6201720). The alternatives' texts are checked by themselves.
+- **A dismissal of a conflict that another device had dismissed first** says nothing new.
+
+**Grok's "a text dismissed after both deleted it doesn't come back"** now fails when the part of `stepOn` that forgets a taking with its document is out. "a text dismissed once its document was gone doesn't come back" and "deleted by both, and then dismissed by one…" hold the memory of dismissals made after a deletion.
+
+### Aborted writes no longer reach other tests
+
+`tear` in `trial-storage.ts` patched `IDBObjectStore.prototype` and counted down for the whole process. It now belongs to one opened storage. `trial-storage.test.ts` arms one storage and writes to another; with the old version the other write fails. The command Grok gave passed here before the change as well, so I couldn't repeat the 43 failures, which must depend on timing. After it:
+
+    $ bun test src/sync src/storage/sync-store.test.ts src/storage/trial-storage.test.ts
+    378 pass, 0 fail
+
+### What was run
+
+All with `bun scripts/trial-sweep.ts`, three processes at a time, about 13 minutes in all. The rule ran on `d8486b76`, and memory and IndexedDB on the code of `5ec7bee4`, before a type in the trial was corrected. That commit changes only the trial.
+
+| What | Steps | Seeds | How many | Failed | A dismissed conflict returned |
+|---|---|---|---|---|---|
+| Rule, ordinary | 80 | 6000001 to 6008000 | 8,000 | 0 | 0 |
+| Rule, deletions | 80 | 6100001 to 6108000 | 8,000 | 0 | 0 |
+| Rule, ordinary | 200 | 6200001 to 6205000 | 5,000 | 0 | 0 |
+| Rule, deletions | 200 | 6300001 to 6310000 | 10,000 | 0 | 2 |
+| Rule, deletions | 200 | 940001 to 941000 | 1,000 | 0 | 0 |
+| Memory, ordinary | 80 | 6400001 to 6401500 | 1,500 | 0 | 0 |
+| Memory, deletions | 80 | 6500001 to 6501500 | 1,500 | 0 | 0 |
+| Memory, ordinary | 200 | 6600001 to 6600600 | 600 | 0 | 0 |
+| Memory, deletions | 200 | 6700001 to 6701000 | 1,000 | 0 | 0 |
+| IndexedDB, ordinary | 80 | 6800001 to 6801000 | 1,000 | 0 | 0 |
+| IndexedDB, deletions | 80 | 6900001 to 6901000 | 1,000 | 0 | 0 |
+| IndexedDB, ordinary | 200 | 7000001 to 7000300 | 300 | 0 | 0 |
+| IndexedDB, deletions | 200 | 7100001 to 7100500 | 500 | 0 | 0 |
+
+- **One failure on the way was the trial's own.** Two devices could write the same marker text in two documents, and each overwrote its own later (IndexedDB deletion seed 7100232). Each device's markers are its own now.
+- **The seeds that had failed before pass:** all 142 of the long run, 2014005, and the two this pass first found (6204771 and 6301967).
+- **In `bun run check`:** 9, 98 and 547 (deletions, 80 steps), 942526, 940074, 2014005, 3007692 and 3005934 (deletions, 200) and 6204771 (ordinary, 200) are added.
+- The table says what was looked at, not that no fault exists.
+
+### Changes to the rule in earlier rounds
+
+**Since round 1, submitted in round 2:**
 
 | Change | Fails without it |
 |---|---|
@@ -82,71 +187,19 @@ I put each fault back alone on the final code. The tests named are in `stored.te
 | **A listed text stays listed when a device deletes the document it stood in** (`sideOf` in `mergeCluster`) | "deleted where the text stood, and listed by another device", random |
 | The same when another device dismisses it meanwhile, because it stands there | "deleted because the text is listed, and dismissed because it stands there", random |
 | The same when this device had put the text back itself | "deleted by both, where the text one had put back is listed", random |
-| Otherwise a dismissal is final while the document is gone, for the text dismissed and no other (`combineTexts`, `ended` in `rebase`) | "a text dismissed after both deleted it doesn't come back", "a text dismissed once its document was gone…", "deleted by both, and then dismissed by one…", "typed and deleted by both, where one dismissed another text" |
-| If a third device then keeps the document, the text is listed again (`gone` in `sideOf`) | "a text dismissed once its document was gone is listed again when a third keeps it" |
-| Taking a listed text, or having it in the document again, isn't dismissing it (`idleEdits`, `ended` in `stepOn`) | "a listed text that is taken before its document goes isn't dismissed", "… that is standing again…" |
+| Otherwise a dismissal is final while the document is gone, for the text dismissed and no other (`sideOf`, `settled` in `rebase`) | "a text dismissed after both deleted it doesn't come back", "a text dismissed once its document was gone…", "deleted by both, and then dismissed by one…", "typed and deleted by both, where one dismissed another text" |
+| If another device then keeps the document, the text is listed again (`sideOf`) | "a text dismissed once its document was gone is listed…" |
+| Taking a listed text, or having it in the document again, isn't dismissing it (`idleEdits`, `settled` in `stepOn`) | "a listed text that is taken before its document goes isn't dismissed", "… that is standing again…" |
 | A deleted passage lists its clashes like a deleted document, also when it was put back and deleted again (`mergeBranches`) | "a passage deleted with what was typed in one of its alternatives", "a passage put back, typed in and deleted again…" |
 | A deletion both had agreed on isn't listed again (`mergeCluster`). It held before for whole records and now does for an alternative | "an alternative deleted and put back…" |
 
-**From round 1, unchanged:**
+**From round 1:**
 
 | Change | Fails without it |
 |---|---|
 | A record combined whole is split into its parts again (`mergeHeld`) | "paragraphs one device gave IDs, while the other wrote elsewhere" (new) |
 | `from` and `kept` say where a conflict's texts came from. They don't decide what is listed | "says which device and change…", and for carrying `kept` over "still says what was left in place…" (new) |
 | The three-state `merge` is gone, and `rebase` needs the memory | |
-
-**Decision 13 now:** undoing a deletion that was already sent puts this device's text back and lists what the other device wrote. The shortcut couldn't be made safe: whether the other device had taken a text in or only listed it isn't something this device knows.
-
-**Decision 14 now:** a deletion says nothing about the texts in the record. If an edit keeps the record, each side's last text is combined as if nothing had been deleted. `decisions.md` has what follows from it. `architecture.md` and `docs/rebuild/sync.md` are corrected.
-
-### The other findings
-
-- **The check now sees finding 4.** `checkTexts` fails when a text went only because its document was deleted, and the document is still there. With the fault put back, 84 of 2,500 deletion seeds fail. The check also got one looser: see 755651 below.
-- **Finding `1-t7l9.4`:** all four parts have a named test. For `outlived` they are "a document both have deleted is forgotten once its push is heard of" (`pushAll`) and "… once a lost push is found" (`takeIn`).
-- **Aborts in sync's own writes:** 338 of the 4,683 aborted writes in the ordinary IndexedDB run, and 513 of 6,004 in the one with deletions, landed in sync's own writes. Two new tests don't leave it to chance: one ends a combining write at every change it makes and finds everything as it was, the other does so for the write after a push, and the next sync makes up for it.
-
-### The seeds left open
-
-| Seed | Fault in | Why |
-|---|---|---|
-| 760151, 761877 (memory), 770593 (IndexedDB) | The rule | Decision 13's shortcut, finding 1. They fail on the submitted rule and pass on it with only the shortcut out |
-| 760243 (memory) | The rule | The device remembered the old agreed text and not the server's last one, finding 2's cause. It fails again with that put back |
-| 755651 (rule), and also 750087 from finding 2 | The check | The dismissed text stood in the document when its device deleted it. Another device that hadn't heard of that then wrote over the text and lists it, as it should. The check allowed this for a document that is there, but looked for the text in one that was gone. The rule was right in both |
-
-**The check is looser in eight more places.** I traced each to a run where the rule did as decided and nothing was lost:
-
-- A text can be listed again if someone who hadn't heard of the dismissal deleted the document it stood in (805399, 805561). The list was then the only place that said it.
-- Undoing the edit that had kept a document takes the document away, and says again what was said last before it (900462, 911555).
-- A listed text can go when somebody replaced it on the server, although the last agreed records no longer had the passage (923876). This counts only while the server has the passage, so a deletion can't excuse it.
-- A record that arrived made and deleted again counts as touched by the server.
-- A text can be listed again if one device listed it and another dismissed it, and neither had heard of the other (966613, 970885). Neither came first, so nothing says it was settled, and the cost is one conflict too many.
-- A text dismissed because its document was gone can be listed again once another device keeps the document (956690, 967445, 974106, 975113, 976021, 905689). I first made that dismissal final instead, and the next long run lost a text in three seeds (808254, 977652, 992983). By your ruling on decision 13, the conflict too many is the better one.
-- A document kept for an edit brings back all it said, and with it a text dismissed elsewhere meanwhile (956165). The check looked only at entries as they were first written, not as they landed.
-- The frame of an AI segment may go when the two devices each took out one of its last two paragraphs (912649). The rule has always done that, and the frame holds no writing.
-
-With all of this in, the check still fails the submitted rule on 211 of the deletion seeds 1 to 2,500, and on 720550, 752460 and 730395. The final rule passes them all, and 811588 too.
-
-### What was run
-
-All with the final code and `bun scripts/trial-sweep.ts`, which is new: it goes on past a failure and lists every seed that failed.
-
-| What | Steps | Seeds | How many | Failed |
-|---|---|---|---|---|
-| Rule, ordinary | 80 | 720001 to 723000, 740001 to 762000 | 25,000 | 0 |
-| Rule, deletions | 80 | 750001 to 775000, 900001 to 920000 | 45,000 | 0 |
-| Rule, ordinary | 200 | 800001 to 809000, 900001 to 940000 | 49,000 | 0 |
-| Rule, deletions | 200 | 800001 to 809000, 940001 to 1015000 | 84,000 | 0 |
-| Memory, ordinary | 80 | 700001 to 705000 | 5,000 | 0 |
-| Memory, deletions | 80 | 730001 to 731700, 760001 to 763400 | 5,100 | 0 |
-| Memory, ordinary | 200 | 810001 to 811750 | 1,750 | 0 |
-| IndexedDB, ordinary | 80 | 710001 to 712000 | 2,000 | 0 |
-| IndexedDB, deletions | 80 | 770001 to 772000 | 2,000 | 0 |
-
-These ran on the code of `9d0914ee`. What came after it is docs and records only.
-
-- **In `bun run check`:** deletion seeds 1 to 300, 515, 1391 and 1750 of the rule are added, about 4 seconds. They catch the faults behind findings 2 and 3 and the second reviewer's. Finding 1's fault was in `stored.ts`, so deletion seeds 760151 and 770593 are added to the run on storage, which fails with it put back.
-- **The longest runs found the last faults.** Losing seeds were about 1 in 20,000 at 200 steps, so a rarer fault may be left. The table says what was looked at, not that none exists.
 
 ### What stays as it was
 
@@ -163,10 +216,10 @@ These ran on the code of `9d0914ee`. What came after it is docs and records only
 
 ### Final check
 
-`cd app && TMPDIR=/var/tmp bun run check` on `cde36153`, which has `origin/master` (`fab1138a`) merged in, passes:
+`cd app && TMPDIR=/var/tmp bun run check` on `5ec7bee4`, which has `origin/master` (`41ce0dfe`) merged in, passes:
 
-    5422 pass, 0 fail, 357150 expect() calls
-    Ran 5422 tests across 223 files. [188.62s]
+    5505 pass, 0 fail, 357860 expect() calls
+    Ran 5505 tests across 228 files. [252.28s]
 
 ### Responses
 
