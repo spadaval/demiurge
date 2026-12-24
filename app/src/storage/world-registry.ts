@@ -19,6 +19,15 @@ export interface RegisteredWorld {
   /** Also written when the destination database is created, for recovery. */
   readonly creationToken?: string;
   readonly removedFrom?: "active" | "initializing";
+  readonly sync?: WorldSync;
+}
+
+/** What this device knows of a world's copy on the server. */
+export interface WorldSync {
+  /** The world's ID there, so that it isn't offered to this device again. */
+  readonly world: string;
+  /** Whether it is kept up to date from here. */
+  readonly on: boolean;
 }
 
 export interface WorldRegistry {
@@ -39,6 +48,10 @@ export interface WorldRegistry {
   remove(id: string): ResultAsync<RegisteredWorld, StorageFailure>;
   restore(id: string): ResultAsync<RegisteredWorld, StorageFailure>;
   select(id: string): ResultAsync<void, StorageFailure>;
+  setSync(
+    id: string,
+    sync: WorldSync,
+  ): ResultAsync<RegisteredWorld, StorageFailure>;
   close(): void;
 }
 
@@ -188,6 +201,8 @@ function createRegistry(db: IDBDatabase): WorldRegistry {
         const { removedFrom, ...kept } = row;
         return { ...kept, state: removedFrom ?? "active" };
       }),
+    setSync: (id, sync) =>
+      change(id, (row) => (row ? { ...row, sync } : "World is missing.")),
     select: (id) =>
       run("save", true, (tx, abort) => {
         const request = tx.objectStore("worlds").get(id);

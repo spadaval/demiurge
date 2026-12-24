@@ -21,7 +21,7 @@ export function AccountSettings() {
     state.kind === "signed_in"
       ? [
           state.email,
-          "You are signed in. Your worlds are still only on this device: nothing is stored in your account yet.",
+          "You are signed in. Only the worlds you turn sync on for are stored in your account.",
         ]
       : state.kind === "signed_out"
         ? [

@@ -11,8 +11,10 @@
  * and another both wrote something, this one combines the two before it sends
  * (`combine/stored.ts`).
  *
- * Nothing here knows of open editors. What calls it in the app has to save
- * them first and show the result after.
+ * What arrived is applied in the queues every other command waits in, as an
+ * undo is, so neither can land in the middle of the other. Nothing here knows
+ * of open editors: the app gives a `Hold`, which saves them first and shows
+ * the result after (`app/sync.ts`).
  */
 import { err, ok, okAsync, Result, ResultAsync, safeTry } from "neverthrow";
 import { canonicalJson } from "~/storage/canonical";
@@ -37,14 +39,21 @@ import {
   type SyncMovedError,
   type SyncState,
   type SyncWrite,
+  sameState,
 } from "~/storage/sync-store";
 import type {
   AnnotationRecord,
   JsonValue,
   StorageAdapter,
   StorageError,
+  StoredDocument,
+  StoredStoryRecord,
 } from "~/storage/types";
 import { checkStoredRecord, type WorldFileError } from "~/storage/world-file";
+import { storyFromRecords } from "~/story/store";
+import { trashedDocuments } from "~/story/trash";
+import { inQueues, NOTHING_WRITTEN, type Written } from "~/undo/undo";
+import type { Unheld } from "~/workspace/workspace";
 import { type BundleError, decodeBundle, encodeBundle } from "./bundle";
 import { storyProblem } from "./combine/loads";
 import { advance, type CombineError, combineStored } from "./combine/stored";
@@ -72,7 +81,36 @@ export type SyncError =
   /** Only Main syncs so far, and another version is open. */
   | { readonly kind: "other_version"; readonly version: string }
   /** The storage a world was to be opened in already holds something. */
-  | { readonly kind: "not_empty" };
+  | { readonly kind: "not_empty" }
+  /** What arrived can't be written here yet. Nothing changed. */
+  | { readonly kind: "waiting"; readonly reason: string };
+
+/** Asked just before the write, with no wait between the answer and it. */
+export type Permit = (written: Written) => Result<void, SyncError | Unheld>;
+
+/**
+ * Runs `write` while the editors of the documents it writes take no input,
+ * then shows what it wrote. `documents` are those known to change. The write
+ * may find more, and then fails with `unheld`, to be asked again.
+ */
+export type Hold = <T>(
+  documents: ReadonlySet<string>,
+  write: (
+    permit: Permit,
+  ) => ResultAsync<
+    { readonly value: T; readonly written: Written },
+    SyncError | Unheld
+  >,
+) => ResultAsync<T, SyncError>;
+
+/** For storage nothing has open. */
+const noEditors: Hold = (_, write) =>
+  write(() => ok(undefined))
+    .map(({ value }) => value)
+    .mapErr((error) => {
+      if (error.kind === "unheld") throw new Error("nothing asked for a hold");
+      return error;
+    });
 
 export interface SyncReport {
   /** Entries of other devices taken in. */
@@ -84,6 +122,8 @@ export interface SyncReport {
 interface Connection {
   readonly storage: StorageAdapter;
   readonly transport: SyncTransport;
+  /** Keeps open editors out of the way; needed wherever there are any. */
+  readonly hold?: Hold;
 }
 
 /** The version that syncs, until `worldcrafter-9xrl`. */
@@ -98,13 +138,16 @@ const UPLOAD_RECORDS = 200;
 /** How often a sync starts over because something moved meanwhile. */
 const ROUNDS = 5;
 
-const serialised = createCommandQueue();
+const steps = createCommandQueue();
+/** For fetches of the log from before a device opened the world. */
+const fetches = createCommandQueue();
 /** Runs one step at a time for each world, so none works from an old state. */
 const queued = <T>(
   { storage }: Connection,
   work: () => ResultAsync<T, SyncError>,
+  queue = steps,
 ): ResultAsync<T, SyncError> =>
-  serialised<T, SyncError>(storage, work, (cause) =>
+  queue<T, SyncError>(storage, work, (cause) =>
     failure({ operation: "save" }, cause),
   ).mapErr((error) =>
     error.kind === "failure" ? { kind: "storage", error } : error,
@@ -512,14 +555,121 @@ function recognise(
   });
 }
 
+interface Taken {
+  readonly value: { readonly state: SyncState; readonly received: number };
+  readonly written: Written;
+}
+
+/** The documents that `arrived` says it changes. */
+function documentsIn(arrived: readonly Arrived[]): ReadonlySet<string> {
+  const found = new Set<string>();
+  for (const { part } of arrived)
+    for (const { records } of part.entries)
+      for (const change of records) {
+        const { collection, key } = change;
+        const document =
+          collection === "documents"
+            ? key
+            : collection === "annotations"
+              ? (documentInParts(change) ?? part.about[key])
+              : undefined;
+        if (document) found.add(document);
+      }
+  return found;
+}
+
+/** What writing `records` does, for whoever has the world open. */
+function writtenBy(
+  storage: StorageAdapter,
+  records: readonly RecordWrite[],
+): ResultAsync<Written, SyncError> {
+  const of = (name: LoggedCollectionName) =>
+    records.filter(({ collection }) => collection === name);
+  const gone = (name: LoggedCollectionName) =>
+    of(name).flatMap(({ key, record }) => (record === null ? [key] : []));
+  // `checkRecords` has seen each one that arrived.
+  const kept = <T>(name: LoggedCollectionName) =>
+    of(name).flatMap(({ record }) =>
+      record === null ? [] : [record as unknown as T],
+    );
+  const story = of("storyRecords");
+  const trashed = (rows: readonly StoredStoryRecord[]) =>
+    storyFromRecords(rows).map(trashedDocuments).unwrapOr(new Set<string>());
+  const hidden = story.some(({ key }) => key.startsWith("trash/"))
+    ? stored(storage.storyRecords.list()).map((held) => {
+        const before = trashed(held);
+        const changed = new Set(story.map(({ key }) => key));
+        const after = trashed([
+          ...held.filter(({ id }) => !changed.has(id)),
+          ...kept<StoredStoryRecord>("storyRecords"),
+        ]);
+        return [...after].filter((id) => !before.has(id));
+      })
+    : okAsync<string[], SyncError>([]);
+  return hidden.map((closed) => ({
+    documents: kept<StoredDocument>("documents"),
+    annotations: kept<AnnotationRecord>("annotations"),
+    removedAnnotations: gone("annotations"),
+    closed: [...gone("documents"), ...closed],
+    collections: new Set(records.map(({ collection }) => collection)),
+    removedRecords: gone("storyRecords"),
+  }));
+}
+
+/**
+ * `takeIn` with open editors held, in the queues an undo waits in: neither
+ * can read the world before the other writes and write after it.
+ */
+function apply(
+  { storage, transport, hold = noEditors }: Connection,
+  state: SyncState,
+  arrived: readonly Arrived[],
+): ResultAsync<Taken["value"], SyncError> {
+  type Refused = {
+    readonly kind: "sync";
+    readonly error: SyncError | Unheld;
+  };
+  return hold(documentsIn(arrived), (permit) => {
+    /** What this call wrote last, should storage lose the answer. */
+    let tried: Taken | null = null;
+    return inQueues<Taken, Refused>(
+      storage,
+      new Set(LOGGED_COLLECTIONS),
+      (current) =>
+        current.sync.state().andThen((now) =>
+          tried && sameState(now, tried.value.state)
+            ? okAsync<Taken, Refused | StorageError>(tried)
+            : takeIn({ storage: current, transport }, state, arrived, {
+                permit,
+                writing: (taken) => {
+                  tried = taken;
+                },
+              }).mapErr(
+                // Bare, a failure of storage reopens it and tries again.
+                (error): Refused | StorageError =>
+                  error.kind === "storage"
+                    ? error.error
+                    : { kind: "sync", error },
+              ),
+        ),
+    ).mapErr((error) =>
+      error.kind === "sync" ? error.error : { kind: "storage", error },
+    );
+  });
+}
+
 /** Takes in everything `arrived`, or stops having changed nothing. */
 function takeIn(
   { storage }: Connection,
   state: SyncState,
   arrived: readonly Arrived[],
-): ResultAsync<{ state: SyncState; received: number }, SyncError> {
+  about: {
+    readonly permit: Permit;
+    /** Told what is about to be written. */
+    readonly writing: (taken: Taken) => void;
+  },
+): ResultAsync<Taken, SyncError | Unheld> {
   return safeTry(async function* () {
-    if (arrived.length === 0) return ok({ state, received: 0 });
     let place = yield* onMain(storage);
     let known = yield* recognise(storage, place, state.sent, arrived);
     if (known.copied) {
@@ -563,7 +713,11 @@ function takeIn(
       );
       now = to;
     }
-    if (others === -1) return ok({ state: now, received: 0 });
+    if (others === -1)
+      return ok({
+        value: { state: now, received: 0 },
+        written: NOTHING_WRITTEN,
+      });
 
     const rest = arrived.slice(others);
     const parts = rest.map(({ part }) => part);
@@ -599,6 +753,18 @@ function takeIn(
       agreed: rest.at(-1)?.rev ?? now.agreed,
       sent: known.sent,
     };
+    const taken: Taken = {
+      value: {
+        state: to,
+        received: received.reduce(
+          (sum, { entries }) => sum + entries.length,
+          0,
+        ),
+      },
+      written: yield* writtenBy(storage, combined.live?.records ?? []),
+    };
+    yield* about.permit(taken.written);
+    about.writing(taken);
     yield* written(
       storage.sync.write({
         from: now,
@@ -608,10 +774,7 @@ function takeIn(
         revisions: rest.map(({ rev, part }) => revisionOf(rev, part)),
       }),
     );
-    return ok({
-      state: to,
-      received: received.reduce((sum, { entries }) => sum + entries.length, 0),
-    });
+    return ok(taken);
   });
 }
 
@@ -634,7 +797,10 @@ export function syncWorld(
       let received = 0;
       for (let round = 0; round < ROUNDS; round += 1) {
         const arrived = yield* pullAll(connection, world, state.agreed);
-        const taken = await takeIn(connection, state, arrived);
+        const taken =
+          arrived.length === 0
+            ? ok({ state, received: 0 })
+            : await apply(connection, state, arrived);
         // Something was written here while the pull ran.
         if (taken.isErr() && taken.error.kind === "busy") {
           state = (yield* stored(storage.sync.state())) ?? state;
@@ -702,58 +868,73 @@ export const listWorlds = (
 ): ResultAsync<readonly ListedWorld[], SyncError> =>
   transport.send("list", {}).map(({ worlds }) => worlds);
 
+/** A world from the server, ready to be put in new storage. */
+export type Downloaded = Parameters<StorageAdapter["sync"]["open"]>[0];
+
 /**
- * Fills `storage`, which must be as it was made, with the server's world
- * `world`. The writer can write in it from then on; `fetchLog` brings the log
- * from before.
+ * The server's world `world` as it is now, for the storage of a device with
+ * the ID `device`. Nothing is written, so a download that fails leaves nothing.
  */
+export function downloadWorld(
+  transport: SyncTransport,
+  world: string,
+  device: string,
+): ResultAsync<Downloaded, SyncError> {
+  return safeTry(async function* () {
+    const { rev, rows } = yield* currentRecords(transport, world);
+    // Asked after the records: what comes under this device's ID later than
+    // this is after `rev` too, and the next pull brings it.
+    const { held } = yield* transport.send("status", { world, device });
+    const agreed: AgreedRecord[] = [];
+    for (const { collection, body, deleted } of rows) {
+      const name = LOGGED_COLLECTIONS.find((known) => known === collection);
+      if (!name) return err<never, SyncError>({ kind: "newer_app" });
+      const record = yield* parseRecord(body);
+      agreed.push({
+        collection: name,
+        record,
+        ...(deleted ? { deleted } : {}),
+      });
+    }
+    yield* checkRecords(agreed);
+    return ok({
+      records: stateFrom(agreed.filter(({ deleted }) => !deleted)),
+      deleted: agreed.filter(({ deleted }) => deleted),
+      state: {
+        token: null,
+        world,
+        version: MAIN,
+        agreed: rev,
+        sent: 0,
+        upload: null,
+        log: rev > 0 ? { next: 1, through: rev } : null,
+      },
+      // This browser had the world before, under this ID: its entries are
+      // on the server, and the numbers after them aren't free.
+      ...(held > 0 ? { device: newChangeId() } : {}),
+    });
+  });
+}
+
+/**
+ * Puts a downloaded world in `storage`, which must be as it was made. The
+ * writer can write in it from then on; `fetchLog` brings the log from before.
+ */
+export const putDownloaded = (
+  storage: StorageAdapter,
+  downloaded: Downloaded,
+): ResultAsync<void, SyncError> =>
+  written(storage.sync.open(downloaded), { kind: "not_empty" });
+
+/** Both at once, for storage that is there already. */
 export function openWorld(
   connection: Connection & { readonly world: string },
 ): ResultAsync<void, SyncError> {
   const { storage, transport, world } = connection;
   return queued(connection, () =>
-    safeTry(async function* () {
-      const place = yield* onMain(storage);
-      const { rev, rows } = yield* currentRecords(connection, world);
-      // Asked after the records: what comes under this device's ID later than
-      // this is after `rev` too, and the next pull brings it.
-      const { held } = yield* transport.send("status", {
-        world,
-        device: place.device,
-      });
-      const agreed: AgreedRecord[] = [];
-      for (const { collection, body, deleted } of rows) {
-        const name = LOGGED_COLLECTIONS.find((known) => known === collection);
-        if (!name) return err<never, SyncError>({ kind: "newer_app" });
-        const record = yield* parseRecord(body);
-        agreed.push({
-          collection: name,
-          record,
-          ...(deleted ? { deleted } : {}),
-        });
-      }
-      yield* checkRecords(agreed);
-      yield* written(
-        storage.sync.open({
-          records: stateFrom(agreed.filter(({ deleted }) => !deleted)),
-          deleted: agreed.filter(({ deleted }) => deleted),
-          state: {
-            token: null,
-            world,
-            version: MAIN,
-            agreed: rev,
-            sent: 0,
-            upload: null,
-            log: rev > 0 ? { next: 1, through: rev } : null,
-          },
-          // This browser had the world before, under this ID: its entries are
-          // on the server, and the numbers after them aren't free.
-          ...(held > 0 ? { device: newChangeId() } : {}),
-        }),
-        { kind: "not_empty" },
-      );
-      return ok(undefined);
-    }),
+    onMain(storage)
+      .andThen(({ device }) => downloadWorld(transport, world, device))
+      .andThen((downloaded) => putDownloaded(storage, downloaded)),
   );
 }
 
@@ -767,7 +948,7 @@ const parseRecord = Result.fromThrowable(
 
 /** Every record of the world, all as one revision left them. */
 function currentRecords(
-  { transport }: Connection,
+  transport: SyncTransport,
   world: string,
 ): ResultAsync<{ rev: number; rows: RecordRow[] }, SyncError> {
   return safeTry(async function* () {
@@ -806,6 +987,15 @@ function currentRecords(
 export function fetchLog(
   connection: Connection,
   pages = Number.POSITIVE_INFINITY,
+): ResultAsync<boolean, SyncError> {
+  // One at a time: two would each store pages the other is still joining.
+  // Syncs have a queue of their own, and go on between pages.
+  return queued(connection, () => fetchPages(connection, pages), fetches);
+}
+
+function fetchPages(
+  connection: Connection,
+  pages: number,
 ): ResultAsync<boolean, SyncError> {
   const { storage } = connection;
   return safeTry(async function* () {

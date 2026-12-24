@@ -2,7 +2,7 @@
 
 One writer moves between a laptop and a phone. Each device keeps the whole world in its own IndexedDB and works offline. A Cloudflare Worker keeps every synced world in one D1 database and passes on what each device wrote, with its history.
 
-**The app doesn't use this yet, and nothing is deployed.** What two devices wrote apart is combined, and what clashed is kept in a list. No screen shows the list yet. The rest is mission `worldcrafter-ezlm`: the screens (`worldcrafter-avfl`) and going live (`worldcrafter-zcsu`).
+**The app has all of this, and no site offers it yet**, because none has a database bound (`worldcrafter-zcsu`). There the app shows nothing of sync. What a first trial can do without is `worldcrafter-aw8b`.
 
 An earlier design sent whole records with a revision each, to one Durable Object for each world. It never ran for anybody, and its code is gone. Only the empty `SyncWorld` class is left, bound in `wrangler.jsonc` and answering nothing, until `worldcrafter-zcsu` deletes it.
 
@@ -12,6 +12,7 @@ An earlier design sent whole records with a revision each, to one Durable Object
 - `app/src/sync/client.ts`: `turnOn`, `openWorld`, `fetchLog` and `syncWorld`, over a `StorageAdapter`. `transport.ts` reaches the Worker with `fetch`, `bundle.ts` packs log entries, and `device.ts` keeps the browser profile's ID.
 - `app/src/sync/combine/`: how two devices' changes become one world. `merge.ts` and `conflicts.ts` hold the rule, `rebase.ts` applies it to the log, and `stored.ts` turns the answer into one storage write.
 - `app/src/sync/conflicts.ts`: what clashed, and how the writer ends it.
+- `app/src/app/sync.ts`: when the open world syncs, what it waits for and how it reaches the page. `sync-settings.tsx` is the screen and the sidebar's icon, and `sync-words.ts` holds everything they say.
 - `app/src/storage/sync-store.ts`: what a device keeps for sync, and the writes that change it (`storage.sync`).
 - `app/src/worker/`: `index.ts` routes requests and serves the static app, `access.ts` checks the Cloudflare Access token, and `worlds.ts` holds all the SQL. The schema is `app/migrations/`.
 - `app/src/worker/proxy.ts` and `app/src/llm/proxy.ts`: the optional inference proxy, below.
@@ -70,6 +71,20 @@ The three-device test runs random edits, syncs and failures over the real storag
 
 With `deletions`, devices do little else than delete what others write in, which is where the rare faults have been. Seeds 1 to 20,000 of the rule take a few minutes, and a fault that loses a text can need all of them to show.
 
+## In the app
+
+**Settings, Sync** turns it on for the world that is open, after saying what will be stored on the server. The same place says how it is going, has Sync now, lists what clashed, and turns it off. It is there only for somebody signed in, or for a world that has synced already. The world chooser lists the server only for somebody signed in. That is the one answer only a working API gives: Cloudflare Access can stand in front of a site that has none, and sends everybody to sign in. Signing in is under Settings, Account. An icon in the sidebar says the same in short.
+
+**A sync runs** when the world opens, when the page comes back into view or the network returns, 3 seconds after a save, every minute while the page is in view, and on Sync now. Only the tab that may write runs it, one at a time.
+
+**Fetching holds nobody up.** Only applying does, for as long as the write takes: open documents are saved and held (`Workspace.writeOutside`), the write waits in every queue an undo waits in, and then the editors and lists show what arrived. The next save of an open document records nothing.
+
+**Applying waits**, with the reason in the status, while anything here would later save over what arrived: text being generated, a form, title or beat with unsaved words, or a document that can't be saved. It tries again every 5 seconds. This device's own changes wait with it, because a device sends only on top of what it has taken in.
+
+**The world chooser** lists the server's worlds that aren't on this device, and makes a new local world from one. All of it is downloaded before anything is made here. The registry remembers which world on the server each local one is ([registry](world-registry.md)), so none is offered twice.
+
+**Turning it off** is for one device. Nothing is sent or taken in there until it is turned on again, which goes on from the same place.
+
 ## Conflicts
 
 A conflict is a record, so it travels, is recorded and reaches a new device like any other. It is an annotation of the kind `sync_conflict`, about the document it is in, or about `""` for any other record. Its ID is made from the place it is about, so a place never has two. It stays when all its texts are settled, and then no reader lists it.
@@ -91,7 +106,7 @@ A settled text is listed again if:
 
 Now and then one returns for no such reason, which loses nothing. The three-device test counts those and names their seeds, and doesn't fail on them.
 
-Undo, restores and emptying Trash leave these records alone.
+Undoing a change that took a text lists that text again, and redoing it settles it again. Restores and emptying Trash leave these records alone, and so does any other undo.
 
 ## What a device keeps
 
@@ -119,7 +134,7 @@ Writing can go on meanwhile. The upload is of the log as it stood at the start, 
 
 ## Opening a world on another device
 
-The current records come first, into a new local world, and the writer can write and sync from then on. The log follows, oldest first. Each page is stored as it arrives, so this can stop and go on later. Until it is complete, `storage.sync.state()` has a `log` place.
+The current records come first, into a new local world, and the writer can write and sync from then on. The log follows, oldest first. Each page is stored as it arrives, so this can stop and go on later. Until it is complete, `storage.sync.state()` has a `log` place. Only one fetch of a world's log runs at a time.
 
 If another device pushes while the records are downloading, the pages would mix two revisions, so the device starts them again.
 
@@ -189,7 +204,7 @@ For anyone else, every request about a world answers 404, the same as for a worl
 
 Reloading the app doesn't sign in, because the app isn't behind Access. Go to `signInUrl` (`app/src/account/protocol.ts`).
 
-Until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, the API refuses every request with 503. It does the same for sync and accounts while no database is bound as `DB`. The app then shows no Account.
+Until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, the API refuses every request with 503. It does the same for sync and accounts while no database is bound as `DB`. The app then shows neither Account nor Sync. With Access in front of it, Account still shows a sign-in, because Access answers before the Worker does.
 
 ## What it costs
 
@@ -221,7 +236,7 @@ Figures from 2026-12-23, on a 12-core Linux desktop that was busy with other wor
 
 ## Tests
 
-`app/src/worker/testing.ts` runs the Worker in the test's own process, with `bun:sqlite` in place of D1, the real migrations, and D1's limits on row length and bound values. `app/src/sync/client.test.ts` carries worlds between devices through it.
+`app/src/worker/testing.ts` runs the Worker in the test's own process, with `bun:sqlite` in place of D1, the real migrations, and D1's limits on row length and bound values. `app/src/sync/client.test.ts` carries worlds between devices through it, and `app/src/app/sync.test.ts` does it with the whole app on both. `bun run check:sync` does it in two real browsers, over the built app.
 
 On 2026-12-23 the same Worker code, migration and client also ran against D1 in `workerd`, Cloudflare's own runtime, on this machine: a first upload with a record of 2.8 MB, 1,500 deletions in one push, five pushes racing for one revision, and a second identity. It behaved the same. That was tried by hand and isn't part of `bun run check`.
 

@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { errAsync, type ResultAsync } from "neverthrow";
+import { errAsync, ok, okAsync, type Result, ResultAsync } from "neverthrow";
 import {
   createReplay,
   EMPTY_STATE,
@@ -25,7 +25,14 @@ import { versionsOf } from "../test/versions";
 import { undoChange } from "../undo/undo";
 import { inProcessWorker, sqliteD1 } from "../worker/testing";
 import { decodeBundle, encodeBundle } from "./bundle";
-import { fetchLog, listWorlds, openWorld, syncWorld, turnOn } from "./client";
+import {
+  fetchLog,
+  listWorlds,
+  openWorld,
+  type SyncError,
+  syncWorld,
+  turnOn,
+} from "./client";
 import { listConflicts } from "./conflicts";
 import { createFetchTransport, type SyncTransport } from "./transport";
 
@@ -567,6 +574,160 @@ describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
       },
     ]);
     await value(syncWorld(phone));
+    await expectSame(from, storage, phone.storage);
+  });
+
+  /**
+   * The laptop has "Once" changed to "Twice over" by the change `mine`, and
+   * the phone has sent "Received" for the other paragraph.
+   */
+  async function undoing() {
+    const { from, laptop: inner, phone } = await together();
+    const { storage: base } = inner;
+    await value(
+      base.documents.save(scene("one", ["Twice over", "Twice"]), {
+        who: "agent",
+        change: "mine",
+      }),
+    );
+    await value(syncWorld(inner));
+    await value(syncWorld(phone));
+    await value(
+      phone.storage.documents.save(scene("one", ["Twice over", "Received"], 5)),
+    );
+    await value(syncWorld(phone));
+    let started: Promise<Result<unknown, unknown>> | null = null;
+    /** Starts `other` just before the first write, and gives it time. */
+    const interrupted =
+      (other: () => ResultAsync<unknown, unknown>) =>
+      <T, E>(write: () => ResultAsync<T, E>): ResultAsync<T, E> => {
+        if (started) return write();
+        started = (async () => await other())();
+        return ResultAsync.fromSafePromise(
+          Promise.race([started, Bun.sleep(60)]),
+        ).andThen(write);
+      };
+    const settledSame = async (storage: StorageAdapter) => {
+      expect((await started)?.isOk()).toBe(true);
+      const laptop = { storage, transport: from.transport };
+      await value(syncWorld(laptop));
+      await value(syncWorld(phone));
+      expect((await value(storage.documents.load("one"))).content).toEqual(
+        scene("one", ["Once", "Received"]).content,
+      );
+      expect(await conflictsIn(storage)).toEqual([]);
+      await expectSame(from, storage, phone.storage);
+    };
+    return { from, base, interrupted, settledSame };
+  }
+
+  test("a sync that arrives in the middle of an undo waits for it", async () => {
+    const { from, base, interrupted, settledSame } = await undoing();
+    const land = interrupted(() =>
+      syncWorld({ storage, transport: from.transport }),
+    );
+    const storage: StorageAdapter = {
+      ...base,
+      batch: (writes, origin) => land(() => base.batch(writes, origin)),
+    };
+    await value(undoChange(storage, "mine"));
+    await settledSame(storage);
+  });
+
+  test("an undo asked for in the middle of a sync waits for it", async () => {
+    const { from, base, interrupted, settledSame } = await undoing();
+    const land = interrupted(() => undoChange(storage, "mine"));
+    const storage: StorageAdapter = {
+      ...base,
+      sync: {
+        ...base.sync,
+        write: (write) =>
+          write.live
+            ? land(() => base.sync.write(write))
+            : base.sync.write(write),
+      },
+    };
+    await value(syncWorld({ storage, transport: from.transport }));
+    await settledSame(storage);
+  });
+
+  test("two fetches of the log at once both end with all of it", async () => {
+    const from = server();
+    const laptop = { storage: await open(), transport: from.transport };
+    await value(turnOn({ ...laptop, name: "World" }));
+    for (const n of [1, 2, 3]) {
+      // Each bundle takes several pages.
+      const noise = Array.from({ length: 16 }, () =>
+        crypto.getRandomValues(new Uint32Array(16_000)).join(),
+      ).join();
+      await value(laptop.storage.storyRecords.save(probe(`p${n}`, noise)));
+      await value(syncWorld(laptop));
+    }
+    const parts = from.rows("SELECT * FROM bundles WHERE part > 0");
+    expect(parts.length).toBeGreaterThan(0);
+    const [listed] = await value(listWorlds(from.transport));
+    const phone = { storage: await open(), transport: from.transport };
+    await value(openWorld({ ...phone, world: listed?.world ?? "" }));
+    // The first holds part of a bundle when the second stores all of it.
+    let pulls = 0;
+    const slow = from.connect(async (operation) => {
+      if (operation === "pull" && ++pulls === 2) await Bun.sleep(100);
+      return null;
+    });
+    const both = await Promise.all([
+      fetchLog({ ...phone, transport: slow.transport }),
+      fetchLog(phone, 1),
+    ]);
+    expect(both.map((each) => each._unsafeUnwrap())).toEqual([true, true]);
+    await expectSame(from, laptop.storage, phone.storage);
+  });
+
+  test("a write whose answer storage lost is known to have landed", async () => {
+    const { from, laptop, phone } = await together();
+    await value(phone.storage.storyRecords.save(probe("new", "x"), writer));
+    await value(syncWorld(phone));
+    const { storage: base } = laptop;
+    let lost = 0;
+    const storage: StorageAdapter = {
+      ...base,
+      // As a connection that closed under the write is opened again.
+      guardedWrite: (attempt) =>
+        attempt(storage).orElse((error) =>
+          error.kind === "failure" ? attempt(storage) : errAsync(error),
+        ),
+      sync: {
+        ...base.sync,
+        write: (write) =>
+          base.sync.write(write).andThen((done) =>
+            write.live && lost++ === 0
+              ? errAsync({
+                  kind: "failure",
+                  operation: "save",
+                  message: "closed",
+                  cause: null,
+                } as const)
+              : okAsync(done),
+          ),
+      },
+    };
+    const shown: (readonly string[])[] = [];
+    const { received } = await value(
+      syncWorld({
+        storage,
+        transport: from.transport,
+        hold: (_, write) =>
+          write(() => ok(undefined))
+            .map(({ value, written }) => {
+              shown.push([...written.collections]);
+              return value;
+            })
+            .mapErr((error) => error as SyncError),
+      }),
+    );
+    expect(lost).toBe(1);
+    expect(received).toBe(1);
+    // What was written is shown, though the first answer said it had failed.
+    expect(shown).toEqual([["storyRecords"]]);
     await expectSame(from, storage, phone.storage);
   });
 

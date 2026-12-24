@@ -7,6 +7,7 @@ import type { Fetch } from "~/llm/types";
 import { registerTrashGuard } from "~/story/store";
 import { trashedDocuments } from "~/story/trash";
 import { prepareWiki } from "~/story/wiki";
+import type { SyncTransport } from "~/sync/transport";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import { createFind } from "~/workspace/find";
 import type { KeyValueStore } from "~/workspace/tabs";
@@ -38,12 +39,17 @@ import { createScratchpadProcess } from "./scratchpad-process";
 import { createSidebarStore } from "./sidebar";
 import { createStoryReviews } from "./story-reviews";
 import { createAppTrees } from "./story-trees";
+import { createAppSync } from "./sync";
 import { createAppTalk } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
 import { createTrash } from "./trash";
-import { createAppUndo } from "./undo";
+import { createAppUndo, refreshViews } from "./undo";
 import { createWhatNext } from "./what-next";
-import { createReviewWork, preventDeparture } from "./work-guards";
+import {
+  createReviewWork,
+  holdsOffSync,
+  preventDeparture,
+} from "./work-guards";
 import { createAppWorldStore, loadLegacyAliases } from "./world";
 import { createWorldFile } from "./world-file";
 import { createWorldHome } from "./world-home";
@@ -66,6 +72,8 @@ export interface AppServicesInput {
   readonly worlds?: WorldManagement;
   /** Who is signed in. Defaults to a site without accounts. */
   readonly account?: Account;
+  /** Reaches the server worlds sync with. Without it nothing here syncs. */
+  readonly transport?: SyncTransport;
 }
 
 /** Creates the app's services around a workspace and loads what they show. */
@@ -321,7 +329,27 @@ export async function createAppServices(
     generation,
     objects,
   });
+  const sync = createAppSync({
+    workspace,
+    bible,
+    undo,
+    environment: input.environment,
+    server:
+      input.transport && input.worlds
+        ? { transport: input.transport, registry: input.worlds.registry }
+        : null,
+    name: () => home.name.get() ?? "",
+    waitsFor: () => holdsOffSync(services),
+    async refresh(written) {
+      await refreshViews(
+        { workspace, documentWork, manuscript, talk, trash, trees },
+        written,
+      );
+      for (const { id } of written.documents) void agentMarks.load(id);
+    },
+  });
   const services: AppServices = {
+    sync,
     account: input.account ?? noAccount,
     whatNext,
     documentWork,

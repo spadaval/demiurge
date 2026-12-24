@@ -1,7 +1,8 @@
 /** World lifecycle operations never delete data or copy world-scoped settings. */
 import { err, ok, type Result } from "neverthrow";
+import type { Account } from "~/account/account";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
-import type { StorageError } from "~/storage/types";
+import type { StorageAdapter, StorageError } from "~/storage/types";
 import {
   readWorldFile,
   type WorldFileContents,
@@ -12,13 +13,18 @@ import {
   type WorldRegistry,
   worldDatabaseName,
 } from "~/storage/world-registry";
+import { downloadWorld, listWorlds, putDownloaded } from "~/sync/client";
 import { thisDevice } from "~/sync/device";
+import type { ListedWorld } from "~/sync/protocol";
+import type { SyncTransport } from "~/sync/transport";
 import {
   acquireWriterLease,
   type LockRequester,
   type WriterLease,
   type WriterRole,
 } from "~/workspace/writer-lock";
+import { describeStorageError } from "./environment";
+import { describeSyncError, SYNC_WORDS } from "./sync-words";
 import type { WorldUnavailable } from "./world-startup";
 
 export type WorldManagementError =
@@ -35,7 +41,20 @@ export interface WorldManagement {
   remove(id: string): WorldResult<RegisteredWorld>;
   restore(id: string): WorldResult<RegisteredWorld>;
   select(id: string): WorldResult<RegisteredWorld>;
+  /** The worlds kept on the server, where the site has one. */
+  readonly server?: ServerWorlds;
 }
+export interface ServerWorlds {
+  /** Those that aren't on this device, removed ones included. */
+  list(): Promise<ServerList>;
+  /** Makes a new world here from one there. */
+  open(world: ListedWorld): WorldResult<RegisteredWorld>;
+}
+export type ServerList =
+  /** Nobody is signed in to a sync API here, as far as this site has said. */
+  | { readonly kind: "unavailable" }
+  | { readonly kind: "problem"; readonly message: string }
+  | { readonly kind: "worlds"; readonly worlds: readonly ListedWorld[] };
 const refused = (message: string) =>
   err<never, WorldUnavailable>({ kind: "world_unavailable", message });
 
@@ -47,6 +66,7 @@ export function createWorldManagement(options: {
   current?: { id: string; role: WriterRole };
   locks?: LockRequester;
   open?: typeof openIndexedDbStorage;
+  server?: { readonly transport: SyncTransport; readonly account: Account };
 }): WorldManagement {
   const { registry, current } = options;
   const open = options.open ?? openIndexedDbStorage;
@@ -85,7 +105,8 @@ export function createWorldManagement(options: {
   const initialize = async (
     row: RegisteredWorld,
     recovery: boolean,
-    file?: WorldFileContents,
+    /** Puts what the world starts with in its new storage. */
+    fill?: (storage: StorageAdapter) => WorldResult<void>,
   ): WorldResult<RegisteredWorld> =>
     locked(row.id, async () => {
       const found = await rowOf(row.id);
@@ -103,21 +124,15 @@ export function createWorldManagement(options: {
           ? { initialization: { token: latest.creationToken, recovery } }
           : {}),
         create:
-          file !== undefined ||
+          fill !== undefined ||
           latest.creation === "empty" ||
           latest.source === "legacy",
         device: thisDevice,
       });
       if (opened.isErr()) return err(opened.error);
       try {
-        if (file !== undefined) {
-          const restored = await opened.value.restore(
-            file.records,
-            file.history ? { history: file.history } : undefined,
-            { who: "writer", label: "importWorld" },
-          );
-          if (restored.isErr()) return err(restored.error);
-        }
+        const filled = await fill?.(opened.value);
+        if (filled?.isErr()) return err(filled.error);
         return await registry.ready(row.id);
       } finally {
         opened.value.close();
@@ -141,10 +156,68 @@ export function createWorldManagement(options: {
     );
     return reserved.isErr()
       ? err(reserved.error)
-      : initialize(reserved.value, false, file);
+      : initialize(
+          reserved.value,
+          false,
+          file &&
+            (async (storage) =>
+              storage.restore(
+                file.records,
+                file.history ? { history: file.history } : undefined,
+                { who: "writer", label: "importWorld" },
+              )),
+        );
+  };
+  const { server } = options;
+  const serverWorlds = server && {
+    async list(): Promise<ServerList> {
+      const { transport, account } = server;
+      await account.check();
+      // Only this comes from the API itself. Cloudflare Access can stand in
+      // front of a site without one, and sends everybody to sign in.
+      if (account.state.get().kind !== "signed_in")
+        return { kind: "unavailable" };
+      const listed = await listWorlds(transport);
+      if (listed.isErr())
+        return { kind: "problem", message: describeSyncError(listed.error) };
+      const rows = await registry.list();
+      if (rows.isErr())
+        return { kind: "problem", message: describeStorageError(rows.error) };
+      const here = new Set(rows.value.map(({ sync }) => sync?.world));
+      return {
+        kind: "worlds",
+        worlds: listed.value.filter(({ world }) => !here.has(world)),
+      };
+    },
+    async open({ world, name }: ListedWorld): WorldResult<RegisteredWorld> {
+      if (!options.locks) return refused(lockUnavailable);
+      const rows = await registry.list();
+      if (rows.isErr()) return err(rows.error);
+      if (rows.value.some(({ sync }) => sync?.world === world))
+        return refused(SYNC_WORDS.alreadyHere);
+      // All of it before anything is made here, so that a download that fails
+      // leaves no half-made world behind.
+      const downloaded = await downloadWorld(
+        server.transport,
+        world,
+        thisDevice(),
+      );
+      if (downloaded.isErr())
+        return refused(describeSyncError(downloaded.error));
+      const reserved = await registry.allocate(name, "import");
+      if (reserved.isErr()) return err(reserved.error);
+      const { id } = reserved.value;
+      return initialize(reserved.value, false, async (storage) => {
+        const put = await putDownloaded(storage, downloaded.value);
+        if (put.isErr()) return refused(describeSyncError(put.error));
+        const linked = await registry.setSync(id, { world, on: true });
+        return linked.isErr() ? err(linked.error) : ok(undefined);
+      });
+    },
   };
   return {
     registry,
+    ...(serverWorlds ? { server: serverWorlds } : {}),
     create: (name) => allocate(name),
     import: (name, text) => allocate(name, text),
     async recover(id) {

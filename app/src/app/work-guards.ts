@@ -91,6 +91,38 @@ export function preventDeparture(
   return null;
 }
 
+/**
+ * What another device's changes have to wait for: anything here that would
+ * later save over them without having seen them, or that is in the middle of
+ * reading and writing. Open documents aren't, since they are saved and held.
+ * A message not sent yet isn't either: it only adds to what is there.
+ */
+export function holdsOffSync(services: AppServices): string | null {
+  if (generating(services))
+    return "They go in once the text being written is finished or stopped.";
+  const pending = pendingPageFields(services);
+  if (pending) return `Save or discard unfinished ${pending} to let them in.`;
+  if (services.documentWork.all.get().some(({ tool }) => tool === "beat"))
+    return "Save or discard the beat being edited to let them in.";
+  const work = inFlightWork(services);
+  if (work) return work.endsWith(".") ? work : `${work} to let them in.`;
+  if (services.titleDrafts.hasPending())
+    return "Save or discard the edited title to let them in.";
+  if (services.articleDrafts.hasUnsavedChanges())
+    return "The article's first text is still being saved.";
+  if (services.reviewWork.open.pending())
+    return "Close the story review to let them in.";
+  const tree = services.trees.unfinished();
+  if (tree) return `${tree} to let them in.`;
+  if (
+    [...services.talk.unsent.get().values()].some(
+      ({ renaming, title }) => renaming && title,
+    )
+  )
+    return "Save or cancel the discussion's new name to let them in.";
+  return null;
+}
+
 /** Browser close/reload uses the same live guard as Versions and departure. */
 export function protectBrowserUnload(
   services: AppServices,

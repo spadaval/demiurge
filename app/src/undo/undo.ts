@@ -62,6 +62,12 @@ import {
   storyWrites,
 } from "../story/store";
 import { type TrashTarget, trashedDocuments } from "../story/trash";
+import {
+  type Ended,
+  isConflictKey,
+  type ListedText,
+  listedKey,
+} from "../sync/combine/conflicts";
 import { timelineQueue } from "../time/store";
 import { parseTreeRecord } from "../trees/records";
 import { treeQueue } from "../trees/store";
@@ -824,11 +830,14 @@ export async function writesOf(
 
 /** The documents a write reaches, whose open editors have to be held. */
 export const reached = ({ documents, annotations, closed }: Written) =>
-  new Set([
-    ...documents.map(({ id }) => id),
-    ...annotations.map(({ documentId }) => documentId),
-    ...closed,
-  ]);
+  new Set(
+    [
+      ...documents.map(({ id }) => id),
+      ...annotations.map(({ documentId }) => documentId),
+      ...closed,
+      // A conflict about anything but a document has none.
+    ].filter((id) => id !== ""),
+  );
 
 /** Lets the hooks refuse; resolves with nothing written if they do. */
 export function permit(written: Written, hooks: UndoHooks): void {
@@ -844,11 +853,11 @@ export function permit(written: Written, hooks: UndoHooks): void {
 }
 
 /** Runs `attempt` in the queue of every store whose records may change. */
-export function inQueues<T>(
+export function inQueues<T, E extends { readonly kind: string } = UndoError>(
   storage: StorageAdapter,
   collections: ReadonlySet<LoggedCollectionName>,
-  attempt: (current: StorageAdapter) => ResultAsync<T, UndoError>,
-): ResultAsync<T, UndoError> {
+  attempt: (current: StorageAdapter) => ResultAsync<T, E | StorageError>,
+): ResultAsync<T, E | StorageError> {
   const onThrow = (cause: unknown) => failure({ operation: "save" }, cause);
   // The story's is innermost, since a fact command saves a document in it.
   const queues = [
@@ -857,12 +866,12 @@ export function inQueues<T>(
     ["timelines", timelineQueue],
     ["worldEntries", worldQueue],
   ] as const;
-  return queues.reduceRight<() => ResultAsync<T, UndoError>>(
+  return queues.reduceRight<() => ResultAsync<T, E | StorageError>>(
     (inner, [collection, queue]) =>
       collections.has(collection)
         ? () => queue(storage, inner, onThrow)
         : inner,
-    () => inStoryQueue<T, UndoError>(storage, attempt),
+    () => inStoryQueue<T, E>(storage, attempt),
   )();
 }
 
@@ -947,6 +956,72 @@ function documentIn(entries: readonly HistoryEntry[], key: string) {
 }
 
 /**
+ * The conflicts a change settled (`sync/conflicts.ts`), with each text it
+ * ended back on the list. The record itself is otherwise left alone: other
+ * texts may have joined it since. Undoing that ends them again.
+ */
+async function relisted(
+  storage: StorageAdapter,
+  entries: readonly HistoryEntry[],
+  now: number,
+): Promise<BatchWrite[]> {
+  const ends = new Map<string, Map<string, readonly [Ended?, Ended?]>>();
+  for (const { collection, key, before, after, parts } of entries.flatMap(
+    ({ records }) => records,
+  )) {
+    if (collection !== "annotations" || !isConflictKey(key)) continue;
+    // One it made or removed wasn't settled by it.
+    if (before === null || after === null) continue;
+    const data = parts.find(({ part }) => part === "data");
+    const was = textsIn(data?.before);
+    const found = ends.get(key) ?? new Map();
+    for (const text of textsIn(data?.after)) {
+      const old = was.find((other) => listedKey(other) === listedKey(text));
+      if (old && old.ended !== text.ended)
+        found.set(listedKey(text), [
+          (found.get(listedKey(text)) ?? [old.ended])[0],
+          text.ended,
+        ]);
+    }
+    ends.set(key, found);
+  }
+  const writes: BatchWrite[] = [];
+  for (const [key, changed] of ends) {
+    const record = await take(absent(storage.annotations.load(key)));
+    if (!record || changed.size === 0) continue;
+    let differs = false;
+    const texts = textsIn(record.data).map((text): ListedText => {
+      const [was, became] = changed.get(listedKey(text)) ?? [];
+      if (!changed.has(listedKey(text)) || text.ended !== became) return text;
+      differs = true;
+      const { ended: _, ...rest } = text;
+      return { ...(rest as ListedText), ...(was ? { ended: was } : {}) };
+    });
+    if (differs)
+      writes.push({
+        kind: "saveAnnotation",
+        record: {
+          ...record,
+          data: {
+            ...(record.data as Record<string, JsonValue>),
+            texts: texts as unknown as JsonValue,
+          },
+          updatedAt: now,
+        },
+      });
+  }
+  return writes;
+}
+
+const textsIn = (data: JsonValue | undefined): readonly ListedText[] =>
+  typeof data === "object" &&
+  data !== null &&
+  !Array.isArray(data) &&
+  Array.isArray(data.texts)
+    ? (data.texts as unknown as readonly ListedText[])
+    : [];
+
+/**
  * Takes `change` back. Undoing the change that did that brings it again.
  * Nothing is ever removed from the log.
  */
@@ -995,6 +1070,7 @@ export function undoChange(
       }
       const { stayed } = plan;
       const { writes, written } = await writesOf(plan, world, now);
+      writes.push(...(await relisted(current, entries, now)));
       if (writes.length === 0)
         return { outcome: "nothing", change: null, stayed, written };
       const undo = undoId(change, times + 1);

@@ -1228,7 +1228,7 @@ export async function loadBehind(
   storage: StorageAdapter,
   behind: Behind,
 ): Promise<Result<Request, string>> {
-  const MISSING = "The request behind this isn't stored in this world.";
+  const MISSING = "The request behind this isn't on this device.";
   if (behind.kind === "request") {
     const record = await createRequestStore(storage).load(behind.request);
     return record

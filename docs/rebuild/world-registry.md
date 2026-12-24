@@ -3,7 +3,8 @@
 A world keeps its identity when its display name changes or an old version
 opens. Startup resolves the identity before taking the writer lock. The registry
 lives in the separate `demiurge:world-registry` database. Its `worlds` store holds
-immutable IDs, optional display names, creation source and lifecycle state. Its
+immutable IDs, optional display names, creation source and lifecycle state, and
+for a world that syncs its ID on the server and whether sync is on here. Its
 `preferences` store holds the last successful selection. IndexedDB transactions
 serialize concurrent registration and name changes without a localStorage list.
 The registry is device-local and is excluded from Story, JSON world files, the

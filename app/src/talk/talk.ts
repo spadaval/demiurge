@@ -1532,7 +1532,7 @@ export function describeTalkError(error: TalkError): string {
     case "no_topic":
       return "This discussion is no longer here.";
     case "no_session":
-      return "This discussion can’t go on: what the model was told is missing. Start a new one.";
+      return "This discussion can’t go on here: what the model was told isn’t on this device. Start a new one.";
     case "not_ready":
       return error.message;
     case "invalid_talk_record":

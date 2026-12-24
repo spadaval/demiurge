@@ -38,6 +38,7 @@ import type { createScratchpadProcess } from "./scratchpad-process";
 import type { SidebarStore } from "./sidebar";
 import type { StoryReviews } from "./story-reviews";
 import type { AppTrees } from "./story-trees";
+import type { AppSync } from "./sync";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
 import type { Trash } from "./trash";
@@ -82,6 +83,8 @@ export interface AppServices {
   readonly generation: Generation;
   /** Who is signed in, for what is stored on the server. */
   readonly account: Account;
+  /** Keeps this world and its copy on the server the same. */
+  readonly sync: AppSync;
   /** The next scene, from the end of the last one. */
   readonly whatNext: WhatNext;
   readonly models: {
