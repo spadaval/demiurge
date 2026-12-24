@@ -48,3 +48,7 @@ Three rules were agreed with Sumeet: what the writer just touched stays put and 
 - Checked: `bun run check` (5,305 tests), the seven Chrome checks, and 131 shots at each size, one of them new for a beat whose text was changed.
 - Not tried with a real model. How little one really changes is the open question.
 - Review is by Opus 5.6, as Sumeet asked for this work.
+
+### Responses
+
+- 1-z28q.1: fixed in 19dd44cbcca59aabd63d55ab365586fc93b12747
