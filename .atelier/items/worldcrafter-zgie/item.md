@@ -73,7 +73,7 @@ Three places still treat deletions by themselves, all in `merge.ts`. A deleted p
 
 ### Known limits
 
-- **A dismissed conflict returns more often than before.** In the same 1,500 seeds at 200 steps the old rule had none and this one has 11. In the last pass it was 25 of the 21,600 runs, most of them at 200 steps. It loses nothing.
+- **A dismissed conflict returns more often than before.** In the same 1,500 seeds at 200 steps the old rule had none and this one has 11. In the last pass it was 29 of the 21,600 runs, most of them at 200 steps. It loses nothing.
 - **A text can be listed though its writer had already undone it.** It can be dismissed.
 - **If both devices deleted a passage and one had typed in it, the other can undo its own deletion** and get the passage as it had it. The typed text is then only in the log. Undo works this way without sync too.
 - **A new device also downloads deleted records.** I didn't measure what that adds. The figures in `docs/rebuild/sync.md` are from before.
