@@ -2,7 +2,8 @@
  * The demo world's model: a canned OpenAI-compatible server, so generation
  * can be seen without a real one (`?demo`). It answers any chat request to
  * `DEMO_PROFILE` with the same continuation, streamed a few words at a time.
- * Asked for a scene's beats, it answers with each paragraph's first sentence.
+ * Asked for a scene's beats, it answers with each paragraph's first sentence,
+ * and asked for scenes that could come next, with five.
  * With `stall`, it stops half-way and never finishes, so a screenshot can
  * catch the segment mid-stream. Only the demo loads this module.
  */
@@ -34,6 +35,24 @@ function beatsIn(body: unknown): string | null {
   return lines.map(([, at, text]) => `${at}: ${text}`).join("\n") || null;
 }
 
+const IDEAS = [
+  "Kesh opens the door while Ardelia sleeps",
+  "The harbour bells ring, and nobody is pulling the ropes",
+  "Ardelia tells Kesh the price, and lies about who pays it",
+  "A stranger arrives already wearing the salt ring",
+  "The tide goes out and does not come back",
+];
+
+/** Five more scenes, not those it is told were passed over. */
+function ideasIn(body: unknown): string | null {
+  if (typeof body !== "string" || !body.includes("scenes that could come next"))
+    return null;
+  const fresh = IDEAS.filter((idea) => !body.includes(idea));
+  return (fresh.length > 0 ? fresh : IDEAS.map((i) => `${i}, again`)).join(
+    "\n",
+  );
+}
+
 const encoder = new TextEncoder();
 
 const event = (data: unknown) =>
@@ -46,7 +65,7 @@ export function demoFetch(options: { stall: boolean }): Fetch {
         status: 404,
       });
     }
-    const answer = beatsIn(init.body) ?? CONTINUATION;
+    const answer = beatsIn(init.body) ?? ideasIn(init.body) ?? CONTINUATION;
     const words = answer.match(/\S+\s*|\s+/g) ?? [];
     const until = options.stall ? Math.floor(words.length / 2) : words.length;
     const signal = init.signal;

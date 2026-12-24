@@ -10,6 +10,7 @@ import { activeStory } from "./trash";
 import { type TimeEvent, WORLD_FRAME } from "../time/timeline";
 import { eventsInStoryOrder } from "./order";
 import {
+  type Drive,
   type Knowledge,
   type KnowledgeHow,
   type Ref,
@@ -432,6 +433,29 @@ function turnsBy(
         : []),
     ])
     .sort((a, b) => place(a.event) - place(b.event));
+}
+
+/**
+ * The wants still alive as the scene at `scene` in telling order opens. One
+ * that was met, given up or replaced by then has ended. A turn with no event
+ * has no time, so it counts as past. In a scene that shows no event, a turn is
+ * past once an earlier scene has shown it.
+ */
+export function drivesAt(story: Story, scene: number): Drive[] {
+  story = activeStory(story);
+  const place = storyPlaces(story);
+  const here = story.scenes[scene];
+  const opens = here && spanBy(here, place)?.opens;
+  const past = (event: string) =>
+    opens === undefined
+      ? story.scenes
+          .slice(0, Math.max(scene, 0))
+          .some((s) => s.depicts.includes(event))
+      : place(event) < place(opens);
+  return story.drives.filter(
+    (drive) =>
+      !drive.turns.some((turn) => turn.at === undefined || past(turn.at)),
+  );
 }
 
 /** Each event's place in story order; an unknown one comes last. */

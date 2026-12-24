@@ -335,6 +335,21 @@ button.tree-asked:is(:hover, :focus-visible) > svg {
 
 /* ── What happens next ────────────────────────────────────────────────── */
 
+/* Under a scene's text, on the text's own edges. */
+.what-next {
+  grid-column: 2;
+  grid-row: 3;
+  margin-top: 48px;
+}
+
+@container pane (max-width: 1079px) {
+  .what-next {
+    grid-column: 1;
+    /* Below the notes, which follow the prose here. */
+    grid-row: 4;
+  }
+}
+
 /* It takes the focus only when the idea that had it is gone. */
 .tree-next:focus-visible {
   outline: 0;
@@ -378,7 +393,7 @@ button.tree-asked:is(:hover, :focus-visible) > svg {
 .tree-way > span:not(.tree-way-actions, .tree-idea-field),
 .tree-way-open > span,
 .tree-idea-field textarea,
-.tree-add textarea {
+.tree-add :is(textarea, input) {
   flex: 1;
   min-width: 0;
   padding-block: calc((var(--line) - 1lh) / 2);
@@ -455,7 +470,7 @@ button.tree-way,
 }
 
 .tree-idea-field textarea,
-.tree-add textarea {
+.tree-add :is(textarea, input) {
   min-height: var(--line);
   max-height: 40dvh;
   padding-inline: 0;

@@ -240,7 +240,7 @@ async function _confirmRemoval(view: HTMLElement, name: string) {
 }
 
 const titleOf = (view: HTMLElement) =>
-  view.querySelector<HTMLInputElement>('.pane input[aria-label="Title"]');
+  view.querySelector<HTMLTextAreaElement>('.pane textarea[aria-label="Title"]');
 
 const failure = (message: string) =>
   errAsync({
