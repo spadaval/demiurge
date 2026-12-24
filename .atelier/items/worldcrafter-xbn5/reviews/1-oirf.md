@@ -61,5 +61,6 @@ It would still catch a text that is slow to load, so nothing is hidden today. Cl
 ## Finding 4: Useful: The Report leaves out three visible changes
 
 Recommendation: defer
+Dropped by 905adc02-8d96-421b-845f-771f42259f38: The Report of worldcrafter-xbn5 now names all three changes (646729a2).
 
 Timeline, Cast, Open questions and Contradictions went from 960px to 640px wide, a beat's text is a step brighter, and the arrow that opens a role in Settings moved from the right of its row to the left. All three look right in the shots, and `DESIGN.md` covers the first. The Report and the Done when lines name none of them, so Sumeet would meet them unannounced. A sentence in the Report is enough.
