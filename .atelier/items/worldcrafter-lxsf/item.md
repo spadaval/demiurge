@@ -62,3 +62,4 @@ In `screenshots/`, all from `bun run check:sync <folder>`: `signed-out.png`, `sy
 ### Responses
 
 - 1-miqn.1: fixed in 28786f9fcba26e107c16b6245dc0b40e82619811
+- 1-miqn.2: fixed in 28786f9fcba26e107c16b6245dc0b40e82619811
