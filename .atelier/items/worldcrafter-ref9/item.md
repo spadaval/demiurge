@@ -24,6 +24,7 @@ The story agent can put a whole set of connected records into the world in one c
 - [ ] The story agent behind Discussions is offered exactly `search`, `read`, `write`, `editProse`, `remove` and `check`. Their definitions together are under 6,000 tokens by the app's own estimate, by which the old ones were 26,279, and the report says how many.
 - [ ] One `write` creates and changes records of every kind the draft names, in any order, with records that point at each other. It lands as one history change or not at all, together with the session's log of the call.
 - [ ] A field left out of `write` stays as it is. A list that is given replaces the list, and the answer says what that dropped.
+- [ ] Asked to write a new scene, the agent can make it and write its prose in one turn, and one Undo takes back both. `editProse` starts a text where there is none, still quoting the words that ask for it.
 - [ ] A refusal says which record and field is wrong and what would be right, in words a model can act on.
 - [ ] `write` answers with what changed, the contradictions it added and the prose it may have made stale, once for the whole set.
 - [ ] Every command the old tools gave is reachable, or listed with a reason in `docs/rebuild/story-agent.md`. A test keeps that list complete.
