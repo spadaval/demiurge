@@ -43,7 +43,7 @@ This is a prototype (Sumeet, 2026-12-23). Prefer the simple rule that lists a co
 
 ## Report
 
-A deletion now merges like any other change, and the code that worked out from the log what a deleted record had said is gone. The server and each device keep a deleted record with its last contents and a mark. No writing was lost and no devices differed in the last random pass (below), apart from one false alarm that I explain there. The three findings are fixed on memory and IndexedDB, each with a named test on both.
+A deletion now merges like any other change, and the code that worked out from the log what a deleted record had said is gone. The server and each device keep a deleted record with its last contents and a mark. In the last random pass no writing was lost and no devices differed. One of its 21,600 runs failed, and that was a false alarm, explained below. The three findings are fixed on memory and IndexedDB, each with a named test on both.
 
 Nothing in the app calls sync, and nothing is deployed, so no writer can reach any of this yet.
 
@@ -59,9 +59,11 @@ One behaviour is different on purpose. Undoing a deletion that was already sent 
 
 ### What was removed
 
-The rule, the client and the conflict commands lost 1,226 lines and gained 947, so they are 279 lines shorter. `rebase.ts` went from 436 lines to 133. `outlived`, `stillHeld`, `inTheEnd`, `stepOn`, `guessed`, `settled` and `takesBack` are gone. `conflicts.ts` and `world.ts` grew, because the texts' states and the kept contents live there.
+The rule, the client and the conflict commands lost 1,226 lines and gained 956, so they are 270 lines shorter. `rebase.ts` went from 436 lines to 133. `outlived`, `stillHeld`, `inTheEnd`, `stepOn`, `guessed`, `settled` and `takesBack` are gone. `conflicts.ts` and `world.ts` grew, because the texts' states and the kept contents live there.
 
-Two places still treat deletions by themselves, both in `merge.ts`. A deleted passage is read with its last alternatives (`withBranch`). A record both devices deleted is still merged, so that what each typed is found if a third device keeps it.
+So the gain is a simpler rule more than a much shorter one. The tests and the checks of the random runs grew by 428 lines.
+
+Three places still treat deletions by themselves, all in `merge.ts`. A deleted passage is read with its last alternatives (`withBranch`). A record both devices deleted is still merged, so that what each typed is found if a third device keeps it. And something this device wrote in and then deleted stays in its unsent entries until the one that deletes it (`survives`). Without that, a third device got a text back that its writer had undone, and the right one was lost (seed 200104, now a named test).
 
 `rebase` takes the server's state, not the arrived entries. `remember` makes that state by replaying them in order, for two reasons: it notes which change wrote each text, and it keeps what they deleted.
 
@@ -71,27 +73,27 @@ Two places still treat deletions by themselves, both in `merge.ts`. A deleted pa
 
 ### Known limits
 
-- **A dismissed conflict returns more often than before.** In the same 1,500 seeds at 200 steps the old rule had none and this one has 14. At 80 steps it is about 1 in 1,500 or fewer. It loses nothing.
+- **A dismissed conflict returns more often than before.** In the same 1,500 seeds at 200 steps the old rule had none and this one has 11. In the last pass it was 25 of the 21,600 runs, most of them at 200 steps. It loses nothing.
 - **A text can be listed though its writer had already undone it.** It can be dismissed.
 - **If both devices deleted a passage and one had typed in it, the other can undo its own deletion** and get the passage as it had it. The typed text is then only in the log. Undo works this way without sync too.
 - **A new device also downloads deleted records.** I didn't measure what that adds. The figures in `docs/rebuild/sync.md` are from before.
 
 ### What was run
 
-- `cd app && bun run check` with `origin/master` merged in: 5,535 pass, 0 fail.
-- Random runs, about 7 minutes in total, half of each with deletions:
+- `cd app && bun run check` with `origin/master` merged in: 5,572 pass, 0 fail.
+- One random pass on the submitted code, about 6 minutes, seeds from 300000 up, half of each with deletions:
 
 | On | Runs at 80 steps | Runs at 200 steps | Failed |
 |---|---|---|---|
-| The rule | 16,000 | 7,000 | 1, a false alarm |
+| The rule | 10,000 | 5,000 | 1, a false alarm |
 | Memory | 3,000 | 1,000 | 0 |
 | IndexedDB | 2,000 | 600 | 0 |
 
-The rule ran in two passes, because the first one failed on seed 101932 (at both lengths). That was the check: a lost answer had hidden from it that a text was put back. I corrected the check, not the rule, and ran seeds 101000 to 104999 again. So some seeds are counted twice, and memory and IndexedDB ran before that correction.
+**The false alarm is seed 300189 at 200 steps.** A writer had a listed text in view and dismissed it, and another device had listed the same text of the same change by itself. Seed 102054 at 200 steps, from an earlier pass, may still give another: a device types over its own text and restores it, without knowing that the first version had arrived, and another dismisses exactly that text. I left both in the checks, because nothing is lost.
 
-**The false alarm is seed 102054 at 200 steps.** A device types over its own text and restores it, without knowing that the first version had arrived. Another device dismisses exactly that text. I left it, because nothing is lost.
+**A rare loss may be left.** The pass before this one, just as long, found seed 200104, which was a real one. It is fixed, and this pass found none.
 
-**I loosened several checks, and a reviewer should look at that first** (`git diff origin/master -- app/src/sync/combine/trial-checks.ts`). They counted a text as lost where a writer had seen it and replaced or dismissed it, or where a deleted record still says it. After most of that I broke the rule on purpose in six ways. The short runs caught four. The named tests catch the fifth, which ignores deleted parts. The sixth changes only what an unsent entry says between two states, and I have no test that fails on it.
+**I loosened several checks, and a reviewer should look at that first** (`git diff origin/master -- app/src/sync/combine/trial-checks.ts`). They counted a text as lost where a writer had seen it and replaced or dismissed it, or where something deleted still says it. After that I broke the rule on purpose in four ways, and the short runs caught each. Two more breaks, one that ignores deleted parts and one that changes what an unsent entry says, are caught by named tests and not by the short runs.
 
 ### Not proven
 
