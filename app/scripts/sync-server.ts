@@ -10,6 +10,7 @@
  * `check` makes each world again from its log and compares that with its
  * `records` rows; it exits with 1 if any differ. `restore` writes a world as
  * its log says it was, now or at a revision, to a file for the app's import.
+ * Neither shows a record's text, and the file has no model settings or keys.
  * A dump holds everything anybody wrote: keep it out of the repository.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";

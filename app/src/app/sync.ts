@@ -7,8 +7,10 @@
  * reaches the server until the writer has turned sync on for this world.
  */
 import { err, errAsync, ok, type Result, ResultAsync } from "neverthrow";
+import type { SharedSettings } from "~/generate/shared-settings";
 import type { AnnotationRecord } from "~/storage/types";
 import type { WorldRegistry, WorldSync } from "~/storage/world-registry";
+import { sendBodies } from "~/sync/bodies";
 import { fetchLog, type Hold, type SyncError, syncWorld } from "~/sync/client";
 import { listConflicts, type OpenConflict, type Text } from "~/sync/conflicts";
 import type { SyncTransport } from "~/sync/transport";
@@ -48,6 +50,8 @@ export interface SyncView {
   readonly onServer: boolean | null;
   /** Whether the log from before this device opened the world is on its way. */
   readonly historyArriving: boolean;
+  /** The last try to send requests and sessions stopped before the end. */
+  readonly requestsLate: boolean;
   /** Why turning it on or off didn't work. */
   readonly problem: string | null;
 }
@@ -97,6 +101,8 @@ export interface AppSyncInput {
     readonly registry: WorldRegistry;
   } | null;
   readonly name: () => string;
+  /** The world's model settings, which sync as one record. */
+  readonly settings: SharedSettings;
   /** Why what arrived can't be written now (`holdsOffSync`). */
   readonly waitsFor: () => string | null;
   /** Shows what was written, wherever it isn't in an open document. */
@@ -112,6 +118,8 @@ const DELAYS = {
   retry: 5000,
   /** Between syncs while the page is in view. */
   tick: 60_000,
+  /** Before requests and sessions are tried again, once they failed. */
+  bodies: 60_000,
 };
 
 const STOPPED: SyncError = { kind: "waiting", reason: "" };
@@ -132,6 +140,7 @@ export function createAppSync(input: AppSyncInput): AppSync {
     status: { kind: "syncing" },
     onServer: possible ? null : false,
     historyArriving: false,
+    requestsLate: false,
     problem: null,
   });
   const conflicts = createStore<readonly ShownConflict[]>([]);
@@ -148,11 +157,15 @@ export function createAppSync(input: AppSyncInput): AppSync {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   /** Turned off, not even a sync under way sends any more. */
+  const refused = () =>
+    errAsync({ kind: "network", message: "sync is off" } as const);
   const transport: SyncTransport = {
     send: (operation, request) =>
-      on && server
-        ? server.transport.send(operation, request)
-        : errAsync({ kind: "network", message: "sync is off" }),
+      on && server ? server.transport.send(operation, request) : refused(),
+    putBody: (place, body) =>
+      on && server ? server.transport.putBody(place, body) : refused(),
+    getBody: (place) =>
+      on && server ? server.transport.getBody(place) : refused(),
   };
 
   /** Open documents are saved and held, and then show what arrived. */
@@ -264,7 +277,13 @@ export function createAppSync(input: AppSyncInput): AppSync {
     // A try nobody asked for leaves what is wrong on show until it isn't.
     if (asked || state.get().status.kind === "synced")
       change({ status: { kind: "syncing" } });
+    await input.settings.put();
+    if (!on) return;
     const result = await syncWorld(connection);
+    if (!on) return;
+    // Taken from the records even if it failed: an earlier try may have
+    // brought them just before the page closed.
+    if (await input.settings.take(result.isOk())) again = true;
     if (!on) return;
     if (result.isErr()) {
       const status = statusOf(result.error);
@@ -280,6 +299,7 @@ export function createAppSync(input: AppSyncInput): AppSync {
         if (!on) return;
       }
       change({ status: { kind: "synced" }, onServer: true });
+      void sendRequests(asked);
     }
     await loadConflicts();
     void fetchHistory();
@@ -313,6 +333,31 @@ export function createAppSync(input: AppSyncInput): AppSync {
     const done = await fetchLog(connection);
     fetching = false;
     if (done.unwrapOr(false)) change({ historyArriving: false });
+  };
+
+  let sendingRequests = false;
+  let requestsFailed = Number.NEGATIVE_INFINITY;
+  /**
+   * After the writing they explain, and never awaited: whatever becomes of
+   * them, the sync is done.
+   */
+  const sendRequests = async (asked: boolean) => {
+    if (sendingRequests) return;
+    if (!asked && Date.now() - requestsFailed < delays.bodies) return;
+    sendingRequests = true;
+    const sent = await sendBodies({
+      storage,
+      transport,
+      name: deviceName(navigator.userAgent),
+    });
+    sendingRequests = false;
+    if (!on) return;
+    if (sent.isErr()) {
+      requestsFailed = Date.now();
+      console.warn("Requests and sessions weren't all sent", sent.error);
+    } else requestsFailed = Number.NEGATIVE_INFINITY;
+    if (state.get().requestsLate !== sent.isErr())
+      change({ requestsLate: sent.isErr() });
   };
 
   const usable = possible && refusal === null;
@@ -361,6 +406,9 @@ export function createAppSync(input: AppSyncInput): AppSync {
           if (workspace.documentChanges.get()?.kind === "saved") saved();
         }),
         bible.committed.subscribe(saved),
+        input.settings.subscribe(() => {
+          if (on) later(delays.save);
+        }),
       ];
       document.addEventListener("visibilitychange", seen);
       window.addEventListener("online", online);
@@ -387,6 +435,7 @@ export function createAppSync(input: AppSyncInput): AppSync {
           on = true;
           change({ mode: "on", status: { kind: "syncing" } });
           await workspace.flushAll();
+          await input.settings.put(true);
         },
         stopped: () => !on,
       });
@@ -418,6 +467,7 @@ export function createAppSync(input: AppSyncInput): AppSync {
         mode: "off",
         onServer: false,
         historyArriving: false,
+        requestsLate: false,
         problem: null,
       });
     },
@@ -436,6 +486,29 @@ export function createAppSync(input: AppSyncInput): AppSync {
       await loadConflicts();
     },
   };
+}
+
+/** "Chrome on Android": what other devices call this one. */
+export function deviceName(userAgent: string): string {
+  const first = (names: readonly (readonly [string, RegExp])[]) =>
+    names.find(([, told]) => told.test(userAgent))?.[0];
+  const browser = first([
+    ["Edge", /Edg/],
+    ["Samsung Internet", /SamsungBrowser/],
+    ["Firefox", /Firefox|FxiOS/],
+    ["Chrome", /Chrome|CriOS/],
+    ["Safari", /Safari/],
+  ]);
+  const system = first([
+    ["Android", /Android/],
+    ["iPhone", /iPhone/],
+    ["iPad", /iPad/],
+    ["ChromeOS", /CrOS/],
+    ["Windows", /Windows/],
+    ["Mac", /Macintosh/],
+    ["Linux", /Linux/],
+  ]);
+  return `${browser ?? "a browser"} on ${system ?? "another device"}`;
 }
 
 /** Why a document couldn't be held, for the status. */

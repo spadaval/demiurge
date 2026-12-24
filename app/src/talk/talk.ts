@@ -387,6 +387,7 @@ const topicDefaults = (
       store.save(profile, role, { ...changes, systemPrompt }),
     );
   },
+  subscribe: store.subscribe,
 });
 
 /** Defaults kept for this talk service only, when the app gives none. */

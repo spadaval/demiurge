@@ -1,8 +1,9 @@
 /** The scripts for the real server, on the Worker's own code and SQL. */
 import { beforeEach, expect, test } from "bun:test";
 import { describeSyncError } from "../src/app/sync-words";
-import { stateOf } from "../src/storage/change-log";
+import { MODEL_SETTINGS_KEY, stateOf } from "../src/storage/change-log";
 import { createMemoryStorage } from "../src/storage/memory";
+import { modelSettingsRecord } from "../src/storage/model-settings";
 import type { JsonValue, StorageAdapter } from "../src/storage/types";
 import { importWorld, parseWorldFile } from "../src/storage/world-file";
 import { openWorld, syncWorld, turnOn } from "../src/sync/client";
@@ -10,12 +11,14 @@ import { createFetchTransport } from "../src/sync/transport";
 import { inProcessWorker, sqliteD1 } from "../src/worker/testing";
 import { compare, worldFileAt, worldsIn } from "./sync-server/dump";
 import {
+  bodies,
   measure,
   measuring,
   mend,
   race,
   readRecord,
   report,
+  shown,
   value,
 } from "./sync-server/live";
 
@@ -190,4 +193,37 @@ test("measuring syncs a world between two devices and reports each request", asy
   ])
     expect(lines).toContain(name);
   expect((await compare(db.sqlite, only())).differences).toEqual([]);
+});
+
+test("the scripts never print an API key or put one in a file", async () => {
+  const { laptop, world } = await together();
+  const save = (apiKey: string) =>
+    value(
+      laptop.storage.agentRecords.save(
+        modelSettingsRecord({ providers: [{ apiKey }] }, 1),
+      ),
+    );
+  await save("sk-test-123");
+  await value(syncWorld(laptop));
+  const place = [world, "agentRecords", MODEL_SETTINGS_KEY] as const;
+  const { held } = await readRecord(transport, ...place);
+  expect(JSON.stringify(held)).toContain("sk-test-123");
+  expect(shown(held)).toBe(
+    `agentRecords/${MODEL_SETTINGS_KEY} is there, ${JSON.stringify(held.record).length} characters long. It holds API keys, so it isn't printed.`,
+  );
+  expect(shown({ collection: "documents", record: { id: "one" } })).toContain(
+    '"id": "one"',
+  );
+  expect(mend(transport, ...place, held.record)).rejects.toThrow("by hand");
+  expect(await worldFileAt(db.sqlite, world, only().rev)).not.toContain("sk-");
+  db.sqlite.run("UPDATE records SET body = replace(body, '123', '456')");
+  expect((await compare(db.sqlite, only())).differences).toEqual([
+    `agentRecords/${MODEL_SETTINGS_KEY}: says something else in the records`,
+  ]);
+});
+
+test("a request goes to the bucket and comes back", async () => {
+  expect(await bodies(transport)).not.toBe("");
+  const fetch = inProcessWorker(undefined, { bucket: null }).fetch;
+  await expect(bodies(createFetchTransport({ fetch }))).rejects.toThrow();
 });

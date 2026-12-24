@@ -85,6 +85,7 @@ async function render(
       status: { kind: "synced" },
       onServer: view.mode === "on",
       historyArriving: false,
+      requestsLate: false,
       problem: null,
       ...view,
     }),
@@ -318,4 +319,21 @@ test("the storage notice shows for a world that doesn't sync, and not for one th
   expect(notice()).toBeNull();
   await say({ mode: "off", onServer: false });
   expect(notice()).not.toBeNull();
+});
+
+test.each([
+  ["doesn't sync", {}, SYNC_WORDS.keyHere],
+  ["syncs", { mode: "on" }, SYNC_WORDS.keySynced],
+  // The server still has what it was sent.
+  ["has sync turned off", { mode: "off" }, SYNC_WORDS.keySynced],
+  ["another tab syncs", { onServer: true }, SYNC_WORDS.keySynced],
+] as const)("the key's field says where it is kept in a world that %s", async (_, view, words) => {
+  await render(view, { account: answering(signedIn) });
+  await act(async () =>
+    [...(container?.querySelectorAll("button") ?? [])]
+      .find((button) => button.textContent === "Add provider")
+      ?.click(),
+  );
+  const hint = container?.querySelector('[id$="-model-api-key-hint"]');
+  expect(hint?.textContent).toBe(words);
 });

@@ -9,8 +9,9 @@ import { SentPart } from "~/generate/slip-parts";
 import type { StoryTree, TreeNode } from "~/trees/records";
 import type { StoredTreeRequest, TreeRequest } from "~/trees/request";
 import { Dialog } from "./dialog";
-import { useServices, useStore } from "./hooks";
+import { useServices, useSlow, useStore } from "./hooks";
 import { type NodeRun, nodeNames } from "./story-trees";
+import { SYNC_WORDS } from "./sync-words";
 
 export function StoryTreeSent({
   tree,
@@ -148,9 +149,10 @@ function SentRequest({
       current = false;
     };
   }, [trees, tree.id, node.id, requested]);
+  const slow = useSlow(found.kind === "loading");
   switch (found.kind) {
     case "loading":
-      return null;
+      return slow ? <p className="field-hint">{SYNC_WORDS.fetching}</p> : null;
     case "none":
       return (
         <p className="field-hint">

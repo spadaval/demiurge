@@ -17,7 +17,7 @@ export const BUNDLE_FORMAT = 1;
 /** Bytes a string is built from at once: arguments have a limit. */
 const CHUNK = 0x8000;
 
-async function through(
+export async function through(
   bytes: Uint8Array<ArrayBuffer>,
   transform: CompressionStream | DecompressionStream,
 ): Promise<ArrayBuffer> {

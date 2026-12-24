@@ -26,6 +26,7 @@ import { createMemoryHistory, MEMORY_VERSION } from "./memory-history";
 import {
   type AgreedRecord,
   agreedKey,
+  type BodyProgress,
   checkReceived,
   documentsIn,
   type RecordKey,
@@ -310,6 +311,7 @@ export function createMemoryStorage(): StorageAdapter {
   /** What sync keeps (`sync-store.ts`). */
   function createSync(): SyncStore {
     let state: SyncState | null = null;
+    let bodies: BodyProgress | null = null;
     const revisions = new Map<number, StoredRevision>();
     const agreed = new Map<string, AgreedRecord>();
     const place = ({ collection, key }: RecordKey) => `${collection}/${key}`;
@@ -396,6 +398,18 @@ export function createMemoryStorage(): StorageAdapter {
             deleted.forEach(keep);
             writesOf(records).forEach(writeLive);
           },
+        ),
+      bodies: () => read(() => bodies),
+      keepBodies: (progress) =>
+        run({ operation: "save" }, () => {
+          bodies = structuredClone(progress);
+        }),
+      linkedKeys: ({ collection, after, limit }) =>
+        run({ operation: "list", collection }, () =>
+          [...maps[collection].keys()]
+            .filter((key) => key > after)
+            .sort()
+            .slice(0, limit),
         ),
       write: (input) =>
         write(

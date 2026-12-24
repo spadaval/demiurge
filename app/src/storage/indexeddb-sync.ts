@@ -3,6 +3,7 @@
  * function here runs inside one transaction `indexeddb.ts` opens.
  *
  *     syncState        "state": `SyncState`; none while the world doesn't sync
+ *                      "bodies": `BodyProgress`; none before the first is sent
  *     syncRevisions    by rev: `StoredRevision`
  *     syncRecords      [collection, key]: `AgreedRecord`
  *
@@ -45,6 +46,7 @@ import { syncedKey } from "./internal";
 import {
   type AgreedRecord,
   agreedKey,
+  type BodyProgress,
   checkRebased,
   checkReceived,
   documentsIn,
@@ -63,7 +65,7 @@ import {
 } from "./sync-store";
 import type { AnnotationRecord, JsonValue } from "./types";
 
-const STATE = "syncState";
+export const STATE = "syncState";
 const REVISION_ROWS = "syncRevisions";
 const AGREED = "syncRecords";
 /** Only a world made at `DB_VERSION` 14 ever had it, and always empty. */
@@ -109,6 +111,11 @@ type Read<T> = (tx: IDBTransaction, abort: Abort) => () => T;
 export const readSyncState: Read<SyncState | null> = (tx) => {
   const state = tx.objectStore(STATE).get("state");
   return () => state.result ?? null;
+};
+
+export const readBodies: Read<BodyProgress | null> = (tx) => {
+  const found = tx.objectStore(STATE).get("bodies");
+  return () => found.result ?? null;
 };
 
 export const placeOf = (log: LogRow, version: string): LogPlace => ({

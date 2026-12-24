@@ -60,7 +60,9 @@ export function SyncIcon() {
  * controls for it. */
 export function OpenWorldSync({ here }: { here: RegisteredWorld | undefined }) {
   const { account, sync, worldFile } = useServices();
-  const { mode, status, onServer, historyArriving } = useStore(sync.state);
+  const { mode, status, onServer, historyArriving, requestsLate } = useStore(
+    sync.state,
+  );
   const who = useStore(account.state).kind;
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -87,6 +89,7 @@ export function OpenWorldSync({ here }: { here: RegisteredWorld | undefined }) {
           statusHint(status),
           !onServer && status.kind !== "syncing" ? SYNC_WORDS.unfinished : null,
           historyArriving ? SYNC_WORDS.historyArriving : null,
+          requestsLate ? SYNC_WORDS.requestsLate : null,
         ]
       : !usable
         ? []

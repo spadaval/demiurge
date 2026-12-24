@@ -3,6 +3,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useState,
   useSyncExternalStore,
 } from "react";
 import type { Account } from "~/account/account";
@@ -10,6 +11,7 @@ import type { ProfileStore } from "~/generate/profile";
 import type { ProviderStore } from "~/generate/providers";
 import type { LayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
+import type { StorageAdapter } from "~/storage/types";
 import type { Find } from "~/workspace/find";
 import { ReloadGuards } from "~/workspace/reload-guard";
 import type { Store } from "~/workspace/store";
@@ -98,6 +100,8 @@ export interface AppServices {
    * stamp read it, and every writer of the bible goes through its storage.
    */
   readonly bible: Bible;
+  /** Its storage for showing what was sent, which may be on another device. */
+  readonly behindText: StorageAdapter;
   /** Story trees: ideas that aren't canon, and the nodes being written. */
   readonly trees: AppTrees;
   /** Talk pages: topics, the World inbox, and their turns. */
@@ -168,6 +172,23 @@ export function useServices(): AppServices {
 
 export const useWorkspace = (): Workspace => useServices().workspace;
 export const useEnvironment = (): Environment => useServices().environment;
+
+/**
+ * Whether `waiting` has gone on long enough to say so. Reading from this device
+ * never does; fetching from the server can.
+ */
+export function useSlow(waiting: boolean): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setSlow(true), 400);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [waiting]);
+  return waiting && slow;
+}
 
 export function useStore<T>(store: Store<T>): T {
   return useSyncExternalStore(store.subscribe, store.get);
