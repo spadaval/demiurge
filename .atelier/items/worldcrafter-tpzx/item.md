@@ -226,3 +226,4 @@ All with `bun scripts/trial-sweep.ts`, three processes at a time, about 13 minut
 - 1-t7l9.1: fixed in 9d0914eefbcf2ba0b3538e33f69bbfe3590dc148
 - 1-t7l9.2: fixed in 9d0914eefbcf2ba0b3538e33f69bbfe3590dc148
 - 1-t7l9.3: fixed in 9d0914eefbcf2ba0b3538e33f69bbfe3590dc148
+- 2-12v5.4: fixed in 893b06a572cf21352174936c6395b9ec0be44342
