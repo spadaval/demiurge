@@ -68,7 +68,7 @@ export const briefOf = (job: Job, quote: string, direction: string) =>
     .filter(Boolean)
     .join("\n\n");
 
-export function beatBrief(beat: Beat) {
+export function beatBrief(beat: Omit<Beat, "createdAt" | "updatedAt">) {
   return [
     beat.name,
     beat.summary,
@@ -126,6 +126,14 @@ export interface WritingState {
   selection: RewriteTarget | null;
   excerpt: string;
   stop: (() => void) | null;
+  /**
+   * What the beat said when its text was written, while the text is changed
+   * to match it: empty if that isn't known. Null while a draft is written.
+   */
+  was: string | null;
+  /** Text changed to match its beat, by its block, until the writer has
+   * seen it. */
+  matched: readonly string[];
 }
 /** Write & revise, or the drafting of beats: the same work, asked for in
  * different places, each keeping its own. */
@@ -151,6 +159,8 @@ export function writingSlot(
       selectionStamp: null,
       excerpt: "",
       stop: null,
+      was: null,
+      matched: [],
     }),
     pending: (s) =>
       !!(

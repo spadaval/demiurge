@@ -4,6 +4,10 @@
  * checks that the page hasn't changed meanwhile, saving and retrying are
  * those of Write & revise (`writing-work.ts`), in a slot of their own.
  */
+import {
+  parseGeneratedText,
+  writeGeneratedText,
+} from "~/content/generated-text";
 import type { DocumentSession } from "~/workspace/document-session";
 import type { DocumentWork } from "./document-work";
 import type { Generation } from "./generation";
@@ -107,6 +111,33 @@ export function draftBrief(state: PassagesState, beat: Beat, note: string) {
     .join("\n\n");
 }
 
+/** The beat's text as a model can give it back, or null if it would lose
+ * something the text has, as a heading. */
+function textToMatch(state: PassagesState, beatId: string): string | null {
+  return writeGeneratedText(
+    beatAnchoredBlocks(state, beatId)
+      .flatMap((block) =>
+        block.type === "ai_segment" ? block.children : [block],
+      )
+      .filter((block) => topBlockText(block) !== ""),
+  );
+}
+
+/** What the model is asked when the beat changed and its text is to match. */
+export function matchBrief(state: PassagesState, beat: Beat, was: string) {
+  return [
+    "The plan for this passage of the scene changed after it was written. Change the passage to match the plan, and change as little as you can: every sentence that still fits stays word for word, with its *marks* and [links](as-they-are). If it all still fits, give it back unchanged. Return the passage alone.",
+    was && `What the plan said:\n${was}`,
+    `What it says now:\n${beatBrief(beat)}`,
+    `The passage:\n${
+      textToMatch(state, beat.id) ??
+      beatAnchoredBlocks(state, beat.id).map(topBlockText).join("\n\n")
+    }`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 /** Drafts one beat into the page. False when nothing new went in. */
 export async function draftBeat(
   slot: WritingSlot,
@@ -116,6 +147,8 @@ export async function draftBeat(
   note = "",
   /** Leave the beat alone if it has text by now. */
   onlyUnwritten = false,
+  /** Only change its text to match: what the beat said before, if known. */
+  was: string | null = null,
 ): Promise<boolean> {
   if (slot.busy() || session.readOnly) return false;
   const controller = getPassagesController(session);
@@ -145,13 +178,125 @@ export async function draftBeat(
     selectionStamp: null,
     drafts: kept,
     attempts: [],
+    was,
   });
   await runWriting(slot, generation, {
-    brief: draftBrief(state, beat, note),
+    brief:
+      was === null
+        ? draftBrief(state, beat, note)
+        : matchBrief(state, beat, was),
     after: placeOfBeat(state, beatId),
   });
   const draft = slot.state.get().drafts.find((d) => !kept.includes(d));
-  return draft !== undefined && placeDraft(slot, session, draft);
+  if (!draft) return false;
+  if (was !== null && sameBeat(session, draft)) {
+    const now = textToMatch(controller.state.get(), beatId);
+    if (now === writeGeneratedText(parseGeneratedText(draft.text))) {
+      forgetDraft(slot, draft);
+      forgetDraft(slot);
+      await controller.updateBeat(beatId, { outdated: false });
+      return true;
+    }
+  }
+  if (!(await placeDraft(slot, session, draft))) return false;
+  if (was !== null)
+    updateWriting(slot, {
+      matched: [
+        ...slot.state.get().matched,
+        ...beatAnchoredBlocks(controller.state.get(), beatId).map((b) => b.id),
+      ],
+    });
+  return true;
+}
+
+interface Match {
+  /** What the beat said when its text was written, or empty. */
+  readonly was: string;
+  /** The writer pressed for it, and is told why if it fails. */
+  readonly asked: boolean;
+}
+/** Beats whose text is still to be changed to match. */
+const toMatch = new WeakMap<WritingSlot, Map<string, Match>>();
+
+/**
+ * Changes a beat's text to match it, after any others being written. Asked
+ * again for a beat while its text is being changed, it starts that over. Stops
+ * at the first that fails; those left go on saying that they may not match.
+ */
+export async function matchText(
+  slot: WritingSlot,
+  generation: Generation,
+  session: DocumentSession,
+  beatId: string,
+  { was, asked }: Match,
+): Promise<void> {
+  const waiting = toMatch.get(slot);
+  if (waiting) {
+    const now = slot.state.get();
+    const running = now.beatId === beatId ? now.was : null;
+    waiting.set(beatId, {
+      was: waiting.get(beatId)?.was ?? running ?? was,
+      asked,
+    });
+    if (running !== null) now.stop?.();
+    return;
+  }
+  const queue = new Map([[beatId, { was, asked }]]);
+  toMatch.set(slot, queue);
+  const controller = getPassagesController(session);
+  try {
+    while (queue.size > 0) {
+      await writingEnds(slot, generation, session.documentId);
+      const [next] = queue;
+      if (!next) return;
+      const [id, match] = next;
+      queue.delete(id);
+      const state = controller.state.get();
+      // Settled, removed or emptied since.
+      if (
+        !state.beats.some((b) => b.id === id && b.outdated) ||
+        !hasText(beatAnchoredBlocks(state, id))
+      )
+        continue;
+      if (await draftBeat(slot, generation, session, id, "", false, match.was))
+        continue;
+      const again = queue.has(id);
+      // One the writer has moved on from, or never asked for, leaves nothing
+      // to dismiss: the beat still says that its text may not match.
+      if (again || !match.asked) {
+        for (const draft of slot.state.get().drafts)
+          if (draft.beatId === id && !(draft.inserted || draft.replaced))
+            forgetDraft(slot, draft);
+        forgetDraft(slot);
+      }
+      if (!again) return;
+    }
+  } finally {
+    toMatch.delete(slot);
+  }
+}
+
+/** Whether a change to the beat may go on to its text unasked. */
+export const canMatch = (state: PassagesState, beatId: string) =>
+  hasText(beatAnchoredBlocks(state, beatId)) &&
+  textToMatch(state, beatId) !== null;
+
+/** Resolves once nothing is being written in the scene. */
+function writingEnds(
+  slot: WritingSlot,
+  generation: Generation,
+  documentId: string,
+): Promise<void> {
+  const active = generation.active(documentId);
+  return new Promise((resolve) => {
+    const check = () => {
+      if (slot.busy() || active.get() !== null) return;
+      for (const stop of stops) stop();
+      resolve();
+    };
+    const stops = [slot.state.subscribe(check), active.subscribe(check)];
+    check();
+  });
 }
 
 /**

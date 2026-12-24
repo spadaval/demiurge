@@ -49,6 +49,38 @@ export function parseGeneratedText(text: string): GeneratedParagraph[] {
     .map((line) => ({ type: "p", children: parseInlines(line) }));
 }
 
+const marksOf = ({ bold, italic }: Text) =>
+  `${bold ? "**" : ""}${italic ? "*" : ""}`;
+
+/**
+ * Paragraphs written out in this grammar, for a model that is to give most of
+ * them back as they are. Null if they hold anything the grammar would lose: a
+ * heading, a list, struck text, or characters it reads as marks.
+ */
+export function writeGeneratedText(
+  blocks: readonly { readonly type: string; readonly children: Inline[] }[],
+): string | null {
+  const leaf = (text: Text) => {
+    const marks = marksOf(text);
+    return `${marks}${text.text}${[...marks].reverse().join("")}`;
+  };
+  const text = blocks
+    .map(({ children }) =>
+      children
+        .map((child) =>
+          "type" in child
+            ? `[${child.children.map(leaf).join("")}](${child.url})`
+            : leaf(child),
+        )
+        .join(""),
+    )
+    .join("\n\n");
+  const bare = blocks.map((block) => ({ ...block, id: undefined }));
+  return JSON.stringify(parseGeneratedText(text)) === JSON.stringify(bare)
+    ? text
+    : null;
+}
+
 /**
  * Parses output as it streams in. A finished line (one followed by a line
  * break) parses the same whatever comes after it, so each is parsed once;

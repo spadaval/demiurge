@@ -159,6 +159,17 @@
   color: var(--warn);
 }
 
+.beat-matched {
+  margin-top: 4px;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+.beat-stale > .text-action + .text-action,
+.beat-matched > .text-action + .text-action {
+  margin-left: 6px;
+}
+
 .beat-kept {
   display: -webkit-box;
   overflow: hidden;

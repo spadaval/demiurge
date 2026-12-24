@@ -3,7 +3,8 @@
  * can be seen without a real one (`?demo`). It answers any chat request to
  * `DEMO_PROFILE` with the same continuation, streamed a few words at a time.
  * Asked for a scene's beats, it answers with each paragraph's first sentence,
- * and asked for scenes that could come next, with five.
+ * and asked for scenes that could come next, with five. Asked to change a
+ * passage to match its beat, it puts the beat in place of the first sentence.
  * With `stall`, it stops half-way and never finishes, so a screenshot can
  * catch the segment mid-stream. Only the demo loads this module.
  */
@@ -53,6 +54,19 @@ function ideasIn(body: unknown): string | null {
   );
 }
 
+/** The passage it is given, opened with what the plan now says. */
+function matchedIn(body: unknown): string | null {
+  if (typeof body !== "string") return null;
+  const { messages } = JSON.parse(body) as { messages: { content: string }[] };
+  const asked =
+    /What it says now:\n([^\n]+)[\s\S]*?\n\nThe passage:\n([\s\S]+)/.exec(
+      messages.map(({ content }) => content).join("\n\n"),
+    );
+  return asked?.[1] && asked[2]
+    ? asked[2].replace(/^.*?[.?!](?=\s|$)/s, `${asked[1].replace(/\.$/, "")}.`)
+    : null;
+}
+
 const encoder = new TextEncoder();
 
 const event = (data: unknown) =>
@@ -65,7 +79,11 @@ export function demoFetch(options: { stall: boolean }): Fetch {
         status: 404,
       });
     }
-    const answer = beatsIn(init.body) ?? ideasIn(init.body) ?? CONTINUATION;
+    const answer =
+      beatsIn(init.body) ??
+      ideasIn(init.body) ??
+      matchedIn(init.body) ??
+      CONTINUATION;
     const words = answer.match(/\S+\s*|\s+/g) ?? [];
     const until = options.stall ? Math.floor(words.length / 2) : words.length;
     const signal = init.signal;

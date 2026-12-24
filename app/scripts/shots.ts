@@ -203,6 +203,11 @@ const SHOTS: readonly Shot[] = [
     still: BESIDE,
   },
   {
+    name: "beat-matched",
+    at: BEATS,
+    act: `const field = document.querySelector(".beat[data-written] textarea"); field.focus(); type(field, "Kesh finds the door already open"); await wait(50); field.blur(); for (let i = 0; i < 100 && !document.querySelector(".beat-matched"); i++) await wait(100); if (!document.querySelector(".beat-matched")) throw new Error("the text was not changed"); await wait(200);`,
+  },
+  {
     name: "reference",
     at: BEATS,
     act: `document.querySelector(".prose [data-entry]").click(); await wait(400);`,

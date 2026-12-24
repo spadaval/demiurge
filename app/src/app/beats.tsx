@@ -31,11 +31,13 @@ import {
 } from "react";
 import type { DocumentSession } from "~/workspace/document-session";
 import {
+  canMatch,
   draftBeat,
   draftingSlot,
   draftsOf,
   draftUnwritten,
   forgetDraft,
+  matchText,
   placeDraft,
   placeOfBeat,
   unwrittenBeats,
@@ -56,7 +58,7 @@ import {
   type PassagesState,
 } from "./passages-controller";
 import { type Beat, describePassageError } from "./passages-model";
-import { hasText } from "./writing-work";
+import { beatBrief, hasText, updateWriting } from "./writing-work";
 import "./beats.css";
 
 /** Between a paragraph and what follows it (document.css). */
@@ -318,8 +320,11 @@ export function Beats({
         ?.focus(),
     );
 
-  /** Saves the open change, or puts back the name of one left empty. */
-  const saveEdit = async (): Promise<boolean> => {
+  /**
+   * Saves the open change, or puts back the name of one left empty. The
+   * beat's text is then changed to match, unless `match` is false.
+   */
+  const saveEdit = async (match = true): Promise<boolean> => {
     const now = slot.state.get().editing;
     if (!now) return true;
     const beat = controller.state.get().beats.find((b) => b.id === now.id);
@@ -348,6 +353,16 @@ export function Beats({
     }
     // Words typed while it was saving are a change of their own.
     const from = beatDraft(saved.value);
+    if (
+      written &&
+      match &&
+      generation.profile.get() &&
+      canMatch(controller.state.get(), now.id)
+    )
+      void matchText(drafting, generation, session, now.id, {
+        was: beatBrief(now.from),
+        asked: false,
+      });
     slot.state.set({
       ...slot.state.get(),
       editing: then.draft === now.draft ? null : { ...then, from },
@@ -421,14 +436,14 @@ export function Beats({
     }
   };
   const move = async (beat: Beat, by: "up" | "down") => {
-    if (!(await saveEdit())) return;
+    if (!(await saveEdit(false))) return;
     if (!(await run(() => controller.moveBeat(beat.id, by)))) return;
     if (hasText(beatAnchoredBlocks(controller.state.get(), beat.id)))
       await controller.updateBeat(beat.id, { outdated: true });
     focusBeat(beat.id);
   };
   const draft = async (beatId: string, asked = "") => {
-    if (!(await saveEdit())) return;
+    if (!(await saveEdit(false))) return;
     setUndo(null);
     const { note: kept } = slot.state.get();
     if (
@@ -595,6 +610,16 @@ export function Beats({
     };
     const mine = work.beatId === item.id;
     const writing = mine && work.pending !== null;
+    const match = (was: string) =>
+      void matchText(drafting, generation, session, item.id, {
+        was,
+        asked: true,
+      });
+    const matched = textOf(item).find((id) => work.matched.includes(id));
+    const seen = () =>
+      updateWriting(drafting, {
+        matched: work.matched.filter((id) => id !== matched),
+      });
     const kept = work.drafts.find((d) => d.beatId === item.id && d.problem);
     const trouble = kept?.problem ?? (mine && !writing ? work.problem : "");
     const inPage = kept?.inserted || kept?.replaced;
@@ -670,20 +695,59 @@ export function Beats({
           <p className="beat-stale">
             The text may not match this now.{" "}
             {!readOnly && (
-              <button
-                type="button"
-                className="text-action"
-                onClick={() =>
-                  void run(() =>
-                    controller
-                      .updateBeat(item.id, { outdated: false })
-                      .map(() => undefined),
-                  )
-                }
-              >
-                It’s fine
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="text-action"
+                  aria-disabled={busy}
+                  onClick={() => !busy && match("")}
+                >
+                  Change it to match
+                </button>{" "}
+                <button
+                  type="button"
+                  className="text-action"
+                  onClick={() =>
+                    void run(() =>
+                      controller
+                        .updateBeat(item.id, { outdated: false })
+                        .map(() => undefined),
+                    )
+                  }
+                >
+                  It’s fine
+                </button>
+              </>
             )}
+          </p>
+        )}
+        {matched !== undefined && !readOnly && !writing && (
+          <p className="beat-matched">
+            The text was changed to match.{" "}
+            {version > 0 && (
+              <>
+                <button
+                  type="button"
+                  className="text-action"
+                  onClick={async () => {
+                    if (busy || !branch) return;
+                    const before = branch.versions[version - 1];
+                    if (!before) return;
+                    if (
+                      await run(() =>
+                        controller.switchAlternative(branch.id, before.id),
+                      )
+                    )
+                      await controller.updateBeat(item.id, { outdated: true });
+                  }}
+                >
+                  Put it back
+                </button>{" "}
+              </>
+            )}
+            <button type="button" className="text-action" onClick={seen}>
+              Keep
+            </button>
           </p>
         )}
         {saved && !readOnly && (
@@ -716,9 +780,11 @@ export function Beats({
             {writing ? (
               <>
                 <span className="beat-progress">
-                  {work.pending === ""
-                    ? "Drafting…"
-                    : `Drafting… ${countWords(work.pending ?? "")} words`}
+                  {work.was !== null
+                    ? "Changing the text to match…"
+                    : work.pending === ""
+                      ? "Drafting…"
+                      : `Drafting… ${countWords(work.pending ?? "")} words`}
                 </span>
                 <button type="button" onClick={() => work.stop?.()}>
                   Stop
@@ -752,7 +818,9 @@ export function Beats({
                 !busy &&
                 void (kept
                   ? placeDraft(drafting, session, kept, !inPage)
-                  : draft(item.id, work.direction))
+                  : work.was === null
+                    ? draft(item.id, work.direction)
+                    : match(work.was))
               }
             >
               {kept && !inPage ? "Use it" : "Try again"}

@@ -149,8 +149,10 @@ const peopleIn = (story: Story, text: string): NextLink[] =>
     ref: { kind: "actor", id },
   }));
 
-/** Whether `next` is `text` after an edit that kept at least half of it. */
+/** Whether `next` is `text` after an edit that kept its first line, or at
+ * least half of it. */
 function goesOn(text: string, next: string): boolean {
+  if (readPlan(text).idea === readPlan(next).idea) return true;
   const length = Math.min(text.length, next.length);
   let start = 0;
   while (start < length && text[start] === next[start]) start++;
