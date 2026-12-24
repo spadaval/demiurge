@@ -26,11 +26,11 @@ A writer can see what happened to a page or the whole world, look at any moment 
 - [ ] Choosing a record opens its real page as it was at that moment, read-only, with the differences marked.
 - [ ] Restore takes the world back to the moment shown. Undo stays only where one agent turn is taken back.
 - [ ] An agent's change shows when it was asked for and when it landed, not one span over both ("02:38 to 12:22").
-- [ ] The version selector is under the world's name, and the Versions dialog is gone.
+- [ ] Everything the Versions dialog did with changes and moments is in the new places. The versions themselves move in worldcrafter-swgq.
 - [ ] It looks right full-window at 4K and on the Z Fold 7's inner display.
 
 ## Scope
 
-This is a first outline, to be planned with the assistant sidebar. The shape of the change log stays as `docs/rebuild/history.md` has it. worldcrafter-m2op adds other devices' changes to these screens and waits for them; Sumeet agreed to that on 2026-12-24.
+The lead completes this list once worldcrafter-f31n has landed. The shape of the change log stays as `docs/rebuild/history.md` has it. worldcrafter-m2op adds other devices' changes to these screens and waits for them; Sumeet agreed to that on 2026-12-24.
 
 A trial on the demo world opened the whole app on a rebuilt moment, in memory and read-only, beside the live one. A real world's size is untried.

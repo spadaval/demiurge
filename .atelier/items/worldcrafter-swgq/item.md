@@ -17,6 +17,12 @@ created_at: 2026-12-24T18:34:04.716Z
 
 ## Goal
 
+The version being written is shown under the world's name, and chosen there. Starting, renaming, archiving, comparing a version and using one as Main are reached from the same place, and the Versions dialog is gone.
+
 ## Ready for review
 
+The lead writes this list once worldcrafter-kdz0 has landed.
+
 ## Scope
+
+In: the selector and what is left of the dialog's work. Out: the history itself, and syncing versions (worldcrafter-9xrl).

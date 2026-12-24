@@ -17,6 +17,14 @@ created_at: 2026-12-24T18:34:03.925Z
 
 ## Goal
 
+Process stays as a button on the Scratchpad, for the whole page or what is selected. Pressing it sends the co-author a ready-made message in the sidebar, and the result lands in the world. The bookkeeping review does the same from where it is now. What they did, and when, is in the conversation and the history.
+
+It owes the mission criteria 4 and 7: the staged review, its column and notices, the proposal loop, the bookkeeping loop and the tools only they used are deleted.
+
 ## Ready for review
 
+The lead writes this list once worldcrafter-f31n has landed. It has to say what happens to a review that was waiting when the app updated: its text and proposals are not lost without a word.
+
 ## Scope
+
+In: the two ways in, and deleting what they replace. Out: inline generation, Write & revise and beats.

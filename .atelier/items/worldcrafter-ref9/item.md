@@ -17,6 +17,21 @@ created_at: 2026-12-24T18:34:01.538Z
 
 ## Goal
 
+The story agent can put a whole set of connected records into the world in one call, and is no longer handed 111 tool definitions to do it. Decision 1 of the mission has the reasons and the first draft.
+
 ## Ready for review
 
+- [ ] The story agent behind Discussions is offered exactly `search`, `read`, `write`, `editProse`, `remove` and `check`. Their definitions together are under 4,000 tokens by the app's own estimate, and the report says how many.
+- [ ] One `write` creates and changes records of every kind the draft names, in any order, with records that point at each other. It lands as one history change or not at all, together with the session's log of the call.
+- [ ] A field left out of `write` stays as it is. A list that is given replaces the list, and the answer says what that dropped.
+- [ ] A refusal says which record and field is wrong and what would be right, in words a model can act on.
+- [ ] `write` answers with what changed, the contradictions it added and the prose it may have made stale, once for the whole set.
+- [ ] Every command the old tools gave is reachable, or listed with a reason in `docs/rebuild/story-agent.md`. A test keeps that list complete.
+- [ ] The agent's prompt teaches the new tools and no old name is left in it.
+- [ ] A saved session with calls to the old tools still opens, and can carry on.
+- [ ] Real models that Sumeet uses each turn at least three Scratchpad pages into records. The report gives rounds, refused calls and mistakes, and what changed in the tools because of them. If one large `write` proves too hard for them, it is split by kind of record.
+- [ ] `cd app && bun run check` passes.
+
 ## Scope
+
+In: the tools, their prompt and what runs them in `runner.ts`. Out: Process and the bookkeeping review, which keep today's tools until worldcrafter-qltf; how a turn looks; and the kinds of record a world has.

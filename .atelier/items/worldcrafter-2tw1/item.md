@@ -17,6 +17,14 @@ created_at: 2026-12-24T18:34:02.330Z
 
 ## Goal
 
+One conversation with the co-author runs on `pi-durable`, with the tools of worldcrafter-ref9, and is kept in the world. This is the mission's walking skeleton: it proves the wiring before any new page is built. Discussions run on it, and look as they do now.
+
+It owes the mission criteria 5 and 6, and the module that alone imports `pi-durable` (decision 2). Before building, agree with the lead of mission worldcrafter-ezlm how conversations are kept and synced (decision 3), since worldcrafter-qzzq is building on today's sessions.
+
 ## Ready for review
 
+The lead writes this list once worldcrafter-ref9 has landed.
+
 ## Scope
+
+In: the agent, its storage, compaction, a message sent during a turn, recovery after a crash, and earlier discussions carried over. Out: new pages, Process, and the bookkeeping review.
