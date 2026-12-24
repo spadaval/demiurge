@@ -45,3 +45,5 @@ Three things stay confusing, because putting them right would change what the fe
 - A scene has a page of its own, Scene details, that shows much of what its Links panel shows.
 - An article's Links panel covers its facts and repeats its "In the manuscript" list.
 - A beat's Redraft and the Regenerate under the text it drafted do nearly the same thing.
+
+Checked at 320px as well, which the project doesn't ask for: every page fits and no control is covered. Seven shots fail there. Five say the prose moved when the Scratchpad's review opened, and `master` reports the same movement on the three of its review shots tried: the shot script scrolls to a button before it presses it. Two look for a story tree's Delete button, which is in the "⋯" menu at that width.
