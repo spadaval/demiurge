@@ -52,3 +52,4 @@ The writer should be able to direct the next scene as closely as they like befor
 ### Responses
 
 - 1-cueh.1: fixed in 0bf462c520c48009a95bd6076d02af76038e86f5
+- 1-cueh.2: fixed in 0bf462c520c48009a95bd6076d02af76038e86f5
