@@ -112,6 +112,8 @@ interface Put {
   readonly entry: string;
   /** Every entry its device had before it. */
   readonly known: ReadonlySet<string>;
+  /** Whether it stood there already when its device last synced. */
+  readonly again?: boolean;
   /** For an undo, the entry it took back. */
   readonly undoes?: string | undefined;
 }
@@ -464,9 +466,16 @@ export class Witness {
       ...textsIn(withoutConflicts(device.agreed.world)),
       ...(settlesIn(entry) ? [] : this.deletedTexts(device)),
     ]);
+    // A lost answer can hide that they have, so it is still noted.
     for (const text of stands)
-      if (!stood.has(text) && !old.has(text))
-        this.puts.push({ text, entry: name, known, undoes });
+      if (!stood.has(text))
+        this.puts.push({
+          text,
+          entry: name,
+          known,
+          undoes,
+          again: old.has(text),
+        });
     for (const text of stood) {
       if (stands.has(text)) continue;
       const from = entry.records.filter(({ parts }) =>
@@ -1408,8 +1417,8 @@ function checkPuts(
   const ends = new Map<string, Taken[]>();
   for (const end of taken)
     ends.set(end.text, [...(ends.get(end.text) ?? []), end]);
-  for (const { text, entry, known, undoes } of puts) {
-    if (there.has(text) || gone.has(text)) continue;
+  for (const { text, entry, known, undoes, again } of puts) {
+    if (again || there.has(text) || gone.has(text)) continue;
     const all = ends.get(text) ?? [];
     // One device let it go with its record, and another didn't want it where
     // something else stood: nobody is left who does.
