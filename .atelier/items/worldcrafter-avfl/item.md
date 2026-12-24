@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-avfl
 title: Turn on sync, open a world on another device, and settle conflicts
-status: building
+status: in_review
 mission: worldcrafter-ezlm
 labels: []
 priority: high
