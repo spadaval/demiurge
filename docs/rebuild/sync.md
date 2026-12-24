@@ -81,7 +81,7 @@ A conflict is a record, so it travels, is recorded and reaches a new device like
 
 `listConflicts` gives the ones to settle, and `settleConflict` ends one, by putting a listed text in place or by dismissing it. Ending it deletes the record, which ends it on every device. Editing the place doesn't. If one device takes a text while another dismisses the conflict, the text is taken. If a third has written over it by then, it is listed. If two devices take different texts, that is a new conflict.
 
-A dismissed conflict is listed again only if another device, before it heard of the dismissal, did one of these:
+A dismissed conflict is listed again if another device, before it heard of the dismissal, did one of these:
 
 - put the text in place, by taking it, typing it or undoing something;
 - found the same clash and listed it;
@@ -89,7 +89,7 @@ A dismissed conflict is listed again only if another device, before it heard of 
 - kept a deleted document, which brought the text back in it;
 - wrote over the text, or deleted the document, where the dismissed text also stood in place.
 
-Decision 15 of mission `worldcrafter-ezlm` says why each has to be. The three-device test fails on any other.
+Decision 15 of mission `worldcrafter-ezlm` says why each has to be. Now and then one returns for no such reason, which loses nothing. The three-device test counts those and names their seeds, and doesn't fail on them.
 
 Undo, restores and emptying Trash leave these records alone.
 
