@@ -8,6 +8,7 @@ import type { Fetch } from "~/llm/types";
 import { registerTrashGuard } from "~/story/store";
 import { trashedDocuments } from "~/story/trash";
 import { prepareWiki } from "~/story/wiki";
+import { readingBodies } from "~/sync/bodies";
 import type { SyncTransport } from "~/sync/transport";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import { createFind } from "~/workspace/find";
@@ -41,6 +42,7 @@ import { createSidebarStore } from "./sidebar";
 import { createStoryReviews } from "./story-reviews";
 import { createAppTrees } from "./story-trees";
 import { createAppSync } from "./sync";
+import { describeBodyError } from "./sync-words";
 import { createAppTalk } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
 import { createTrash } from "./trash";
@@ -85,6 +87,17 @@ export async function createAppServices(
   const bible = createBible(
     createConnectedStorage(workspace.connection, workspace.readOnly),
   );
+  // For showing what was sent to a model, which may be on another device.
+  const behindText = input.transport
+    ? readingBodies(
+        {
+          storage: bible.storage,
+          transport: input.transport,
+          off: () => sync.state.get().mode === "off",
+        },
+        describeBodyError,
+      )
+    : bible.storage;
   const world = createAppWorldStore(workspace, bible.storage);
   if (!workspace.readOnly) {
     // Starter folders and legacy world entries become bible records once,
@@ -111,6 +124,7 @@ export async function createAppServices(
   // the model changes shows in open scenes and the World inspector at once.
   const talk = createAppTalk({
     storage: bible.storage,
+    behindText,
     async beforeContext() {
       await workspace.flushAll();
       if (
@@ -152,6 +166,7 @@ export async function createAppServices(
   });
   const trees = createAppTrees({
     storage: bible.storage,
+    behindText,
     profile,
     ideas,
     keyValue,
@@ -168,6 +183,7 @@ export async function createAppServices(
   const generation = createGeneration({
     workspace,
     storage: bible.storage,
+    behindText,
     world,
     manuscript,
     profile,
@@ -388,6 +404,7 @@ export async function createAppServices(
     environment: input.environment,
     ...(input.history ? { history: input.history } : {}),
     bible,
+    behindText,
     models: {
       agent,
       ideas,

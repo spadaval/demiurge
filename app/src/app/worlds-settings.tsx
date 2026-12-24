@@ -215,9 +215,6 @@ function WorldList({
       {canTurnOn && (
         <p className="settings-note field-hint">{SYNC_WORDS.consent}</p>
       )}
-      {(mode !== "none" || rows.some((row) => row.sync?.on)) && (
-        <p className="settings-note field-hint">{SYNC_WORDS.notSynced}</p>
-      )}
       {unread && <p className="settings-outcome settings-problem">{unread}</p>}
       {server.kind === "problem" && (
         <p className="settings-note field-hint">{SYNC_WORDS.unlisted}</p>

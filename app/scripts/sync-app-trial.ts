@@ -5,14 +5,14 @@
  * guards what the tests can't see without real pages: a world made and turned
  * on in one browser is opened from the chooser of the other, one that isn't
  * open is turned on from its row, the models set up on one are there on the
- * other, writing goes both ways under open editors,
- * and a clash is listed and settled.
+ * other, writing goes both ways under open editors, a clash is listed and
+ * settled, and a request sent to a model on one can be opened on the other.
  *
  * Run `bun run build` first, then `bun run check:sync`. With a folder as its
  * argument it saves screenshots there.
  */
 import { fileURLToPath } from "node:url";
-import { inProcessWorker } from "../src/worker/testing";
+import { inProcessWorker, memoryBucket } from "../src/worker/testing";
 import {
   openChrome,
   type Page,
@@ -46,7 +46,8 @@ const MODELS = `"worldcrafter:" + new URLSearchParams(location.search).get("worl
 const status = (title: string) =>
   `(document.querySelector("[data-sync]")?.getAttribute("aria-label") ?? "").startsWith(${quoted(`Sync: ${title}`)})`;
 
-const worker = inProcessWorker();
+const bucket = memoryBucket();
+const worker = inProcessWorker(undefined, { bucket });
 let signedOut = false;
 const server = serveApp(async (request) => {
   if (!new URL(request.url).pathname.startsWith("/api/")) return null;
@@ -54,7 +55,7 @@ const server = serveApp(async (request) => {
   return worker.fetch(request.url, {
     method: request.method,
     headers: request.headers,
-    ...(request.method === "GET" ? {} : { body: await request.text() }),
+    ...(request.method === "GET" ? {} : { body: await request.arrayBuffer() }),
   });
 });
 const origin = `http://127.0.0.1:${server.port}`;
@@ -146,7 +147,7 @@ try {
     await laptop.tap("Create");
     await laptop.app();
   }
-  await laptop.page.evaluate(`${inPage}; trial.seed()`);
+  await laptop.page.evaluate(`${inPage}; trial.seed().then(trial.ask)`);
   await laptop.page.evaluate(
     `localStorage.setItem(${MODELS}, ${quoted(
       quoted({
@@ -226,6 +227,12 @@ try {
     throw new Error(`the scenes differ after ${what}`);
   };
   await same("opening");
+  for (let i = 0; bucket.held.size === 0; i++) {
+    if (i > 50) throw new Error("the request didn't reach the bucket");
+    await sleep(100);
+  }
+  if (!(await phone.page.evaluate(`${inPage}; trial.shown()`)))
+    throw new Error("the phone can't show the laptop's request");
 
   // One way, then the other, while both have the scene open.
   await phone.caret(0);
@@ -341,7 +348,7 @@ try {
       "This Chrome keeps storage, so the storage notice wasn't seen.",
     );
   console.log(
-    "Two browsers kept one world the same: opened, written on both, a clash settled, undone and settled, and turned off.",
+    "Two browsers kept one world the same: opened, written on both, a request sent on one shown on the other, a clash settled, undone and settled, and turned off.",
   );
 } catch (cause) {
   for (const [index, { page }] of chromes.entries())

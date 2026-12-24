@@ -15,6 +15,7 @@
     "bench:block-ids": "bun scripts/bench-block-ids.ts",
     "measure:history": "bun scripts/measure-history.ts",
     "measure:sync": "bun scripts/measure-sync.ts",
+    "measure:requests": "bun scripts/measure-requests.ts",
     "measure:layers": "bun scripts/measure-layers.ts",
     "check:first-prose": "bun scripts/first-prose.ts",
     "check:regenerate": "bun scripts/regenerate-trial.ts",

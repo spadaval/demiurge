@@ -422,6 +422,7 @@ describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
     await write(storage);
     let asked = 0;
     const refusing: SyncTransport = {
+      ...from.transport,
       send: (operation, request) => {
         asked += 1;
         return operation === "push"
@@ -543,6 +544,7 @@ describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
     const { storage } = laptop;
     let typed = false;
     const slow: SyncTransport = {
+      ...from.transport,
       send: (operation, request) =>
         from.transport.send(operation, request).andThen((answer) => {
           if (typed) return from.transport.send(operation, request);
@@ -989,6 +991,7 @@ describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
     await value(syncWorld(laptop));
     const sent: string[] = [];
     const listening: SyncTransport = {
+      ...from.transport,
       send: (operation, request) => {
         if ("bundle" in request) sent.push(request.bundle);
         return from.transport.send(operation, request);

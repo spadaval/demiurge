@@ -11,6 +11,7 @@ import { createFetchTransport } from "../src/sync/transport";
 import { inProcessWorker, sqliteD1 } from "../src/worker/testing";
 import { compare, worldFileAt, worldsIn } from "./sync-server/dump";
 import {
+  bodies,
   measure,
   measuring,
   mend,
@@ -219,4 +220,10 @@ test("the scripts never print an API key or put one in a file", async () => {
   expect((await compare(db.sqlite, only())).differences).toEqual([
     `agentRecords/${MODEL_SETTINGS_KEY}: says something else in the records`,
   ]);
+});
+
+test("a request goes to the bucket and comes back", async () => {
+  expect(await bodies(transport)).not.toBe("");
+  const fetch = inProcessWorker(undefined, { bucket: null }).fetch;
+  await expect(bodies(createFetchTransport({ fetch }))).rejects.toThrow();
 });

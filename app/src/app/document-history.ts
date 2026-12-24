@@ -23,6 +23,7 @@ import {
   type RecordChange,
   splitRecord,
 } from "~/storage/change-log";
+import { describeStorageError } from "~/storage/describe";
 import type { JsonValue, StorageAdapter, StorageError } from "~/storage/types";
 import { restoreList, samePart } from "~/undo/plan";
 import { isContentPart, type Moment, undoState } from "~/undo/undo";
@@ -1233,11 +1234,15 @@ export async function loadBehind(
     const record = await createRequestStore(storage).load(behind.request);
     return record
       .map((found): Request => ({ kind: "request", record: found }))
-      .mapErr(() => MISSING);
+      .mapErr((error) =>
+        error.kind === "failure" ? describeStorageError(error) : MISSING,
+      );
   }
   if (behind.kind === "agent") {
     const { session, change } = behind;
     const log = await loadSessionLog(storage, session);
+    if (log.isErr() && log.error.kind === "failure")
+      return err(describeStorageError(log.error));
     const turn = log.isOk()
       ? sessionTurns(log.value).find(
           ({ run }) => runOrigin(session, run.index).change === change,

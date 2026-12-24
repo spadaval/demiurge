@@ -11,6 +11,7 @@ import { prepareNextTurn } from "~/agent/next-turn";
 import type { AgentSession } from "~/agent/records";
 import type { AgentRunner } from "~/agent/runner";
 import { stateOf } from "~/storage/change-log";
+import { describeStorageError } from "~/storage/describe";
 import { freshWorld } from "~/storage/fresh-world";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import type { StorageAdapter } from "~/storage/types";
@@ -26,6 +27,7 @@ import type { WriterRole } from "~/workspace/writer-lock";
 import { beatDraft, beatPatch, beatSlot, NO_BEATS } from "./beat-work";
 import { createLayerSource } from "./layers";
 import { createAppServices } from "./services";
+import { deviceName } from "./sync";
 import { placeOf, SYNC_WORDS } from "./sync-words";
 import { CONFLICTS_KEY } from "./undo";
 import { createWorldManagement } from "./world-management";
@@ -180,7 +182,7 @@ function world() {
     }
     return { registry, worlds, net, asked, sent, page, held, setUp };
   }
-  return { browser };
+  return { browser, worker };
 }
 
 const scene = (id: string, ...paragraphs: string[]) => ({
@@ -196,7 +198,7 @@ const scene = (id: string, ...paragraphs: string[]) => ({
 
 /** A laptop whose world syncs, and a phone that opened it from the server. */
 async function together() {
-  const { browser } = world();
+  const { browser, worker } = world();
   const [laptop, phone] = [await browser(), await browser()];
   const row = await value(laptop.worlds.create("Ninefold"));
   laptop.setUp(row.id);
@@ -215,7 +217,8 @@ async function together() {
   const opened = await value(phone.worlds.server.open(listed.worlds[0]));
   const on = await phone.page(opened.id);
   await on.sync.now();
-  return { laptop, phone, at, on, row, opened, listed: listed.worlds[0] };
+  const { env } = worker;
+  return { laptop, phone, at, on, row, opened, listed: listed.worlds[0], env };
 }
 
 test("a world opened on a second device has its name and text, and is offered once", async () => {
@@ -897,3 +900,93 @@ test("a default saved from a talk page's next turn stays, starts a sync, and rea
   for (const { services } of [at, on])
     expect(services.talk.defaults.get(profile, "plan")).toMatchObject(saved);
 });
+
+test("a request is fetched when it is opened, and one that can't be never holds up writing", async () => {
+  const { laptop, phone, at, on, env } = await together();
+  const save = (id: string) =>
+    value(
+      at.storage.requests.save({
+        id,
+        documentId: "one",
+        request: { prompt: id },
+        createdAt: 1,
+      }),
+    );
+  Object.assign(env, { REQUESTS_OFF: "1" });
+  await save("first");
+  await (await at.say("one", " deep")).held.release();
+  await at.sync.now();
+  await until(() => at.sync.state.get().requestsLate, "it to say so");
+  expect(at.sync.state.get().status).toEqual({ kind: "synced" });
+  await on.sync.now();
+  expect(await on.text("one")).toContain("Water deep");
+  const open = (id: string) => on.services.behindText.requests.load(id);
+  const why = async (id: string) =>
+    describeStorageError((await open(id))._unsafeUnwrapErr());
+  expect(await why("first")).toMatch(/^This was sent from .+, which hasn't/);
+
+  // Not with every save, but at once when asked.
+  laptop.asked.length = 0;
+  await (await at.say("one", " and")).held.release();
+  Object.assign(env, { REQUESTS_OFF: undefined });
+  await at.sync.now();
+  await until(() => !at.sync.state.get().requestsLate, "it to be sent");
+  await on.sync.now();
+  expect(phone.asked.some((each) => each.startsWith("body"))).toBe(false);
+  expect((await value(open("first"))).request).toEqual({ prompt: "first" });
+  expect(await value(on.storage.requests.list())).toEqual([]);
+
+  phone.net.site = "offline";
+  expect(await why("first")).toContain("Try again when you are online");
+  phone.net.site = "up";
+  await on.sync.turnOff();
+  phone.asked.length = 0;
+  expect(await why("first")).toContain("sync is off on this one");
+  expect(phone.asked).toEqual([]);
+});
+
+test("a device is called by its browser and system", () => {
+  const like = (rest: string) => deviceName(`Mozilla/5.0 ${rest}`);
+  expect(
+    like(
+      "(Linux; Android 10; K) AppleWebKit/537.36 Chrome/140.0 Safari/537.36",
+    ),
+  ).toBe("Chrome on Android");
+  expect(
+    like("(X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"),
+  ).toBe("Firefox on Linux");
+  expect(like("(Windows NT 10.0) Chrome/140.0 Safari/537.36 Edg/140.0")).toBe(
+    "Edge on Windows",
+  );
+  expect(like("")).toBe("a browser on another device");
+});
+
+test("sending settings and sending requests don't set each other off, and settings never go to the bucket", async () => {
+  const { laptop, phone, at, on } = await together();
+  await value(
+    at.storage.requests.save({
+      id: "asked",
+      documentId: "one",
+      request: { prompt: "Bells" },
+      createdAt: 1,
+    }),
+  );
+  const bodies = (each: typeof laptop) =>
+    each.asked.filter((operation) => operation.startsWith("body"));
+  change(at, "sk-test-123");
+  await at.sync.now();
+  await until(() => bodies(laptop).length > 0, "the request to be sent");
+  await on.sync.now();
+  expect(keyOf(on)).toBe("sk-test-123");
+  // A sync that something set off would come 3 seconds after it, and the one
+  // the change itself asked for is among them. Both have to have run out.
+  await Bun.sleep(3300);
+  const quiet = [laptop.asked.length, phone.asked.length];
+  const { last } = await value(at.storage.sync.place());
+  await Bun.sleep(3300);
+  expect([laptop.asked.length, phone.asked.length]).toEqual(quiet);
+  expect((await value(at.storage.sync.place())).last).toBe(last);
+  expect(bodies(laptop)).toHaveLength(1);
+  expect(bodies(laptop)[0]).toContain("asked");
+  expect(bodies(phone)).toEqual([]);
+}, 15_000);

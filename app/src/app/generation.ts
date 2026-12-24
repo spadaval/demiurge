@@ -37,6 +37,7 @@ import type { Manuscript } from "./manuscript";
 import { getPassagesController } from "./passages-controller";
 import { branchOfSegment, describePassageError } from "./passages-model";
 import { createPendingEdits } from "./pending-edits";
+import { SYNC_WORDS } from "./sync-words";
 
 /** A sentence about generation for the notice row. */
 export interface GenerationNotice {
@@ -174,6 +175,8 @@ export interface GenerationOptions {
    * app, the bible's (`Bible.storage`), which the story bible is read from.
    */
   readonly storage: StorageAdapter;
+  /** `storage` for showing a request or session, which may be fetched. */
+  readonly behindText?: StorageAdapter;
   readonly world: WorldStore;
   readonly manuscript: Manuscript;
   readonly profile: ProfileStore;
@@ -254,7 +257,9 @@ function caretSegment(session: DocumentSession): string | null {
 
 export function createGeneration(options: GenerationOptions): Generation {
   const { workspace, storage, world, manuscript, profile } = options;
-  const requests: RequestStore = createRequestStore(storage);
+  const requests: RequestStore = createRequestStore(
+    options.behindText ?? storage,
+  );
   const generators = new WeakMap<DocumentSession, Generator>();
   const slip = createStore<Slip | null>(null);
   const promptEdits = createPendingEdits();
@@ -739,10 +744,20 @@ export function createGeneration(options: GenerationOptions): Generation {
       if (!canReplacePrompt()) return;
       const generator = generatorOf(documentId);
       if (!generator) return;
+      const fetching: GenerationNotice = {
+        kind: "info",
+        text: SYNC_WORDS.fetching,
+      };
+      // One that is here is read long before this.
+      const slow = setTimeout(() => notice.set(fetching), 400);
       const found = await generator.segmentRequest(segmentId);
+      const breakdown = found.isOk()
+        ? await breakdownOf(found.value.record)
+        : null;
+      clearTimeout(slow);
+      if (notice.get() === fetching) notice.set(null);
       if (found.isErr()) return fail(found.error);
       const { record, retargeted } = found.value;
-      const breakdown = await breakdownOf(record);
       if (!canReplacePrompt()) return;
       slip.set({
         documentId,
