@@ -84,3 +84,5 @@ Sumeet decided on 2026-12-24:
 The lead decides reversible engineering and layout. Ask Sumeet for the Fold's inner size before worldcrafter-f31n starts, and to try the sidebar once it lands (Scope, 3). Ask him before deleting a world's saved conversations or history, spending on models or using credentials beyond what he gave for the test in criterion 3, and widening the scope. Pushing `master` deploys the live site, so every item leaves the app usable. No dev servers, watches or skipped checks.
 
 ## Plan responses
+
+- 1-4ute.1: fixed in e4a901987b0fd4c6f2a7e8b24b35629e371f4d55
