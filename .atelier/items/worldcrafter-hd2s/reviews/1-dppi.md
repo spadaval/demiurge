@@ -36,6 +36,7 @@ Could not check Safari, a physical phone, or Request/Stop geometry on a live tur
 
 ## Finding 1: Useful: Story-tree trial still checks the hidden `.tree-toolbar` for staying in view
 Recommendation: defer
+Dropped by 905adc02-8d96-421b-845f-771f42259f38: Fixed in worldcrafter-xbn5: check:story-trees now checks .tree-piece-tools on wide pages.
 
 `app/scripts/story-tree-trial.ts` still documents “the toolbar stays in view on a long page” and `LAID_OUT` still does `document.querySelector(".tree-toolbar")` then `bar.top < 0 || bar.bottom > innerHeight`. This change hides `.tree-toolbar` on a wide pane (`display: none` except `@container pane (max-width: 759px)`) and puts page tools on `.tree-piece-tools` with `position: sticky; bottom: -96px`. At 1400px the old node is 0×0, so the in-view check cannot fail. The SMALL seed is also shorter than the pane at 1400, so even a corrected selector would not scroll.
 
