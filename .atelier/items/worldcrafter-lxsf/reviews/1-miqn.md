@@ -46,6 +46,7 @@ Recommendation: fix now
 ## Finding 3: Useful: A row can say a world is on the server before its first upload has finished
 
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3A7475b1fb-a9e9-447f-8002-63afbd04f314%3Adelegate-task%3Ab25c6915-40c5-42e7-b4e7-69d3ff5a56c8: Fixed before the merge in 28786f9f: the registry remembers an unfinished first upload, and the row says so.
 
 `switchOn` (`app/src/app/sync-switch.ts`) records `on: true` as soon as the server has given the world an ID. Reproduced: turn sync on for the open world and lose the connection at the last step. The registry then says `on: true`, so once another world is open this one's row reads "On this device and the server", while the server lists no such world. The same happens when a closed world's second try is cut off by the page closing. After a failed try the row says "Sync is off on this device", and the open world's hint adds that "the copy on the server stays", though there is no whole copy.
 
