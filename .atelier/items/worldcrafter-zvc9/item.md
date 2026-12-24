@@ -52,3 +52,4 @@ Three rules were agreed with Sumeet: what the writer just touched stays put and 
 ### Responses
 
 - 1-z28q.1: fixed in 19dd44cbcca59aabd63d55ab365586fc93b12747
+- 1-z28q.2: fixed in 19dd44cbcca59aabd63d55ab365586fc93b12747
