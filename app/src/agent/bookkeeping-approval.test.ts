@@ -754,15 +754,11 @@ test("Typed Bookkeeping plans leave Process and generic proposal tool offers unc
   const { PROPOSAL_MUTATIONS } = await import("./proposal-plan");
   const { PROPOSAL_TOOLS } = await import("./proposals");
   expect(PROCESS_TOOLS).toEqual([
-    "addActor",
-    "addMembership",
-    "addDrive",
-    "addFact",
-    "addObject",
-    "addEntity",
-    "addFolder",
-    "fileArticle",
-    "addEvent",
+    "list",
+    "show",
+    "backlinks",
+    "wiki",
+    ...PROPOSAL_MUTATIONS,
   ]);
   expect(PROPOSAL_MUTATIONS).toEqual([
     "addActor",

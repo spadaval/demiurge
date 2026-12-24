@@ -6,7 +6,7 @@ import { openIndexedDbStorage } from "../storage/indexeddb";
 import { failure } from "../storage/internal";
 import { MAX_KEY_LENGTH, MAX_RECORD_BYTES } from "../storage/limits";
 import { createMemoryStorage } from "../storage/memory";
-import type { StorageAdapter } from "../storage/types";
+import type { StorageAdapter, StoredAgentRecord } from "../storage/types";
 import {
   checkStoredRecord,
   exportWorld,
@@ -22,6 +22,7 @@ import {
 } from "../story/store";
 import { brokenLinks, changesOf } from "../test/change-log";
 import { fromBackup, versionsOf } from "../test/versions";
+import savedBefore from "./fixtures/proposals-v1.json";
 import {
   createProposalService,
   loadProposal,
@@ -99,8 +100,8 @@ const sequence = (...answers: Completion[]): Complete => {
 };
 const linked = () =>
   sequence(
-    answer(call("query", "list", {}), fact, membership),
-    answer(drive, group, person),
+    answer(call("query", "list", {}), person, group),
+    answer(membership, drive, fact),
     answer(),
   );
 async function value<T, E>(r: ResultAsync<T, E>) {
@@ -152,7 +153,7 @@ for (const adapter of ["memory", "indexeddb"]) {
     };
   }
 
-  test(`${adapter}: mixed steps resolve all five forward creates and commit once`, async () => {
+  test(`${adapter}: mixed steps link to records created earlier in the run and commit once`, async () => {
     const f = await fixture();
     const before = await value(f.storage.dump());
     let next = 0;
@@ -164,15 +165,15 @@ for (const adapter of ["memory", "indexeddb"]) {
       }
       return okAsync(
         [
-          answer(call("query", "list", {}), fact, membership),
-          answer(drive, group, person),
+          answer(call("query", "list", {}), person, group),
+          answer(membership, drive, fact),
           answer(),
         ][next++] ?? answer(),
       );
     };
     const pending = await value(service(f.storage, complete).stage(spec));
     expect(pending.state).toBe("pending");
-    expect(pending.review?.order).toEqual([3, 4, 1, 2, 0]);
+    expect(pending.review?.order).toEqual([0, 1, 2, 3, 4]);
     expect(pending.review?.effects).toHaveLength(5);
     expect(pending.steps).toHaveLength(3);
     expect((await value(f.storage.dump())).storyRecords).toEqual(
@@ -340,7 +341,7 @@ for (const adapter of ["memory", "indexeddb"]) {
       f.storage.close();
     });
 
-  test(`${adapter}: changed relationship ownership, trashed endpoints and occupied forward IDs refuse acceptance`, async () => {
+  test(`${adapter}: changed relationship ownership, trashed endpoints and occupied new IDs refuse acceptance`, async () => {
     const f = await fixture();
     await seed(f.storage);
     await edit(f.storage, {
@@ -478,59 +479,302 @@ for (const adapter of ["memory", "indexeddb"]) {
     f.storage.close();
   });
 
-  const invalidSets: [string, ToolCall[]][] = [
-    ["missing dependency", [membership, person]],
-    ["duplicate create", [person, { ...person, id: "different-call" }]],
+  const mistakes: [string, ToolCall, string][] = [
     [
-      "cyclic dependencies",
-      [
-        call("a", "addFact", { id: "a", text: "A", about: ["fact:b"] }),
-        call("b", "addFact", { id: "b", text: "B", about: ["fact:a"] }),
-      ],
-    ],
-    ["unknown command", [person, call("bad", "unknown", {})]],
-    [
-      "unoffered mutation",
-      [person, call("remove", "removeActor", { id: "ivo" })],
+      "a ref written with a dash",
+      call("bad", "addFact", {
+        id: "f",
+        text: "Ivo waits.",
+        about: ["actor-ivo"],
+      }),
+      'about[0] "actor-ivo" is not a ref: write kind:id',
     ],
     [
-      "unknown argument schema",
-      [
-        person,
-        call("bad", "addActor", {
-          id: "other",
-          name: "Other",
+      "a ref to a missing record",
+      call("bad", "addFact", {
+        id: "f",
+        text: "Helios waits.",
+        about: ["actor:helios"],
+      }),
+      "There is no actor:helios.",
+    ],
+    [
+      "a link before its record",
+      { ...membership, id: "bad" },
+      "There is no actor:guild.",
+    ],
+    [
+      "an update of a missing record",
+      call("bad", "updateActor", { id: "helios", name: "Helios" }),
+      "There is no actor:helios.",
+    ],
+    [
+      "an ID the world has",
+      call("bad", "addActor", {
+        id: "keeper",
+        name: "Keeper",
+        kind: "person",
+        notes: "",
+      }),
+      "actor:keeper already exists.",
+    ],
+    [
+      "an ID in Trash",
+      call("bad", "addActor", {
+        id: "gone",
+        name: "Gone",
+        kind: "person",
+        notes: "",
+      }),
+      "The ID actor:gone is taken by a record in Trash.",
+    ],
+    [
+      "a ref to a record in Trash",
+      call("bad", "addFact", { id: "f", text: "Gone.", about: ["actor:gone"] }),
+      "actor:gone is in Trash.",
+    ],
+    [
+      "an ID the run used",
+      { ...person, id: "bad" },
+      "actor:ivo is created twice in these changes.",
+    ],
+    [
+      "an ID too long to sync",
+      call("bad", "addActor", {
+        id: "人".repeat(200),
+        name: "Name",
+        kind: "person",
+        notes: "",
+      }),
+      "too long",
+    ],
+    ["an unknown tool", call("bad", "unknown", {}), "There is no tool unknown"],
+    [
+      "a tool that isn't offered",
+      call("bad", "removeActor", { id: "ivo" }),
+      "There is no tool removeActor",
+    ],
+    [
+      "an unknown argument",
+      call("bad", "addActor", {
+        id: "other",
+        name: "Other",
+        kind: "person",
+        notes: "",
+        schema: 99,
+      }),
+      "schema is not a field here",
+    ],
+    [
+      "arguments that aren't JSON",
+      {
+        ...group,
+        id: "bad",
+        function: { name: "addActor", arguments: "{broken" },
+      },
+      "not valid JSON",
+    ],
+    [
+      "a query's bad argument",
+      call("bad", "list", { extra: true }),
+      "extra is not a field here",
+    ],
+    [
+      "a query of a missing record",
+      call("bad", "show", { ref: "actor:helios" }),
+      "actor:helios does not exist",
+    ],
+  ];
+  for (const [mistake, bad, reason] of mistakes)
+    test(`${adapter}: the model hears of ${mistake} as that call's result, and the rest is a review`, async () => {
+      const f = await fixture();
+      for (const id of ["keeper", "gone"])
+        await edit(f.storage, {
+          type: "addActor",
+          id,
+          name: id,
           kind: "person",
           notes: "",
-          schema: 99,
-        }),
-      ],
-    ],
-    [
-      "malformed JSON",
-      [
-        person,
-        { ...group, function: { name: "addActor", arguments: "{broken" } },
-      ],
-    ],
-    ["duplicate call IDs", [person, { ...group, id: person.id }]],
-    ["invalid query", [person, call("bad-query", "list", { extra: true })]],
-  ];
-  for (const [reason, calls] of invalidSets)
-    test(`${adapter}: ${reason} leaves no acceptable subset`, async () => {
-      const f = await fixture();
+        });
+      await edit(f.storage, { type: "removeActor", id: "gone" });
       const before = await value(f.storage.storyRecords.list());
-      const result = await value(
-        service(f.storage, sequence(answer(...calls), answer())).stage(spec),
+      const heard: unknown[] = [];
+      let next = 0;
+      const p = await value(
+        service(f.storage, (_profile, request) => {
+          heard.push(request.body.messages);
+          return okAsync(
+            [answer(person, bad), answer(group)][next++] ?? answer(),
+          );
+        }).stage(spec),
       );
-      expect(result.state).toBe("failed");
-      await f.reopen();
-      expect(
-        (await value(loadProposal(f.storage, result.id))).review,
-      ).toBeNull();
-      expect((await service(f.storage).accept(result.id)).isErr()).toBe(true);
+      const told = JSON.stringify(heard[1]);
+      const answers = required(p.steps[0]).answers;
+      const refused = JSON.parse(required(answers[1]).content);
+      expect(required(answers[1]).tool_call_id).toBe("bad");
+      expect(refused).toMatchObject({ ok: false, tool: bad.function.name });
+      expect(refused.error.message).toContain(reason);
+      // Some servers refuse a conversation that holds broken JSON.
+      const broken = bad.function.arguments === "{broken";
+      expect(told.includes('"arguments":"{broken"')).toBe(false);
+      expect(told.includes('"arguments":"{}"')).toBe(
+        broken || bad.function.arguments === "{}",
+      );
+      // The very next request carries it.
+      expect(told).toContain(
+        JSON.stringify(required(answers[1]).content).slice(1, -1),
+      );
+      expect(p.state).toBe("pending");
+      expect(p.calls.map((c) => c.id)).toEqual(["person", "group"]);
+      expect(p.review?.effects.map((e) => e.id).sort()).toEqual([
+        "actor/guild",
+        "actor/ivo",
+      ]);
       expect(await value(f.storage.storyRecords.list())).toEqual(before);
-      expect((await service(f.storage).stage(spec)).isErr()).toBe(true);
+      await f.reopen();
+      const saved = await value(loadProposal(f.storage, p.id));
+      expect(saved).toEqual(p);
+      expect((await replayProposal(saved, binding))._unsafeUnwrap()).toEqual({
+        ...saved,
+        id: expect.any(String),
+        generations: expect.anything(),
+        review: expect.anything(),
+        createdAt: expect.any(Number),
+        updatedAt: expect.any(Number),
+      });
+      await value(service(f.storage).accept(p.id));
+      expect(
+        (await value(loadStory(f.storage))).actors.map((a) => a.id).sort(),
+      ).toEqual(["gone", "guild", "ivo", "keeper"]);
+      f.storage.close();
+    });
+
+  test(`${adapter}: a run that corrects a refused call puts only the corrected one in the review`, async () => {
+    const f = await fixture();
+    const write = (id: string, about: string) =>
+      call(id, "addFact", {
+        id: "waits",
+        text: "Ivo waits.",
+        about: [about],
+      });
+    const p = await value(
+      service(
+        f.storage,
+        sequence(
+          answer(person, write("wrong", "actor-ivo")),
+          answer(write("right", "actor:ivo")),
+          answer(),
+        ),
+      ).stage(spec),
+    );
+    expect(p.state).toBe("pending");
+    expect(p.calls.map((c) => c.id)).toEqual(["person", "right"]);
+    await f.reopen();
+    await value(service(f.storage).accept(p.id));
+    expect((await value(loadStory(f.storage))).facts).toMatchObject([
+      { id: "waits", about: [{ kind: "actor", id: "ivo" }] },
+    ]);
+    f.storage.close();
+  });
+
+  test(`${adapter}: a model that repeats a mistake runs out of steps, and the reason says so`, async () => {
+    const f = await fixture();
+    let n = 0;
+    const p = await value(
+      service(f.storage, () =>
+        okAsync(
+          n++ === 0 ? answer(person) : answer({ ...membership, id: `m${n}` }),
+        ),
+      ).stage({ ...spec, maxSteps: 4 }),
+    );
+    expect(n).toBe(4);
+    expect(p.state).toBe("failed");
+    expect(p.reason).toBe(
+      "The model kept proposing changes that don't fit this world and used all 4 of its steps, so there is nothing to review. Try again, or use a different model.",
+    );
+    await f.reopen();
+    const saved = await value(loadProposal(f.storage, p.id));
+    expect(saved.review).toBeNull();
+    expect((await service(f.storage).accept(p.id)).isErr()).toBe(true);
+    expect((await value(loadStory(f.storage))).actors).toEqual([]);
+    f.storage.close();
+  });
+
+  test(`${adapter}: calls that share an ID each get their own answer`, async () => {
+    const f = await fixture();
+    // `llm/parse.ts` numbers the calls of a provider that sends no IDs from
+    // call_0 in every response.
+    const p = await value(
+      service(
+        f.storage,
+        sequence(
+          answer({ ...person, id: "call_0" }, { ...group, id: "call_0" }),
+          answer({ ...membership, id: "call_0" }),
+          answer(),
+        ),
+      ).stage(spec),
+    );
+    expect(p.state).toBe("pending");
+    expect(p.calls.map((c) => c.id)).toEqual([
+      "call_0",
+      "call_0~0",
+      "call_0~1",
+    ]);
+    expect(p.review?.effects).toHaveLength(3);
+    await f.reopen();
+    const saved = await value(loadProposal(f.storage, p.id));
+    expect((await replayProposal(saved, binding)).isOk()).toBe(true);
+    f.storage.close();
+  });
+
+  test(`${adapter}: more tool calls than a run may make end it with a readable reason`, async () => {
+    const f = await fixture();
+    const p = await value(
+      service(
+        f.storage,
+        sequence(
+          answer(
+            ...Array.from({ length: 257 }, (_, i) =>
+              call(`q${i}`, "list", { kind: "actor" }),
+            ),
+          ),
+        ),
+      ).stage(spec),
+    );
+    expect(p.state).toBe("failed");
+    expect(p.reason).toContain("more than 256 tool calls");
+    expect((await value(loadProposal(f.storage, p.id))).state).toBe("failed");
+    f.storage.close();
+  });
+
+  for (const state of ["pending", "applied", "failed"] as const)
+    test(`${adapter}: a ${state} proposal saved before refused calls were answered still loads`, async () => {
+      const f = await fixture();
+      const record: StoredAgentRecord = savedBefore[state];
+      await value(f.storage.agentRecords.save(record));
+      await f.reopen();
+      const p = await value(loadProposal(f.storage, `v1-${state}`));
+      expect(p.version).toBe(1);
+      expect(p.state).toBe(state);
+      if (state === "failed") return f.storage.close();
+      // Its calls link to people its second step creates.
+      expect(p.review?.order).toEqual([2, 3, 0, 1]);
+      expect((await replayProposal(p, binding))._unsafeUnwrap().state).toBe(
+        "pending",
+      );
+      // The new rules' refusals don't belong in an old recording.
+      const mixed = structuredClone(p);
+      required(required(mixed.steps[0]).answers[1]).content = JSON.stringify({
+        ok: false,
+        tool: "addFact",
+        error: { kind: "refused", message: "No." },
+      });
+      mixed.calls.shift();
+      expect(readProposal(proposalRecord(mixed)).isErr()).toBe(true);
+      if (state === "pending") {
+        await value(service(f.storage).accept(p.id));
+        expect((await value(loadStory(f.storage))).facts).toHaveLength(1);
+      }
       f.storage.close();
     });
 
@@ -1114,6 +1358,8 @@ for (const adapter of ["memory", "indexeddb"]) {
     "truncated",
     "missing answers",
     "wrong answer",
+    "refused call still in the set",
+    "refusal without a reason",
     "early final",
     "missing tools",
     "changed schema",
@@ -1132,6 +1378,15 @@ for (const adapter of ["memory", "indexeddb"]) {
         (first.response as Record<string, unknown>).finishReason = "length";
       if (tamper === "missing answers") first.answers = [];
       if (tamper === "wrong answer") required(first.answers[1]).content = "{}";
+      if (tamper.startsWith("refus"))
+        required(first.answers[1]).content = JSON.stringify({
+          ok: false,
+          tool: "addActor",
+          error: {
+            kind: "refused",
+            ...(tamper === "refusal without a reason" ? {} : { message: "No" }),
+          },
+        });
       if (tamper === "early final")
         p.steps.unshift(structuredClone(required(p.steps.at(-1))));
       if (tamper === "missing tools") first.request.body.tools = [];
@@ -1203,7 +1458,7 @@ for (const adapter of ["memory", "indexeddb"]) {
             name: "New",
             kind: "person",
             notes: "n".repeat(
-              size === "outcome" ? 340_000 : size === "fits" ? 290_000 : 0,
+              size === "outcome" ? 400_000 : size === "fits" ? 290_000 : 0,
             ),
           }),
         ),
@@ -1219,14 +1474,14 @@ for (const adapter of ["memory", "indexeddb"]) {
               ? "海".repeat(700_000)
               : "x".repeat(
                   size === "source"
-                    ? 700_000
+                    ? 950_000
                     : size === "repeated"
                       ? 215_000
                       : 0,
                 ),
         },
       });
-      if (size === "fits") {
+      if (size === "fits" || size === "repeated") {
         const p = result._unsafeUnwrap();
         expect(p.state).toBe("pending");
         expect((await value(service(f.storage).accept(p.id))).state).toBe(
@@ -1243,6 +1498,52 @@ for (const adapter of ["memory", "indexeddb"]) {
       expect(sizes.every((n) => n <= MAX_RECORD_BYTES)).toBe(true);
       f.storage.close();
     });
+
+  test(`${adapter}: what the model reads of a large world is saved once, not in every later request`, async () => {
+    const f = await fixture();
+    const story = applyStoryCommands(
+      await value(loadStory(f.storage)),
+      Array.from({ length: 400 }, (_, i) => ({
+        type: "addActor" as const,
+        id: `person-${i}`,
+        name: `Person number ${i} of the harbour town`,
+        kind: "person" as const,
+        notes: "",
+      })),
+    )._unsafeUnwrap().story;
+    await value(updateStory(f.storage, () => okAsync(story)));
+    const sent: string[] = [];
+    const p = await value(
+      service(f.storage, (_profile, request) => {
+        const n = sent.push(JSON.stringify(request.body));
+        return okAsync(
+          n === 1
+            ? answer(call("look", "list", {}))
+            : n < 20
+              ? answer({ ...membership, id: `again-${n}` })
+              : answer(),
+        );
+      }).stage({ ...spec, maxSteps: 20 }),
+    );
+    expect(p.state).toBe("pending");
+    // Every request still carries it to the model.
+    expect(sent.slice(1).every((body) => body.includes("person-399"))).toBe(
+      true,
+    );
+    expect(p.steps[0]?.request.body.messages).toBeDefined();
+    for (const step of p.steps.slice(1)) {
+      expect(step.request.body.messages).toBeUndefined();
+      expect(step.request.body.tools).toBeUndefined();
+      expect(step.request.body.model).toBe("fixture");
+    }
+    await f.reopen();
+    const saved = await value(loadProposal(f.storage, p.id));
+    expect((await replayProposal(saved, binding)).isOk()).toBe(true);
+    const padded = structuredClone(saved);
+    required(padded.steps[1]).request.body.messages = [];
+    expect(readProposal(proposalRecord(padded)).isErr()).toBe(true);
+    f.storage.close();
+  });
 
   test(`${adapter}: an identity-marker session name cannot strand a fresh review`, async () => {
     const f = await fixture();
@@ -1336,25 +1637,6 @@ for (const adapter of ["memory", "indexeddb"]) {
       ).isErr(),
     ).toBe(true);
     expect(await value(f.storage.agentRecords.list())).toEqual([]);
-    const p = await value(
-      service(
-        f.storage,
-        sequence(
-          answer(
-            call("long", "addActor", {
-              id: "人".repeat(200),
-              name: "Name",
-              kind: "person",
-              notes: "",
-            }),
-          ),
-          answer(),
-        ),
-      ).stage(spec),
-    );
-    expect(p.state).toBe("failed");
-    expect(p.reason).toContain("too long");
-    expect((await value(loadStory(f.storage))).actors).toHaveLength(0);
     f.storage.close();
   });
 
@@ -1524,7 +1806,8 @@ test("proposal readers fail closed on unknown schemas, modes, identities, change
     { ...record, kind: "session" },
     { ...record, id: "other/proposal" },
     { ...record, sessionId: "other" },
-    { ...record, data: { ...JSON.parse(JSON.stringify(p)), version: 2 } },
+    { ...record, data: { ...JSON.parse(JSON.stringify(p)), version: 1 } },
+    { ...record, data: { ...JSON.parse(JSON.stringify(p)), version: 3 } },
     { ...record, data: { ...JSON.parse(JSON.stringify(p)), mode: "execute" } },
     { ...record, data: { ...JSON.parse(JSON.stringify(p)), extra: true } },
     { ...record, data: { ...JSON.parse(JSON.stringify(p)), calls: [person] } },

@@ -50,8 +50,11 @@ import {
 import {
   executeStoryToolCall,
   STORY_TOOLS,
+  type StoryToolRefusal,
+  type StoryToolResult,
   storyTool,
   storyToolDefinitions,
+  storyToolResultContent,
 } from "../story/tools";
 import { activeStory, trashedDocuments } from "../story/trash";
 import { type ModelBinding, toolAccess } from "./profiles";
@@ -69,9 +72,17 @@ import {
   proposalCommand,
   same,
 } from "./proposal-plan";
-import type { Complete, RunOptions } from "./runner";
+import { type Complete, conversationCalls, type RunOptions } from "./runner";
 
-export const PROPOSAL_VERSION = 1;
+/** In version 1 a call could link to a record created later in the run, and
+ * one refused call ended it. Since version 2 each call is checked against what
+ * comes before it, and a refused call is answered and left out of the set.
+ * It also saves the conversation once (`savedRequest`). New runs are version 2.
+ * Saved version 1 records still load by their rules. */
+export type ProposalVersion = 1 | 2;
+export const PROPOSAL_VERSION: ProposalVersion = 2;
+/** Tool calls a whole run may make, over all its steps. */
+const MAX_CALLS = 256;
 export const proposalRecordId = (id: string) => `${id}/proposal`;
 export const PROPOSAL_TOOLS = STORY_TOOLS.filter(
   (t) => t.kind === "query" || PROPOSAL_MUTATIONS.some((n) => n === t.name),
@@ -83,7 +94,7 @@ export type ProposalStep = {
   answers: ToolResultMessage[];
 };
 export type Proposal = {
-  version: 1;
+  version: ProposalVersion;
   mode: "stage";
   id: string;
   source: ProposalSource;
@@ -228,12 +239,19 @@ function fits(p: Proposal): boolean {
     }) <= durableLimit
   );
 }
+/** The rules each version of a run was told. `readProposal` compares them with
+ * the saved requests, so changing one here makes saved reviews unreadable:
+ * different rules need a new version. */
+const STAGE_RULES: Record<ProposalVersion, string> = {
+  1: "Stage mode: mutations are queued, never applied. Supply canonical string IDs; forward references may name later creates. Finish with a tool-free response. Queries read the original active snapshot.",
+  2: "Stage mode: mutations are queued, never applied. Supply canonical string IDs. A call can refer to a record that exists or to one an earlier call created, so create a record before you link to it. A refused call is not queued: read the reason, correct the call and make it again. Queries read the original active snapshot, without what you have queued. Finish with a tool-free response.",
+};
 export const proposalInitialMessages = (
-  p: Pick<Proposal, "systemPrompt" | "source">,
+  p: Pick<Proposal, "version" | "systemPrompt" | "source">,
 ): ChatMessage[] => [
   {
     role: "system",
-    content: `${p.systemPrompt}\nStage mode: mutations are queued, never applied. Supply canonical string IDs; forward references may name later creates. Finish with a tool-free response. Queries read the original active snapshot.`,
+    content: `${p.systemPrompt}\n${STAGE_RULES[p.version]}`,
   },
   {
     role: "user",
@@ -247,6 +265,77 @@ const queuedAnswer = (call: ToolCall) =>
     tool: call.function.name,
     applied: false,
   });
+/** The request as step `index` saves it. Every request repeats the conversation
+ * so far, and what the model read of the world with it, so saving each one
+ * whole would pass the record limit in a few steps on a world of some hundred
+ * records. After the first, `readProposal` rebuilds the messages from the
+ * steps before and the tools from `offered`. */
+function savedRequest(
+  version: ProposalVersion,
+  index: number,
+  request: LlmRequest,
+): LlmRequest {
+  if (version === 1 || index === 0) return request;
+  const { messages: _messages, tools: _tools, ...body } = request.body;
+  return { ...request, body };
+}
+const refusedAnswer = (
+  call: ToolCall,
+  kind: "unknown_tool" | "refused",
+  message: string,
+) => {
+  const error: StoryToolRefusal = { kind, message };
+  const refused: StoryToolResult = {
+    ok: false,
+    tool: call.function.name,
+    error,
+  };
+  return storyToolResultContent(refused);
+};
+
+/** What a saved answer did with its call, or null if no run of this version
+ * writes such an answer. Only a queued call is part of the proposal. A refusal
+ * is taken as recorded: it can't put anything in the set, and deciding it again
+ * would make saved reviews unreadable whenever a rule or its wording changes. */
+function answerKind(
+  version: ProposalVersion,
+  call: ToolCall,
+  offered: readonly string[],
+  text: string,
+): "queued" | "query" | "refused" | null {
+  let content: unknown;
+  try {
+    content = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!object(content) || content.tool !== call.function.name) return null;
+  if (content.ok === false)
+    return version > 1 &&
+      object(content.error) &&
+      typeof content.error.kind === "string" &&
+      typeof content.error.message === "string"
+      ? "refused"
+      : null;
+  const tool = storyTool(call.function.name);
+  const args = parseToolArguments(call);
+  if (
+    !tool ||
+    !offered.includes(tool.name) ||
+    args.isErr() ||
+    tool.parameters.parse(args.value, "").isErr()
+  )
+    return null;
+  if (tool.kind === "mutation")
+    return text === queuedAnswer(call) ? "queued" : null;
+  return content.ok === true &&
+    content.kind === "query" &&
+    Array.isArray(content.lines) &&
+    content.lines.every((line) => typeof line === "string") &&
+    Object.hasOwn(content, "data")
+    ? "query"
+    : null;
+}
 
 /** Validate on every load, including records received from import or sync.
  * A stored review must equal a fresh simulation of its recorded commands. */
@@ -257,8 +346,9 @@ export function readProposal(
   if (record.kind !== "proposal" || parsed.isErr())
     return err(problem("Not a proposal of the supported schema."));
   const d = parsed.value;
+  const version = d.version;
   if (
-    d.version !== PROPOSAL_VERSION ||
+    (version !== 1 && version !== 2) ||
     d.id !== record.sessionId ||
     record.id !== proposalRecordId(d.id) ||
     !d.id.trim() ||
@@ -270,7 +360,7 @@ export function readProposal(
     d.maxSteps < 1 ||
     d.maxSteps > 32 ||
     d.steps.length > d.maxSteps ||
-    d.calls.length > 256 ||
+    d.calls.length > MAX_CALLS ||
     new Set(d.offered).size !== d.offered.length ||
     d.offered.some((n) => !PROPOSAL_TOOLS.includes(n))
   )
@@ -291,16 +381,19 @@ export function readProposal(
   const complete = d.state === "pending" || d.state === "applied";
   const ids = new Set<string>();
   const recorded: ToolCall[] = [];
-  const messages = proposalInitialMessages(d);
+  const messages = proposalInitialMessages({ ...d, version });
   let requestConfig: JsonValue | undefined;
   for (const [index, step] of d.steps.entries()) {
     if (!object(step.request.body))
       return err(problem("Invalid staged request."));
     if (!complete) continue;
-    const { messages: sent, ...config } = step.request.body;
+    const { messages: sent, tools, ...config } = step.request.body;
+    const whole = version === 1 || index === 0;
     if (
-      !same(sent ?? null, messages) ||
-      !same(config.tools ?? [], storyToolDefinitions(d.offered)) ||
+      (whole
+        ? !same(sent ?? null, messages) ||
+          !same(tools ?? [], storyToolDefinitions(d.offered))
+        : sent !== undefined || tools !== undefined) ||
       (requestConfig !== undefined &&
         !same(requestConfig, { ...step.request, body: config }))
     )
@@ -329,51 +422,24 @@ export function readProposal(
       messages.push({
         role: "assistant",
         content: text || null,
-        tool_calls: toolCalls,
+        tool_calls: conversationCalls(messages, toolCalls, index),
       });
     for (const [i, call] of toolCalls.entries()) {
-      if (!call.id || ids.has(call.id) || ids.size >= 256)
+      if (!call.id || ids.has(call.id) || ids.size >= MAX_CALLS)
         return err(problem("Duplicate or excessive tool call identity."));
       ids.add(call.id);
-      const tool = storyTool(call.function.name);
-      const args = parseToolArguments(call);
-      if (
-        !d.offered.includes(call.function.name) ||
-        !tool ||
-        args.isErr() ||
-        tool.parameters.parse(args.value, "").isErr()
-      )
-        return err(problem("Invalid or unoffered staged call."));
       const answer = step.answers[i];
       if (!answer || answer.tool_call_id !== call.id)
         return err(problem("Staged tool answer identity differs."));
-      if (tool.kind === "mutation") {
-        recorded.push(call);
-        if (answer.content !== queuedAnswer(call))
-          return err(problem("Invalid queued mutation answer."));
-      } else {
-        let content: unknown;
-        try {
-          content = JSON.parse(answer.content);
-        } catch {
-          return err(problem("Invalid recorded query answer."));
-        }
-        if (
-          !object(content) ||
-          content.ok !== true ||
-          content.kind !== "query" ||
-          content.tool !== call.function.name ||
-          !Array.isArray(content.lines) ||
-          content.lines.some((line) => typeof line !== "string") ||
-          !Object.hasOwn(content, "data")
-        )
-          return err(problem("Invalid recorded query answer."));
-      }
+      const kind = answerKind(version, call, d.offered, answer.content);
+      if (kind === null)
+        return err(problem("Invalid staged call or recorded answer."));
+      if (kind === "queued") recorded.push(call);
       messages.push(answer);
     }
   }
   // An attempt may fail part way through validating a turn. Only completed
-  // attempts need an exact match with all mutation calls in their responses.
+  // attempts need an exact match with all queued calls in their responses.
   if (["pending", "applied"].includes(d.state) && !same(recorded, d.calls))
     return err(problem("Calls do not match the staged responses."));
   for (const call of d.calls) {
@@ -474,7 +540,11 @@ function proposalService(
     complete = send,
     now = Date.now,
   }: ProposalServiceOptions,
-  recordedAnswers?: ReadonlyMap<string, ToolResultMessage>,
+  /** A recording to run again by its own rules, with the answers it was given. */
+  recording?: {
+    version: ProposalVersion;
+    answers: ReadonlyMap<string, ToolResultMessage>;
+  },
 ) {
   async function collect(
     spec: StageSpec,
@@ -554,7 +624,7 @@ function proposalService(
                           problem("The binding does not allow these tools."),
                         );
                       const p: Proposal = {
-                        version: 1,
+                        version: recording?.version ?? PROPOSAL_VERSION,
                         mode: "stage",
                         id,
                         source: structuredClone(spec.source),
@@ -704,6 +774,39 @@ function proposalService(
       if (records.isErr()) return err(records.error);
       const messages = proposalInitialMessages(p);
       const seen = new Set<string>();
+      // Each call is checked as the last of the set so far, so a set of queued
+      // calls always plans, and the model hears of a mistake where it made it.
+      const answerCall = async (
+        call: ToolCall,
+      ): Promise<Result<string, StoryStoreError>> => {
+        const recorded = recording?.answers.get(call.id);
+        if (recorded) return ok(recorded.content);
+        const tool = storyTool(call.function.name);
+        if (!offered.includes(call.function.name) || !tool)
+          return ok(
+            refusedAnswer(
+              call,
+              "unknown_tool",
+              `There is no tool ${call.function.name} here. The tools are ${offered.join(", ")}.`,
+            ),
+          );
+        if (tool.kind === "query")
+          return executeStoryToolCall(isolated, call).map(
+            ({ message }) => message.content,
+          );
+        return ok(
+          planProposal(
+            p.snapshot,
+            [...p.calls, call],
+            p.offered,
+            p.generations,
+          ).match(
+            () => queuedAnswer(call),
+            ({ message }) => refusedAnswer(call, "refused", message),
+          ),
+        );
+      };
+      let refusedLast = false;
       for (let index = 0; index < p.maxSteps; index++) {
         const halt = interrupted();
         if (halt)
@@ -723,7 +826,7 @@ function proposalService(
           },
         );
         const step: ProposalStep = {
-          request,
+          request: savedRequest(p.version, index, request),
           response: { pending: true },
           answers: [],
         };
@@ -764,7 +867,19 @@ function proposalService(
         const response = completionSchema.parse(answer.value, "");
         if (response.isErr())
           return stop("failed", "Invalid model response schema.");
-        const { toolCalls, text, finishReason } = response.value;
+        const { text, finishReason } = response.value;
+        // The conversation can't hold every call as written. Save the text the
+        // model wrote, under the ID the conversation gives it.
+        const sent = conversationCalls(
+          messages,
+          response.value.toolCalls,
+          index,
+        );
+        const toolCalls = response.value.toolCalls.map((call, i) => ({
+          ...call,
+          id: sent[i]?.id ?? call.id,
+        }));
+        step.response = json({ ...response.value, toolCalls });
         if (!toolCalls.length) {
           if (finishReason !== "stop")
             return stop("failed", "The model did not finish its response.");
@@ -788,8 +903,9 @@ function proposalService(
         messages.push({
           role: "assistant",
           content: text || null,
-          tool_calls: toolCalls,
+          tool_calls: sent,
         });
+        refusedLast = false;
         for (const call of toolCalls) {
           const haltCall = interrupted();
           if (haltCall)
@@ -797,30 +913,19 @@ function proposalService(
               haltCall === "Stopped" ? "cancelled" : "failed",
               haltCall,
             );
-          if (!call.id || seen.has(call.id) || seen.size >= 256)
-            return stop("failed", "Duplicate or excessive tool calls.");
+          if (seen.size >= MAX_CALLS)
+            return stop(
+              "failed",
+              `The model made more than ${MAX_CALLS} tool calls without finishing, so there is nothing to review. Try again with less text, or with a different model.`,
+            );
           seen.add(call.id);
-          const tool = storyTool(call.function.name);
-          if (!offered.includes(call.function.name) || !tool)
-            return stop("failed", "The model called an unoffered tool.");
-          let content: string;
-          if (tool.kind === "mutation") {
-            const command = proposalCommand(call, offered);
-            if (command.isErr()) return stop("failed", command.error.message);
-            p.calls.push(call);
-            content = queuedAnswer(call);
-          } else {
-            const recorded = recordedAnswers?.get(call.id);
-            if (recorded) content = recorded.content;
-            else {
-              const queried = await executeStoryToolCall(isolated, call);
-              if (queried.isErr())
-                return stop("failed", JSON.stringify(queried.error));
-              if (!queried.value.result.ok)
-                return stop("failed", queried.value.result.error.message);
-              content = queried.value.message.content;
-            }
-          }
+          const answered = await answerCall(call);
+          if (answered.isErr())
+            return stop("failed", JSON.stringify(answered.error));
+          const content = answered.value;
+          const kind = answerKind(p.version, call, offered, content);
+          if (kind === "queued") p.calls.push(call);
+          if (kind === "refused") refusedLast = true;
           const message: ToolResultMessage = {
             role: "tool",
             tool_call_id: call.id,
@@ -832,7 +937,12 @@ function proposalService(
         const saved = await persist(p);
         if (saved.isErr()) return err(saved.error);
       }
-      return stop("failed", "Step limit reached before a complete response.");
+      return stop(
+        "failed",
+        refusedLast
+          ? `The model kept proposing changes that don't fit this world and used all ${p.maxSteps} of its steps, so there is nothing to review. Try again, or use a different model.`
+          : `The model used all ${p.maxSteps} of its steps without finishing, so there is nothing to review. Try again with less text, or with a different model.`,
+      );
     } finally {
       isolated.close();
     }
@@ -1147,8 +1257,12 @@ export async function replayProposal(
         storage,
         binding,
         complete: (_profile, request) => {
-          const step = proposal.steps[next++];
-          if (!step || !same(step.request, request))
+          const index = next++;
+          const step = proposal.steps[index];
+          if (
+            !step ||
+            !same(step.request, savedRequest(proposal.version, index, request))
+          )
             return errAsync({
               kind: "malformed",
               url: request.url,
@@ -1164,11 +1278,14 @@ export async function replayProposal(
             : okAsync({ ...response.value, logprobs: null });
         },
       },
-      new Map(
-        proposal.steps
-          .flatMap((s) => s.answers)
-          .map((a) => [a.tool_call_id, a]),
-      ),
+      {
+        version: proposal.version,
+        answers: new Map(
+          proposal.steps
+            .flatMap((s) => s.answers)
+            .map((a) => [a.tool_call_id, a]),
+        ),
+      },
     ).stage({
       systemPrompt: proposal.systemPrompt,
       source: proposal.source,

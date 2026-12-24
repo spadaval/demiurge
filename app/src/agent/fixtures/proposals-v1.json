@@ -1,0 +1,2217 @@
+{
+  "pending": {
+    "id": "v1-pending/proposal",
+    "sessionId": "v1-pending",
+    "kind": "proposal",
+    "data": {
+      "version": 1,
+      "mode": "stage",
+      "id": "v1-pending",
+      "source": {
+        "kind": "test",
+        "text": "Connect Ivo and the Guild with a fact."
+      },
+      "systemPrompt": "Propose connected story changes for the writer to review.",
+      "documents": [],
+      "state": "pending",
+      "reason": null,
+      "snapshot": {
+        "version": 2,
+        "premise": "",
+        "actors": [],
+        "drives": [],
+        "facts": [],
+        "readerQuestions": [],
+        "scenes": [],
+        "books": [],
+        "chapters": [],
+        "openQuestions": [],
+        "causes": [],
+        "deliberateGaps": [],
+        "versions": [],
+        "knowledge": [],
+        "objects": [],
+        "participants": [],
+        "memberships": [],
+        "counts": [],
+        "entities": [],
+        "folders": [],
+        "wikiSeeded": false,
+        "migratedEntries": [],
+        "aliases": [],
+        "timeline": {
+          "version": 1,
+          "worldUnit": "year",
+          "events": [],
+          "positions": [],
+          "constraints": [],
+          "placements": [],
+          "frames": [],
+          "correspondences": [],
+          "follows": [],
+          "reveals": []
+        }
+      },
+      "generations": {},
+      "offered": ["list", "addActor", "addMembership", "addFact"],
+      "maxSteps": 12,
+      "calls": [
+        {
+          "id": "fact",
+          "type": "function",
+          "function": {
+            "name": "addFact",
+            "arguments": "{\"id\":\"secret\",\"text\":\"The Guild knows Ivo wants to leave.\",\"about\":[\"actor:ivo\",\"actor:guild\"]}"
+          }
+        },
+        {
+          "id": "membership",
+          "type": "function",
+          "function": {
+            "name": "addMembership",
+            "arguments": "{\"id\":\"member\",\"member\":\"ivo\",\"group\":\"guild\"}"
+          }
+        },
+        {
+          "id": "group",
+          "type": "function",
+          "function": {
+            "name": "addActor",
+            "arguments": "{\"id\":\"guild\",\"name\":\"Guild\",\"kind\":\"organization\",\"notes\":\"\"}"
+          }
+        },
+        {
+          "id": "person",
+          "type": "function",
+          "function": {
+            "name": "addActor",
+            "arguments": "{\"id\":\"ivo\",\"name\":\"Ivo\",\"kind\":\"person\",\"notes\":\"\"}"
+          }
+        }
+      ],
+      "steps": [
+        {
+          "request": {
+            "profile": "simulation",
+            "endpoint": "chat",
+            "url": "https://example.invalid/chat/completions",
+            "body": {
+              "model": "fixture",
+              "messages": [
+                {
+                  "role": "system",
+                  "content": "Propose connected story changes for the writer to review.\nStage mode: mutations are queued, never applied. Supply canonical string IDs; forward references may name later creates. Finish with a tool-free response. Queries read the original active snapshot."
+                },
+                {
+                  "role": "user",
+                  "content": "Connect Ivo and the Guild with a fact."
+                }
+              ],
+              "tools": [
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "list",
+                    "description": "List records with their IDs or refs: one kind (actor, drive, event, constraint, book, chapter, scene, fact, reader-question, open-question, candidate, version, knowledge, object, entity, count), or everything.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "actor",
+                            "drive",
+                            "event",
+                            "constraint",
+                            "book",
+                            "chapter",
+                            "scene",
+                            "fact",
+                            "reader-question",
+                            "open-question",
+                            "candidate",
+                            "version",
+                            "knowledge",
+                            "object",
+                            "entity",
+                            "count"
+                          ]
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addActor",
+                    "description": "Add a person or group (organization).",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The actor's ID."
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": ["person", "organization"]
+                        },
+                        "notes": {
+                          "type": "string"
+                        },
+                        "folderId": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The World Wiki folder's ID (the wiki tool lists them); null files it at the top. Left out, it goes in the starter folder for its kind (People or Organizations) if that folder still exists, else at the top."
+                        }
+                      },
+                      "required": ["id", "name", "kind", "notes"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addMembership",
+                    "description": "Say an actor (member) belongs to a group actor, from event since until event until; either left out means always.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The membership's ID."
+                        },
+                        "member": {
+                          "type": "string",
+                          "description": "The member actor's ID."
+                        },
+                        "group": {
+                          "type": "string",
+                          "description": "The group actor's ID."
+                        },
+                        "since": {
+                          "type": "string",
+                          "description": "The event it starts at's ID."
+                        },
+                        "until": {
+                          "type": "string",
+                          "description": "The event it ends at's ID."
+                        }
+                      },
+                      "required": ["id", "member", "group"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addFact",
+                    "description": "Add a fact about the world, about the records it names.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The fact's ID."
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "about": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                          },
+                          "description": "What it is about."
+                        }
+                      },
+                      "required": ["id", "text", "about"],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              ],
+              "stream": false
+            }
+          },
+          "response": {
+            "text": "",
+            "toolCalls": [
+              {
+                "id": "query",
+                "type": "function",
+                "function": {
+                  "name": "list",
+                  "arguments": "{}"
+                }
+              },
+              {
+                "id": "fact",
+                "type": "function",
+                "function": {
+                  "name": "addFact",
+                  "arguments": "{\"id\":\"secret\",\"text\":\"The Guild knows Ivo wants to leave.\",\"about\":[\"actor:ivo\",\"actor:guild\"]}"
+                }
+              },
+              {
+                "id": "membership",
+                "type": "function",
+                "function": {
+                  "name": "addMembership",
+                  "arguments": "{\"id\":\"member\",\"member\":\"ivo\",\"group\":\"guild\"}"
+                }
+              }
+            ],
+            "logprobs": null,
+            "model": null,
+            "finishReason": "tool_calls"
+          },
+          "answers": [
+            {
+              "role": "tool",
+              "tool_call_id": "query",
+              "content": "{\"ok\":true,\"tool\":\"list\",\"kind\":\"query\",\"lines\":[],\"data\":[{\"kind\":\"actor\",\"lines\":[]},{\"kind\":\"drive\",\"lines\":[]},{\"kind\":\"event\",\"lines\":[]},{\"kind\":\"constraint\",\"lines\":[]},{\"kind\":\"book\",\"lines\":[]},{\"kind\":\"chapter\",\"lines\":[]},{\"kind\":\"scene\",\"lines\":[]},{\"kind\":\"fact\",\"lines\":[]},{\"kind\":\"reader-question\",\"lines\":[]},{\"kind\":\"open-question\",\"lines\":[]},{\"kind\":\"candidate\",\"lines\":[]},{\"kind\":\"version\",\"lines\":[]},{\"kind\":\"knowledge\",\"lines\":[]},{\"kind\":\"object\",\"lines\":[]},{\"kind\":\"entity\",\"lines\":[]},{\"kind\":\"count\",\"lines\":[]}]}"
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "fact",
+              "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addFact\",\"applied\":false}"
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "membership",
+              "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addMembership\",\"applied\":false}"
+            }
+          ]
+        },
+        {
+          "request": {
+            "profile": "simulation",
+            "endpoint": "chat",
+            "url": "https://example.invalid/chat/completions",
+            "body": {
+              "model": "fixture",
+              "messages": [
+                {
+                  "role": "system",
+                  "content": "Propose connected story changes for the writer to review.\nStage mode: mutations are queued, never applied. Supply canonical string IDs; forward references may name later creates. Finish with a tool-free response. Queries read the original active snapshot."
+                },
+                {
+                  "role": "user",
+                  "content": "Connect Ivo and the Guild with a fact."
+                },
+                {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "query",
+                      "type": "function",
+                      "function": {
+                        "name": "list",
+                        "arguments": "{}"
+                      }
+                    },
+                    {
+                      "id": "fact",
+                      "type": "function",
+                      "function": {
+                        "name": "addFact",
+                        "arguments": "{\"id\":\"secret\",\"text\":\"The Guild knows Ivo wants to leave.\",\"about\":[\"actor:ivo\",\"actor:guild\"]}"
+                      }
+                    },
+                    {
+                      "id": "membership",
+                      "type": "function",
+                      "function": {
+                        "name": "addMembership",
+                        "arguments": "{\"id\":\"member\",\"member\":\"ivo\",\"group\":\"guild\"}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "query",
+                  "content": "{\"ok\":true,\"tool\":\"list\",\"kind\":\"query\",\"lines\":[],\"data\":[{\"kind\":\"actor\",\"lines\":[]},{\"kind\":\"drive\",\"lines\":[]},{\"kind\":\"event\",\"lines\":[]},{\"kind\":\"constraint\",\"lines\":[]},{\"kind\":\"book\",\"lines\":[]},{\"kind\":\"chapter\",\"lines\":[]},{\"kind\":\"scene\",\"lines\":[]},{\"kind\":\"fact\",\"lines\":[]},{\"kind\":\"reader-question\",\"lines\":[]},{\"kind\":\"open-question\",\"lines\":[]},{\"kind\":\"candidate\",\"lines\":[]},{\"kind\":\"version\",\"lines\":[]},{\"kind\":\"knowledge\",\"lines\":[]},{\"kind\":\"object\",\"lines\":[]},{\"kind\":\"entity\",\"lines\":[]},{\"kind\":\"count\",\"lines\":[]}]}"
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "fact",
+                  "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addFact\",\"applied\":false}"
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "membership",
+                  "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addMembership\",\"applied\":false}"
+                }
+              ],
+              "tools": [
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "list",
+                    "description": "List records with their IDs or refs: one kind (actor, drive, event, constraint, book, chapter, scene, fact, reader-question, open-question, candidate, version, knowledge, object, entity, count), or everything.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "actor",
+                            "drive",
+                            "event",
+                            "constraint",
+                            "book",
+                            "chapter",
+                            "scene",
+                            "fact",
+                            "reader-question",
+                            "open-question",
+                            "candidate",
+                            "version",
+                            "knowledge",
+                            "object",
+                            "entity",
+                            "count"
+                          ]
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addActor",
+                    "description": "Add a person or group (organization).",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The actor's ID."
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": ["person", "organization"]
+                        },
+                        "notes": {
+                          "type": "string"
+                        },
+                        "folderId": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The World Wiki folder's ID (the wiki tool lists them); null files it at the top. Left out, it goes in the starter folder for its kind (People or Organizations) if that folder still exists, else at the top."
+                        }
+                      },
+                      "required": ["id", "name", "kind", "notes"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addMembership",
+                    "description": "Say an actor (member) belongs to a group actor, from event since until event until; either left out means always.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The membership's ID."
+                        },
+                        "member": {
+                          "type": "string",
+                          "description": "The member actor's ID."
+                        },
+                        "group": {
+                          "type": "string",
+                          "description": "The group actor's ID."
+                        },
+                        "since": {
+                          "type": "string",
+                          "description": "The event it starts at's ID."
+                        },
+                        "until": {
+                          "type": "string",
+                          "description": "The event it ends at's ID."
+                        }
+                      },
+                      "required": ["id", "member", "group"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addFact",
+                    "description": "Add a fact about the world, about the records it names.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The fact's ID."
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "about": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                          },
+                          "description": "What it is about."
+                        }
+                      },
+                      "required": ["id", "text", "about"],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              ],
+              "stream": false
+            }
+          },
+          "response": {
+            "text": "",
+            "toolCalls": [
+              {
+                "id": "group",
+                "type": "function",
+                "function": {
+                  "name": "addActor",
+                  "arguments": "{\"id\":\"guild\",\"name\":\"Guild\",\"kind\":\"organization\",\"notes\":\"\"}"
+                }
+              },
+              {
+                "id": "person",
+                "type": "function",
+                "function": {
+                  "name": "addActor",
+                  "arguments": "{\"id\":\"ivo\",\"name\":\"Ivo\",\"kind\":\"person\",\"notes\":\"\"}"
+                }
+              }
+            ],
+            "logprobs": null,
+            "model": null,
+            "finishReason": "tool_calls"
+          },
+          "answers": [
+            {
+              "role": "tool",
+              "tool_call_id": "group",
+              "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addActor\",\"applied\":false}"
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "person",
+              "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addActor\",\"applied\":false}"
+            }
+          ]
+        },
+        {
+          "request": {
+            "profile": "simulation",
+            "endpoint": "chat",
+            "url": "https://example.invalid/chat/completions",
+            "body": {
+              "model": "fixture",
+              "messages": [
+                {
+                  "role": "system",
+                  "content": "Propose connected story changes for the writer to review.\nStage mode: mutations are queued, never applied. Supply canonical string IDs; forward references may name later creates. Finish with a tool-free response. Queries read the original active snapshot."
+                },
+                {
+                  "role": "user",
+                  "content": "Connect Ivo and the Guild with a fact."
+                },
+                {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "query",
+                      "type": "function",
+                      "function": {
+                        "name": "list",
+                        "arguments": "{}"
+                      }
+                    },
+                    {
+                      "id": "fact",
+                      "type": "function",
+                      "function": {
+                        "name": "addFact",
+                        "arguments": "{\"id\":\"secret\",\"text\":\"The Guild knows Ivo wants to leave.\",\"about\":[\"actor:ivo\",\"actor:guild\"]}"
+                      }
+                    },
+                    {
+                      "id": "membership",
+                      "type": "function",
+                      "function": {
+                        "name": "addMembership",
+                        "arguments": "{\"id\":\"member\",\"member\":\"ivo\",\"group\":\"guild\"}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "query",
+                  "content": "{\"ok\":true,\"tool\":\"list\",\"kind\":\"query\",\"lines\":[],\"data\":[{\"kind\":\"actor\",\"lines\":[]},{\"kind\":\"drive\",\"lines\":[]},{\"kind\":\"event\",\"lines\":[]},{\"kind\":\"constraint\",\"lines\":[]},{\"kind\":\"book\",\"lines\":[]},{\"kind\":\"chapter\",\"lines\":[]},{\"kind\":\"scene\",\"lines\":[]},{\"kind\":\"fact\",\"lines\":[]},{\"kind\":\"reader-question\",\"lines\":[]},{\"kind\":\"open-question\",\"lines\":[]},{\"kind\":\"candidate\",\"lines\":[]},{\"kind\":\"version\",\"lines\":[]},{\"kind\":\"knowledge\",\"lines\":[]},{\"kind\":\"object\",\"lines\":[]},{\"kind\":\"entity\",\"lines\":[]},{\"kind\":\"count\",\"lines\":[]}]}"
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "fact",
+                  "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addFact\",\"applied\":false}"
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "membership",
+                  "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addMembership\",\"applied\":false}"
+                },
+                {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "group",
+                      "type": "function",
+                      "function": {
+                        "name": "addActor",
+                        "arguments": "{\"id\":\"guild\",\"name\":\"Guild\",\"kind\":\"organization\",\"notes\":\"\"}"
+                      }
+                    },
+                    {
+                      "id": "person",
+                      "type": "function",
+                      "function": {
+                        "name": "addActor",
+                        "arguments": "{\"id\":\"ivo\",\"name\":\"Ivo\",\"kind\":\"person\",\"notes\":\"\"}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "group",
+                  "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addActor\",\"applied\":false}"
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "person",
+                  "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addActor\",\"applied\":false}"
+                }
+              ],
+              "tools": [
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "list",
+                    "description": "List records with their IDs or refs: one kind (actor, drive, event, constraint, book, chapter, scene, fact, reader-question, open-question, candidate, version, knowledge, object, entity, count), or everything.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "actor",
+                            "drive",
+                            "event",
+                            "constraint",
+                            "book",
+                            "chapter",
+                            "scene",
+                            "fact",
+                            "reader-question",
+                            "open-question",
+                            "candidate",
+                            "version",
+                            "knowledge",
+                            "object",
+                            "entity",
+                            "count"
+                          ]
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addActor",
+                    "description": "Add a person or group (organization).",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The actor's ID."
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": ["person", "organization"]
+                        },
+                        "notes": {
+                          "type": "string"
+                        },
+                        "folderId": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The World Wiki folder's ID (the wiki tool lists them); null files it at the top. Left out, it goes in the starter folder for its kind (People or Organizations) if that folder still exists, else at the top."
+                        }
+                      },
+                      "required": ["id", "name", "kind", "notes"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addMembership",
+                    "description": "Say an actor (member) belongs to a group actor, from event since until event until; either left out means always.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The membership's ID."
+                        },
+                        "member": {
+                          "type": "string",
+                          "description": "The member actor's ID."
+                        },
+                        "group": {
+                          "type": "string",
+                          "description": "The group actor's ID."
+                        },
+                        "since": {
+                          "type": "string",
+                          "description": "The event it starts at's ID."
+                        },
+                        "until": {
+                          "type": "string",
+                          "description": "The event it ends at's ID."
+                        }
+                      },
+                      "required": ["id", "member", "group"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addFact",
+                    "description": "Add a fact about the world, about the records it names.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The fact's ID."
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "about": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                          },
+                          "description": "What it is about."
+                        }
+                      },
+                      "required": ["id", "text", "about"],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              ],
+              "stream": false
+            }
+          },
+          "response": {
+            "text": "Ready for review.",
+            "toolCalls": [],
+            "logprobs": null,
+            "model": null,
+            "finishReason": "stop"
+          },
+          "answers": []
+        }
+      ],
+      "review": {
+        "order": [2, 3, 0, 1],
+        "dependencies": [[3, 2], [3, 2], [], []],
+        "guards": [
+          {
+            "id": "fact/secret",
+            "generation": null,
+            "fields": null
+          },
+          {
+            "id": "membership/member",
+            "generation": null,
+            "fields": null
+          },
+          {
+            "id": "actor/guild",
+            "generation": null,
+            "fields": null
+          },
+          {
+            "id": "actor/ivo",
+            "generation": null,
+            "fields": null
+          }
+        ],
+        "effects": [
+          {
+            "id": "actor/guild",
+            "kind": "actor",
+            "fields": {
+              "id": {
+                "present": true,
+                "value": "guild"
+              },
+              "name": {
+                "present": true,
+                "value": "Guild"
+              },
+              "kind": {
+                "present": true,
+                "value": "organization"
+              },
+              "notes": {
+                "present": true,
+                "value": ""
+              }
+            },
+            "before": null,
+            "after": {
+              "id": "guild",
+              "name": "Guild",
+              "kind": "organization",
+              "notes": ""
+            }
+          },
+          {
+            "id": "actor/ivo",
+            "kind": "actor",
+            "fields": {
+              "id": {
+                "present": true,
+                "value": "ivo"
+              },
+              "name": {
+                "present": true,
+                "value": "Ivo"
+              },
+              "kind": {
+                "present": true,
+                "value": "person"
+              },
+              "notes": {
+                "present": true,
+                "value": ""
+              }
+            },
+            "before": null,
+            "after": {
+              "id": "ivo",
+              "name": "Ivo",
+              "kind": "person",
+              "notes": ""
+            }
+          },
+          {
+            "id": "fact/secret",
+            "kind": "fact",
+            "fields": {
+              "id": {
+                "present": true,
+                "value": "secret"
+              },
+              "text": {
+                "present": true,
+                "value": "The Guild knows Ivo wants to leave."
+              },
+              "about": {
+                "present": true,
+                "value": [
+                  {
+                    "kind": "actor",
+                    "id": "ivo"
+                  },
+                  {
+                    "kind": "actor",
+                    "id": "guild"
+                  }
+                ]
+              }
+            },
+            "before": null,
+            "after": {
+              "id": "secret",
+              "text": "The Guild knows Ivo wants to leave.",
+              "about": [
+                {
+                  "kind": "actor",
+                  "id": "ivo"
+                },
+                {
+                  "kind": "actor",
+                  "id": "guild"
+                }
+              ]
+            }
+          },
+          {
+            "id": "membership/member",
+            "kind": "membership",
+            "fields": {
+              "id": {
+                "present": true,
+                "value": "member"
+              },
+              "member": {
+                "present": true,
+                "value": "ivo"
+              },
+              "group": {
+                "present": true,
+                "value": "guild"
+              }
+            },
+            "before": null,
+            "after": {
+              "id": "member",
+              "member": "ivo",
+              "group": "guild"
+            }
+          }
+        ]
+      },
+      "outcome": null,
+      "createdAt": 1,
+      "updatedAt": 1
+    },
+    "updatedAt": 1
+  },
+  "applied": {
+    "id": "v1-applied/proposal",
+    "sessionId": "v1-applied",
+    "kind": "proposal",
+    "data": {
+      "version": 1,
+      "mode": "stage",
+      "id": "v1-applied",
+      "source": {
+        "kind": "test",
+        "text": "Connect Ivo and the Guild with a fact."
+      },
+      "systemPrompt": "Propose connected story changes for the writer to review.",
+      "documents": [],
+      "state": "applied",
+      "reason": null,
+      "snapshot": {
+        "version": 2,
+        "premise": "",
+        "actors": [],
+        "drives": [],
+        "facts": [],
+        "readerQuestions": [],
+        "scenes": [],
+        "books": [],
+        "chapters": [],
+        "openQuestions": [],
+        "causes": [],
+        "deliberateGaps": [],
+        "versions": [],
+        "knowledge": [],
+        "objects": [],
+        "participants": [],
+        "counts": [],
+        "memberships": [],
+        "entities": [],
+        "folders": [],
+        "wikiSeeded": false,
+        "migratedEntries": [],
+        "aliases": [],
+        "timeline": {
+          "version": 1,
+          "worldUnit": "year",
+          "events": [],
+          "positions": [],
+          "constraints": [],
+          "placements": [],
+          "frames": [],
+          "correspondences": [],
+          "follows": [],
+          "reveals": []
+        }
+      },
+      "generations": {},
+      "offered": ["list", "addActor", "addMembership", "addFact"],
+      "maxSteps": 12,
+      "calls": [
+        {
+          "id": "fact",
+          "type": "function",
+          "function": {
+            "name": "addFact",
+            "arguments": "{\"id\":\"secret\",\"text\":\"The Guild knows Ivo wants to leave.\",\"about\":[\"actor:ivo\",\"actor:guild\"]}"
+          }
+        },
+        {
+          "id": "membership",
+          "type": "function",
+          "function": {
+            "name": "addMembership",
+            "arguments": "{\"id\":\"member\",\"member\":\"ivo\",\"group\":\"guild\"}"
+          }
+        },
+        {
+          "id": "group",
+          "type": "function",
+          "function": {
+            "name": "addActor",
+            "arguments": "{\"id\":\"guild\",\"name\":\"Guild\",\"kind\":\"organization\",\"notes\":\"\"}"
+          }
+        },
+        {
+          "id": "person",
+          "type": "function",
+          "function": {
+            "name": "addActor",
+            "arguments": "{\"id\":\"ivo\",\"name\":\"Ivo\",\"kind\":\"person\",\"notes\":\"\"}"
+          }
+        }
+      ],
+      "steps": [
+        {
+          "request": {
+            "profile": "simulation",
+            "endpoint": "chat",
+            "url": "https://example.invalid/chat/completions",
+            "body": {
+              "model": "fixture",
+              "messages": [
+                {
+                  "role": "system",
+                  "content": "Propose connected story changes for the writer to review.\nStage mode: mutations are queued, never applied. Supply canonical string IDs; forward references may name later creates. Finish with a tool-free response. Queries read the original active snapshot."
+                },
+                {
+                  "role": "user",
+                  "content": "Connect Ivo and the Guild with a fact."
+                }
+              ],
+              "tools": [
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "list",
+                    "description": "List records with their IDs or refs: one kind (actor, drive, event, constraint, book, chapter, scene, fact, reader-question, open-question, candidate, version, knowledge, object, entity, count), or everything.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "actor",
+                            "drive",
+                            "event",
+                            "constraint",
+                            "book",
+                            "chapter",
+                            "scene",
+                            "fact",
+                            "reader-question",
+                            "open-question",
+                            "candidate",
+                            "version",
+                            "knowledge",
+                            "object",
+                            "entity",
+                            "count"
+                          ]
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addActor",
+                    "description": "Add a person or group (organization).",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The actor's ID."
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": ["person", "organization"]
+                        },
+                        "notes": {
+                          "type": "string"
+                        },
+                        "folderId": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The World Wiki folder's ID (the wiki tool lists them); null files it at the top. Left out, it goes in the starter folder for its kind (People or Organizations) if that folder still exists, else at the top."
+                        }
+                      },
+                      "required": ["id", "name", "kind", "notes"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addMembership",
+                    "description": "Say an actor (member) belongs to a group actor, from event since until event until; either left out means always.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The membership's ID."
+                        },
+                        "member": {
+                          "type": "string",
+                          "description": "The member actor's ID."
+                        },
+                        "group": {
+                          "type": "string",
+                          "description": "The group actor's ID."
+                        },
+                        "since": {
+                          "type": "string",
+                          "description": "The event it starts at's ID."
+                        },
+                        "until": {
+                          "type": "string",
+                          "description": "The event it ends at's ID."
+                        }
+                      },
+                      "required": ["id", "member", "group"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addFact",
+                    "description": "Add a fact about the world, about the records it names.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The fact's ID."
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "about": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                          },
+                          "description": "What it is about."
+                        }
+                      },
+                      "required": ["id", "text", "about"],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              ],
+              "stream": false
+            }
+          },
+          "response": {
+            "text": "",
+            "toolCalls": [
+              {
+                "id": "query",
+                "type": "function",
+                "function": {
+                  "name": "list",
+                  "arguments": "{}"
+                }
+              },
+              {
+                "id": "fact",
+                "type": "function",
+                "function": {
+                  "name": "addFact",
+                  "arguments": "{\"id\":\"secret\",\"text\":\"The Guild knows Ivo wants to leave.\",\"about\":[\"actor:ivo\",\"actor:guild\"]}"
+                }
+              },
+              {
+                "id": "membership",
+                "type": "function",
+                "function": {
+                  "name": "addMembership",
+                  "arguments": "{\"id\":\"member\",\"member\":\"ivo\",\"group\":\"guild\"}"
+                }
+              }
+            ],
+            "logprobs": null,
+            "model": null,
+            "finishReason": "tool_calls"
+          },
+          "answers": [
+            {
+              "role": "tool",
+              "tool_call_id": "query",
+              "content": "{\"ok\":true,\"tool\":\"list\",\"kind\":\"query\",\"lines\":[],\"data\":[{\"kind\":\"actor\",\"lines\":[]},{\"kind\":\"drive\",\"lines\":[]},{\"kind\":\"event\",\"lines\":[]},{\"kind\":\"constraint\",\"lines\":[]},{\"kind\":\"book\",\"lines\":[]},{\"kind\":\"chapter\",\"lines\":[]},{\"kind\":\"scene\",\"lines\":[]},{\"kind\":\"fact\",\"lines\":[]},{\"kind\":\"reader-question\",\"lines\":[]},{\"kind\":\"open-question\",\"lines\":[]},{\"kind\":\"candidate\",\"lines\":[]},{\"kind\":\"version\",\"lines\":[]},{\"kind\":\"knowledge\",\"lines\":[]},{\"kind\":\"object\",\"lines\":[]},{\"kind\":\"entity\",\"lines\":[]},{\"kind\":\"count\",\"lines\":[]}]}"
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "fact",
+              "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addFact\",\"applied\":false}"
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "membership",
+              "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addMembership\",\"applied\":false}"
+            }
+          ]
+        },
+        {
+          "request": {
+            "profile": "simulation",
+            "endpoint": "chat",
+            "url": "https://example.invalid/chat/completions",
+            "body": {
+              "model": "fixture",
+              "messages": [
+                {
+                  "role": "system",
+                  "content": "Propose connected story changes for the writer to review.\nStage mode: mutations are queued, never applied. Supply canonical string IDs; forward references may name later creates. Finish with a tool-free response. Queries read the original active snapshot."
+                },
+                {
+                  "role": "user",
+                  "content": "Connect Ivo and the Guild with a fact."
+                },
+                {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "query",
+                      "type": "function",
+                      "function": {
+                        "name": "list",
+                        "arguments": "{}"
+                      }
+                    },
+                    {
+                      "id": "fact",
+                      "type": "function",
+                      "function": {
+                        "name": "addFact",
+                        "arguments": "{\"id\":\"secret\",\"text\":\"The Guild knows Ivo wants to leave.\",\"about\":[\"actor:ivo\",\"actor:guild\"]}"
+                      }
+                    },
+                    {
+                      "id": "membership",
+                      "type": "function",
+                      "function": {
+                        "name": "addMembership",
+                        "arguments": "{\"id\":\"member\",\"member\":\"ivo\",\"group\":\"guild\"}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "query",
+                  "content": "{\"ok\":true,\"tool\":\"list\",\"kind\":\"query\",\"lines\":[],\"data\":[{\"kind\":\"actor\",\"lines\":[]},{\"kind\":\"drive\",\"lines\":[]},{\"kind\":\"event\",\"lines\":[]},{\"kind\":\"constraint\",\"lines\":[]},{\"kind\":\"book\",\"lines\":[]},{\"kind\":\"chapter\",\"lines\":[]},{\"kind\":\"scene\",\"lines\":[]},{\"kind\":\"fact\",\"lines\":[]},{\"kind\":\"reader-question\",\"lines\":[]},{\"kind\":\"open-question\",\"lines\":[]},{\"kind\":\"candidate\",\"lines\":[]},{\"kind\":\"version\",\"lines\":[]},{\"kind\":\"knowledge\",\"lines\":[]},{\"kind\":\"object\",\"lines\":[]},{\"kind\":\"entity\",\"lines\":[]},{\"kind\":\"count\",\"lines\":[]}]}"
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "fact",
+                  "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addFact\",\"applied\":false}"
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "membership",
+                  "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addMembership\",\"applied\":false}"
+                }
+              ],
+              "tools": [
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "list",
+                    "description": "List records with their IDs or refs: one kind (actor, drive, event, constraint, book, chapter, scene, fact, reader-question, open-question, candidate, version, knowledge, object, entity, count), or everything.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "actor",
+                            "drive",
+                            "event",
+                            "constraint",
+                            "book",
+                            "chapter",
+                            "scene",
+                            "fact",
+                            "reader-question",
+                            "open-question",
+                            "candidate",
+                            "version",
+                            "knowledge",
+                            "object",
+                            "entity",
+                            "count"
+                          ]
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addActor",
+                    "description": "Add a person or group (organization).",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The actor's ID."
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": ["person", "organization"]
+                        },
+                        "notes": {
+                          "type": "string"
+                        },
+                        "folderId": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The World Wiki folder's ID (the wiki tool lists them); null files it at the top. Left out, it goes in the starter folder for its kind (People or Organizations) if that folder still exists, else at the top."
+                        }
+                      },
+                      "required": ["id", "name", "kind", "notes"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addMembership",
+                    "description": "Say an actor (member) belongs to a group actor, from event since until event until; either left out means always.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The membership's ID."
+                        },
+                        "member": {
+                          "type": "string",
+                          "description": "The member actor's ID."
+                        },
+                        "group": {
+                          "type": "string",
+                          "description": "The group actor's ID."
+                        },
+                        "since": {
+                          "type": "string",
+                          "description": "The event it starts at's ID."
+                        },
+                        "until": {
+                          "type": "string",
+                          "description": "The event it ends at's ID."
+                        }
+                      },
+                      "required": ["id", "member", "group"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addFact",
+                    "description": "Add a fact about the world, about the records it names.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The fact's ID."
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "about": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                          },
+                          "description": "What it is about."
+                        }
+                      },
+                      "required": ["id", "text", "about"],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              ],
+              "stream": false
+            }
+          },
+          "response": {
+            "text": "",
+            "toolCalls": [
+              {
+                "id": "group",
+                "type": "function",
+                "function": {
+                  "name": "addActor",
+                  "arguments": "{\"id\":\"guild\",\"name\":\"Guild\",\"kind\":\"organization\",\"notes\":\"\"}"
+                }
+              },
+              {
+                "id": "person",
+                "type": "function",
+                "function": {
+                  "name": "addActor",
+                  "arguments": "{\"id\":\"ivo\",\"name\":\"Ivo\",\"kind\":\"person\",\"notes\":\"\"}"
+                }
+              }
+            ],
+            "logprobs": null,
+            "model": null,
+            "finishReason": "tool_calls"
+          },
+          "answers": [
+            {
+              "role": "tool",
+              "tool_call_id": "group",
+              "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addActor\",\"applied\":false}"
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "person",
+              "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addActor\",\"applied\":false}"
+            }
+          ]
+        },
+        {
+          "request": {
+            "profile": "simulation",
+            "endpoint": "chat",
+            "url": "https://example.invalid/chat/completions",
+            "body": {
+              "model": "fixture",
+              "messages": [
+                {
+                  "role": "system",
+                  "content": "Propose connected story changes for the writer to review.\nStage mode: mutations are queued, never applied. Supply canonical string IDs; forward references may name later creates. Finish with a tool-free response. Queries read the original active snapshot."
+                },
+                {
+                  "role": "user",
+                  "content": "Connect Ivo and the Guild with a fact."
+                },
+                {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "query",
+                      "type": "function",
+                      "function": {
+                        "name": "list",
+                        "arguments": "{}"
+                      }
+                    },
+                    {
+                      "id": "fact",
+                      "type": "function",
+                      "function": {
+                        "name": "addFact",
+                        "arguments": "{\"id\":\"secret\",\"text\":\"The Guild knows Ivo wants to leave.\",\"about\":[\"actor:ivo\",\"actor:guild\"]}"
+                      }
+                    },
+                    {
+                      "id": "membership",
+                      "type": "function",
+                      "function": {
+                        "name": "addMembership",
+                        "arguments": "{\"id\":\"member\",\"member\":\"ivo\",\"group\":\"guild\"}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "query",
+                  "content": "{\"ok\":true,\"tool\":\"list\",\"kind\":\"query\",\"lines\":[],\"data\":[{\"kind\":\"actor\",\"lines\":[]},{\"kind\":\"drive\",\"lines\":[]},{\"kind\":\"event\",\"lines\":[]},{\"kind\":\"constraint\",\"lines\":[]},{\"kind\":\"book\",\"lines\":[]},{\"kind\":\"chapter\",\"lines\":[]},{\"kind\":\"scene\",\"lines\":[]},{\"kind\":\"fact\",\"lines\":[]},{\"kind\":\"reader-question\",\"lines\":[]},{\"kind\":\"open-question\",\"lines\":[]},{\"kind\":\"candidate\",\"lines\":[]},{\"kind\":\"version\",\"lines\":[]},{\"kind\":\"knowledge\",\"lines\":[]},{\"kind\":\"object\",\"lines\":[]},{\"kind\":\"entity\",\"lines\":[]},{\"kind\":\"count\",\"lines\":[]}]}"
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "fact",
+                  "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addFact\",\"applied\":false}"
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "membership",
+                  "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addMembership\",\"applied\":false}"
+                },
+                {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "group",
+                      "type": "function",
+                      "function": {
+                        "name": "addActor",
+                        "arguments": "{\"id\":\"guild\",\"name\":\"Guild\",\"kind\":\"organization\",\"notes\":\"\"}"
+                      }
+                    },
+                    {
+                      "id": "person",
+                      "type": "function",
+                      "function": {
+                        "name": "addActor",
+                        "arguments": "{\"id\":\"ivo\",\"name\":\"Ivo\",\"kind\":\"person\",\"notes\":\"\"}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "group",
+                  "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addActor\",\"applied\":false}"
+                },
+                {
+                  "role": "tool",
+                  "tool_call_id": "person",
+                  "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addActor\",\"applied\":false}"
+                }
+              ],
+              "tools": [
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "list",
+                    "description": "List records with their IDs or refs: one kind (actor, drive, event, constraint, book, chapter, scene, fact, reader-question, open-question, candidate, version, knowledge, object, entity, count), or everything.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "actor",
+                            "drive",
+                            "event",
+                            "constraint",
+                            "book",
+                            "chapter",
+                            "scene",
+                            "fact",
+                            "reader-question",
+                            "open-question",
+                            "candidate",
+                            "version",
+                            "knowledge",
+                            "object",
+                            "entity",
+                            "count"
+                          ]
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addActor",
+                    "description": "Add a person or group (organization).",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The actor's ID."
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": ["person", "organization"]
+                        },
+                        "notes": {
+                          "type": "string"
+                        },
+                        "folderId": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The World Wiki folder's ID (the wiki tool lists them); null files it at the top. Left out, it goes in the starter folder for its kind (People or Organizations) if that folder still exists, else at the top."
+                        }
+                      },
+                      "required": ["id", "name", "kind", "notes"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addMembership",
+                    "description": "Say an actor (member) belongs to a group actor, from event since until event until; either left out means always.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The membership's ID."
+                        },
+                        "member": {
+                          "type": "string",
+                          "description": "The member actor's ID."
+                        },
+                        "group": {
+                          "type": "string",
+                          "description": "The group actor's ID."
+                        },
+                        "since": {
+                          "type": "string",
+                          "description": "The event it starts at's ID."
+                        },
+                        "until": {
+                          "type": "string",
+                          "description": "The event it ends at's ID."
+                        }
+                      },
+                      "required": ["id", "member", "group"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addFact",
+                    "description": "Add a fact about the world, about the records it names.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The fact's ID."
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "about": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                          },
+                          "description": "What it is about."
+                        }
+                      },
+                      "required": ["id", "text", "about"],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              ],
+              "stream": false
+            }
+          },
+          "response": {
+            "text": "Ready for review.",
+            "toolCalls": [],
+            "logprobs": null,
+            "model": null,
+            "finishReason": "stop"
+          },
+          "answers": []
+        }
+      ],
+      "review": {
+        "order": [2, 3, 0, 1],
+        "dependencies": [[3, 2], [3, 2], [], []],
+        "guards": [
+          {
+            "id": "fact/secret",
+            "generation": null,
+            "fields": null
+          },
+          {
+            "id": "membership/member",
+            "generation": null,
+            "fields": null
+          },
+          {
+            "id": "actor/guild",
+            "generation": null,
+            "fields": null
+          },
+          {
+            "id": "actor/ivo",
+            "generation": null,
+            "fields": null
+          }
+        ],
+        "effects": [
+          {
+            "id": "actor/guild",
+            "kind": "actor",
+            "fields": {
+              "id": {
+                "present": true,
+                "value": "guild"
+              },
+              "name": {
+                "present": true,
+                "value": "Guild"
+              },
+              "kind": {
+                "present": true,
+                "value": "organization"
+              },
+              "notes": {
+                "present": true,
+                "value": ""
+              }
+            },
+            "before": null,
+            "after": {
+              "id": "guild",
+              "name": "Guild",
+              "kind": "organization",
+              "notes": ""
+            }
+          },
+          {
+            "id": "actor/ivo",
+            "kind": "actor",
+            "fields": {
+              "id": {
+                "present": true,
+                "value": "ivo"
+              },
+              "name": {
+                "present": true,
+                "value": "Ivo"
+              },
+              "kind": {
+                "present": true,
+                "value": "person"
+              },
+              "notes": {
+                "present": true,
+                "value": ""
+              }
+            },
+            "before": null,
+            "after": {
+              "id": "ivo",
+              "name": "Ivo",
+              "kind": "person",
+              "notes": ""
+            }
+          },
+          {
+            "id": "fact/secret",
+            "kind": "fact",
+            "fields": {
+              "id": {
+                "present": true,
+                "value": "secret"
+              },
+              "text": {
+                "present": true,
+                "value": "The Guild knows Ivo wants to leave."
+              },
+              "about": {
+                "present": true,
+                "value": [
+                  {
+                    "kind": "actor",
+                    "id": "ivo"
+                  },
+                  {
+                    "kind": "actor",
+                    "id": "guild"
+                  }
+                ]
+              }
+            },
+            "before": null,
+            "after": {
+              "id": "secret",
+              "text": "The Guild knows Ivo wants to leave.",
+              "about": [
+                {
+                  "kind": "actor",
+                  "id": "ivo"
+                },
+                {
+                  "kind": "actor",
+                  "id": "guild"
+                }
+              ]
+            }
+          },
+          {
+            "id": "membership/member",
+            "kind": "membership",
+            "fields": {
+              "id": {
+                "present": true,
+                "value": "member"
+              },
+              "member": {
+                "present": true,
+                "value": "ivo"
+              },
+              "group": {
+                "present": true,
+                "value": "guild"
+              }
+            },
+            "before": null,
+            "after": {
+              "id": "member",
+              "member": "ivo",
+              "group": "guild"
+            }
+          }
+        ]
+      },
+      "outcome": {
+        "at": 1,
+        "changes": [
+          {
+            "id": "actor/guild",
+            "kind": "actor",
+            "before": null,
+            "after": {
+              "id": "guild",
+              "name": "Guild",
+              "kind": "organization",
+              "notes": "",
+              "createdAt": 1,
+              "updatedAt": 1
+            }
+          },
+          {
+            "id": "actor/ivo",
+            "kind": "actor",
+            "before": null,
+            "after": {
+              "id": "ivo",
+              "name": "Ivo",
+              "kind": "person",
+              "notes": "",
+              "createdAt": 1,
+              "updatedAt": 1
+            }
+          },
+          {
+            "id": "fact/secret",
+            "kind": "fact",
+            "before": null,
+            "after": {
+              "id": "secret",
+              "text": "The Guild knows Ivo wants to leave.",
+              "about": [
+                {
+                  "kind": "actor",
+                  "id": "ivo"
+                },
+                {
+                  "kind": "actor",
+                  "id": "guild"
+                }
+              ]
+            }
+          },
+          {
+            "id": "membership/member",
+            "kind": "membership",
+            "before": null,
+            "after": {
+              "id": "member",
+              "member": "ivo",
+              "group": "guild"
+            }
+          }
+        ]
+      },
+      "createdAt": 1,
+      "updatedAt": 1
+    },
+    "updatedAt": 1
+  },
+  "failed": {
+    "id": "v1-failed/proposal",
+    "sessionId": "v1-failed",
+    "kind": "proposal",
+    "data": {
+      "version": 1,
+      "mode": "stage",
+      "id": "v1-failed",
+      "source": {
+        "kind": "test",
+        "text": "Connect Ivo and the Guild with a fact."
+      },
+      "systemPrompt": "Propose connected story changes for the writer to review.",
+      "documents": [],
+      "state": "failed",
+      "reason": "addFact: about[0] \"actor-helios\" is not a ref: write kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count (a candidate is candidate:question/candidate)",
+      "snapshot": {
+        "version": 2,
+        "premise": "",
+        "actors": [],
+        "drives": [],
+        "facts": [],
+        "readerQuestions": [],
+        "scenes": [],
+        "books": [],
+        "chapters": [],
+        "openQuestions": [],
+        "causes": [],
+        "deliberateGaps": [],
+        "versions": [],
+        "knowledge": [],
+        "objects": [],
+        "participants": [],
+        "memberships": [],
+        "counts": [],
+        "entities": [],
+        "folders": [],
+        "wikiSeeded": false,
+        "migratedEntries": [],
+        "aliases": [],
+        "timeline": {
+          "version": 1,
+          "worldUnit": "year",
+          "events": [],
+          "positions": [],
+          "constraints": [],
+          "placements": [],
+          "frames": [],
+          "correspondences": [],
+          "follows": [],
+          "reveals": []
+        }
+      },
+      "generations": {},
+      "offered": ["list", "addActor", "addMembership", "addFact"],
+      "maxSteps": 12,
+      "calls": [
+        {
+          "id": "person",
+          "type": "function",
+          "function": {
+            "name": "addActor",
+            "arguments": "{\"id\":\"helios\",\"name\":\"Helios\",\"kind\":\"person\",\"notes\":\"\"}"
+          }
+        }
+      ],
+      "steps": [
+        {
+          "request": {
+            "profile": "simulation",
+            "endpoint": "chat",
+            "url": "https://example.invalid/chat/completions",
+            "body": {
+              "model": "fixture",
+              "messages": [
+                {
+                  "role": "system",
+                  "content": "Propose connected story changes for the writer to review.\nStage mode: mutations are queued, never applied. Supply canonical string IDs; forward references may name later creates. Finish with a tool-free response. Queries read the original active snapshot."
+                },
+                {
+                  "role": "user",
+                  "content": "Connect Ivo and the Guild with a fact."
+                }
+              ],
+              "tools": [
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "list",
+                    "description": "List records with their IDs or refs: one kind (actor, drive, event, constraint, book, chapter, scene, fact, reader-question, open-question, candidate, version, knowledge, object, entity, count), or everything.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "actor",
+                            "drive",
+                            "event",
+                            "constraint",
+                            "book",
+                            "chapter",
+                            "scene",
+                            "fact",
+                            "reader-question",
+                            "open-question",
+                            "candidate",
+                            "version",
+                            "knowledge",
+                            "object",
+                            "entity",
+                            "count"
+                          ]
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addActor",
+                    "description": "Add a person or group (organization).",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The actor's ID."
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": ["person", "organization"]
+                        },
+                        "notes": {
+                          "type": "string"
+                        },
+                        "folderId": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The World Wiki folder's ID (the wiki tool lists them); null files it at the top. Left out, it goes in the starter folder for its kind (People or Organizations) if that folder still exists, else at the top."
+                        }
+                      },
+                      "required": ["id", "name", "kind", "notes"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addMembership",
+                    "description": "Say an actor (member) belongs to a group actor, from event since until event until; either left out means always.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The membership's ID."
+                        },
+                        "member": {
+                          "type": "string",
+                          "description": "The member actor's ID."
+                        },
+                        "group": {
+                          "type": "string",
+                          "description": "The group actor's ID."
+                        },
+                        "since": {
+                          "type": "string",
+                          "description": "The event it starts at's ID."
+                        },
+                        "until": {
+                          "type": "string",
+                          "description": "The event it ends at's ID."
+                        }
+                      },
+                      "required": ["id", "member", "group"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                {
+                  "type": "function",
+                  "function": {
+                    "name": "addFact",
+                    "description": "Add a fact about the world, about the records it names.",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The fact's ID."
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "about": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                          },
+                          "description": "What it is about."
+                        }
+                      },
+                      "required": ["id", "text", "about"],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              ],
+              "stream": false
+            }
+          },
+          "response": {
+            "text": "",
+            "toolCalls": [
+              {
+                "id": "person",
+                "type": "function",
+                "function": {
+                  "name": "addActor",
+                  "arguments": "{\"id\":\"helios\",\"name\":\"Helios\",\"kind\":\"person\",\"notes\":\"\"}"
+                }
+              },
+              {
+                "id": "fact",
+                "type": "function",
+                "function": {
+                  "name": "addFact",
+                  "arguments": "{\"id\":\"f\",\"text\":\"Helios keeps the light.\",\"about\":[\"actor-helios\"]}"
+                }
+              }
+            ],
+            "logprobs": null,
+            "model": null,
+            "finishReason": "tool_calls"
+          },
+          "answers": [
+            {
+              "role": "tool",
+              "tool_call_id": "person",
+              "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addActor\",\"applied\":false}"
+            }
+          ]
+        }
+      ],
+      "review": null,
+      "outcome": null,
+      "createdAt": 1,
+      "updatedAt": 1
+    },
+    "updatedAt": 1
+  }
+}
