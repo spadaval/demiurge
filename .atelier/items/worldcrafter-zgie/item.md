@@ -109,3 +109,7 @@ Four places still treat deletions by themselves, all in `merge.ts`. A deleted pa
 ### Not proven
 
 This was tried on the Worker's own code over SQLite. It wasn't tried on D1, in a real browser, or with open editors.
+
+### Responses
+
+- 1-ihoq.1: fixed in 6dcd47de9ea195f0ace2fc61d604f1dbd0ff99c0
