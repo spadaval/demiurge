@@ -699,8 +699,19 @@ export function createTalk(options: TalkOptions): Talk {
     if (log.isErr()) return err(log.error);
     const state = await sessionState(log.value.topic);
     if (state.isErr()) return err(state.error);
+    const { topic, messages } = log.value;
     return ok({
       ...log.value,
+      // Without a session here to go on in, the next one takes these up.
+      ...(topic.scope.kind === "scratchpad"
+        ? {
+            scratchpad: {
+              history: history(
+                messages.filter(({ id }) => id !== topic.pending?.messageId),
+              ),
+            },
+          }
+        : {}),
       ...state.value,
       stop:
         state.value.stop ??
@@ -1001,9 +1012,10 @@ export function createTalk(options: TalkOptions): Talk {
 
   /**
    * Topic `id`, with a session it can go on in. One whose session went on in
-   * another version, or that two devices both replied in, gets a session of
-   * its own, which takes up the topic's messages. The other is left as it is,
-   * with that version's or device's turns.
+   * another version, that two devices both replied in, or whose session is on
+   * the device that started it gets a session of its own, which takes up the
+   * topic's messages. The other is left as it is, with that version's or
+   * device's turns.
    */
   async function rejoin(id: string): Promise<Result<Topic, TalkError>> {
     const log = await loadTopic(storage, id);
@@ -1014,7 +1026,7 @@ export function createTalk(options: TalkOptions): Talk {
     const loaded = await loadSession(topic.session ?? topicSessionId(id));
     if (loaded.isErr()) return err(loaded.error);
     const old = loaded.value;
-    if (!combined && (old === null || !outgrown(topic, old))) return ok(topic);
+    if (!combined && old && !outgrown(topic, old)) return ok(topic);
     const model = modelNow();
     if (model.isErr()) return err(model.error);
     let start: SessionDefaults & Pick<AgentSession, "role" | "scope">;
@@ -1027,7 +1039,7 @@ export function createTalk(options: TalkOptions): Talk {
         ...(old.sampler === undefined ? {} : { sampler: old.sampler }),
       };
     else {
-      // The session is on the device that began the discussion.
+      // The session is on another device: a session never leaves its own.
       const story = await loadStory(storage);
       if (story.isErr()) return err(story.error);
       start = {
@@ -1423,12 +1435,14 @@ export function createTalk(options: TalkOptions): Talk {
                 };
             }
           }
-          // Sending would first give it a session of its own (`rejoin`).
+          // Sending would first give it a session of its own (`rejoin`), or
+          // its first one, which takes up what was said too (`take`).
           let past = providerHistory(session.value);
           if (
             stored.value &&
-            (isCombined(stored.value) ||
-              (session.value && outgrown(stored.value, session.value)))
+            (session.value === null ||
+              isCombined(stored.value) ||
+              outgrown(stored.value, session.value))
           ) {
             const log = await loadTopic(storage, id);
             if (log.isErr()) return err(log.error);
