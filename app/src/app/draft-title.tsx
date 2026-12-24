@@ -22,7 +22,7 @@ export function DraftTitle({
   rename,
   prose,
 }: {
-  ref: RefObject<HTMLInputElement | null>;
+  ref: RefObject<HTMLTextAreaElement | null>;
   draft: TitleDraft;
   name: string;
   className: string;
@@ -56,7 +56,9 @@ export function DraftTitle({
   useEffect(() => () => leave.current(), []);
   return (
     <>
-      <input
+      {/* One line to write, but a long name is shown whole. */}
+      <textarea
+        rows={1}
         ref={ref}
         className={className}
         aria-label="Title"
@@ -64,7 +66,9 @@ export function DraftTitle({
         aria-describedby={problem === null ? undefined : problemId}
         value={text ?? name}
         readOnly={readOnly}
-        onChange={(event) => draft.type(event.target.value)}
+        onChange={(event) =>
+          draft.type(event.target.value.replace(/\s*\n\s*/g, " "))
+        }
         onFocus={keys.onFocus}
         onBlur={keys.onBlur}
         onKeyDown={keys.onKeyDown}

@@ -41,6 +41,7 @@ import { createAppTalk } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
 import { createTrash } from "./trash";
 import { createAppUndo } from "./undo";
+import { createWhatNext } from "./what-next";
 import { createReviewWork, preventDeparture } from "./work-guards";
 import { createAppWorldStore, loadLegacyAliases } from "./world";
 import { createWorldFile } from "./world-file";
@@ -309,7 +310,15 @@ export async function createAppServices(
   const records = createRecordDrafts(bible, (text) =>
     objects.notice.set({ text, error: true }),
   );
+  const whatNext = createWhatNext({
+    workspace,
+    bible,
+    manuscript,
+    generation,
+    objects,
+  });
   const services: AppServices = {
+    whatNext,
     documentWork,
     writing,
     find: createFind(writing),

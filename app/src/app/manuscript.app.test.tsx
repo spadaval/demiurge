@@ -148,7 +148,7 @@ test("New scene in a fresh world makes a bible scene with its prose, first in re
 test("Enter in a new scene's title goes on to the start of its prose", async () => {
   const { view, workspace } = await renderWorld();
   await newScene(view);
-  const field = view.querySelector<HTMLInputElement>(".title-field");
+  const field = view.querySelector<HTMLTextAreaElement>(".title-field");
   if (!field) throw new Error("No title field");
   await act(async () => field.focus());
   await act(async () => {
@@ -354,12 +354,12 @@ async function typeTitle(
   title: string,
   { leave = true }: { leave?: boolean } = {},
 ) {
-  const field = view.querySelector<HTMLInputElement>(".title-field");
+  const field = view.querySelector<HTMLTextAreaElement>(".title-field");
   if (!field) throw new Error("No title field");
   await act(async () => field.focus());
   await act(async () => {
     Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
+      HTMLTextAreaElement.prototype,
       "value",
     )?.set?.call(field, title);
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -373,7 +373,7 @@ async function shownNames(view: HTMLElement, storage: StorageAdapter) {
   return {
     rail: sceneRows(view),
     tab: view.querySelector(".tab[data-active=true] .tab-title")?.textContent,
-    field: view.querySelector<HTMLInputElement>(".title-field")?.value,
+    field: view.querySelector<HTMLTextAreaElement>(".title-field")?.value,
     bible: refLabel(await story(storage), {
       kind: "scene",
       id: scene?.id ?? "",
@@ -535,11 +535,11 @@ test("a finished rename leaves newer typing in the title field alone", async () 
   await act(async () => release());
   await until(() => sceneRows(view).includes("1 First title"));
   await settle();
-  expect(view.querySelector<HTMLInputElement>(".title-field")?.value).toBe(
+  expect(view.querySelector<HTMLTextAreaElement>(".title-field")?.value).toBe(
     "Second title in progress",
   );
   await act(async () =>
-    view.querySelector<HTMLInputElement>(".title-field")?.blur(),
+    view.querySelector<HTMLTextAreaElement>(".title-field")?.blur(),
   );
   await until(() => sceneRows(view).includes("1 Second title in progress"));
   await act(async () => workspace.flushAll());
@@ -591,7 +591,7 @@ test("renaming back to the shown name while a rename is held is kept", async () 
   await settle();
   expect((await story(storage)).scenes[0]?.title).toBe("Untitled");
   expect(sceneRows(view)).toEqual(["1 Untitled"]);
-  expect(view.querySelector<HTMLInputElement>(".title-field")?.value).toBe(
+  expect(view.querySelector<HTMLTextAreaElement>(".title-field")?.value).toBe(
     "Untitled",
   );
 });
@@ -609,7 +609,7 @@ test("a failed title can be retried unchanged", async () => {
 
     // Writes work again; the same text is committed again.
     bibleWrites.refuse = false;
-    const field = view.querySelector<HTMLInputElement>(".title-field");
+    const field = view.querySelector<HTMLTextAreaElement>(".title-field");
     if (!field) throw new Error("No title field");
     await act(async () => field.focus());
     if (retry === "Enter") {
@@ -658,7 +658,7 @@ test("a failed title can be retried unchanged", async () => {
 });
 
 const titleIn = (view: HTMLElement) =>
-  view.querySelector<HTMLInputElement>("input.title-field");
+  view.querySelector<HTMLTextAreaElement>("textarea.title-field");
 
 /**
  * Leaves the open scene for World home and comes back to it, as Back and
@@ -962,8 +962,8 @@ test("same-turn activations share one kept scene and title selection is consumed
   if (!scene?.documentId) throw Error("Missing created scene");
   expect((await story(f.storage)).scenes).toHaveLength(1);
   expect((await f.storage.documents.list())._unsafeUnwrap()).toHaveLength(1);
-  const title = f.view.querySelector<HTMLInputElement>(
-    '.document-head input[aria-label="Title"]',
+  const title = f.view.querySelector<HTMLTextAreaElement>(
+    '.document-head textarea[aria-label="Title"]',
   );
   if (!title) throw Error("Missing title");
   expect(document.activeElement).toBe(title);
@@ -997,7 +997,7 @@ test("same-turn activations share one kept scene and title selection is consumed
     }),
   );
   expect(document.activeElement).not.toBe(
-    f.view.querySelector('.document-head input[aria-label="Title"]'),
+    f.view.querySelector('.document-head textarea[aria-label="Title"]'),
   );
   expect(f.view.querySelector(".drafts")).toBeNull();
   expect((await story(f.storage)).scenes[0]?.title).toBe("First input");

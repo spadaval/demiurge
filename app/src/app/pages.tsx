@@ -222,7 +222,7 @@ function TitleField({
   readOnly: boolean;
 }) {
   const { manuscript, titleDrafts } = useServices();
-  const title = useRef<HTMLInputElement>(null);
+  const title = useRef<HTMLTextAreaElement>(null);
   const focus = useStore(manuscript.titleFocus);
   useEffect(() => {
     if (focus !== session.documentId || !title.current) return;

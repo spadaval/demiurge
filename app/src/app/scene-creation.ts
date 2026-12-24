@@ -11,6 +11,12 @@ import {
 import type { Bible } from "./bible";
 import { describeCommandError, describeRefusal } from "./environment";
 
+/** What a new scene is called when the writer has already said. */
+export interface NamedScene {
+  readonly title: string;
+  readonly summary: string;
+}
+
 /** The reservation survives failed reads; only an explicit new request writes again. */
 export function createSceneCreation(
   workspace: Workspace,
@@ -24,7 +30,11 @@ export function createSceneCreation(
   });
   const titleFocus = createStore<string | null>(null);
   let pending: ResultAsync<{ documentId: string }, CommandError> | null = null;
-  let retry: { destination: SceneDestination | undefined } | null = null;
+  let retry: {
+    destination: SceneDestination | undefined;
+    named: NamedScene | undefined;
+  } | null = null;
+  let savedName: NamedScene | undefined;
   let savedDestination: SceneDestination | undefined;
   const dismissCreatedScene = () => {
     if (creation.get().pending) return;
@@ -51,7 +61,8 @@ export function createSceneCreation(
 
   const run = (
     destination?: SceneDestination,
-    opener?: HTMLButtonElement,
+    opener?: HTMLElement,
+    named?: NamedScene,
     saved?: string,
   ) => {
     if (workspace.readOnly)
@@ -89,7 +100,7 @@ export function createSceneCreation(
         if (!id) {
           const document = {
             id: nanoid(),
-            title: UNTITLED,
+            title: named?.title ?? UNTITLED,
             content: [{ type: "p", id: nanoid(), children: [{ text: "" }] }],
             updatedAt: Date.now(),
           };
@@ -98,6 +109,7 @@ export function createSceneCreation(
             document,
             document.updatedAt,
             destination,
+            named?.summary,
           );
           if (result.isErr()) {
             const error: CommandError = {
@@ -120,7 +132,7 @@ export function createSceneCreation(
         const documents = await workspace.refreshDocuments();
         const problem = bible.error.get();
         if (problem || documents.isErr()) {
-          retry = { destination };
+          retry = { destination, named };
           const error: CommandError = documents.isErr()
             ? documents.error
             : {
@@ -157,7 +169,7 @@ export function createSceneCreation(
         try {
           const loaded = await held.session;
           if (loaded.isErr()) {
-            retry = { destination };
+            retry = { destination, named };
             creation.set({
               pending: false,
               problem: describeCommandError(loaded.error),
@@ -172,12 +184,13 @@ export function createSceneCreation(
             // may activate it after the writer has chosen something else.
             workspace.commands.showTab(id);
             workspace.commands.keepTab(id);
-            titleFocus.set(id);
+            // One already named is to be read, not renamed.
+            if (!named) titleFocus.set(id);
             const opened = await workspace.commands.openDocument(id, {
               background: true,
             });
             if (opened.isErr()) {
-              retry = { destination };
+              retry = { destination, named };
               titleFocus.set(null);
               creation.set({
                 pending: false,
@@ -208,10 +221,10 @@ export function createSceneCreation(
     });
     return pending;
   };
-  const reopenScene = (opener?: HTMLButtonElement) => {
+  const reopenScene = (opener?: HTMLElement) => {
     const saved = creation.get().saved;
     return saved
-      ? run(savedDestination, opener, saved)
+      ? run(savedDestination, opener, savedName, saved)
       : errAsync<{ documentId: string }, CommandError>({
           kind: "closed",
           documentId: "",
@@ -219,18 +232,21 @@ export function createSceneCreation(
   };
   const createScene = (
     destination?: SceneDestination,
-    opener?: HTMLButtonElement,
+    opener?: HTMLElement,
+    named?: NamedScene,
   ) => {
     if (pending) return pending;
     if (
       retry &&
       retry.destination?.kind === destination?.kind &&
-      retry.destination?.id === destination?.id
+      retry.destination?.id === destination?.id &&
+      retry.named?.title === named?.title
     )
       return reopenScene(opener);
     retry = null;
     savedDestination = destination;
-    return run(destination, opener);
+    savedName = named;
+    return run(destination, opener, named);
   };
   return {
     creation,

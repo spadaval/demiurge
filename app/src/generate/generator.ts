@@ -487,13 +487,14 @@ export function createGenerator(options: GeneratorOptions): Generator {
             (error): GenerateError => ({ kind: "world_context_failed", error }),
           )
           .andThen((world) => bible().map((packet) => ({ ...world, packet })))
-          .andThen(({ entries, position, packet }) => {
+          .andThen(({ entries, position, earlier, packet }) => {
             const built = buildContext({
               documentId,
               content: document.value,
               cursor: cursor.value,
               entries,
               position,
+              ...(earlier ? { earlier } : {}),
               pins: input.pins,
               bible:
                 packet === null
@@ -690,6 +691,15 @@ export function createGenerator(options: GeneratorOptions): Generator {
       }
       placement = { kind: "insert", index: at + 1 };
     }
+    // The first text of a blank page starts it, not under an empty line.
+    const [only, ...others] = editor.children;
+    if (
+      placement.kind === "insert" &&
+      only &&
+      others.length === 0 &&
+      NodeApi.string(only).trim() === ""
+    )
+      placement = { kind: "insert", index: 0 };
     const origin: ChangeOrigin = {
       who: "generation",
       change: `generation:${segmentId}`,

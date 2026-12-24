@@ -149,3 +149,82 @@ for (const selection of [
     }
   });
 }
+
+const windowInput = () => {
+  const { input } = explanationInputs().find(
+    (c) => c.name === "chat/5000/mixed",
+  ) ?? { input: null };
+  if (!input) throw Error("Missing capture");
+  const { task: _task, ...rest } = input;
+  return { ...rest, pins: [], budget: { limit: 20_000 } };
+};
+const sentText = (built: ReturnType<typeof assembled>) =>
+  JSON.stringify(built.request.body);
+
+test("a scene with no text yet follows on from the end of the ones before it", () => {
+  const input = { ...windowInput(), content: [] };
+  const built = buildContext({
+    ...input,
+    earlier: `${"Long ago. ".repeat(50)}Old Salt slept.`,
+    window: { minimum: 10, preferred: 100 },
+  })._unsafeUnwrap();
+  const { earlier, text } = built.breakdown.window;
+  expect(text).toBe("");
+  expect(earlier).toEndWith("Old Salt slept.");
+  expect(earlier?.length).toBeLessThanOrEqual(100);
+  expect(sentText(built)).toContain("Old Salt slept.\\n\\n***\\n\\n");
+  expect(
+    built.breakdown.cards.find((c) => c.title === "Saltcombe")?.mention,
+  ).toMatchObject({ name: "Old Salt", within: "earlier" });
+});
+
+test("the scenes before are left out once this one fills the window or the budget", () => {
+  const input = { ...windowInput(), earlier: "Old Salt slept." };
+  const filled = buildContext({
+    ...input,
+    window: { minimum: 10, preferred: 40 },
+  })._unsafeUnwrap();
+  expect(filled.breakdown.window.earlier).toBeUndefined();
+  expect(sentText(filled)).not.toContain("Old Salt slept.");
+
+  const blank = {
+    ...input,
+    content: [],
+    earlier: "Rain. ".repeat(500),
+    window: { minimum: 10, preferred: 6000 },
+  };
+  const roomy = buildContext(blank)._unsafeUnwrap();
+  const tight = buildContext({
+    ...blank,
+    budget: { limit: 1500 },
+  })._unsafeUnwrap();
+  expect(roomy.breakdown.window.earlier).toHaveLength(3000);
+  expect(tight.breakdown.window.earlier?.length).toBeLessThan(1500);
+  expect(tight.breakdown.window.earlier).toEndWith("Rain. ");
+});
+
+test("who the task names comes with it, and both kinds of evidence are kept", async () => {
+  const built = buildContext({
+    ...windowInput(),
+    content: [],
+    earlier: "The tide turned.",
+    task: "Write the scene in which Saltcombe burns.",
+  })._unsafeUnwrap();
+  expect(
+    built.breakdown.cards.find((c) => c.title === "Saltcombe"),
+  ).toMatchObject({
+    included: true,
+    mention: { name: "Saltcombe", within: "task" },
+  });
+  const storage = createMemoryStorage();
+  try {
+    const requests = createRequestStore(storage);
+    const saved = (await requests.save(built, null))._unsafeUnwrap();
+    const loaded = (await requests.load(saved.id))._unsafeUnwrap();
+    expect(loaded.origin === "assembled" && loaded.breakdown).toEqual(
+      built.breakdown,
+    );
+  } finally {
+    storage.close();
+  }
+});

@@ -1,4 +1,4 @@
-import { ElementApi } from "platejs";
+import { ElementApi, NodeApi } from "platejs";
 import {
   type ContextBreakdown,
   NO_SELECTION,
@@ -30,7 +30,7 @@ import type { StorageAdapter } from "~/storage/types";
 import { validateModelRequest } from "~/story/store";
 import type { DocumentSession } from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
-import type { Workspace } from "~/workspace/workspace";
+import { UNTITLED, type Workspace } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
 import { draftsOf } from "./beat-drafting";
 import type { Manuscript } from "./manuscript";
@@ -217,6 +217,14 @@ function writingWindow(target: BackendProfile) {
       : {}),
   };
 }
+
+/** The task for a scene the writer has only named. */
+export const openingTask = (title: string) =>
+  `Write the next scene, “${title}”. That is what happens in it. Its synopsis, if it has one, says more.\n\n` +
+  "Write the whole scene, in the voice, tense and point of view of any text before it, and stop once that has happened. " +
+  "Don’t retell what came before, and don’t wrap things up: leave the reader wanting what comes next. " +
+  "Where the title leaves a choice open, make one, and prefer the specific and unexpected. " +
+  "Give the text alone, without its title.";
 
 const IDLE = createStore<ActiveGeneration | null>(null);
 
@@ -436,17 +444,37 @@ export function createGeneration(options: GenerationOptions): Generation {
       text: "Set up the model this world generates with first.",
     });
 
+  /**
+   * What to ask of a scene that has a name and no text: the scene itself, and
+   * not a few more paragraphs of the one before.
+   */
+  const openingOf = (session: DocumentSession): string | null => {
+    const { children } = session.editor;
+    if (children.some((node) => NodeApi.string(node).trim() !== ""))
+      return null;
+    const reading = manuscript.state.get();
+    const title =
+      reading.kind === "ready"
+        ? reading.view.scenes.get(session.documentId)?.title.trim()
+        : undefined;
+    return title && title !== UNTITLED ? openingTask(title) : null;
+  };
+
   /** Assembles the request that continues from `after` in a document. */
   const assemble = (
     session: DocumentSession,
     generator: Generator,
     target: BackendProfile,
     after: string | null | undefined,
+    task: string | null = null,
   ) =>
     generator.prepare({
       after: after === undefined ? caretBlock(session) : after,
       profile: target.name,
       instruction: target.guidance ?? null,
+      ...(task === null
+        ? {}
+        : { task: [target.guidance, task].filter(Boolean).join("\n\n") }),
       pins: [],
       sections: sectionsOf(session.documentId),
       layout: target.layout ?? "chat",
@@ -495,7 +523,13 @@ export function createGeneration(options: GenerationOptions): Generation {
     try {
       const assembledOver = session.editor.children;
       const selection = sectionsOf(documentId);
-      const prepared = await assemble(session, generator, current, after);
+      const prepared = await assemble(
+        session,
+        generator,
+        current,
+        after,
+        openingOf(session),
+      );
       if (
         ticket !== latestPreview ||
         slip.get() !== startedOver ||
@@ -654,9 +688,16 @@ export function createGeneration(options: GenerationOptions): Generation {
       let prepared: Awaited<ReturnType<typeof assemble>>;
       pendingAssemblies++;
       try {
-        prepared = await assemble(session, generator, current, undefined);
+        prepared = await assemble(
+          session,
+          generator,
+          current,
+          undefined,
+          openingOf(session),
+        );
       } finally {
-        pendingAssemblies--;
+        // Stopping it already took it off the count.
+        if (!fire.cancelled) pendingAssemblies--;
         if (firing.get(documentId) === fire) firing.delete(documentId);
       }
       // Stopped, or the document closed (or reopened as a new session),
@@ -810,6 +851,7 @@ export function createGeneration(options: GenerationOptions): Generation {
       const fire = firing.get(documentId);
       if (fire) {
         fire.cancelled = true;
+        pendingAssemblies--;
         firing.delete(documentId);
       }
       generatorOf(documentId)?.cancel();

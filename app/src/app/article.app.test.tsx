@@ -2133,7 +2133,7 @@ for (const looseId of [
     );
     const looseField = () =>
       view.querySelector<HTMLInputElement>(
-        '.document-head input[aria-label="Title"]',
+        '.document-head textarea[aria-label="Title"]',
       );
     await until(
       () => looseField()?.value === "Loose original",
