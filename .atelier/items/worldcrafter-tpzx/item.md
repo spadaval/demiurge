@@ -172,3 +172,4 @@ These ran on the code of `9d0914ee`. What came after it is docs and records only
 
 - 1-t7l9.1: fixed in 9d0914eefbcf2ba0b3538e33f69bbfe3590dc148
 - 1-t7l9.2: fixed in 9d0914eefbcf2ba0b3538e33f69bbfe3590dc148
+- 1-t7l9.3: fixed in 9d0914eefbcf2ba0b3538e33f69bbfe3590dc148
