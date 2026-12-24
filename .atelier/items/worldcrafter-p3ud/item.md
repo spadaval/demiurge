@@ -53,3 +53,7 @@ Known limits:
 - Each time the discussion changes device, the next reply starts another session.
 - Pressing "Go on" on a second device, for a question the first is still answering, drops the first device's answer once that syncs, even if the second device's try fails. Both devices then show the question unanswered, and it can be asked again. If both answer before either syncs, both answers are kept.
 - What the model was told for an older turn can still only be opened on the device that ran it (worldcrafter-qzzq).
+
+### Responses
+
+- 1-qbj2.1: fixed in fde88805bb73ecc8db8c8540be2f2eb64a85b9d9
