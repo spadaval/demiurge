@@ -48,3 +48,7 @@ The writer should be able to direct the next scene as closely as they like befor
 - The two deferred findings are fixed too: a second press while the scene is being added does nothing, and a person an earlier scene set up can be paid off without being put in the scene.
 - Not tried with a real model.
 - Review is by Opus 5.6, as Sumeet asked for this work.
+
+### Responses
+
+- 1-cueh.1: fixed in 0bf462c520c48009a95bd6076d02af76038e86f5
