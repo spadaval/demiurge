@@ -97,7 +97,7 @@
 /* A written beat is only its line until you go to it. */
 @media not (pointer: coarse) {
   .beat[data-written]:not([data-on], :hover)
-    > .beat-controls:not(:has(.beat-progress)) {
+    > .beat-controls:not(:has(.beat-progress, .beat-told)) {
     opacity: 0;
   }
 }
@@ -162,6 +162,13 @@
 .beat-matched {
   margin-top: 4px;
   font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+.beat-told {
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
   color: var(--ink-3);
 }
 

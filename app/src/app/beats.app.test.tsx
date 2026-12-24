@@ -17,6 +17,7 @@ import {
   type WritingPage,
 } from "~/test/writing-page";
 import { readBeats } from "./beat-suggestions";
+import { readTold } from "./beat-telling";
 import { beatHere } from "./beats";
 import { beatsAnnotationId, PASSAGE_BEATS_KIND } from "./passages-model";
 
@@ -555,6 +556,149 @@ test("the warning follows the text on the page through Undo and the arrows", asy
   await p.until(() => stale(p, "It ends") === false, "it to fit");
   await p.idle();
   expect(p.sent).toHaveLength(1);
+});
+
+/** Changes a beat's text by hand, from its start, and leaves it. */
+const rewrite = async (
+  p: Awaited<ReturnType<typeof open>>,
+  block: number,
+  to: string,
+  leaveFor = 0,
+) => {
+  const { tf, api } = p.session().editor;
+  await act(async () => tf.select(api.start([block])));
+  await act(async () => tf.insertText(to, { at: api.range([block]) ?? [] }));
+  await act(async () => tf.select(api.start([leaveFor])));
+};
+
+test("changing a beat's text by hand changes the beat to match, and it can be put back", async () => {
+  const p = await open({}, THREE);
+  p.replies.push(answer("What happens: Dawn comes."));
+  await rewrite(p, 1, "Dawn came.");
+  await p.until(() => p.names().includes("Dawn comes."), "the beat");
+  expect(p.sent[0]).toContain("The plan:\nWhat happens: It ends\n");
+  expect(p.sent[0]).toContain("The passage before:\nNight fell.");
+  expect(p.sent[0]).toContain("The passage now:\nDawn came.");
+  await p.idle();
+  // The text is what the writer touched, and stays.
+  expect(p.text()).toEqual(["Mara crossed the flats.", "Dawn came."]);
+  expect(p.names()).toEqual(["She crosses", "She waits", "Dawn comes."]);
+  expect(stale(p, "Dawn comes.")).toBe(false);
+
+  await p.click("Put it back", p.card("Dawn comes."));
+  await p.until(() => stale(p, "It ends") === true, "the old beat");
+  expect(p.query(".beat-told")).toBeNull();
+  await p.idle();
+  expect(p.sent).toHaveLength(1);
+});
+
+test("a beat that still tells its text stands, and new commas ask nothing", async () => {
+  const p = await open({}, THREE);
+  p.replies.push(answer("SAME"));
+  await rewrite(p, 1, "night, fell!");
+  await p.idle();
+  expect(p.sent).toEqual([]);
+  await rewrite(p, 1, "Night fell fast.");
+  await p.until(() => p.sent.length === 1, "the question");
+  await p.idle();
+  expect(p.names()).toEqual(["She crosses", "She waits", "It ends"]);
+  expect(p.query(".beat-told")).toBeNull();
+  // Nothing changed since.
+  await rewrite(p, 1, "Night fell fast.");
+  await p.idle();
+  expect(p.sent).toHaveLength(1);
+});
+
+test("a beat the model couldn't be asked about is asked about next time, with nothing to dismiss", async () => {
+  const p = await open({}, THREE);
+  await rewrite(p, 1, "Dawn came.");
+  await p.until(() => p.sent.length === 1, "the question");
+  await p.idle();
+  expect(p.services.documentWork.pending()).toBe(false);
+  expect(p.query(".beat-problem")).toBeNull();
+  p.replies.push(answer("What happens: Dawn comes."));
+  await rewrite(p, 1, "Dawn came.");
+  await p.until(() => p.names().includes("Dawn comes."), "the beat");
+  expect(p.sent[1]).toContain("The passage before:\nNight fell.");
+});
+
+test("a beat changed while the model reads its text keeps what the writer said", async () => {
+  const p = await open({}, THREE);
+  const slow = slowAnswer();
+  p.replies.push(slow.reply, answer("Dawn came."));
+  await rewrite(p, 1, "Dawn came.");
+  await p.until(() => p.sent.length === 1, "the question");
+  await change(p, "It ends", "The sun rises");
+  await slow.send("What happens: Dawn comes.");
+  await slow.end();
+  await p.idle();
+  expect(p.names()).toEqual(["She crosses", "She waits", "The sun rises"]);
+});
+
+test("a draft put in under the caret is not taken for the writer's", async () => {
+  const p = await open({}, THREE);
+  const { tf, api } = p.session().editor;
+  await act(async () => tf.select(api.start([1])));
+  p.replies.push(answer("The dark came down."));
+  await p.click("Redraft", p.card("It ends"));
+  await p.until(() => p.text()[1] === "The dark came down.", "the draft");
+  await p.idle();
+  await act(async () => tf.select(api.start([0])));
+  await p.idle();
+  expect(p.sent).toHaveLength(1);
+});
+
+test("the model's changed plan is read by its labels, and adds no line", () => {
+  const beat = {
+    id: "b",
+    name: "He lies",
+    summary: "",
+    purpose: "",
+    learns: "",
+    holdsBack: "The key",
+  };
+  expect(
+    readTold(
+      "**What happens:** He tells her.\nDetail: In tears.\nKeep hidden: The key",
+      beat,
+    ),
+  ).toEqual({ ...beat, name: "He tells her." });
+  expect(readTold("SAME", beat)).toBeNull();
+});
+
+test("a change saved on a second try can be put back, and says so", async () => {
+  const p = await open({}, THREE);
+  p.replies.push(async () => {
+    p.refuse(true);
+    return answer("Dawn came.")();
+  });
+  await change(p, "It ends", "It ends at dawn");
+  await p.until(() => p.query(".beat-problem") !== null, "the refusal");
+  p.refuse(false);
+  await p.click("Try again", p.card("It ends at dawn"));
+  await p.until(() => p.query(".beat-problem") === null, "the save");
+  await p.until(() => p.query(".beat-matched") !== null, "what was done");
+  await p.click("Put it back", p.card("It ends at dawn"));
+  await p.until(() => p.text()[1] === "Night fell.", "the old text");
+  await p.until(() => stale(p, "It ends at dawn") === true, "the warning");
+});
+
+test("after a reopen, the model isn't told what an older draft was written for", async () => {
+  const p = await open({}, THREE);
+  p.replies.push(answer("Dawn came."));
+  await change(p, "It ends", "It ends at dawn");
+  await p.until(() => p.query(".beat-matched") !== null, "the change");
+  await p.idle();
+  await p.close();
+  pages.splice(pages.length - 1);
+  const again = await open({ storage: p.storage });
+  await again.click("Previous draft", again.card("It ends at dawn"));
+  await again.until(() => again.text()[1] === "Night fell.", "the old text");
+  again.replies.push(answer("Noon came."));
+  await change(again, "It ends at dawn", "It ends at noon");
+  await again.until(() => again.sent.length === 1, "the request");
+  expect(again.sent[0]).not.toContain("What the plan said");
+  await again.idle();
 });
 
 test("a changed beat whose text still fits leaves the text alone", async () => {

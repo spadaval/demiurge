@@ -54,6 +54,20 @@ function ideasIn(body: unknown): string | null {
   );
 }
 
+/** What happens in a passage changed by hand: its first sentence. */
+function toldIn(body: unknown): string | null {
+  if (
+    typeof body !== "string" ||
+    !body.includes("answer with the one word SAME")
+  )
+    return null;
+  const { messages } = JSON.parse(body) as { messages: { content: string }[] };
+  const now = /The passage now:\n(.+?[.?!])(?=\s|$)/.exec(
+    messages.map(({ content }) => content).join("\n\n"),
+  );
+  return now?.[1] ? `What happens: ${now[1]}` : "SAME";
+}
+
 /** The passage it is given, opened with what the plan now says. */
 function matchedIn(body: unknown): string | null {
   if (typeof body !== "string") return null;
@@ -82,6 +96,7 @@ export function demoFetch(options: { stall: boolean }): Fetch {
     const answer =
       beatsIn(init.body) ??
       ideasIn(init.body) ??
+      toldIn(init.body) ??
       matchedIn(init.body) ??
       CONTINUATION;
     const words = answer.match(/\S+\s*|\s+/g) ?? [];

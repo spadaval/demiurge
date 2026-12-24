@@ -114,18 +114,22 @@ export function draftBrief(state: PassagesState, beat: Beat, note: string) {
 }
 
 /** What the version of a beat's text on the page goes by in `plans`. */
-const versionOf = (state: PassagesState, beatId: string) =>
+export const versionOf = (state: PassagesState, beatId: string) =>
   draftsOf(state, beatId)?.activeVersionId ?? beatId;
 
-/** What the beat said when its text was written, or null if the text is known
- * not to fit. */
+/** What the beat said when its text was written, null if the text is known not
+ * to fit, or undefined if nothing is known of this version. */
 export function planOf(
-  { plans }: WritingState,
+  { plans, opened }: WritingState,
   state: PassagesState,
   beat: Beat,
-): string | null {
-  const known = plans[versionOf(state, beat.id)];
+): string | null | undefined {
+  const version = versionOf(state, beat.id);
+  const known = plans[version];
   if (known !== undefined) return known;
+  // The beat's own mark is about the version that was open first.
+  if (opened[beat.id] !== undefined && opened[beat.id] !== version)
+    return undefined;
   return beat.outdated ? null : beatBrief(beat);
 }
 
@@ -148,12 +152,29 @@ export const setPlan = (
  * which Undo and the drafts' arrows change without a word to the beat.
  */
 export const wronglyMarked = (work: WritingState, state: PassagesState) =>
-  state.beats.filter(
-    (beat) =>
-      hasText(beatAnchoredBlocks(state, beat.id)) &&
-      (planOf(work, state, beat) !== beatBrief(beat)) !==
-        (beat.outdated === true),
-  );
+  state.beats.filter((beat) => {
+    if (!hasText(beatAnchoredBlocks(state, beat.id))) return false;
+    const plan = planOf(work, state, beat);
+    return (
+      plan !== undefined &&
+      (plan !== beatBrief(beat)) !== (beat.outdated === true)
+    );
+  });
+
+/** Notes which version of each beat's text is open, once. */
+export function noteOpened(slot: WritingSlot, state: PassagesState) {
+  const { opened } = slot.state.get();
+  const fresh = state.beats.filter(({ id }) => opened[id] === undefined);
+  if (fresh.length > 0)
+    updateWriting(slot, {
+      opened: {
+        ...opened,
+        ...Object.fromEntries(
+          fresh.map(({ id }) => [id, versionOf(state, id)]),
+        ),
+      },
+    });
+}
 
 /** The beat's text as a model can give it back, or null if it would lose
  * something the text has, as a heading. */
@@ -314,7 +335,7 @@ export const canMatch = (state: PassagesState, beatId: string) =>
   textToMatch(state, beatId) !== null;
 
 /** Resolves once nothing is being written in the scene. */
-function writingEnds(
+export function writingEnds(
   slot: WritingSlot,
   generation: Generation,
   documentId: string,
@@ -361,10 +382,11 @@ export async function placeDraft(
   }
   const controller = getPassagesController(session);
   const before = controller.state.get();
-  const { was } = slot.state.get();
+  const wasIn = draft.inserted || draft.replaced;
   await applyWriting(slot, draft, draft.target ? "replace" : "insert");
   const { problem, drafts } = slot.state.get();
   const placed = draft.inserted || draft.replaced;
+  if (placed && !wasIn) notePlaced(slot, before, controller.state.get(), draft);
   if (!placed || problem) {
     draft.problem =
       problem === changedPassage
@@ -373,41 +395,51 @@ export async function placeDraft(
     updateWriting(slot, { problem: "", beatId: "", direction: "" });
     return false;
   }
-  const state = controller.state.get();
-  const branch = draftsOf(state, beatId);
-  const { plans, matched } = slot.state.get();
-  // Saved only now, it has been in the page since an earlier try.
-  const old = draft.replaced
-    ? branch &&
-      (branch.versions.find(
-        (v) => v.id === draftsOf(before, beatId)?.activeVersionId,
-      )?.id ??
-        branch.originalVersionId)
-    : undefined;
-  const now = versionOf(state, beatId);
-  const planned = before.beats.find((b) => b.id === beatId);
-  const asked = beatAsked(draft);
-  const { [beatId]: _, ...others } = plans;
   updateWriting(slot, {
     drafts: drafts.filter((d) => d !== draft),
     attempts: [],
     beatId: "",
     direction: "",
     note: "",
-    plans: {
-      ...others,
-      ...(old && planned && old !== now
-        ? { [old]: planOf(slot.state.get(), before, planned) }
-        : {}),
-      [now]: asked && beatBrief(asked),
-    },
-    matched:
-      was !== null && old && old !== now ? { ...matched, [now]: old } : matched,
   });
+  const state = controller.state.get();
   const beat = state.beats.find((b) => b.id === beatId);
   if (beat && wronglyMarked(slot.state.get(), state).includes(beat))
     await controller.updateBeat(beatId, { outdated: !beat.outdated });
   return true;
+}
+
+/** Records what a draft just put in the page was written for, and what the
+ * text it took the place of was. */
+function notePlaced(
+  slot: WritingSlot,
+  before: PassagesState,
+  state: PassagesState,
+  { beatId, replaced, fingerprint }: WritingDraft,
+) {
+  if (beatId === null) return;
+  const work = slot.state.get();
+  const branch = draftsOf(state, beatId);
+  const active = draftsOf(before, beatId)?.activeVersionId;
+  const old =
+    replaced && branch
+      ? (branch.versions.find((v) => v.id === active)?.id ??
+        branch.originalVersionId)
+      : undefined;
+  const now = versionOf(state, beatId);
+  const beat = before.beats.find((b) => b.id === beatId);
+  const plan = beat && planOf(work, before, beat);
+  const asked = beatAsked(fingerprint);
+  const { [beatId]: _, ...plans } = work.plans;
+  updateWriting(slot, {
+    plans: {
+      ...plans,
+      ...(old && plan !== undefined ? { [old]: plan } : {}),
+      [now]: asked && beatBrief(asked),
+    },
+    matched:
+      work.was !== null && old ? { ...work.matched, [now]: old } : work.matched,
+  });
 }
 
 /** Drafts every beat without text in turn, until one fails or is stopped. */

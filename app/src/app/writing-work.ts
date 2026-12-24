@@ -137,6 +137,9 @@ export interface WritingState {
    * text has only the one.
    */
   plans: Readonly<Record<string, string | null>>;
+  /** The version of each beat's text on the page when the document was opened,
+   * which is the one the beat's own mark is about. */
+  opened: Readonly<Record<string, string>>;
   /** The versions changed to match a beat, until the writer has seen them,
    * and the version each took the place of. */
   matched: Readonly<Record<string, string>>;
@@ -167,6 +170,7 @@ export function writingSlot(
       stop: null,
       was: null,
       plans: {},
+      opened: {},
       matched: {},
     }),
     pending: (s) =>
@@ -530,11 +534,11 @@ export function writingDraftCurrent(
 }
 /** The beat a draft was written for, as it was when the draft was asked for
  * or last put in its place (`retarget`). */
-export const beatAsked = (draft: WritingDraft) =>
-  (JSON.parse(draft.fingerprint) as { beat: Beat | null }).beat;
+export const beatAsked = (fingerprint: string) =>
+  (JSON.parse(fingerprint) as { beat: Beat | null }).beat;
 /** Whether the beat a draft was written for still says the same. */
 export function sameBeat(session: DocumentSession, draft: WritingDraft) {
-  const asked = beatAsked(draft);
+  const asked = beatAsked(draft.fingerprint);
   const now = getPassagesController(session)
     .state.get()
     .beats.find((b) => b.id === draft.beatId);
