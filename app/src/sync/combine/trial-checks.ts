@@ -148,6 +148,11 @@ interface Listed {
   readonly known: ReadonlySet<string>;
 }
 
+interface Remade {
+  readonly entry: string;
+  readonly record: Held | undefined;
+}
+
 /** An entry as the server took it, and its records on either side of it. */
 interface Landed {
   readonly entry: string;
@@ -180,6 +185,8 @@ export interface RunStats {
   readonly refused: number;
   /** Pushes that landed unheard, and were found by a pull. */
   readonly found: number;
+  /** Conflicts that were dismissed and are listed again for no known reason. */
+  readonly returned: number;
 }
 
 export class TrialError extends Error {}
@@ -189,7 +196,7 @@ export const fail = (message: string): never => {
 
 /** Is told of all that happens in one run, and throws on what doesn't hold. */
 export class Witness {
-  readonly stats = { rebases: 0, retries: 0, conflicts: 0 };
+  readonly stats = { rebases: 0, retries: 0, conflicts: 0, returned: 0 };
   private replaced: Replaced[] = [];
   /** Every text ever saved, with the devices that put it in place. */
   private readonly authors: Map<string, Set<string>>;
@@ -201,6 +208,8 @@ export class Witness {
   private readonly writes = new Map<RecordName, Wrote[]>();
   private readonly ended: Ended[] = [];
   private readonly listed: Listed[] = [];
+  /** Records that a rebased entry made anew, after another's deletion. */
+  private readonly remade: Remade[] = [];
   /** Entries that have been rebased, by name. */
   private readonly moved = new Set<string>();
   /** Every value each device put in a part itself (`written`). */
@@ -383,10 +392,15 @@ export class Witness {
     const undone = /^undo\/\d+\/(.*)$/s.exec(entry.change)?.[1];
     const undoes = undone && this.entries.get(undone);
     const there = undone && (this.wroteIn.get(undone) ?? new Set());
-    // Undoing an undo is about what the first of them was about, too.
+    // Undoing an undo is about what the first of them was about, too, and two
+    // devices' undos of one change have one name.
     this.wroteIn.set(
       entry.change,
-      new Set([...(there || []), ...edits.map(({ place }) => place)]),
+      new Set([
+        ...(this.wroteIn.get(entry.change) ?? []),
+        ...(there || []),
+        ...edits.map(({ place }) => place),
+      ]),
     );
     // One that stands again where it did when its device last synced counts as
     // never written over: nobody else hears of either.
@@ -414,10 +428,15 @@ export class Witness {
       });
       // An undo takes back what its change did, and leaves the paragraphs its
       // change had not written in to those who have. If one goes, it is listed.
+      // Taking an item out that the change had kept is no writing over it.
       const out = edits.find(
-        ({ before, after }) => before.includes(text) && !after.includes(text),
+        ({ before, after }) =>
+          before.includes(text) && !after.includes(text) && after !== "null",
       );
-      if (there && out && !there.has(out.place) && !is.has(text))
+      const others = [...(this.authors.get(text) ?? [])].some(
+        (author) => author !== entry.device,
+      );
+      if (there && out && others && !there.has(out.place) && !is.has(text))
         fail(
           `${entry.change} took out ${text}, and its change wrote elsewhere`,
         );
@@ -458,18 +477,31 @@ export class Witness {
         nameOfEntry,
       ),
     );
-    for (const end of this.ended)
-      if (waiting.some((entry) => nameOfEntry(entry) === end.entry)) {
-        if (placeOf(end.conflict, device.world) === null) end.gone = true;
-        else if (end.gone) end.kept = true;
-      }
-    for (const entry of device.unsent.slice(waiting.length))
+    // What each waiting entry says now can differ from what it said when its
+    // device wrote it: a deletion that arrived comes before it.
+    let state = device.agreed.world;
+    for (const entry of device.unsent) {
+      const next = replay(state, [entry]);
+      for (const end of this.ended)
+        if (end.entry === nameOfEntry(entry)) {
+          if (end.gone && placeOf(end.conflict, device.world) !== null)
+            end.kept = true;
+          if (placeOf(end.conflict, next) === null) end.gone = true;
+        }
+      for (const { collection, key } of entry.records)
+        if (!state.has(nameOf(collection, key)))
+          this.remade.push({
+            entry: nameOfEntry(entry),
+            record: next.get(nameOf(collection, key)),
+          });
+      state = next;
+    }
+    for (const entry of device.unsent)
       for (const { collection, key } of entry.records) {
+        if (!isConflictKey(key)) continue;
         const name = nameOf(collection, key);
         // What the server lists too was listed by another device before.
-        const old = [before, device.agreed.world].flatMap(
-          (world) => readConflict(world.get(name))?.texts ?? [],
-        );
+        const old = readConflict(device.agreed.world.get(name))?.texts ?? [];
         const texts = (
           readConflict(device.world.get(name))?.texts ?? []
         ).filter((text) => !old.some((other) => sameText(other, text)));
@@ -520,23 +552,36 @@ export class Witness {
         after: world,
       };
     });
-    checkEnded(final, this.ended, this.writes, this.listed, landed);
+    this.stats.returned = countReturned(
+      final,
+      this.ended,
+      this.writes,
+      this.listed,
+      landed,
+      this.remade,
+    );
   }
 }
 
 /**
- * A text that somebody settled is listed again only if it was written again,
+ * How many texts are listed again after somebody settled them, without a
+ * reason to be. That is a nuisance to the writer and loses nothing, so a run
+ * counts them and goes on (decision 15 of mission worldcrafter-ezlm).
+ *
+ * A text that somebody settled should be listed again only if it was written again,
  * or by someone the settling device hadn't heard from. Nor does a dismissal
  * reach a listing its device didn't know of, by one that didn't know of the
  * dismissal either: neither came first, and listing it twice loses nothing.
  */
-function checkEnded(
+function countReturned(
   final: World,
   ended: readonly Ended[],
   wrote: ReadonlyMap<RecordName, readonly Wrote[]>,
   listed: readonly Listed[],
   landed: readonly Landed[],
-): void {
+  remade: readonly Remade[],
+): number {
+  let returned = 0;
   for (const { conflict, entry: end, known, place, gone, kept: was } of ended) {
     const open = readConflict(final.get(conflictName(conflict)));
     const name = nameOf(conflict.collection, conflict.key);
@@ -546,8 +591,8 @@ function checkEnded(
       if (!conflict.texts.some((other) => sameText(other, text))) continue;
       // It stood there then, so it is listed once somebody who hadn't heard has
       // something else there. Until they do, only the settled conflict itself
-      // can say it. What stands for a deleted record is that it is gone, and
-      // any edit that keeps the record has something else there.
+      // can say it. What stands for a deleted record or passage is that it is
+      // gone, and any edit that keeps it has something else there.
       const stands = placeOf(conflict, final);
       const replaced =
         !(stands && sameText(stands, text)) &&
@@ -557,7 +602,7 @@ function checkEnded(
             !known.has(entry) &&
             after !== undefined &&
             !(is && sameText(is, text)) &&
-            (conflict.unit === null || !(was && is && sameText(was, is)))
+            (isWhole(conflict) || !(was && is && sameText(was, is)))
           );
         });
       // Someone who hadn't heard deleted the record while it stood there, and so
@@ -571,6 +616,13 @@ function checkEnded(
       );
       if (place && sameText(place, text) && (replaced || deleted)) continue;
       const writes = wrote.get(name) ?? [];
+      // Another device's dismissal of it had landed first, and says it all.
+      const ending = landed.find(({ entry }) => entry === end);
+      const listedThen = readConflict(
+        ending?.before.get(conflictName(conflict)),
+      )?.texts;
+      if (ending && !listedThen?.some((other) => sameText(other, text)))
+        continue;
       const again = writes.some(
         ({ entry, known: had, undo, before, after }) => {
           // An undo that takes the record away says again what was said last
@@ -605,22 +657,30 @@ function checkEnded(
           says(before.get(name)) === null && says(after.get(name)) !== null,
       );
       // A deleted record that an edit elsewhere in it kept says again all it
-      // said, which only the entry as it landed shows.
-      const kept = back.some(({ after }) => {
-        const is = says(after.get(name));
+      // said, which only the entry as it was rebased shows.
+      const kept = [
+        ...back.map(({ after }) => after.get(name)),
+        ...remade.flatMap(({ entry, record }) =>
+          record &&
+          nameOf(record.collection, record.key) === name &&
+          !known.has(entry)
+            ? [record]
+            : [],
+        ),
+      ].some((held) => {
+        const is = says(held);
         return is !== null && !("gone" in is) && sameText(is, text);
       });
       // One dismissed because the record was gone is listed again once another
       // device keeps the record.
       // The log can't tell whether its device had heard that the record was
       // gone, so one that landed after the deletion counts as such too.
-      const ending = landed.find(({ entry }) => entry === end);
       const standing = ending && says(ending.after.get(name)) !== null;
       const anew = was || (standing ? gone : back.length > 0);
-      if (!again && !apart && !kept && !anew)
-        fail(`${canonicalJson(text)} of ${name} was settled, and is back`);
+      if (!again && !apart && !kept && !anew) returned += 1;
     }
   }
+  return returned;
 }
 
 /** What a text was dismissed for, if that was gone by then. */
@@ -637,6 +697,9 @@ function dismissedWhenGone(
   }
   return null;
 }
+
+/** Whether others go or stay with it. */
+const isWhole = ({ unit }: Unit) => unit === null || unit.startsWith("branch:");
 
 const nameOfEntry = ({ device, seq }: Pick<HistoryEntry, "device" | "seq">) =>
   `${device}/${seq}`;
@@ -1185,9 +1248,18 @@ function checkPuts(
       all.some(({ how, known }) => how === "went" && known.has(entry));
     const ended = all.some((end) => {
       if (end.how === "over") return !known.has(end.entry);
+      // Two devices that took a text apart made one change: whoever knew of
+      // either dismissed both.
+      const knew = puts.some(
+        (other) =>
+          other.text === text &&
+          end.known.has(other.entry) &&
+          (other.entry === entry ||
+            (!known.has(other.entry) && !other.known.has(entry))),
+      );
       if (
         end.how === "dismissed" &&
-        !end.known.has(entry) &&
+        !knew &&
         !(undoes && !end.known.has(undoes))
       )
         return false;

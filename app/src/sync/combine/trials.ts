@@ -19,6 +19,7 @@ export function trials(options: {
     conflicts: 0,
     refused: 0,
     found: 0,
+    returned: 0,
   };
   for (let seed = options.from; seed < options.from + options.count; seed++) {
     const stats = trial(seed, options.length, options.only);

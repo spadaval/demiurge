@@ -934,6 +934,46 @@ describe.each([
       has(await a.says(), "A");
       expect(await a.listed()).toContainEqual([B1, "B"]);
     });
+    // C takes "A" and D deletes the document, apart, and the deletion lands
+    // first. The one that dismisses "A" can only see that "A" is there in a
+    // document made anew.
+    for (const knows of ["nothing of it", "it is gone", "it deleted it"])
+      test(`a text taken in a document deleted meanwhile is kept, where the one that dismissed it knew: ${knows}`, async () => {
+        const { a, b, join, agree } = await setUp(open);
+        const c = await join();
+        const d = await join();
+        await b.save(block("b1", "A"));
+        await b.sync();
+        await d.save(block("b1", "D"));
+        await d.sync();
+        for (const device of [a, b, c]) await device.sync();
+        expect(await a.listed()).toEqual([[B1, "A"]]);
+
+        const [found] = await c.conflicts();
+        if (!found?.texts[0]) throw new Error("nothing is listed");
+        await value(settleConflict(c.storage, found, found.texts[0]));
+        if (knows === "it deleted it") {
+          const deletion = await a.save(withoutDocument);
+          await a.sync();
+          await a.undo(deletion);
+        } else {
+          await d.save(withoutDocument);
+          await d.sync();
+          if (knows === "it is gone") {
+            await a.save(title("title"));
+            await a.loses("before");
+          }
+        }
+        await dismiss(a, "block:b1");
+        await b.save(block("b1", "B"));
+        await c.sync();
+        has(await c.says(), "A");
+        await b.sync();
+        await a.sync();
+        await agree(a, b, c, d);
+        const listed = (await a.listed()).filter(([at]) => at === B1).flat();
+        expect(listed).toContain("A");
+      });
     test("an edit undone and done again takes no text of another device", async () => {
       const { a, b, join, agree } = await setUp(open);
       const c = await join();

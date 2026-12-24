@@ -139,10 +139,15 @@ export function rebase(
       }
       put(side, name, after);
     };
+    /** Who wrote last where each conflict is, and what stood there before. */
+    const found = new Map<RecordName, { device: string; place: string }>();
+    /** What seems to have been taken where that isn't known. */
+    const guessed = new Map<RecordName, string>();
     return ({
       change: made,
       records,
-    }: Pick<HistoryEntry, "change" | "records">) => {
+      device,
+    }: Pick<HistoryEntry, "change" | "records" | "device">) => {
       const names = records.map(({ collection, key }) =>
         nameOf(collection, key),
       );
@@ -177,11 +182,22 @@ export function rebase(
         };
         settled.set(name, { taken, dismissed });
         // One that is there again with its document is not taken from the list,
-        // nor is one that stands again where it did, its edit undone.
-        const stands = placeOf(unit, agreed);
-        const back = isUndo(made) && stands && is.place === textKey(stands);
-        if (is.place && was?.place && is.place !== was.place && !back)
+        // nor is one that its device put back where it had found it.
+        const before = was?.place;
+        if (is.place && before && is.place !== before) {
+          const last = found.get(name);
+          const first = last?.device === device ? last.place : before;
+          found.set(name, { device, place: first });
+          if (is.place !== first) taken.add(is.place);
+        }
+        // In a document made anew after a deletion, nothing says what stood
+        // there. A listed text that stands there now was taken, as far as this
+        // device can tell, until the document is deleted again.
+        if (is.place === null) taken.delete(guessed.get(name) ?? "");
+        else if (!before && was?.listed.has(is.place)) {
+          if (!taken.has(is.place)) guessed.set(name, is.place);
           taken.add(is.place);
+        }
         for (const [key, text] of was?.listed ?? [])
           if (!is.listed.has(key) && is.place !== key)
             dismissed.set(key, { text, whenGone: is.place === null });

@@ -28,11 +28,11 @@ test("three devices lose nothing when they delete what others write in", () => {
   // undone over another device's paragraph (547).
   for (const from of [515, 547, 1391, 1750])
     trials({ from, count: 1, length: 80, only: DELETIONS });
-  // These need longer runs. An edit undone and done again while its document
-  // went, and then a lost push (2014005). A text taken back into the place it
-  // had when its device last synced, and dismissed elsewhere (942526). One
-  // undone with its document and done again (940074).
-  for (const from of [2014005, 942526, 940074])
+  // These need longer runs. A text taken back into the place it had when its
+  // device last synced, and dismissed elsewhere (942526). One undone with its
+  // document and done again (940074). One taken in a document that another
+  // device had deleted meanwhile, and dismissed elsewhere (3007692, 3005934).
+  for (const from of [942526, 940074, 3007692, 3005934])
     trials({ from, count: 1, length: 200, only: DELETIONS });
 }, 60_000);
 
@@ -47,7 +47,10 @@ test("a text that a device took outlasts another's dismissal of it", () => {
 test("a conflict that was dismissed doesn't come back", () => {
   // Compare the listed texts together with the one in place (`unmoved` in
   // `combineTexts`), and this is the first seed that lists one again.
-  trials({ from: 1597, count: 1, length: 80 });
+  expect(trials({ from: 1597, count: 1, length: 80 }).returned).toBe(0);
+  // An edit undone and done again while its document went, then a lost push.
+  const lost = { from: 2014005, count: 1, length: 200, only: DELETIONS };
+  expect(trials(lost).returned).toBe(0);
 });
 
 test("a seed always gives the same steps", () => {

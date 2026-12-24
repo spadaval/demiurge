@@ -7,7 +7,8 @@
  * With `deletions`, devices do little else than delete what others write in.
  * The seeds are shared out among the processes (3 unless you say). It ends
  * with one line for the run and one for each failing seed, and exits with 1 if
- * there are any. The two scripts above cut a seed down to the steps it needs.
+ * there are any. Seeds where a dismissed conflict came back are named too, and
+ * don't count as failed: nothing is lost by it. The two scripts above cut a seed down to the steps it needs.
  */
 import { TRIAL_STORAGES } from "../src/storage/trial-storage";
 import { storedOutcomeOf } from "../src/sync/combine/stored-trial";
@@ -41,13 +42,15 @@ if (
 
 interface Found {
   readonly failed: [seed: number, why: string][];
+  /** Seeds where a dismissed conflict is listed again for no known reason. */
+  readonly returned: number[];
   /** Counts of what the runs went through, added up. */
   readonly stats: Record<string, number>;
 }
 
 /** One process's seeds: every `processes`th from `share`. */
 async function work(share: number): Promise<Found> {
-  const found: Found = { failed: [], stats: {} };
+  const found: Found = { failed: [], returned: [], stats: {} };
   const add = (stats: object) => {
     for (const [key, value] of Object.entries(stats))
       if (typeof value === "number")
@@ -62,7 +65,10 @@ async function work(share: number): Promise<Found> {
       : outcomeOf(steps);
     if ("failure" in outcome)
       found.failed.push([seed, outcome.failure.split("\n")[0] ?? ""]);
-    else add(outcome.stats);
+    else {
+      add(outcome.stats);
+      if (outcome.stats.returned > 0) found.returned.push(seed);
+    }
   }
   return found;
 }
@@ -82,16 +88,19 @@ else {
     }),
   );
   const failed = shares.flatMap((found) => found.failed);
+  const returned = shares.flatMap((found) => found.returned);
   const stats: Record<string, number> = {};
   for (const found of shares)
     for (const [key, value] of Object.entries(found.stats))
       stats[key] = (stats[key] ?? 0) + value;
   console.log(
     `${name}${deletions ? ", deletions" : ""}: seeds ${from} to ${from + count - 1}, ${length} steps each: ` +
-      `${failed.length} failed, in ${((performance.now() - started) / 1000).toFixed(0)} s`,
+      `${failed.length} failed, ${returned.length} had a dismissed conflict return, in ${((performance.now() - started) / 1000).toFixed(0)} s`,
   );
   console.log(JSON.stringify(stats));
   for (const [seed, why] of failed.sort(([a], [b]) => a - b))
     console.log(`  ${seed}: ${why}`);
+  if (returned.length > 0)
+    console.log(`  returned: ${returned.sort((a, b) => a - b).join(" ")}`);
   process.exit(failed.length > 0 ? 1 : 0);
 }
