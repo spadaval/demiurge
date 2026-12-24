@@ -68,3 +68,12 @@ Gemini 4 Neon ran out of quota opening worldcrafter-dpeh's round 1 and is out un
 - The app now calls sync, but no site offers it until worldcrafter-zcsu binds a database. Settings, Account on the live site still offers a sign-in that ends in the Worker's 503, as it did before.
 - Next is worldcrafter-zcsu, which needs Sumeet. worldcrafter-qzzq, worldcrafter-m2op, worldcrafter-9xrl and worldcrafter-aw8b wait for his trial: he has said he doesn't know whether sync is worth keeping.
 - Unproven: real D1, `workerd`, sign-in through Access, an open World article, a phone, Safari, and the first upload of a large world.
+
+## 2026-12-24: sync is on at the live site; worldcrafter-zcsu merged at `38c7fc50`
+
+- Sumeet agreed on 2026-12-24 to the Cloudflare changes and said to make them with `wrangler` from this machine. worldcrafter-zcsu became the repository side only, one round, approved by Opus 5.6 with Grok 4.6 second. The live trial is worldcrafter-3ajr.
+- A D1 database named `demiurge` (`bc06eaf6-88af-4304-a835-49701db0fa08`) already existed, empty, made on 2026-12-23 by nobody the records name. I used it and told Sumeet.
+- What I changed in the account: applied `0001_worlds.sql` and `0002_people.sql` with `bunx wrangler d1 migrations apply demiurge --env ink --remote`, then pushed. The push deployed both Workers with a full `wrangler deploy` (the build's settings can't be read with this machine's token, but its deployments show it). After it, `demiurge` binds `DB` and no Durable Object, `worldcrafter` binds neither, and signed out the site answers 200 for the app and Access's 302 for `/api/account` and `/api/sync/worlds`.
+- Going back past this deploy means a revert and a push: Cloudflare can't roll back across the class deletion. `SYNC_OFF` as a Worker secret turns sync off without a push.
+- Unproven: everything signed in. Nobody has synced a world on the real site yet. The largest first-upload request took 11 ms of CPU locally against the free plan's 10 ms, and the app would show that refusal as "Sync is turned off on the server for now".
+- worldcrafter-qzzq, worldcrafter-m2op, worldcrafter-9xrl and worldcrafter-aw8b wait for Sumeet's trial.
