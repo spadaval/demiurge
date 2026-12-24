@@ -1,6 +1,6 @@
 import { nanoid, RangeApi } from "platejs";
 import { Plate, PlateContent } from "platejs/react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { canonicalize } from "~/content/canonicalize";
 import { validateDocument } from "~/content/schema";
 import {
@@ -21,7 +21,6 @@ import { useServices, useStore } from "./hooks";
 import { SaveProblem, SaveStatusLine } from "./save-status";
 import { ScratchpadDiscussion } from "./scratchpad-discussion";
 import { ScratchpadProcess } from "./scratchpad-process-ui";
-import { SavedStoryReviews } from "./story-review";
 
 /** One editor per world, kept across mounts and first-write failures. */
 export function createScratchpad(bible: Bible, workspace: Workspace) {
@@ -221,18 +220,20 @@ export function ScratchpadPage() {
   useEffect(() => {
     void scratchpad.open();
   }, [scratchpad]);
+  const [said, say] = useState<string | null>(null);
   const tools = editor && !workspace.readOnly && !session?.readOnly && !problem;
   return (
     <section className="page-sheet scratchpad">
       <header className="page-head">
         <h1 className="page-title">Scratchpad</h1>
         {session && <HistoryLinks session={session} />}
-        {tools && (
-          <>
-            <ScratchpadProcess editor={editor} />
-            <ScratchpadDiscussion editor={editor} />
-          </>
-        )}
+        <ScratchpadProcess
+          editor={editor}
+          writable={Boolean(tools)}
+          said={said}
+          say={say}
+        />
+        {tools && <ScratchpadDiscussion editor={editor} say={say} />}
         <div className="page-meta document-meta">
           <span>Kept out of the book and out of what models read</span>
           {session && !problem && <SaveStatusLine session={session} />}
@@ -268,7 +269,6 @@ export function ScratchpadPage() {
           </p>
         )}
       </div>
-      <SavedStoryReviews />
     </section>
   );
 }

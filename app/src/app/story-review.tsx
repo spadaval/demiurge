@@ -1,578 +1,507 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { object, proposalCommand } from "~/agent/proposal-plan";
-import type { Proposal } from "~/agent/proposals";
-import type { JsonValue } from "~/storage/types";
-import { storyToRecords } from "~/story/store";
+/**
+ * Looking over what Process proposes, in a column beside the Scratchpad
+ * (DESIGN.md, Scratchpad): what the world would have, in the writer's words,
+ * with each record to leave out or keep.
+ */
+import { Link } from "@tanstack/react-router";
+import { Timer, Undo2, X } from "lucide-react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { leaveOut, proposalNeeds } from "~/agent/proposal-plan";
+import { type Proposal, proposalChange } from "~/agent/proposals";
+import { formatRef } from "~/story/refs";
+import { refExists, type Story } from "~/story/story";
+import { activeStory } from "~/story/trash";
+import { SCRATCHPAD_TAB, worldTab } from "~/workspace/tabs";
 import { useServices, useStore } from "./hooks";
+import { kindHue } from "./kind-hue";
+import { MenuButton, menuItems, SEPARATOR } from "./menu";
+import { OnPageFrame } from "./page-frame";
+import { ProcessSent } from "./process-request";
+import { RunChange } from "./run-change";
+import {
+  type NamedRecord,
+  type ReviewRow,
+  reviewCount,
+  reviewModel,
+  reviewRows,
+} from "./story-review-rows";
 import type { StoryReview } from "./story-reviews";
+import { REVIEW_HEADINGS } from "./story-words";
+import { folderTab, tabRoute } from "./tab-routes";
 import { TextComparison } from "./text-comparison";
+import { kindIcons, thingIcons } from "./view-icons";
+import { when } from "./when";
 import "./story-review.css";
 
-const fieldLabels: Record<string, string> = {
-  actorId: "Person",
-  member: "Member",
-  group: "Group",
-  folderId: "Folder",
-  parentId: "Parent folder",
-  since: "Since event",
-  until: "Until event",
-  about: "About",
-};
-const label = (name: string) =>
-  fieldLabels[name] ??
-  name.replace(/([A-Z])/g, " $1").replace(/^./, (s) => s.toUpperCase());
-const referenceKinds: Record<string, string> = {
-  actorId: "actor",
-  member: "actor",
-  group: "actor",
-  folderId: "folder",
-  parentId: "folder",
-  since: "event",
-  until: "event",
-};
-function reviewRecords(p: Proposal, proposed = true) {
-  const base = storyToRecords(p.snapshot)._unsafeUnwrap();
-  const records = new Map(base.map((r) => [r.id, r.data]));
-  for (const effect of proposed ? (p.review?.effects ?? []) : [])
-    if (effect.after) records.set(effect.id, effect.after);
-  return records;
+/** The saved reviews, read again whenever the world is. */
+function useReviews() {
+  const { reviews, bible } = useServices();
+  const reading = useStore(bible.state);
+  useEffect(() => {
+    void reading;
+    void reviews.refresh();
+  }, [reviews, reading]);
+  return useStore(reviews.inventory);
 }
-function recordName(value: JsonValue | null | undefined) {
-  if (!value || !object(value)) return "Untitled";
-  return String(
-    value.name ??
-      value.title ??
-      value.label ??
-      value.question ??
-      value.text ??
-      value.want ??
-      value.id ??
-      "Untitled",
-  );
-}
-function Reference({
-  kind,
-  id,
-  records,
-}: {
-  kind: string;
-  id: string;
-  records: Map<string, JsonValue>;
-}) {
-  return (
-    <span>
-      {recordName(records.get(`${kind}/${encodeURIComponent(id)}`))}{" "}
-      <small>
-        ({kind}: {id})
-      </small>
-    </span>
-  );
-}
-function Value({
-  value,
-  field,
-  records,
-  cleared = false,
-}: {
-  value: JsonValue;
-  field: string;
-  records: Map<string, JsonValue>;
-  cleared?: boolean;
-}): ReactNode {
-  if (value === null) return <em>None{cleared ? " (cleared)" : ""}</em>;
-  if (value === "") return <em>Empty text{cleared ? " (cleared)" : ""}</em>;
-  if (typeof value === "string") {
-    const kind = referenceKinds[field];
-    return kind ? (
-      <Reference kind={kind} id={value} records={records} />
-    ) : (
-      value
-    );
-  }
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (typeof value === "number") return String(value);
-  if (Array.isArray(value))
-    return value.length ? (
-      <ul>
-        {value.map((item, index) => (
-          <li key={`${index}:${JSON.stringify(item)}`}>
-            <Value value={item} field={field} records={records} />
-          </li>
-        ))}
-      </ul>
-    ) : (
-      <em>Empty list{cleared ? " (cleared)" : ""}</em>
-    );
-  if (
-    value.kind === "candidate" &&
-    typeof value.questionId === "string" &&
-    typeof value.id === "string"
-  ) {
-    const question = records.get(
-      `openQuestion/${encodeURIComponent(value.questionId)}`,
-    );
-    const candidate =
-      object(question) && Array.isArray(question.candidates)
-        ? question.candidates.find((c) => object(c) && c.id === value.id)
-        : undefined;
-    return (
-      <span>
-        {object(candidate) && typeof candidate.answer === "string"
-          ? candidate.answer
-          : "Unavailable answer"}{" "}
-        <small>(candidate: {value.id})</small> for{" "}
-        <Reference
-          kind="openQuestion"
-          id={value.questionId}
-          records={records}
-        />
-      </span>
-    );
-  }
-  if (typeof value.kind === "string" && typeof value.id === "string")
-    return <Reference kind={value.kind} id={value.id} records={records} />;
-  return (
-    <dl>
-      {Object.entries(value).map(([key, item]) => (
-        <div key={key}>
-          <dt>{label(key)}</dt>
-          <dd>
-            <Value value={item} field={key} records={records} />
-          </dd>
-        </div>
-      ))}
-    </dl>
+
+/** The sets that wait for the writer, the newest last. */
+export function useWaitingReviews(): readonly Proposal[] {
+  const { proposals } = useReviews();
+  return useMemo(
+    () => proposals.filter(({ state }) => state === "pending"),
+    [proposals],
   );
 }
 
-/** Producers and saved-review surfaces share this exact effect presentation. */
-export function StoryReviewContents({ proposal: p }: { proposal: Proposal }) {
-  const records = reviewRecords(p);
-  const beforeRecords = reviewRecords(p, false);
-  const effects = (p.review?.effects ?? []).filter(
-    (effect) => effect.fields === null || Object.keys(effect.fields).length > 0,
-  );
-  const firstBody = p.steps[0]?.request.body;
-  return (
-    <>
-      <p className="review-state">{stateText(p)}</p>
-      {p.reason && <p className="save-problem">{p.reason}</p>}
-      {p.review && (
-        <>
-          <p>
-            Accepting applies this entire connected set once. Declining changes
-            no story records.
-          </p>
-          {effects.length === 0 && <p>No story fields change.</p>}
-          <ol className="review-effects" aria-label="Exact story changes">
-            {effects.map((effect) => {
-              const after = object(effect.after) ? effect.after : {};
-              const before = object(effect.before) ? effect.before : {};
-              const fields = Object.entries(effect.fields ?? {}).filter(
-                ([key]) => key !== "id",
-              );
-              // Changed relationships are already in Before and After. Keep
-              // unchanged endpoints visible when only the wording changes.
-              const related = Object.entries(after).filter(
-                ([key, value]) =>
-                  !Object.hasOwn(effect.fields ?? {}, key) &&
-                  ((referenceKinds[key] && typeof value === "string") ||
-                    (key === "about" &&
-                      Array.isArray(value) &&
-                      value.length > 0)),
-              );
-              return (
-                <li key={effect.id}>
-                  <h4>
-                    {effect.before === null
-                      ? "Create"
-                      : effect.after === null
-                        ? "Remove"
-                        : "Update"}{" "}
-                    {effect.kind}: {recordName(effect.after ?? effect.before)}
-                  </h4>
-                  <p className="review-identity">Record: {effect.id}</p>
-                  {related.length > 0 && (
-                    <dl className="review-related" aria-label="Related records">
-                      {related.map(([key, value]) => (
-                        <div key={key}>
-                          <dt>{label(key)}</dt>
-                          <dd>
-                            <Value
-                              value={value}
-                              field={key}
-                              records={records}
-                            />
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  )}
-                  <dl className="review-fields">
-                    {fields.map(([key, next]) =>
-                      !referenceKinds[key] &&
-                      (typeof before[key] === "string" ||
-                        !Object.hasOwn(before, key)) &&
-                      (!next.present || typeof next.value === "string") &&
-                      // Presence alone changed? Show “Not set” and “Empty text”
-                      // with the other scalar values, without a word comparison.
-                      (before[key] || (next.present && next.value)) ? (
-                        <div key={key} className="review-field">
-                          <dt>{label(key)}</dt>
-                          <dd className="review-text-field">
-                            <TextComparison
-                              before={
-                                typeof before[key] === "string"
-                                  ? before[key]
-                                  : ""
-                              }
-                              after={
-                                next.present && typeof next.value === "string"
-                                  ? next.value
-                                  : ""
-                              }
-                              beforeLabel={
-                                Object.hasOwn(before, key)
-                                  ? "Before"
-                                  : "Before · Not set"
-                              }
-                              afterLabel={
-                                !next.present
-                                  ? "After · Not set (removed)"
-                                  : next.value === "" &&
-                                      Object.hasOwn(before, key)
-                                    ? "After · Empty text (cleared)"
-                                    : "After"
-                              }
-                            />
-                          </dd>
-                        </div>
-                      ) : (
-                        <div key={key} className="review-field">
-                          <dt>{label(key)}</dt>
-                          <dd>
-                            <span className="review-value-label">Before</span>
-                            <div className="review-value">
-                              {Object.hasOwn(before, key) ? (
-                                <Value
-                                  value={before[key] ?? null}
-                                  field={key}
-                                  records={beforeRecords}
-                                />
-                              ) : (
-                                <em>Not set</em>
-                              )}
-                            </div>
-                          </dd>
-                          <dd>
-                            <span className="review-value-label">After</span>
-                            <div className="review-value">
-                              {next.present ? (
-                                <Value
-                                  value={next.value}
-                                  field={key}
-                                  records={records}
-                                  cleared={Object.hasOwn(before, key)}
-                                />
-                              ) : (
-                                <em>Not set (removed)</em>
-                              )}
-                            </div>
-                          </dd>
-                        </div>
-                      ),
-                    )}
-                  </dl>
-                </li>
-              );
-            })}
-          </ol>
-          <details>
-            <summary>Order and dependencies</summary>
-            <ol>
-              {p.review.order.map((index) => {
-                const call = p.calls[index];
-                if (!call) return null;
-                const parsed = proposalCommand(call, p.offered);
-                if (parsed.isErr()) return null;
-                const target = parsed.value.target;
-                const dependencies = p.review?.dependencies[index] ?? [];
-                return (
-                  <li key={call.id}>
-                    {label(call.function.name)}:{" "}
-                    <Reference
-                      kind={target.kind}
-                      id={target.id}
-                      records={records}
-                    />
-                    {dependencies.length > 0 && (
-                      <p>
-                        Requires steps{" "}
-                        {dependencies
-                          .map(
-                            (dep) => (p.review?.order.indexOf(dep) ?? -1) + 1,
-                          )
-                          .join(", ")}{" "}
-                        first.
-                      </p>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          </details>
-        </>
-      )}
-      <details>
-        <summary>Chosen source and saved request</summary>
-        <p>Source: {p.source.kind}. Saved requests travel with the world.</p>
-        <blockquote>{p.source.text}</blockquote>
-        {p.source.context && <blockquote>{p.source.context}</blockquote>}
-        <p>
-          Model:{" "}
-          {String(
-            object(firstBody)
-              ? (firstBody.model ?? "Not recorded")
-              : "Not recorded",
-          )}
-        </p>
-      </details>
-    </>
-  );
-}
-function stateText(p: Proposal) {
-  switch (p.state) {
-    case "pending":
-      return "Saved and awaiting your decision. Nothing has been applied.";
-    case "applied":
-      return "Already applied. These changes will not run again.";
-    case "declined":
-      return "Declined. No changes were applied.";
-    case "collecting":
-      return "Incomplete attempt. It cannot be accepted. Start a fresh attempt from the source to retry.";
-    case "failed":
-      return "Collection failed. There is no acceptable subset. Start a fresh attempt from the source to retry.";
-    case "cancelled":
-      return "Stopped. There is no acceptable subset. Start a fresh attempt from the source to retry.";
-  }
-}
+// ── The column ───────────────────────────────────────────────────────────
 
-export function StoryReviewPanel({
+export function StoryReviewColumn({
   id,
   onClose,
+  onDeclined,
 }: {
   id: string;
   onClose: () => void;
+  onDeclined: () => void;
 }) {
   const { reviews } = useServices();
   const [review, setReview] = useState<StoryReview | null>(null);
+  const asked = useStore(reviews.shown)?.asked ?? false;
+  const title = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const opened = reviews.open(id);
     setReview(opened);
     return opened.close;
   }, [reviews, id]);
-  return review ? (
-    <ReviewControls review={review} onClose={onClose} />
-  ) : (
-    <output>Opening review…</output>
-  );
-}
-
-function ReviewControls({
-  review,
-  onClose,
-}: {
-  review: StoryReview;
-  onClose: () => void;
-}) {
-  const { workspace } = useServices();
-  const state = useStore(review.state);
-  const title = useId();
-  const section = useRef<HTMLElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const outcome = useRef<HTMLParagraphElement>(null);
+  // Coming back to the page finds it open, and leaves focus alone.
   useEffect(() => {
-    let mounted = true;
-    const opener = document.activeElement;
-    void review.ready.then(() => {
-      const active = document.activeElement;
-      if (
-        mounted &&
-        (active === opener ||
-          active === document.body ||
-          (active && section.current?.contains(active)))
-      )
-        heading.current?.focus();
-    });
-    return () => {
-      mounted = false;
-    };
-  }, [review]);
-  // Focus only once the outcome exists in the committed DOM. A response
-  // must never pull focus back from wherever the writer has gone.
-  useEffect(() => {
-    if (!state.message) return;
-    const active = document.activeElement;
-    if (
-      active === document.body ||
-      (active && section.current?.contains(active))
-    )
-      outcome.current?.focus();
-  }, [state.message]);
-  const p = state.proposal;
+    if (!asked) return;
+    heading.current?.focus({ preventScroll: true });
+    reviews.shown.set({ id, asked: false });
+  }, [asked, id, reviews]);
   return (
-    <section
-      ref={section}
-      className="story-review"
-      aria-labelledby={title}
-      onKeyDown={(event) => {
-        if (
-          event.key === "Escape" &&
-          !event.defaultPrevented &&
-          !event.nativeEvent.isComposing
-        ) {
+    <OnPageFrame>
+      <aside
+        className="document-dock review-dock"
+        aria-labelledby={title}
+        onKeyDown={(event) => {
+          if (
+            event.key !== "Escape" ||
+            event.defaultPrevented ||
+            event.nativeEvent.isComposing
+          )
+            return;
           event.preventDefault();
           event.stopPropagation();
-          review.close();
           onClose();
-        }
-      }}
-    >
-      <div className="review-heading">
-        <h3 ref={heading} tabIndex={-1} id={title}>
-          Review story changes
-        </h3>
+        }}
+      >
+        <div className="document-tool">
+          <div className="tool story-review">
+            <header className="tool-title">
+              <h2 ref={heading} id={title} tabIndex={-1}>
+                From your ideas
+              </h2>
+              {review && <ReviewMenu review={review} onDeclined={onDeclined} />}
+            </header>
+            {review && <ReviewBody review={review} />}
+          </div>
+        </div>
         <button
           type="button"
-          className="button"
-          onClick={() => {
-            review.close();
-            onClose();
-          }}
+          className="icon-button document-tools-close"
+          aria-label="Close review"
+          title="Close"
+          onClick={onClose}
         >
-          Close review
+          <X size={16} aria-hidden="true" />
         </button>
-      </div>
-      {state.busy === "opening" && <output>Reading saved review…</output>}
-      {p && <StoryReviewContents proposal={p} />}
-      {state.message && (
-        <p
-          ref={outcome}
-          tabIndex={-1}
-          className={state.failed ? "save-problem" : "review-outcome"}
-          role={state.failed ? "alert" : "status"}
-        >
-          {state.message}
-        </p>
-      )}
-      {workspace.readOnly && (
-        <p>This tab is read-only. Decide in the tab that holds this world.</p>
-      )}
-      {!workspace.readOnly &&
-        p &&
-        (p.state === "pending" || p.state === "collecting") && (
-          <div className="review-actions">
-            {p.state === "pending" && (
-              <button
-                type="button"
-                className="button"
-                aria-disabled={Boolean(state.busy)}
-                onClick={() => {
-                  if (!state.busy) void review.accept();
-                }}
-              >
-                {state.busy === "accept"
-                  ? "Applying…"
-                  : state.failed
-                    ? "Try applying again"
-                    : "Accept all changes"}
-              </button>
-            )}
-            <button
-              type="button"
-              className="button"
-              aria-disabled={Boolean(state.busy)}
-              onClick={() => {
-                if (!state.busy) void review.decline();
-              }}
-            >
-              {state.busy === "decline" ? "Declining…" : "Decline changes"}
-            </button>
-          </div>
-        )}
-    </section>
+      </aside>
+    </OnPageFrame>
   );
 }
 
-/** Always reads the active world's current records; no fixture is shipped. */
-export function SavedStoryReviews() {
-  const { reviews, bible } = useServices();
-  const reading = useStore(bible.state);
-  const inventory = useStore(reviews.inventory);
-  const [review, setReview] = useState<string | null>(null);
-  const trigger = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    void reading;
-    void reviews.refresh();
-  }, [reviews, reading]);
-  if (
-    !inventory.problem &&
-    !inventory.proposals.length &&
-    !inventory.invalid.length &&
-    !review
-  )
-    return null;
+function ReviewMenu({
+  review,
+  onDeclined,
+}: {
+  review: StoryReview;
+  onDeclined: () => void;
+}) {
+  const { workspace } = useServices();
+  const { proposal, busy } = useStore(review.state);
+  const [sent, setSent] = useState(false);
+  if (!proposal) return null;
   return (
-    <section className="saved-reviews" aria-label="Saved story reviews">
-      <h2>Story changes</h2>
-      {inventory.loading && <output>Reading saved proposals…</output>}
-      {inventory.problem && (
-        <p role="alert" className="save-problem">
-          Reviews could not be read. {inventory.problem}
+    <>
+      <MenuButton
+        label="Review actions"
+        items={() =>
+          menuItems(
+            { label: "What was sent", run: () => setSent(true) },
+            SEPARATOR,
+            !workspace.readOnly &&
+              proposal.state === "pending" && {
+                label: "Decline",
+                disabled: busy !== null,
+                run: () =>
+                  void review.decline().then((result) => {
+                    if (result.isOk()) onDeclined();
+                  }),
+              },
+          )
+        }
+      />
+      {sent && (
+        // biome-ignore lint/a11y/noStaticElementInteractions: keeps Escape in the dialog from closing the column under it
+        <div onKeyDown={(event) => event.stopPropagation()}>
+          <ProcessSent proposal={proposal} onClose={() => setSent(false)} />
+        </div>
+      )}
+    </>
+  );
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+function ReviewBody({ review }: { review: StoryReview }) {
+  const { workspace, reviews, undo } = useServices();
+  const { proposal: p, busy, message, details } = useStore(review.state);
+  const chosen = useStore(reviews.leftOut).get(p?.id ?? "") ?? NONE;
+  const added = p?.state === "applied" ? proposalChange(p.id) : null;
+  const rows = useMemo(() => (p ? reviewRows(p) : []), [p]);
+  const out = useMemo(
+    () =>
+      p?.state === "pending"
+        ? leaveOut(proposalNeeds(p), chosen)
+        : new Map<string, string[]>(),
+    [p, chosen],
+  );
+  const outcome = useRef<HTMLDivElement>(null);
+  const change = useStore(undo.runs).get(added ?? "");
+  useEffect(() => {
+    if (added !== null) void undo.load(added);
+  }, [undo, added]);
+  // What was pressed is gone, or has something to say. Focus follows only
+  // from there, never from wherever the writer has gone since.
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (busy !== null || !pressed.current) return;
+    pressed.current = false;
+    const active = document.activeElement;
+    if (
+      active === null ||
+      active === document.body ||
+      active.closest(".review-dock")
+    )
+      outcome.current?.focus({ preventScroll: true });
+  }, [busy]);
+  const names = new Map(rows.map(({ id, name }) => [id, name]));
+  const pending = p?.state === "pending";
+  const decides = pending && !workspace.readOnly;
+  const left = rows.filter(({ id }) => !out.has(id)).length;
+  const model = p && reviewModel(p);
+  return (
+    <>
+      {p && pending && (
+        <p className="review-meta">
+          {[reviewCount(rows), model].filter(Boolean).join(" · ")}
         </p>
       )}
-      <button
-        type="button"
-        className="button"
-        onClick={() => void reviews.refresh()}
-      >
-        Refresh reviews
-      </button>
-      <ul className="review-list">
-        {inventory.proposals.map((p) => (
-          <li key={p.id}>
-            <span>
-              {p.source.kind} · {p.state} <small>({p.id})</small>
+      <div ref={outcome} tabIndex={-1} className="review-outcome">
+        {added !== null &&
+          (change ? (
+            <RunChange
+              change={added}
+              running={false}
+              label="What was added"
+              said={(undone) =>
+                undone ? "Taken back out of the world." : "Added to the world."
+              }
+            />
+          ) : (
+            <p>Added to the world.</p>
+          ))}
+        {message && (
+          <div className="review-problem" role="alert">
+            <p>{message}</p>
+            {details && (
+              <details>
+                <summary>Details</summary>
+                <p>{details}</p>
+              </details>
+            )}
+          </div>
+        )}
+        {p && !pending && added === null && (
+          <p>There is nothing to look over here.</p>
+        )}
+        {pending && rows.length === 0 && (
+          <p>The model found nothing to add to the world.</p>
+        )}
+      </div>
+      {[...new Set(rows.map(({ heading }) => heading))].map((heading) => (
+        <section
+          key={heading}
+          className="tool-section"
+          aria-label={REVIEW_HEADINGS[heading]}
+        >
+          <div className="tool-head">
+            <h3>{REVIEW_HEADINGS[heading]}</h3>
+          </div>
+          <ul className="rows">
+            {rows
+              .filter((row) => row.heading === heading)
+              .map((row) => (
+                <Row
+                  key={row.id}
+                  row={row}
+                  needs={out.get(row.id)?.map((id) => names.get(id) ?? "")}
+                  chosen={chosen.has(row.id)}
+                  toggle={
+                    decides && p
+                      ? () => reviews.toggle(p.id, row.id)
+                      : undefined
+                  }
+                />
+              ))}
+          </ul>
+        </section>
+      ))}
+      {decides && rows.length > 0 && (
+        <div className="review-foot">
+          <button
+            type="button"
+            className="button button-primary"
+            aria-disabled={busy !== null || left === 0}
+            onClick={() => {
+              if (busy !== null || left === 0) return;
+              pressed.current = true;
+              void review.accept([...chosen]);
+            }}
+          >
+            {busy === "accept"
+              ? "Adding…"
+              : left === 0
+                ? "Everything is left out"
+                : `Add ${left} to the world`}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+// ── One record ───────────────────────────────────────────────────────────
+
+function Row({
+  row,
+  needs,
+  chosen,
+  toggle,
+}: {
+  row: ReviewRow;
+  /** Set when it is left out: the left-out records it can't do without. */
+  needs: readonly string[] | undefined;
+  /** The writer left it out, rather than something it needs. */
+  chosen: boolean;
+  toggle: (() => void) | undefined;
+}) {
+  const isOut = needs !== undefined;
+  const label = `${chosen ? "Put back" : "Leave out"} ${row.name}`;
+  return (
+    <li className="review-row" data-out={isOut || undefined}>
+      <div className="review-line">
+        {row.icon && <RowIcon icon={row.icon} />}
+        <p className={row.sentence ? "review-sentence" : "review-name"}>
+          {row.title.map((part) =>
+            typeof part === "string" ? (
+              part
+            ) : (
+              <RecordName
+                key={formatName(part)}
+                record={part}
+                className={row.title.length > 1 ? "ref" : "review-link"}
+              />
+            ),
+          )}
+        </p>
+        {toggle && (chosen || !isOut) && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={label}
+            title={chosen ? "Put back" : "Leave out"}
+            onClick={toggle}
+          >
+            {chosen ? (
+              <Undo2 size={16} aria-hidden="true" />
+            ) : (
+              <X size={16} aria-hidden="true" />
+            )}
+          </button>
+        )}
+      </div>
+      {needs && needs.length > 0 && (
+        <p className="review-note">Left out: it needs {needs.join(" and ")}</p>
+      )}
+      {!isOut && <RowDetails row={row} />}
+    </li>
+  );
+}
+
+function RowDetails({ row }: { row: ReviewRow }) {
+  return (
+    <>
+      {row.texts.map((text) => (
+        <p key={text} className="review-text">
+          {text}
+        </p>
+      ))}
+      {row.changes.map(({ label, before, after }) =>
+        before === null ? (
+          <div key={label}>
+            <p className="comparison-label">{label}, new</p>
+            <p className="comparison-text">{after}</p>
+          </div>
+        ) : (
+          <TextComparison
+            key={label}
+            before={before}
+            after={after}
+            beforeLabel={`${label} before`}
+            afterLabel={`${label} after`}
+            brief
+          />
+        ),
+      )}
+      {row.links.map(({ how, to }) => (
+        <p key={how} className="review-note">
+          {how}{" "}
+          {to.map((record, i) => (
+            <Fragment key={formatName(record)}>
+              {i > 0 && ", "}
+              <RecordName record={record} className="ref" />
+            </Fragment>
+          ))}
+        </p>
+      ))}
+    </>
+  );
+}
+
+function RowIcon({ icon }: { icon: NonNullable<ReviewRow["icon"]> }) {
+  if (icon === "folder" || icon === "event") {
+    const Icon = icon === "folder" ? thingIcons.folder : Timer;
+    return <Icon size={16} aria-hidden="true" />;
+  }
+  const Icon = kindIcons[icon];
+  return <Icon size={16} aria-hidden="true" color={kindHue(icon)} />;
+}
+
+const formatName = ({ ref }: NamedRecord) =>
+  ref.kind === "folder" ? `folder:${ref.id}` : formatRef(ref);
+
+/** The page of a record the world has, or null while it hasn't. */
+function tabOf(story: Story, { ref }: NamedRecord): string | null {
+  if (ref.kind === "folder")
+    return story.folders.some(({ id }) => id === ref.id)
+      ? folderTab(ref.id)
+      : null;
+  if (!refExists(story, ref)) return null;
+  // A scene's page is its writing, once it has any.
+  const written =
+    ref.kind === "scene"
+      ? story.scenes.find(({ id }) => id === ref.id)?.documentId
+      : null;
+  return written || worldTab(formatRef(ref));
+}
+
+/** A record's name, which opens it once the world has it. */
+function RecordName({
+  record,
+  className,
+}: {
+  record: NamedRecord;
+  className: string;
+}) {
+  const { bible } = useServices();
+  const state = useStore(bible.state);
+  const story = useMemo(
+    () => (state.kind === "ready" ? activeStory(state.story) : null),
+    [state],
+  );
+  const tab = story && tabOf(story, record);
+  return tab ? (
+    <Link {...tabRoute(tab)} className={className}>
+      {record.name}
+    </Link>
+  ) : (
+    <span className="review-unlinked">{record.name}</span>
+  );
+}
+
+// ── Home ─────────────────────────────────────────────────────────────────
+
+/** Home's list of what waits, each opening beside the Scratchpad. */
+export function WaitingReviews() {
+  const { reviews } = useServices();
+  const waiting = useWaitingReviews();
+  const { invalid, problem } = useStore(reviews.inventory);
+  if (waiting.length === 0 && invalid.length === 0 && !problem) return null;
+  return (
+    <section aria-label="Ideas to look over">
+      <h2 className="section-title">Ideas to look over</h2>
+      {problem && (
+        <p className="save-problem" role="alert">
+          What waits here couldn’t be read. {problem}{" "}
+          <button
+            type="button"
+            className="text-action"
+            onClick={() => void reviews.refresh()}
+          >
+            Try again
+          </button>
+        </p>
+      )}
+      <ul className="rows">
+        {waiting.map((p) => (
+          <li key={p.id} className="object-row">
+            <span className="object-lead">
+              <thingIcons.scratchpad size={16} aria-hidden="true" />
             </span>
-            <button
-              type="button"
-              className="button"
-              aria-label={`Open review from ${p.source.kind} (${p.id})`}
-              onClick={(event) => {
-                trigger.current = event.currentTarget;
-                setReview(p.id);
-              }}
-            >
-              Open review
-            </button>
+            <div className="object-name">
+              <Link
+                {...tabRoute(SCRATCHPAD_TAB)}
+                onClick={() => reviews.show(p.id)}
+              >
+                <span>{reviewCount(reviewRows(p)) || "Nothing to add"}</span>
+              </Link>
+              <p>From “{excerpt(p.source.text)}”</p>
+            </div>
+            <span className="object-detail">
+              <time dateTime={new Date(p.updatedAt).toISOString()}>
+                {when(p.updatedAt)}
+              </time>
+            </span>
           </li>
         ))}
       </ul>
-      {inventory.invalid.map((row) => (
-        <p key={row.id} className="save-problem">
-          Unavailable review ({row.id}): {row.message}
+      {invalid.length > 0 && (
+        <p className="review-note">
+          {invalid.length === 1
+            ? "One saved review"
+            : `${invalid.length} saved reviews`}{" "}
+          can’t be read by this version of Demiurge. The world is as it was.
+          Open it in the version that made the review to look it over.
         </p>
-      ))}
-      {review && (
-        <StoryReviewPanel
-          key={review}
-          id={review}
-          onClose={() => {
-            setReview(null);
-            trigger.current?.focus();
-          }}
-        />
       )}
     </section>
   );
 }
+
+const excerpt = (text: string) => {
+  const line = text.trim().replace(/\s+/g, " ");
+  return line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
+};

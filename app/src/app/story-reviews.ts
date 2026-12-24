@@ -14,6 +14,7 @@ import type { RunOptions } from "~/agent/runner";
 import type { StorageAdapter, StorageError } from "~/storage/types";
 import { createStore } from "~/workspace/store";
 import { describeRefusal } from "./environment";
+import { recordName, reviewRows } from "./story-review-rows";
 import type { createReviewWork } from "./work-guards";
 
 export function reviewProblem(error: ProposalError): string {
@@ -23,8 +24,31 @@ export type ReviewState = {
   proposal: Proposal | null;
   busy: "opening" | "accept" | "decline" | null;
   message: string | null;
+  /** The reason as the app or storage gave it, for whoever wants it. */
+  details: string | null;
   failed: boolean;
 };
+
+/** Why a decision was not taken, in words that say what to do next. */
+function decisionProblem(
+  choice: "accept" | "decline",
+  error: ProposalError,
+  proposal: Proposal,
+): string {
+  if (error.kind === "failure")
+    return `This may not be saved. ${reviewProblem(error)}${choice === "accept" ? " Nothing is added twice." : ""}`;
+  const refused =
+    choice === "accept"
+      ? "Nothing was added to the world."
+      : "This was not declined.";
+  if (error.kind !== "invalid_proposal" || error.record === undefined)
+    return `${refused} ${reviewProblem(error)}`;
+  const { record } = error;
+  const name =
+    reviewRows(proposal).find(({ id }) => id === record)?.name ??
+    recordName(proposal, record);
+  return `${name === null ? "Something this links to" : `“${name}”`} has changed in the world since this was proposed, so nothing was added. Leave out what it is part of, or decline this and process the text again.`;
+}
 
 /** Session capabilities belong to one view in one world/version. Saved proposals
  * remain inert. Producers can track their complete stage with `work.operations`. */
@@ -43,6 +67,30 @@ export function createStoryReviews(input: {
     loading: boolean;
     problem: string | null;
   }>({ proposals: [], invalid: [], loading: true, problem: null });
+  /** The review open beside the Scratchpad, also while another page shows. */
+  const shown = createStore<{
+    readonly id: string;
+    /** It was just asked for, so focus goes to it. */
+    readonly asked: boolean;
+  } | null>(null);
+  /** What the writer has left out of each review so far, by record ID. */
+  const leftOut = createStore<ReadonlyMap<string, ReadonlySet<string>>>(
+    new Map(),
+  );
+  const forget = (id: string) => {
+    const next = new Map(leftOut.get());
+    if (next.delete(id)) leftOut.set(next);
+  };
+  /** The attempts started here. Another still collecting was interrupted. */
+  const started = new Set<string>();
+  /** An attempt a closed or reloaded tab left half-way can't go on, and would
+   * keep a new one from starting. Only its own tab could have finished it. */
+  async function endInterrupted() {
+    await refresh();
+    for (const { id, state } of inventory.get().proposals)
+      if (state === "collecting" && !started.has(id))
+        await createProposalDecisions(storage).decline(id);
+  }
   let latestRead: Promise<void> | undefined;
   let lifetime = 0;
   function refresh(): Promise<void> {
@@ -85,6 +133,7 @@ export function createStoryReviews(input: {
       proposal: null,
       busy: "opening",
       message: null,
+      details: null,
       failed: false,
     });
     const unavailable =
@@ -95,6 +144,7 @@ export function createStoryReviews(input: {
         proposal: null,
         busy: null,
         message: unavailable,
+        details: null,
         failed: true,
       });
     };
@@ -121,6 +171,7 @@ export function createStoryReviews(input: {
         proposal: structuredClone(outcome),
         busy: null,
         message: null,
+        details: null,
         failed: false,
       });
     });
@@ -133,7 +184,8 @@ export function createStoryReviews(input: {
         state.set({
           proposal: null,
           busy: null,
-          message: reviewProblem(version.error),
+          message: "This review could not be opened. Close it and try again.",
+          details: reviewProblem(version.error),
           failed: true,
         });
         return;
@@ -143,7 +195,8 @@ export function createStoryReviews(input: {
         state.set({
           proposal: null,
           busy: null,
-          message: reviewProblem(loaded.error),
+          message: "This review could not be opened. Close it and try again.",
+          details: reviewProblem(loaded.error),
           failed: true,
         });
       else {
@@ -154,12 +207,14 @@ export function createStoryReviews(input: {
           proposal: loaded.value,
           busy: null,
           message: null,
+          details: null,
           failed: false,
         });
       }
     })();
     const decide = (
       choice: "accept" | "decline",
+      without: readonly string[] = [],
     ): ResultAsync<Proposal, ProposalError> => {
       if (!valid()) {
         if (!closed) expire();
@@ -171,19 +226,34 @@ export function createStoryReviews(input: {
           message: "Reopen this review in the writing tab before deciding.",
         });
       const original = reviewed;
-      state.set({ ...state.get(), busy: choice, message: null, failed: false });
+      state.set({
+        ...state.get(),
+        busy: choice,
+        message: null,
+        details: null,
+        failed: false,
+      });
       const releaseOperation = work.operations.hold();
       return new ResultAsync(
         (async () => {
           try {
-            const result = await createProposalDecisions(storage)[choice](id, {
+            const decision = {
               proposal: original,
               valid,
               current: () =>
                 (input.version?.() ?? okAsync(scope)).map(
                   (version) => version === openedVersion,
                 ),
-            });
+            };
+            const decisions = createProposalDecisions(storage);
+            const result = await (choice === "accept"
+              ? decisions.accept(id, decision, without)
+              : decisions.decline(id, decision));
+            if (result.isOk()) {
+              forget(id);
+              // Decided, it has nothing left to lose by leaving the page.
+              release();
+            }
             if (!closed && !currentScope()) expire();
             if (reviewed && result.isOk() && currentScope()) {
               for (const [peer, settle] of handles) {
@@ -197,16 +267,18 @@ export function createStoryReviews(input: {
                   ? {
                       proposal: result.value,
                       busy: null,
-                      message:
-                        choice === "accept"
-                          ? "Applied once. The original writing is unchanged."
-                          : "Declined. The story and original writing are unchanged.",
+                      message: null,
+                      details: null,
                       failed: false,
                     }
                   : {
                       ...state.get(),
                       busy: null,
-                      message: `${result.error.kind === "failure" ? "Could not confirm the saved decision." : "Decision refused."} ${reviewProblem(result.error)} Try again safely, or close and reopen to read the current proposal and outcome.`,
+                      message: decisionProblem(choice, result.error, original),
+                      details:
+                        "message" in result.error
+                          ? result.error.message
+                          : reviewProblem(result.error),
                       failed: true,
                     },
               );
@@ -222,13 +294,33 @@ export function createStoryReviews(input: {
       state,
       ready,
       close,
-      accept: () => decide("accept"),
+      /** Adds the set, without the records named and what needs them. */
+      accept: (without?: readonly string[]) => decide("accept", without),
       decline: () => decide("decline"),
     };
   }
   return {
     inventory,
     refresh,
+    shown,
+    show: (id: string) => shown.set({ id, asked: true }),
+    leftOut,
+    /** Leaves a record out of a review, or puts it back. */
+    toggle(id: string, record: string) {
+      const out = new Set(leftOut.get().get(id));
+      if (!out.delete(record)) out.add(record);
+      leftOut.set(new Map(leftOut.get()).set(id, out));
+    },
+    /** Closes a set nobody needs to look over: it proposes nothing. */
+    async discard(id: string) {
+      const release = work.operations.hold();
+      try {
+        await createProposalDecisions(storage).decline(id);
+        await refresh();
+      } finally {
+        release();
+      }
+    },
     stage(
       options: Omit<ProposalServiceOptions, "storage">,
       spec: StageSpec,
@@ -237,6 +329,12 @@ export function createStoryReviews(input: {
       const release = work.operations.hold();
       const scope = input.scope();
       const startedLifetime = lifetime;
+      // Captured now: the caller may reuse its own while this waits.
+      const own = {
+        ...structuredClone(spec),
+        id: spec.id ?? `proposal:${crypto.randomUUID()}`,
+      };
+      started.add(own.id);
       return new ResultAsync(
         (async () => {
           try {
@@ -245,10 +343,9 @@ export function createStoryReviews(input: {
                 kind: "invalid_proposal",
                 message: "Start a proposal in the active writing tab.",
               });
-            const result = await createProposalService({
-              ...options,
-              storage,
-            }).stage(spec, {
+            const service = createProposalService({ ...options, storage });
+            if (own.exclusive) await endInterrupted();
+            const result = await service.stage(own, {
               ...run,
               shouldPause: () =>
                 lifetime !== startedLifetime ||

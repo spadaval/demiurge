@@ -439,11 +439,12 @@ export function memoryKeyValue(
 /**
  * Seeds the demo world. With `allLayers`, every layer starts on (Subtext
  * opted into 4.2), for looking at the full apparatus; with `stall`, the
- * demo model stops half-way through its answer and waits.
+ * demo model stops half-way through its answer and waits, and with `refuse`
+ * it answers nothing.
  */
 export async function seedDemoWorld(
   worldId: string,
-  options: { allLayers: boolean; stall?: boolean },
+  options: { allLayers: boolean; stall?: boolean; refuse?: boolean },
 ): Promise<DemoWorld> {
   const storage = createMemoryStorage();
   const now = 1_760_000_000_000;
@@ -652,7 +653,10 @@ export async function seedDemoWorld(
   return {
     storage,
     tabStore,
-    fetch: demoFetch({ stall: options.stall ?? false }),
+    fetch: demoFetch({
+      stall: options.stall ?? false,
+      refuse: options.refuse ?? false,
+    }),
     layerSource: createLayerSource(new Map([[DEMO_SCENE, sealedDoorLayers()]])),
   };
 }

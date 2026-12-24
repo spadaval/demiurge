@@ -3,7 +3,13 @@ import { ninefoldStory } from "~/demo/ninefold-story";
 import { storyGaps } from "~/story/gaps";
 import { sceneCheck } from "~/story/scene-check";
 import { whatThisTouches } from "~/story/touches";
-import { gapWords, heldWords, linkWords } from "./story-words";
+import {
+  fieldWords,
+  gapWords,
+  heldWords,
+  linkWords,
+  REVIEW_HEADINGS,
+} from "./story-words";
 
 // The story model's own terms, which mean something else to a writer.
 const TERMS =
@@ -45,4 +51,21 @@ test("a scene that tests a motivation an event gave rise to doesn't name the mot
     linkWords("a scene that puts drive-9, a drive it created, under pressure"),
   ).toBe("a scene that tests a motivation it created");
   expect(linkWords("a scene its actor Kesh is in")).toBe("a scene Kesh is in");
+});
+
+test("a review's headings and fields are said without the story model's terms", () => {
+  for (const heading of Object.values(REVIEW_HEADINGS))
+    expect(heading).not.toMatch(TERMS);
+  for (const [kind, fields] of Object.entries({
+    actor: ["name", "kind", "notes", "folderId"],
+    drive: ["actorId", "want", "stakes", "method"],
+    membership: ["since", "until"],
+    fact: ["text", "about"],
+    event: ["label", "summary"],
+    folder: ["name", "parentId"],
+  }))
+    for (const field of fields) {
+      expect(fieldWords(kind, field)).not.toMatch(TERMS);
+      expect(fieldWords(kind, field)).not.toMatch(/id$/i);
+    }
 });

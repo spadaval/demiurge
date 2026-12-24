@@ -1,5 +1,5 @@
 import { MessagesSquare } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { DocumentEditor } from "~/editor/document-editor";
 import { useServices } from "./hooks";
 import { MenuButton, menuItems, SEPARATOR } from "./menu";
@@ -7,10 +7,16 @@ import { scratchpadSelection } from "./scratchpad-selection";
 import { talkTab } from "./tab-routes";
 
 /** Only an explicit editor capture can start a Scratchpad draft. */
-export function ScratchpadDiscussion({ editor }: { editor: DocumentEditor }) {
+export function ScratchpadDiscussion({
+  editor,
+  say,
+}: {
+  editor: DocumentEditor;
+  /** Says it at the foot of the page. */
+  say: (message: string | null) => void;
+}) {
   const { talk, workspace } = useServices();
   const boundary = useRef<ReturnType<typeof scratchpadSelection> | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   useEffect(() => {
     const selection = scratchpadSelection(editor);
     boundary.current = selection;
@@ -22,14 +28,14 @@ export function ScratchpadDiscussion({ editor }: { editor: DocumentEditor }) {
   function choose(whole: boolean) {
     const choice = boundary.current?.capture(whole);
     if (!choice || !choice.valid()) {
-      setMessage(
+      say(
         whole
           ? "Write some ideas before discussing the whole page."
           : "Select the words again, then choose Discuss selection. Nothing was sent.",
       );
       return;
     }
-    setMessage(null);
+    say(null);
     talk.anchor({
       kind: "scratchpad",
       choice: whole ? "whole-page" : "selection",
@@ -60,7 +66,6 @@ export function ScratchpadDiscussion({ editor }: { editor: DocumentEditor }) {
       >
         Discuss
       </MenuButton>
-      {message && <output className="scratchpad-panel">{message}</output>}
     </section>
   );
 }

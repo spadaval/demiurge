@@ -27,6 +27,7 @@
 
 .page-frame > .page {
   grid-row: 1;
+  grid-column: 1;
 }
 
 .page-empty {

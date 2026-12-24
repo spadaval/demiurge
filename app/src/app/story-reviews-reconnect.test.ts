@@ -262,7 +262,7 @@ for (const adapter of ["memory", "indexeddb"] as const) {
       expect(f.attempts()).toBe(2);
       expect(f.commits()).toBe(0);
       expect(f.work.operations.pending()).toBe(false);
-      expect(f.handle.state.get().message).toContain("Could not confirm");
+      expect(f.handle.state.get().message).toContain("This may not be saved");
       expect(f.handle.state.get().failed).toBe(true);
       expect(f.service.inventory.get().proposals[0]?.state).toBe("pending");
       expect((await loadStory(f.storage))._unsafeUnwrap().actors).toHaveLength(
@@ -296,7 +296,7 @@ for (const adapter of ["memory", "indexeddb"] as const) {
       story: { actors: [] },
     });
     expect(f.bible.error.get()).toContain("couldn’t read it");
-    expect(f.handle.state.get().message).toContain("Could not confirm");
+    expect(f.handle.state.get().message).toContain("This may not be saved");
     expect(f.attempts()).toBe(1);
     expect(f.commits()).toBe(1);
     const committed = await f.inspect();

@@ -5,8 +5,10 @@
  * Asked for a scene's beats, it answers with each paragraph's first sentence,
  * and asked for scenes that could come next, with five. Asked to change a
  * passage to match its beat, it puts the beat in place of the first sentence.
+ * Asked to process the Scratchpad, it proposes the records in `PROPOSED`.
  * With `stall`, it stops half-way and never finishes, so a screenshot can
- * catch the segment mid-stream. Only the demo loads this module.
+ * catch the segment mid-stream, and with `refuse` it is too busy to answer.
+ * Only the demo loads this module.
  */
 import type { BackendProfile, Fetch } from "~/llm/types";
 
@@ -81,18 +83,150 @@ function matchedIn(body: unknown): string | null {
     : null;
 }
 
+/** What it makes of any ideas on the Scratchpad: new records of most kinds,
+ * linked to each other and to the world's, and one change. */
+const PROPOSED: readonly [name: string, args: Record<string, unknown>][] = [
+  [
+    "addActor",
+    {
+      id: "low-ringers",
+      name: "The Low Ringers",
+      kind: "organization",
+      notes: "The drowned keepers who still ring the harbour bells.",
+    },
+  ],
+  [
+    "addActor",
+    {
+      id: "orrin-pell",
+      name: "Orrin Pell",
+      kind: "person",
+      notes: "The first keeper to go down, and the one who counts the rest.",
+    },
+  ],
+  [
+    "addMembership",
+    { id: "orrin-low-ringers", member: "orrin-pell", group: "low-ringers" },
+  ],
+  [
+    "addEntity",
+    {
+      id: "bell-stair",
+      name: "The Bell Stair",
+      kind: "place",
+      notes: "Ninety steps under the harbour, dry at the bottom.",
+    },
+  ],
+  [
+    "addDrive",
+    {
+      id: "orrin-relief",
+      actorId: "orrin-pell",
+      want: "To be relieved by a living keeper",
+      stakes: "",
+      method: "",
+    },
+  ],
+  [
+    "addFact",
+    {
+      id: "bells-rung-below",
+      text: "The harbour bells are rung from below, not by the tide.",
+      about: ["actor:low-ringers", "entity:bell-stair"],
+    },
+  ],
+  [
+    "addFact",
+    {
+      id: "ardelia-counted",
+      text: "The Low Ringers have counted Ardelia among them for three hundred years.",
+      about: ["actor:low-ringers", "actor:ardelia"],
+    },
+  ],
+  [
+    "addEvent",
+    {
+      id: "first-ringing",
+      label: "The first ringing",
+      summary: "The bells ring at low water with nobody at the ropes.",
+    },
+  ],
+  [
+    "updateObject",
+    {
+      id: "sealed-door",
+      notes:
+        "Iron, and it remembers the hand that sealed it. It opens onto the Bell Stair.",
+    },
+  ],
+];
+
+/** Its answer to Process, whole rather than streamed: the calls, then done. */
+function processed(body: unknown): unknown {
+  if (
+    typeof body !== "string" ||
+    !body.includes("Turn the chosen Scratchpad ideas")
+  )
+    return null;
+  const { messages } = JSON.parse(body) as { messages: { role: string }[] };
+  const done = messages.some(({ role }) => role === "tool");
+  return {
+    model: DEMO_PROFILE.model,
+    choices: [
+      {
+        index: 0,
+        message: {
+          role: "assistant",
+          content: done ? "These are the records the ideas need." : "",
+          ...(done
+            ? {}
+            : {
+                tool_calls: PROPOSED.map(([name, args], i) => ({
+                  id: `call-${i}`,
+                  type: "function",
+                  function: { name, arguments: JSON.stringify(args) },
+                })),
+              }),
+        },
+        finish_reason: done ? "stop" : "tool_calls",
+      },
+    ],
+  };
+}
+
 const encoder = new TextEncoder();
 
 const event = (data: unknown) =>
   encoder.encode(`data: ${JSON.stringify(data)}\n\n`);
 
-export function demoFetch(options: { stall: boolean }): Fetch {
+/** Holds a request until the writer stops it. */
+const stopped = (signal: AbortSignal | null | undefined) =>
+  new Promise<never>((_, reject) => {
+    signal?.addEventListener("abort", () =>
+      reject(new DOMException("Stopped.", "AbortError")),
+    );
+  });
+
+export function demoFetch(options: {
+  stall: boolean;
+  refuse?: boolean;
+}): Fetch {
   return async (url, init) => {
     if (!url.startsWith(DEMO_PROFILE.baseUrl)) {
       return new Response("The demo model only answers the demo profile.", {
         status: 404,
       });
     }
+    if (options.refuse)
+      return Response.json(
+        {
+          error: { message: "The demo model is overloaded. Try again later." },
+        },
+        { status: 503 },
+      );
+    const proposal = processed(init.body);
+    if (proposal !== null)
+      return options.stall ? stopped(init.signal) : Response.json(proposal);
     const answer =
       beatsIn(init.body) ??
       ideasIn(init.body) ??

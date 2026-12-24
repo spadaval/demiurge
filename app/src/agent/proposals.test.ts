@@ -23,6 +23,7 @@ import {
 import { brokenLinks, changesOf } from "../test/change-log";
 import { fromBackup, versionsOf } from "../test/versions";
 import savedBefore from "./fixtures/proposals-v1.json";
+import { leaveOut, proposalNeeds } from "./proposal-plan";
 import {
   createProposalService,
   loadProposal,
@@ -254,6 +255,71 @@ for (const adapter of ["memory", "indexeddb"]) {
       ).toBe(saved ? "Writer" : "Ivo");
       f.storage.close();
     });
+
+  test(`${adapter}: leaving a record out leaves out what needs it, and only the rest is added, once`, async () => {
+    const f = await fixture();
+    const p = await value(service(f.storage).stage(spec));
+    const needs = proposalNeeds(p);
+    expect(Object.fromEntries(leaveOut(needs, ["actor/ivo"]))).toEqual({
+      "actor/ivo": [],
+      "membership/member": ["actor/ivo"],
+      "drive/escape": ["actor/ivo"],
+      "fact/secret": ["actor/ivo", "drive/escape"],
+    });
+    expect([...leaveOut(needs, ["drive/escape"]).keys()]).toEqual([
+      "drive/escape",
+      "fact/secret",
+    ]);
+    const all = ["actor/ivo", "actor/guild"];
+    for (const refused of [all, ["actor/nobody"]])
+      expect(
+        (await service(f.storage).accept(p.id, undefined, refused)).isErr(),
+      ).toBe(true);
+    expect((await value(loadStory(f.storage))).actors).toHaveLength(0);
+    const added = await value(
+      service(f.storage).accept(p.id, undefined, ["drive/escape"]),
+    );
+    expect(added.outcome?.changes.map(({ id }) => id).sort()).toEqual([
+      "actor/guild",
+      "actor/ivo",
+      "membership/member",
+    ]);
+    const storage = await f.reopen();
+    expect((await value(loadProposal(storage, p.id))).state).toBe("applied");
+    // Accepting again changes nothing, whatever it leaves out.
+    await value(service(storage).accept(p.id));
+    const story = await value(loadStory(storage));
+    expect(story.memberships).toHaveLength(1);
+    expect(story.drives).toHaveLength(0);
+    expect(story.facts).toHaveLength(0);
+    storage.close();
+  });
+
+  test(`${adapter}: a record changed since refuses the set by its ID, unless only what is left out touches it`, async () => {
+    const f = await fixture();
+    await seed(f.storage);
+    const p = await value(
+      service(
+        f.storage,
+        sequence(
+          answer(
+            call("rename", "updateActor", { id: "ivo", name: "Suggested" }),
+            group,
+          ),
+          answer(),
+        ),
+      ).stage(spec),
+    );
+    await edit(f.storage, { type: "updateActor", id: "ivo", name: "Mine" });
+    expect(
+      (await service(f.storage).accept(p.id))._unsafeUnwrapErr(),
+    ).toMatchObject({ kind: "invalid_proposal", record: "actor/ivo" });
+    await value(service(f.storage).accept(p.id, undefined, ["actor/ivo"]));
+    expect(
+      (await value(loadStory(f.storage))).actors.map(({ name }) => name).sort(),
+    ).toEqual(["Guild", "Mine"]);
+    f.storage.close();
+  });
 
   test(`${adapter}: field baselines preserve unrelated edits, including same-target sequence`, async () => {
     const f = await fixture();

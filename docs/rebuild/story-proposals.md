@@ -13,7 +13,8 @@ agent `binding`, and optionally `complete` and `now` for simulation. It exposes:
   `spec.offered` can narrow the supported tools; the binding's tool policy
   still applies. The default limit is 12 model calls, with a maximum of 32
   and 256 tool calls across the attempt. Process allows 20 model calls.
-- `accept(runId, reviewed?)` accepts the complete pending set. Repeated acceptance returns
+- `accept(runId, reviewed?, leftOut?)` accepts the pending set, without the records
+  left out and what needs them. Repeated acceptance returns
   the recorded applied outcome without running commands again.
 - `decline(runId, reviewed?)` declines a pending or collecting attempt. A late model answer
   cannot revive a declined attempt. A repeated decline is harmless.
@@ -93,12 +94,30 @@ provider-root unmount and page departure invalidate callbacks. Version checkout
 already reloads the page, so reopening always gets a fresh capability. The
 current catalog's active version is also rechecked inside the decision queue.
 
-`SavedStoryReviews` is mounted on World home and Scratchpad, and
-`StoryReviewPanel` and `StoryReviewContents` are reusable by a producer. These
-surfaces read only stored proposals. Tests seed simulated sets; the application
-ships no fixture proposals. Scratchpad Process is the first real producer. Exact effects, identity-qualified
-relationships, cleared/absent fields and dependency order precede the chosen
-source disclosure. Invalid records show diagnostics without decision controls.
+`StoryReviewColumn` shows one review beside the Scratchpad, and
+`WaitingReviews` lists the pending ones on World home. `services.reviews.shown`
+holds the review the column has open, so it is still open after visiting a
+record it names. Both read only stored proposals. Tests seed simulated sets,
+and only the demo's canned model proposes one in the app. Scratchpad Process
+is the first real producer. `story-review-rows.ts` turns a proposal's effects
+into rows in the writer's words, with no IDs. A record this version can't read
+is counted on Home without decision controls.
+
+### Leaving records out
+
+`accept(id, reviewed?, leftOut)` takes the record IDs the writer doesn't want.
+`leaveOut` (`proposal-plan.ts`) adds every record that needs one of them,
+following the links to records the set itself creates. The calls that are left
+are planned again on the proposal's own snapshot, and only that plan's guards
+are checked, so a change to a record that only left-out rows touch refuses
+nothing. The saved `review` stays the whole set the model proposed, and
+`outcome.changes` lists what was added. An ID that is no part of the set, or
+leaving everything out, is refused. A refusal because of a changed record
+carries its ID in `record`, so the column can name it.
+
+What the writer has left out is kept only in memory (`services.reviews.leftOut`)
+until the decision, and then dropped. Adding is one change in the log,
+`proposalChange(id)`, which is how the column offers Undo.
 
 ## What staging does
 
@@ -255,7 +274,7 @@ Bookkeeping keeps one Apply and Dismiss decision per suggestion. Its typed
 join `planStoryCommands` below tool parsing, through
 `app/src/agent/bookkeeping-approval.ts`. They do not expand
 `PROPOSAL_MUTATIONS`, `PROPOSAL_TOOLS` or Scratchpad's `PROCESS_TOOLS`.
-Saved Process sets retain their existing validation and indivisible decision.
+Saved Process sets keep their own validation and are decided at once.
 
 Collection captures the canonical story, identity generations and active owned
 prose under the story queue. Subject resolution, references, queries and each
@@ -405,12 +424,18 @@ Choosing a scope immediately revokes any open preview, even when the new
 choice fails. A changed source needs another explicit choice. The editor
 captures the browser range on blur and reconciles a stale selection before
 editing so returning to the pad cannot replace the submitted passage.
-An arriving review stays in the saved list while the writer is typing.
-Returning to the pad never reopens a dismissed panel. Reload never sends,
+An arriving review says so in the notice at the foot and takes no focus.
+Returning to the pad never reopens a closed review. Reload never sends,
 and interrupted proposals remain outside live session/step readers and resume.
-A collecting attempt recovered after interruption can only be inspected or
-declined. Failed/cancelled attempts allow a new choice and fresh attempt; they
-cannot contribute commands or history to the retry. Model calls and all stage
+Only the tab that started an attempt can finish it, so the next exclusive
+attempt declines a `collecting` one it didn't start itself. A set that proposes
+nothing is declined at once, because there is nothing to decide. Failed and
+cancelled attempts cannot contribute commands or history to a retry.
+
+`again()` prepares the last attempt once more. The choice follows its words
+through later edits (`follow` in `scratchpad-selection.ts`), and it is refused
+if they no longer say the same. It reports whether the destination and model
+are still those the writer was shown; if not, the dialog asks again. Model calls and all stage
 writes remain under `services.reviews.stage`'s operation guard through inventory
 refresh. Stop and decisions preserve the source, including edits made while the
 model was working. The ordinary discussion policy is unchanged.

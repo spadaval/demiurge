@@ -53,11 +53,14 @@ export function RunChange({
   change,
   running,
   label = "What this turn changed",
+  said,
 }: {
   change: string;
   /** Its conversation has a turn running, which may be adding to it. */
   running: boolean;
   label?: string;
+  /** What the line says where the page already shows what changed. */
+  said?: (undone: boolean) => string;
 }) {
   const { undo } = useServices();
   const view = useStore(undo.runs).get(change);
@@ -71,17 +74,19 @@ export function RunChange({
     <section className="run-change" aria-label={label}>
       {view && (
         <p className="run-change-line">
-          <span id={id}>{lineOf(view)}</span>
+          <span id={id}>{lineOf(view, said?.(view.undone))}</span>
           <span className="run-change-actions">
-            <button
-              type="button"
-              className="text-action"
-              aria-expanded={shown}
-              aria-describedby={id}
-              onClick={() => setShown(!shown)}
-            >
-              {shown ? "Hide" : "Show"}
-            </button>
+            {!said && (
+              <button
+                type="button"
+                className="text-action"
+                aria-expanded={shown}
+                aria-describedby={id}
+                onClick={() => setShown(!shown)}
+              >
+                {shown ? "Hide" : "Show"}
+              </button>
+            )}
             {!undo.readOnly && (
               <button
                 type="button"
@@ -148,10 +153,12 @@ export function RecordChanges({
   );
 }
 
-function lineOf({ shown, undone, stays }: RunView): string {
-  const line = undone
-    ? `Undid the changes to ${shown.summary}.`
-    : `Changed ${shown.summary}.`;
+function lineOf({ shown, undone, stays }: RunView, said?: string): string {
+  const line =
+    said ??
+    (undone
+      ? `Undid the changes to ${shown.summary}.`
+      : `Changed ${shown.summary}.`);
   if (stays.length === 0) return line;
   const [n, stayed] =
     stays.length === 1 ? ["One part", "it is"] : [stays.length, "they are"];
