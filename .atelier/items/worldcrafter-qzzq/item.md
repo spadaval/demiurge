@@ -44,7 +44,7 @@ How it works is in `docs/rebuild/sync.md`, "Requests and sessions". The parts th
 - **Decision 10.** What is fetched is shown and never stored. A device's own collections hold only what it wrote, so it can't go on with another device's session. The server files each under the device that sent it.
 - **When it can't be shown** the page says why. If it hasn't been sent yet, it names the device that has it, such as "Chrome on Android". For that each device tells the server its browser and system.
 
-Before the push: apply `app/migrations/0003_bodies.sql`. Until then the new Worker refuses all of sync, and writing stays on the devices.
+Before the push: apply `app/migrations/0003_bodies.sql`. Until then writing goes on syncing, and only the requests and sessions wait on their devices.
 
 New: `REQUESTS_OFF` turns off only this part. `bun scripts/sync-live.ts <site> bodies` tries the bucket on the live site.
 

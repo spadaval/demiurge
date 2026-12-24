@@ -25,6 +25,7 @@ import {
   BODY_COLLECTIONS,
   type BodyCollection,
   type ListedBody,
+  MAX_BODY_BYTES,
 } from "./protocol";
 import type { SyncTransport, TransportError } from "./transport";
 
@@ -171,9 +172,15 @@ async function sendAll({
         if (record.error.kind === "not_found") continue;
         return err({ kind: "storage", error: record.error });
       }
+      const body = await pack(record.value);
+      if (body.length > MAX_BODY_BYTES) {
+        // The server would refuse it, and the others shouldn't wait for it.
+        console.warn(`${collection}/${key} is too large to send`, body.length);
+        continue;
+      }
       const put = await transport.putBody(
         { world, device, collection, key },
-        await pack(record.value),
+        body,
       );
       if (put.isOk()) continue;
       const { error } = put;

@@ -126,16 +126,17 @@ export function inProcessWorker(
   };
   return {
     env,
-    fetch: async (url, init) =>
-      disconnectOnAbort(
-        await handleRequest(
-          new Request(new URL(url, "https://app.test"), init),
-          env,
-          verify,
-          fetchUpstream,
-        ),
+    fetch: async (url, init) => {
+      const request = new Request(new URL(url, "https://app.test"), init);
+      // A real fetch says so whenever it knows the length.
+      const { body } = init;
+      if (typeof body === "string" || body instanceof Uint8Array)
+        request.headers.set("content-length", String(Buffer.byteLength(body)));
+      return disconnectOnAbort(
+        await handleRequest(request, env, verify, fetchUpstream),
         init.signal ?? null,
-      ),
+      );
+    },
   };
 }
 

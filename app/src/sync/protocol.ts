@@ -23,6 +23,12 @@ export const SYNC_API_PREFIX = "/api/sync/";
 export const BODY_ROUTE = "body";
 /** The error of a `GET` for a body the server doesn't have. */
 export const NO_BODY = "no such body";
+/**
+ * Most bytes of one body as it is sent, compressed. The largest measured is
+ * 0.1 MB, and a full context of a million tokens takes about 2 MB
+ * (`docs/rebuild/sync.md`, "Requests and sessions").
+ */
+export const MAX_BODY_BYTES = 10_000_000;
 /** On each answer, the database rows it took: "12 read, 7 written". */
 export const ROWS_HEADER = "x-sync-rows";
 

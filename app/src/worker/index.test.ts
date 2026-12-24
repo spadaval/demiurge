@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ROWS_HEADER } from "../sync/protocol";
 import { type Env, handleRequest } from "./index";
-import { NEWEST_MIGRATION } from "./schema";
+import { BODIES_MIGRATION, WRITING_MIGRATION } from "./schema";
 import { allowAll, inProcessWorker, migrations, sqliteD1 } from "./testing";
 
 const post = (path: string, body: unknown, method = "POST") =>
@@ -81,7 +81,7 @@ describe("Worker routing", () => {
     );
 
   test("refuses sync and accounts while the schema is older or missing, and goes on once it is applied", async () => {
-    const error = `the sync database is older than this build: apply ${NEWEST_MIGRATION}`;
+    const error = `the sync database is older than this build: apply ${WRITING_MIGRATION}`;
     const none = sqliteD1(0);
     none.sqlite.run("DROP TABLE d1_migrations");
     for (const db of [none, sqliteD1(0), sqliteD1(1)]) {
@@ -94,16 +94,16 @@ describe("Worker routing", () => {
       const page = await handleRequest(post("/", null, "GET"), env, allowAll);
       expect(await page.text()).toBe("asset");
     }
-    const db = sqliteD1(migrations().length - 1);
+    const db = sqliteD1(migrations().indexOf(WRITING_MIGRATION));
     const { env } = inProcessWorker(allowAll, { db });
     await refusals(env);
     db.sqlite.exec(
       await Bun.file(
-        new URL(`../../migrations/${NEWEST_MIGRATION}`, import.meta.url),
+        new URL(`../../migrations/${WRITING_MIGRATION}`, import.meta.url),
       ).text(),
     );
     db.sqlite.run("INSERT INTO d1_migrations (name) VALUES (?)", [
-      NEWEST_MIGRATION,
+      WRITING_MIGRATION,
     ]);
     const response = await handleRequest(
       post("/api/sync/list", {}),
@@ -111,6 +111,33 @@ describe("Worker routing", () => {
       allowAll,
     );
     expect(await response.json()).toEqual({ worlds: [] });
+  });
+
+  test("without the migration for requests and sessions, refuses only those", async () => {
+    const db = sqliteD1(migrations().indexOf(WRITING_MIGRATION) + 1);
+    const { env } = inProcessWorker(allowAll, { db });
+    const status = async (path: string, method = "POST") =>
+      (await handleRequest(post(path, {}, method), env, allowAll)).status;
+    const bodies = () =>
+      Promise.all([
+        status("/api/sync/body", "PUT"),
+        status("/api/sync/device"),
+        status("/api/sync/bodies"),
+      ]);
+    expect(await bodies()).toEqual([503, 503, 503]);
+    // As with every migration: the last is refused for what it was sent.
+    expect((await refusals(env)).map(([code]) => code)).toEqual([
+      200, 200, 400,
+    ]);
+    db.sqlite.exec(
+      await Bun.file(
+        new URL(`../../migrations/${BODIES_MIGRATION}`, import.meta.url),
+      ).text(),
+    );
+    db.sqlite.run("INSERT INTO d1_migrations (name) VALUES (?)", [
+      BODIES_MIGRATION,
+    ]);
+    expect(await bodies()).not.toContain(503);
   });
 
   test("SYNC_OFF refuses sync and accounts, and keeps what is stored", async () => {

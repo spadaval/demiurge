@@ -1,5 +1,7 @@
 /** The requests that carry one body each (`bodies.ts`). */
 import { expect, test } from "bun:test";
+import { MAX_BODY_BYTES } from "../sync/protocol";
+import { bodyName, handleBody } from "./bodies";
 import { inProcessWorker, memoryBucket, sqliteD1 } from "./testing";
 
 const at = Date.UTC(2026, 11, 24);
@@ -90,6 +92,38 @@ test("a bad place, an empty body and another method are refused", async () => {
   expect(await mine({ key: "é".repeat(400) }, "x")).toContain("400");
   expect(await mine({}, "x", "POST")).toContain("405");
   expect(bucket.held.size).toBe(0);
+});
+
+test("a body that is too long, or doesn't say how long, is refused unread", async () => {
+  const { db, bucket } = await ready();
+  const { person } = db.sqlite
+    .query("SELECT owner AS person FROM worlds")
+    .get() as {
+    person: string;
+  };
+  const place = {
+    world: "w",
+    device: "laptop",
+    collection: "requests",
+    key: "a",
+  } as const;
+  const put = async (length: string | null) => {
+    const request = new Request(
+      `https://app.test/api/sync/body?${new URLSearchParams(place)}`,
+      {
+        method: "PUT",
+        body: "x",
+        headers: length === null ? {} : { "content-length": length },
+      },
+    );
+    const { status } = await handleBody(request, db, bucket, person);
+    return [status, request.bodyUsed];
+  };
+  for (const length of [null, "", "many", "-1", "1e3", `${MAX_BODY_BYTES + 1}`])
+    expect(await put(length)).toEqual([413, false]);
+  expect(bucket.held.size).toBe(0);
+  expect((await put(`${MAX_BODY_BYTES}`))[0]).toBe(200);
+  expect([...bucket.held.keys()]).toEqual([bodyName(place)]);
 });
 
 test("without a bucket, or turned off, only these are refused", async () => {

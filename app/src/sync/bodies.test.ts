@@ -3,14 +3,23 @@
  * with a bucket in memory (`worker/testing.ts`).
  */
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { IDBFactory } from "fake-indexeddb";
 import type { ResultAsync } from "neverthrow";
 import { openIndexedDbStorage } from "../storage/indexeddb";
 import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter } from "../storage/types";
-import { inProcessWorker, memoryBucket, sqliteD1 } from "../worker/testing";
+import { BODIES_MIGRATION, WRITING_MIGRATION } from "../worker/schema";
+import {
+  inProcessWorker,
+  memoryBucket,
+  migrations,
+  sqliteD1,
+} from "../worker/testing";
 import { type BodyError, readingBodies, sendBodies } from "./bodies";
 import { fetchLog, listWorlds, openWorld, syncWorld, turnOn } from "./client";
+import { MAX_BODY_BYTES } from "./protocol";
 import { createFetchTransport } from "./transport";
 
 async function value<T, E>(result: ResultAsync<T, E>): Promise<T> {
@@ -40,8 +49,10 @@ const record = (sessionId: string, part: string, data = {}) => ({
 });
 
 /** A server, and devices whose requests `net` can spoil. */
-function server(bucket: ReturnType<typeof memoryBucket> | null) {
-  const db = sqliteD1();
+function server(
+  bucket: ReturnType<typeof memoryBucket> | null,
+  db = sqliteD1(),
+) {
   const has = { bucket };
   const device = (storage: StorageAdapter, name: string) => {
     const asked: string[] = [];
@@ -75,8 +86,8 @@ function server(bucket: ReturnType<typeof memoryBucket> | null) {
 
 describe.each(ADAPTERS)("requests and sessions on %s", (_, open) => {
   /** One written before sync was on, and a phone that opened the world. */
-  async function together(bucket = memoryBucket()) {
-    const to = server(bucket);
+  async function together(bucket = memoryBucket(), db = sqliteD1()) {
+    const to = server(bucket, db);
     const laptop = to.device(await open(), "Firefox on Linux");
     await value(laptop.storage.requests.save(request("old")));
     await value(turnOn({ ...laptop, name: "World" }));
@@ -185,6 +196,50 @@ describe.each(ADAPTERS)("requests and sessions on %s", (_, open) => {
     expect((await phone.reading.requests.load("new")).isErr()).toBe(true);
     has.bucket = bucket;
     await value(laptop.send());
+    await value(phone.reading.requests.load("new"));
+  });
+
+  test("wait for their migration, while writing goes on syncing without it", async () => {
+    const { db, laptop, phone, bucket } = await together(
+      memoryBucket(),
+      sqliteD1(migrations().indexOf(WRITING_MIGRATION) + 1),
+    );
+    const one = { id: "one", title: "", content: [], updatedAt: 1 };
+    await value(laptop.storage.documents.save(one));
+    await value(syncWorld(laptop));
+    expect((await laptop.send())._unsafeUnwrapErr()).toMatchObject({
+      kind: "http",
+      status: 503,
+    });
+    await value(syncWorld(phone));
+    expect(await value(phone.storage.documents.load("one"))).toMatchObject(one);
+    expect(bucket.held.size).toBe(0);
+    db.sqlite.exec(
+      readFileSync(
+        new URL(`../../migrations/${BODIES_MIGRATION}`, import.meta.url),
+        "utf8",
+      ),
+    );
+    db.sqlite.run("INSERT INTO d1_migrations (name) VALUES (?)", [
+      BODIES_MIGRATION,
+    ]);
+    await value(laptop.send());
+    expect(await value(phone.reading.requests.load("old"))).toEqual(
+      request("old"),
+    );
+  });
+
+  test("that are too large stay on the device, and the others go", async () => {
+    const { laptop, phone, bucket } = await together();
+    // Random, so that it is no shorter compressed.
+    const large = randomBytes(MAX_BODY_BYTES).toString("base64");
+    await value(laptop.storage.requests.save(request("large", large)));
+    await value(laptop.storage.requests.save(request("new")));
+    await value(syncWorld(laptop));
+    laptop.asked.length = 0;
+    await value(laptop.send());
+    expect(laptop.asked.filter((each) => each === "body")).toHaveLength(2);
+    expect(bucket.held.size).toBe(2);
     await value(phone.reading.requests.load("new"));
   });
 

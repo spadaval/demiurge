@@ -4,8 +4,8 @@
  * which keeps every world in the D1 database bound as `DB` (`worlds.ts`).
  * The bodies of requests and sessions are in the bucket bound as `REQUESTS`
  * (`bodies.ts`), which nothing else needs.
- * While no database is bound, its schema is older than this build needs
- * (`schema.ts`) or `SYNC_OFF` is set, sync refuses every request.
+ * While no database is bound or `SYNC_OFF` is set, sync refuses every request.
+ * While a migration is missing, it refuses those that need it (`schema.ts`).
  *
  * The app itself is open to anyone. Under `/api/` everything needs somebody
  * signed in: the API answers only requests that carry a valid Cloudflare
@@ -129,10 +129,11 @@ export async function handleRequest(
     return refuse(503, "sync is not configured: bind a D1 database as DB");
   }
   if (env.SYNC_OFF) return refuse(503, "sync is turned off for now");
+  const operation = account ? "" : url.pathname.slice(SYNC_API_PREFIX.length);
   const { db, rows } = counted(env.DB);
   let person: string;
   try {
-    const missing = await missingMigration(env.DB);
+    const missing = await missingMigration(env.DB, operation);
     if (missing !== null)
       return refuse(
         503,
@@ -147,7 +148,6 @@ export async function handleRequest(
     const answer: AccountResponse = { email: access.email };
     return Response.json(answer, { headers: { "cache-control": "no-store" } });
   }
-  const operation = url.pathname.slice(SYNC_API_PREFIX.length);
   const response =
     operation === BODY_ROUTE
       ? await handleBody(

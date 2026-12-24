@@ -9,7 +9,12 @@
  *
  * Imports here are relative: Wrangler bundles this file with the Worker.
  */
-import { type BodyPlace, checkBodyPlace, NO_BODY } from "../sync/protocol";
+import {
+  type BodyPlace,
+  checkBodyPlace,
+  MAX_BODY_BYTES,
+  NO_BODY,
+} from "../sync/protocol";
 import type { D1Database } from "./worlds";
 
 /** The parts of Cloudflare's R2 binding this Worker uses. */
@@ -34,6 +39,12 @@ export const bodyName = ({ world, device, collection, key }: BodyPlace) =>
 const refuse = (status: number, error: string) =>
   Response.json({ error }, { status });
 
+/** Whether a request says how long its body is, and that is within the limit. */
+function fits(request: Request): boolean {
+  const length = request.headers.get("content-length") ?? "";
+  return /^\d+$/.test(length) && Number(length) <= MAX_BODY_BYTES;
+}
+
 /** Answers `PUT` or `GET /api/sync/body?<place>` from the person `owner`. */
 export async function handleBody(
   request: Request,
@@ -46,6 +57,11 @@ export async function handleBody(
     return refuse(503, "requests and sessions aren't stored on this server");
   if (request.method !== "PUT" && request.method !== "GET")
     return refuse(405, "use PUT or GET");
+  if (request.method === "PUT" && !fits(request))
+    return refuse(
+      413,
+      `a body needs a Content-Length of at most ${MAX_BODY_BYTES}`,
+    );
   const checked = checkBodyPlace(
     Object.fromEntries(new URL(request.url).searchParams),
   );

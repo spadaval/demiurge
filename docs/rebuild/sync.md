@@ -100,6 +100,8 @@ What was sent to a model, and the agent sessions, are far larger than the writin
 
 **Format.** A body is gzipped JSON: `{ "format": 1, "record": … }`, with the record as storage has it. `PUT` and `GET /api/sync/body?world=…&device=…&collection=…&key=…` carry one each. The Worker checks that the world belongs to whoever asks and passes the bytes through as a stream, without opening them. In the bucket it is `<world>/<collection>/<device>/<key>`, each part URL-encoded. The row in `bodies` is written after the object, so whatever is listed is there.
 
+**At most 10 MB each**, compressed (`MAX_BODY_BYTES` in `app/src/sync/protocol.ts`). The Worker answers 413 to a longer body, or one that doesn't say how long it is, before it reads any of it. The device doesn't send a longer one: it stays there, and the others go. The largest body in the measured days below is 0.1 MB, for a model set to 32,000 tokens. A full context of a million tokens takes 1 MB in English and 2 MB in Chinese.
+
 **What doesn't go:** marks of the agent's changes that the writer dismissed, which are about the device's own changes. Suggested changes to the World go up like sessions, but no page on another device lists them yet, so they are accepted or declined where they were made.
 
 **Known limits:**
@@ -300,13 +302,16 @@ The bucket has to exist too: `bunx wrangler r2 bucket create demiurge-requests`,
 4. Check the site:
    - `curl -sI https://demiurge.spadaval.com/` answers 200.
    - `curl -sI https://demiurge.spadaval.com/api/account` answers 302 to `long-hat-1f11.cloudflareaccess.com`.
-   - Signed in, `/api/account` shows your address. A 503 there names the migration that is missing.
+   - Signed in, `/api/account` shows your address. A 503 there names a migration that is missing. One that only the requests and sessions need shows in step 2 alone.
    - With the network off, the site still opens after a reload.
    - The old `worldcrafter` Worker answers `/api/account` with 503.
 
-**If the push goes first**, nothing breaks. Until the newest migration is applied (`app/src/worker/schema.ts`), the Worker answers sync and accounts with 503, and the app carries on locally. It goes on by itself once the migration is there.
+**If the push goes first**, nothing breaks. The Worker answers 503 to whatever needs the missing migration (`app/src/worker/schema.ts`), and that goes on by itself once it is applied:
 
-**A new migration** has to leave the Worker that is live working, because it is applied before the new one. Add columns and tables, and don't rename or drop any. Put its name in `NEWEST_MIGRATION`; a test fails until you do.
+- Without `0003_bodies.sql`, writing goes on syncing. Only requests and sessions wait on their devices.
+- Without an earlier one, sync and accounts stop, and the app carries on locally.
+
+**A new migration** has to leave the Worker that is live working, because it is applied before the new one. Add columns and tables, and don't rename or drop any. Put its name in `WRITING_MIGRATION` or `BODIES_MIGRATION`, whichever part needs it; a test fails until you do.
 
 **Never add a database binding without its `database_id`**: `wrangler deploy` makes a new database for one. `app/src/worker/config.test.ts` checks this.
 
