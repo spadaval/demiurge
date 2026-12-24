@@ -4,6 +4,7 @@ import { parseToolArguments } from "../llm/parse";
 import type { JsonValue, ToolCall } from "../llm/types";
 import { MAX_KEY_LENGTH } from "../storage/limits";
 import { applyStoryCommands, type StoryCommand } from "../story/commands";
+import { KIND_NAMES } from "../story/refs";
 import {
   canonical,
   type StoryRecordKind,
@@ -59,6 +60,9 @@ export type Identity = {
   id: string;
 };
 const key = (r: Identity) => storyRecordId(r.kind, r.id);
+/** The identity as a model writes a ref to it: `actor:helios`. */
+const named = ({ kind, id }: Identity) =>
+  `${Object.hasOwn(KIND_NAMES, kind) ? KIND_NAMES[kind as keyof typeof KIND_NAMES] : kind}:${id}`;
 type Parsed = {
   command: StoryCommand;
   target: Identity;
@@ -256,7 +260,14 @@ export function effects(
       for (const record of next) {
         const was = byId.get(record.id);
         byId.delete(record.id);
-        if (was && same(was.data, record.data)) continue;
+        // Staging plans the set again at every call, and nearly every record
+        // is unchanged down to its key order, which plain JSON shows cheaply.
+        if (
+          was &&
+          (JSON.stringify(was.data) === JSON.stringify(record.data) ||
+            same(was.data, record.data))
+        )
+          continue;
         const a = object(was?.data) ? was.data : {};
         const b = object(record.data) ? record.data : {};
         const fields = Object.fromEntries(
@@ -342,12 +353,24 @@ function planCommands(
     return err(
       problem("The source document is in Trash. Restore it and re-review."),
     );
+  const inTrash = (r: Identity) =>
+    story.trash?.some((t) => t.kind === r.kind && t.id === r.id) === true;
   const creates = new Map<string, number>();
   for (const [i, p] of parsed.entries())
     if (p.create) {
       const id = key(p.target);
-      if (stored.has(id) || creates.has(id))
-        return err(problem(`Duplicate identity ${id}, including Trash.`));
+      if (creates.has(id))
+        return err(
+          problem(`${named(p.target)} is created twice in these changes.`),
+        );
+      if (stored.has(id))
+        return err(
+          problem(
+            inTrash(p.target)
+              ? `The ID ${named(p.target)} is taken by a record in Trash.`
+              : `${named(p.target)} already exists.`,
+          ),
+        );
       creates.set(id, i);
     }
   const dependencies = parsed.map(() => new Set<number>());
@@ -365,15 +388,15 @@ function planCommands(
       return ok(undefined);
     }
     const record = stored.get(id);
+    if (!record) return err(problem(`There is no ${named(r)}.`));
     if (
-      !record ||
-      (!suspendedLink &&
-        (story.trash?.some((t) => t.kind === r.kind && t.id === r.id) ||
-          (trashGenerations &&
-            REF_KINDS.some((kind) => kind === r.kind) &&
-            !refExists(active, r as Ref))))
+      !suspendedLink &&
+      (inTrash(r) ||
+        (trashGenerations &&
+          REF_KINDS.some((kind) => kind === r.kind) &&
+          !refExists(active, r as Ref)))
     )
-      return err(problem(`Missing or trashed reference ${id}.`));
+      return err(problem(`${named(r)} is in Trash.`));
     const fields = guardFields.get(id) ?? new Set<string>();
     for (const f of [
       "id",

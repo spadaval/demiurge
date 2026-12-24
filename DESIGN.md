@@ -529,7 +529,7 @@ Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+,
 
 ### Scratchpad
 
-The Scratchpad is one private page for each world, kept out of the book and out of what models read. Process and Discuss send only what the writer chose, after showing the text and the model. If nothing is selected, never fall back to the whole page. What Process proposes is accepted or declined as one set in a story review, and the page itself is left alone.
+The Scratchpad is one private page for each world, kept out of the book and out of what models read. Process and Discuss send only what the writer chose from it, after showing the text and the model. Process says there that the model can also read the world's records. If nothing is selected, never fall back to the whole page. What Process proposes is accepted or declined as one set in a story review, and the page itself is left alone.
 
 ### Versions, Trash and worlds
 

@@ -333,7 +333,7 @@ function unanswered(messages: readonly ChatMessage[]): ToolCall[] {
  * object are sent back as `{}`, since some servers refuse to render a turn
  * holding broken JSON; the tool result tells the model what was wrong.
  */
-function conversationCalls(
+export function conversationCalls(
   messages: readonly ChatMessage[],
   calls: readonly ToolCall[],
   step: number,
