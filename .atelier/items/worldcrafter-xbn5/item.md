@@ -49,3 +49,7 @@ Three things stay confusing, because putting them right would change what the fe
 - A beat's Redraft and the Regenerate under the text it drafted do nearly the same thing.
 
 Checked at 320px as well, which the project doesn't ask for. 20 of the 148 shots fail there, and all 20 fail on `master` too, which fails 22. In 18 of them the prose moves as a panel or the Scratchpad's notices open. The likely cause is the shot script, which scrolls to a button before it presses it, but that isn't confirmed. The other two look for a story tree's Delete button, which is in the "⋯" menu at that width.
+
+### Responses
+
+- 1-oirf.1: fixed in 646729a2f7191e0be73279d9dad5d9cd0c03de80
