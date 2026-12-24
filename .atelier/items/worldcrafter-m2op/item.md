@@ -10,6 +10,7 @@ priority: high
 blocked_by:
 - worldcrafter-avfl
 - worldcrafter-m1ro
+- worldcrafter-kdz0
 implementers: []
 ready: null
 trivial: null
