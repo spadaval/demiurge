@@ -47,6 +47,7 @@ import { openTopicsOn } from "~/talk/scope";
 import type { DocumentSession } from "~/workspace/document-session";
 import { AgentMarks } from "./agent-mark-view";
 import { SelectionToolbar, useShowTopic } from "./anchored-talk";
+import { BeatTelling } from "./beat-telling";
 import { Beats } from "./beats";
 import type { Slip } from "./generation";
 import { InlineGenerate, RequestSlip, SegmentActions } from "./generation-ui";
@@ -277,6 +278,9 @@ export function Sheet({
           <Prose readOnly={readOnly} />
           {scene && view !== "text" && (
             <Beats session={session} readOnly={readOnly} view={view} />
+          )}
+          {scene && !readOnly && (
+            <BeatTelling key={documentId} session={session} />
           )}
           {scene && <WhatNext session={session} readOnly={readOnly} />}
           <InlineGenerate documentId={documentId} readOnly={readOnly} />

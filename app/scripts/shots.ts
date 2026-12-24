@@ -208,6 +208,11 @@ const SHOTS: readonly Shot[] = [
     act: `const field = document.querySelector(".beat[data-written] textarea"); field.focus(); type(field, "Kesh finds the door already open"); await wait(50); field.blur(); for (let i = 0; i < 100 && !document.querySelector(".beat-matched"); i++) await wait(100); if (!document.querySelector(".beat-matched")) throw new Error("the text was not changed"); await wait(200);`,
   },
   {
+    name: "beat-told",
+    at: BEATS,
+    act: `for (let i = 0; i < 40 && !document.querySelector(".beat"); i++) await wait(50); await select(0, 0, 9); document.querySelector(".prose").dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "Only one of the lamps", bubbles: true, cancelable: true })); await wait(500); document.querySelector(".sheet .title-field").focus(); for (let i = 0; i < 100 && !document.querySelector(".beat-told"); i++) await wait(100); if (!document.querySelector(".beat-told")) throw new Error("the beat was not changed"); await wait(200);`,
+  },
+  {
     name: "reference",
     at: BEATS,
     act: `document.querySelector(".prose [data-entry]").click(); await wait(400);`,
