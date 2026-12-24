@@ -240,6 +240,11 @@ describe("edits", () => {
     expect(result).toMatchObject({
       suspects: [{ target: { ref: "actor:wardens" } }],
     });
+    // The same name in other capitals leaves nothing out of date.
+    const { result: capitals } = await run("write", {
+      actors: [{ ref: "actor:guild", name: "The Guild" }],
+    });
+    expect(capitals).toMatchObject({ ok: true, suspects: [] });
   });
 
   test("the same mistake over and over is explained once", async () => {

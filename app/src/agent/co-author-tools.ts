@@ -672,7 +672,9 @@ function editAnswer(
         ),
         ...(plan.replaced.length === 0
           ? []
-          : ["Put back what is still true of that and nowhere else now."]),
+          : [
+              "If any of that is still true and the new text leaves it out, write the field again with it in.",
+            ]),
         ...plan.notes,
         ...namedRemoved(before, plan.removed),
         ...editReportLines(

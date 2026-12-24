@@ -194,7 +194,10 @@ export const WRITE_FIELDS = {
       { ref: idOf("actor") },
       {
         name: text,
-        kind: oneOf(["person", "organization"]),
+        kind: oneOf(
+          ["person", "organization"],
+          "person is any being that acts: an AI or a god too",
+        ),
         ...article,
         memberOf: array(object({ group: idOf("actor") }, during)),
       },

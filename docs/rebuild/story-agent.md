@@ -37,7 +37,7 @@ Older unanswered edits may have committed without their log. Even a step stopped
 
 ## The tools
 
-The agent has six tools (`agent/co-author-tools.ts`). They replaced one tool for each story command and query, 111 in all, because one outline then took about 30 commands (`docs/rounds/`, rounds 3 to 5) and the definitions alone came to about 26,000 tokens in every request. The six come to about 5,900. Both are by the app's own estimate, which counts high (`estimateTokens`, two bytes a token). A test keeps them under 6,000.
+The agent has six tools (`agent/co-author-tools.ts`). They replaced one tool for each story command and query, 111 in all, because one outline then took about 30 commands (`docs/rounds/`, rounds 3 to 5) and the definitions alone came to about 26,000 tokens in every request. The six come to about 5,950. Both are by the app's own estimate, which counts high (`estimateTokens`, two bytes a token). A test keeps them under 6,000.
 
 | Tool | What it does |
 |---|---|
