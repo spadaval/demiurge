@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-ipub
 title: Review what Process proposes in a column beside the Scratchpad, in the writer's words
-status: open
+status: building
 mission: null
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-5y4f
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa453c33c-40da-42a6-99f2-f64829cf60cd%3Adelegate-task%3Abcd9e4b4-754a-4fee-a6c9-849408bed9d8
 ready: null
 trivial: null
 caused_by: null
