@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-5y4f
 title: Let Process recover from a model's mistake and read the world before proposing
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: high
