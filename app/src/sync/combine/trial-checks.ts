@@ -629,7 +629,7 @@ export class Witness {
 /**
  * How many texts are listed again after somebody settled them, without a
  * reason to be. That is a nuisance to the writer and loses nothing, so a run
- * counts them and goes on (decision 15 of mission worldcrafter-ezlm).
+ * counts them and goes on (decision 16 of mission worldcrafter-ezlm).
  *
  * A text that somebody settled should be listed again only if it was written again,
  * or by someone the settling device hadn't heard from. Nor does a dismissal
@@ -881,7 +881,8 @@ function checkDeletions(
     if (!now || readConflict(held) || name.includes("/message/")) continue;
     const [there, here] = [server.get(name), local.get(name)];
     if (there === undefined || here === undefined) {
-      if (!lists(held, null)) fail(`${name} outlived its deletion, unlisted`);
+      if (!lists(held, null))
+        fail(`${name} was deleted and is there, unlisted`);
       continue;
     }
     for (const part of held.parts.keys()) {
@@ -891,7 +892,7 @@ function checkDeletions(
       if (now.parts.has(part.replace("block:", "children:"))) continue;
       const passage = part.replace(/^version:(.*?)\/.*$/, "branch:$1");
       if (!lists(held, part) && !lists(held, passage))
-        fail(`${part} of ${name} outlived its deletion, unlisted`);
+        fail(`${part} of ${name} was deleted and is there, unlisted`);
     }
   }
 }
@@ -1221,7 +1222,7 @@ function checkMeaning(
   for (const change of old.records) {
     const { collection, key } = change;
     // It took back what made the record. For another device's edit, what this
-    // one had said before that stands again (decision 14).
+    // one had said before that stands again.
     if (change.after === null && isUndo(old.change)) continue;
     if (key === "sceneOrder" || key.startsWith("sync-conflict:")) continue;
     if (collection === "talkRecords" && key.includes("/message/")) continue;

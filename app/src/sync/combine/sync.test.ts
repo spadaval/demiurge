@@ -599,21 +599,10 @@ describe("rebasing", () => {
       before.map(({ records: _, ...name }) => name),
     );
     expect(entries[1]).toBe(before[1] as (typeof before)[number]);
-    expect(entries[0]?.records[0]?.parts).toEqual([
-      {
-        part: "block:b1",
-        before: paragraph("b1", "A"),
-        after: paragraph("b1", "B"),
-      },
-    ]);
-    // The writer went back, so this one brings back what stood there.
-    expect(entries[2]?.records[0]?.parts).toEqual([
-      {
-        part: "block:b1",
-        before: paragraph("b1", "B"),
-        after: paragraph("b1", "A"),
-      },
-    ]);
+    // The writer went back, so all along the other's text is the one there.
+    expect(entries[0]?.records[0]?.parts ?? []).toEqual([]);
+    expect(entries[2]?.records[0]?.parts ?? []).toEqual([]);
+    expect(read(world, "b1")).toBe("A");
     expect(loadProblem(world)).toBeNull();
   });
 

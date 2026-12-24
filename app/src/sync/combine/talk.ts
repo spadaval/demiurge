@@ -55,7 +55,7 @@ export function mergeDiscussion(
 ): {
   readonly records: ReadonlyMap<RecordName, Held | undefined>;
   /** When one device deleted what the other went on with. */
-  readonly outlived: {
+  readonly keptTopic: {
     readonly key: string;
     readonly deletedBy: "server" | "local";
   } | null;
@@ -71,8 +71,8 @@ export function mergeDiscussion(
       const [x, y] = [a.get(name), b.get(name)];
       return x === y || (x && y ? sameParts(x.parts, y.parts) : false);
     });
-  if (equal(local, agreed)) return { records: all(server), outlived: null };
-  if (equal(server, agreed)) return { records: all(local), outlived: null };
+  if (equal(local, agreed)) return { records: all(server), keptTopic: null };
+  if (equal(server, agreed)) return { records: all(local), keptTopic: null };
   const was = agreed.get(topic);
   const theirs = server.get(topic);
   const ours = local.get(topic);
@@ -81,7 +81,7 @@ export function mergeDiscussion(
     const held = left.get(topic);
     return {
       records: all(left),
-      outlived:
+      keptTopic:
         held !== undefined && was !== undefined
           ? {
               key: held.key,
@@ -179,7 +179,7 @@ export function mergeDiscussion(
       ? theirs
       : { ...merged, at: Math.max(theirs.at, ours.at), parts },
   );
-  return { records, outlived: null };
+  return { records, keptTopic: null };
 }
 
 const pick = ({ parts }: Held, turns: boolean) =>

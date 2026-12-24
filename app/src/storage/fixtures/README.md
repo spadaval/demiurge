@@ -75,3 +75,11 @@ alternative that says KEPTONE, named a moment, started and opened the version
 "Second try", and archived "She stays" with a note. Git's data, the document
 snapshots and the replaced text are all still in it. The same two tests load it.
 Keep it unchanged.
+
+# A world that syncs, from the build before deleted records kept their contents
+
+`world-v14.json` is every store of the world above after the build at `2822b83a`
+(`DB_VERSION` 14) opened it, turned sync on and wrote one story record it hadn't
+sent. It was made for `worldcrafter-zgie` by running that commit's own storage.
+It has 81 agreed records and one row in `syncOutlived`, the store that version
+15 drops. `sync-upgrade.test.ts` loads it. Keep it unchanged.

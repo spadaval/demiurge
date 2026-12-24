@@ -371,9 +371,10 @@ describe("worlds on the server", () => {
     expect(rows()).toBe(1);
     // Deleted, it says so and keeps what it said.
     expect((await send(3, '"short"', true)).status).toBe(200);
-    expect(await read()).toEqual([
-      expect.objectContaining({ key: "d", body: '"short"', deleted: true }),
-    ]);
+    expect((await read()).find(({ key }) => key === "d")).toMatchObject({
+      body: '"short"',
+      deleted: true,
+    });
   });
 });
 

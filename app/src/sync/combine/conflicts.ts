@@ -1,5 +1,6 @@
 /**
- * What clashed, as records (decision 3 of mission worldcrafter-ezlm).
+ * What clashed, as records (decisions 3 and 16 of mission
+ * worldcrafter-ezlm).
  *
  * A conflict lists the other texts of one *unit*: a part of a record, a few
  * fields that only make sense together, or the record itself (`unit: null`).
@@ -264,7 +265,7 @@ export function combineTexts(
       if (!text.ended || text.ended === was || !has(side.says, text)) continue;
       if (text.ended === "taken" && there !== "taken")
         again.push(signed(text, name));
-      else if (!there) again.push(text);
+      else if (!there && place !== null) again.push(text);
     }
   }
   // What stands in the document now needs no listing. One that is listed again

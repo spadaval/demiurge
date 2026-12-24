@@ -661,7 +661,7 @@ export function stepsFrom(
   });
 }
 
-/** One device deletes what another writes in: what `outlived` is for. */
+/** One device deletes what another writes in: where the rare faults are. */
 export const DELETIONS: readonly Act[] = [
   "editBlock",
   "title",

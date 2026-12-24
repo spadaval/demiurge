@@ -594,7 +594,7 @@ const sceneName = (id: string) =>
 const isSceneRecord = (key: string) =>
   key === SCENE_ORDER || key.startsWith("scene/");
 
-/** The scene order, which keeps a scene that outlived its deletion. */
+/** The scene order, which has each scene that an edit kept. */
 function mergeSceneOrder(
   agreed: World,
   server: World,
@@ -616,14 +616,14 @@ function mergeSceneOrder(
   const there = namesIn(theirs.parts.get("data"));
   const here = namesIn(ours.parts.get("data"));
   if (old === null || there === null || here === null) return plain();
-  const outlived = (id: string, removedBy: "server" | "local") => {
+  const isKept = (id: string, removedBy: "server" | "local") => {
     const scene = sceneName(id);
     return (
       scenes.get(scene) !== undefined &&
       !(removedBy === "server" ? server : local).has(scene)
     );
   };
-  const members = mergedMembers(old, there, here, outlived);
+  const members = mergedMembers(old, there, here, isKept);
   const order = mergeList(old, there, here, members);
   if (same(order, here) && sameKept(theirs, was)) return ours;
   if (same(order, there)) return theirs;
@@ -741,10 +741,10 @@ export function mergeCluster(
       plain,
       merge,
     );
-    if (talk.outlived !== null)
-      clashOn("talkRecords", talk.outlived.key)(
+    if (talk.keptTopic !== null)
+      clashOn("talkRecords", talk.keptTopic.key)(
         null,
-        talk.outlived.deletedBy,
+        talk.keptTopic.deletedBy,
         GONE,
       );
     for (const [name, held] of talk.records) records.set(name, held);
@@ -774,7 +774,11 @@ export function mergeCluster(
     );
     if (as) records.set(name, as);
     else if (texts.length > 0) {
-      const kept = sides.flatMap((held) => readConflict(held)?.kept ?? [])[0];
+      const [was, theirs, ours] = [agreed, server, local].map(
+        (world) => readConflict(world.get(name))?.kept,
+      );
+      const same = JSON.stringify(ours) === JSON.stringify(was);
+      const kept = same ? (theirs ?? ours) : ours;
       records.set(
         name,
         conflictRecord(

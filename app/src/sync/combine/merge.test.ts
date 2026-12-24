@@ -348,9 +348,7 @@ for (const [what, write, elsewhere, unit, read] of FIELDS)
     test("changed by both: this device's stays and the other is listed", () => {
       const { world, conflicts } = combine(write("A"), write("B"));
       expect(read(world)).toBe("B");
-      expect(conflicts.map(({ unit, texts }) => [unit, texts])).toEqual([
-        [unit, [value("A")]],
-      ]);
+      expect(conflicts).toMatchObject([{ unit, texts: [value("A")] }]);
     });
   });
 
