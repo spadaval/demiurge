@@ -35,12 +35,11 @@ Better guidance would not fix a type that has no definition. The proposal is to 
 3. **A tie between two people**: one record naming both sides and each one's role, with `since` and `until`, as `Membership` has.
 4. **Trivia**: not recorded.
 
-The sort is untested. The round bibles were not kept, so roughly 200 facts from five rounds cannot be re-sorted. This item tests the sort on real output first, gets Sumeet's decision, and plans the build. It writes no schema code.
+The sort is untested. The round bibles were not kept, so roughly 200 facts from five rounds cannot be re-sorted. The `?demo` world and the `lighthouse` fixture hold three facts between them, too few to test on. This item tests the sort on real output first, gets Sumeet's decision, and plans the build. It writes no schema code.
 
 ## Ready for review
 
 - [ ] Process has been run on Sumeet's real Scratchpad ideas (his world file export, or the reviews he saved), and every fact it proposed is sorted into the four jobs or marked as fitting none. The table is in `docs/rebuild/` with each fact's text, its job and one line of why.
-- [ ] The same sort is done for the facts in the `?demo` world and the `lighthouse` fixture, so the result does not rest on one world.
 - [ ] The write-up says what share fell in each job, lists every fact that fit none, and says for each of those whether it shows a fifth job or a record that already exists (`Count`, `Membership`, `Knowledge`, an event, an article).
 - [ ] The write-up answers these, each with the facts that argue for it: what job 1's record is called; whether job 3 covers ties to groups and places or only between people; whether state that changes (location, possession, alive or dead) needs a home now or can wait; what happens to existing `Fact` records and to the scene links and knowledge that point at them.
 - [ ] Sumeet's decision is recorded here: build the sort as proposed, build a changed version, or keep `Fact` and stop.
