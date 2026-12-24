@@ -54,3 +54,7 @@ Known limits:
 - A tab still running an older build doesn't know the record: a backup exported there would hold the keys. Reloading fixes it.
 - A read-only tab shows new settings after a reload.
 - If turning sync on is refused by the server, the record stays in that world's local storage. It isn't sent, and no backup has it.
+
+### Responses
+
+- 1-yzag.1: fixed in 175b52285d59d846736626eb40bd4d71e493e74b
