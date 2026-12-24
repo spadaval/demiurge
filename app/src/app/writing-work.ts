@@ -68,7 +68,7 @@ export const briefOf = (job: Job, quote: string, direction: string) =>
     .filter(Boolean)
     .join("\n\n");
 
-export function beatBrief(beat: Beat) {
+export function beatBrief(beat: Omit<Beat, "createdAt" | "updatedAt">) {
   return [
     beat.name,
     beat.summary,
@@ -126,6 +126,20 @@ export interface WritingState {
   selection: RewriteTarget | null;
   excerpt: string;
   stop: (() => void) | null;
+  /**
+   * What the beat said when its text was written, while the text is changed
+   * to match it: empty if that isn't known. Null while a draft is written.
+   */
+  was: string | null;
+  /**
+   * What the beat said when its text was written, or null if the text is
+   * known not to fit. By the version of the text, or by the beat while its
+   * text has only the one.
+   */
+  plans: Readonly<Record<string, string | null>>;
+  /** The versions changed to match a beat, until the writer has seen them,
+   * and the version each took the place of. */
+  matched: Readonly<Record<string, string>>;
 }
 /** Write & revise, or the drafting of beats: the same work, asked for in
  * different places, each keeping its own. */
@@ -151,6 +165,9 @@ export function writingSlot(
       selectionStamp: null,
       excerpt: "",
       stop: null,
+      was: null,
+      plans: {},
+      matched: {},
     }),
     pending: (s) =>
       !!(
@@ -511,9 +528,13 @@ export function writingDraftCurrent(
       draft.fingerprint
   );
 }
+/** The beat a draft was written for, as it was when the draft was asked for
+ * or last put in its place (`retarget`). */
+export const beatAsked = (draft: WritingDraft) =>
+  (JSON.parse(draft.fingerprint) as { beat: Beat | null }).beat;
 /** Whether the beat a draft was written for still says the same. */
 export function sameBeat(session: DocumentSession, draft: WritingDraft) {
-  const asked = (JSON.parse(draft.fingerprint) as { beat: unknown }).beat;
+  const asked = beatAsked(draft);
   const now = getPassagesController(session)
     .state.get()
     .beats.find((b) => b.id === draft.beatId);

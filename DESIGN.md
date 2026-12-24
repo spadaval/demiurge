@@ -414,7 +414,8 @@ A beat is one sentence saying what happens. Its text is a draft of it, so the pl
 - A beat with text hangs in the left margin, level with its first line. One without text stands where its text will go, beside "Not written yet. Type here, or draft it."
 - At rest a beat is its sentence, in `ink-3`. The one in use, or whose text has the caret, is amber and shows the rest: Keep hidden (what the reader mustn't learn yet), Redraft, the switch between drafts, and "Add a note…", which asks for another draft.
 - **Drafting** puts the text in the page at once. A new draft replaces the text when it is complete, and the old text stays one press of ‹ away. A draft that fails or is stopped changes nothing. One that finishes after its beat was changed is kept on the beat, with Use it.
-- Editing or moving a beat that has text says "The text may not match this now." "It's fine" settles it. Nothing is rewritten unasked.
+- **Changing a beat that has text changes the text to match**, as soon as the beat is left. The model is asked to change as little as it can, and only this beat's text can change. The beat then says "The text was changed to match", with Put it back and Keep. Text that still fits is left alone.
+- A beat says "The text may not match this now", with Change it to match and It's fine, when nothing was changed for it: it was moved, no model is set, the model failed, its change was put back, or its text has something a model can't give back whole, such as a heading. The warning goes with the version of the text on the page, so Undo and the drafts' arrows bring it back or take it away. A change nobody asked for never leaves an error to dismiss.
 - Enter adds the next beat, Ctrl or ⌘+Enter drafts, Alt+↑ or Alt+↓ moves the beat with its text, Escape puts the sentence back, and Backspace in an empty one removes it. "+ Beat here" starts one at the paragraph under the pointer, and Beat in the selection's toolbar does the same.
 - "Suggest beats" reads a scene written without any. Nothing is saved until Keep.
 - The bar's **Beats, Both and Text** choose what the page shows. Text is the prose alone, without the names' lines.
@@ -425,7 +426,8 @@ A beat is one sentence saying what happens. Its text is a draft of it, so the pl
 Under its text and its beats, a scene says where the story goes from there (`next-scene.tsx`). It is one place, on the text's own edges, and it shows one of two things.
 
 - **A scene with another after it** ends with one row: "Next" and that scene's title.
-- **The last scene** ends with **What happens next**, the list a [story tree's](#story-trees) page has: a field, "Suggest" for five ideas, and each idea as one row. Pressing a row, or Enter in the field, adds the scene and writes it at once, with Undo in the corner.
+- **The last scene** ends with **What happens next**, the list a [story tree's](#story-trees) page has: a field, "Suggest" for five ideas, and each idea as one row. Pressing a row, or Enter in the field, adds the scene and writes it at once, with Undo in the corner. A row's pencil puts its words in the field instead. It goes once the writer has typed a plan of their own, which it would replace.
+- **The field grows into a plan** and has no other mode. The first line says what happens and each further line is a beat (Shift+Enter, or Enter on touch). The people its words name stand under it as buttons that take them out, and a menu adds others and what an earlier scene set up. None of this shows until something is typed. "Only add" makes the scene and leaves the writing.
 - An idea is never saved, and never said to be a problem the story has. What is left hanging is material the model gets, not a list the writer sees.
 - Nothing is shown while the text is still arriving, or on a last scene with no text.
 - A title that says what happens is a sentence, so the page's title wraps and is never cut off. The tab and the sidebar cut it.
@@ -517,6 +519,7 @@ Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+,
 - **Models** lists the providers, then the roles Writing, Agent & Discussion and Brainstorm. Adding or editing a provider is a form with Save, and can be tested first.
 - **Roles save as they are changed.** A value that can't be used stays in its field with the reason, the row says "Not saved", and the last good value stays in force. An empty sampling field leaves the choice to the server.
 - **World file** downloads the manuscript, exports a backup and imports one. A checkbox, on by default, includes the history of every version, and the line under it says that this can hold deleted text. Provider connections and keys are never in the file. The import page says how much history a file has before anything is made. An import always makes a separate world ([contract](docs/rebuild/world-registry.md)).
+- **Account** says who is signed in, with Sign in or Sign out. It is there only on a site that has accounts, and it never asks: everything but what is stored on the server works without one.
 
 ### Find
 

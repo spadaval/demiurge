@@ -30,6 +30,8 @@ interface Bound extends D1Statement {
 /** A D1 database in memory. `sqlite` is what it holds, for tests to read. */
 export function sqliteD1(): D1Database & { readonly sqlite: Database } {
   const sqlite = new Database(":memory:");
+  // As D1 always has it.
+  sqlite.exec("PRAGMA foreign_keys = ON");
   for (const sql of migrations()) sqlite.exec(sql);
   const statement = (sql: string, values: readonly Value[]): Bound => ({
     sql,
@@ -59,7 +61,7 @@ export function sqliteD1(): D1Database & { readonly sqlite: Database } {
 
 export const allowAll: AccessVerifier = async () => ({
   ok: true,
-  owner: "writer@example.com",
+  email: "writer@example.com",
 });
 
 /**

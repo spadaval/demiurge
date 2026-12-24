@@ -4,8 +4,10 @@
  * which keeps every world in the D1 database bound as `DB` (`worlds.ts`).
  * While none is bound, sync refuses every request.
  *
- * The API answers only requests that carry a valid Cloudflare Access
- * token (`access.ts`). `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` name the Access
+ * The app itself is open to anyone. Under `/api/` everything needs somebody
+ * signed in: the API answers only requests that carry a valid Cloudflare
+ * Access token (`access.ts`), and what is stored belongs to the person the
+ * token's address leads to (`people.ts`). `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` name the Access
  * application; while either is unset it refuses every request.
  *
  * Under `/api/llm/` it is also an optional inference proxy (`proxy.ts`) to
@@ -14,9 +16,16 @@
  * Imports here are relative: Wrangler bundles this file on its own.
  */
 
+import {
+  ACCOUNT_PATH,
+  type AccountResponse,
+  returnUrl,
+  SIGN_IN_PATH,
+} from "../account/protocol";
 import { LLM_PROXY_PREFIX } from "../llm/proxy";
 import { SYNC_API_PREFIX } from "../sync/protocol";
 import { type AccessVerifier, createAccessVerifier } from "./access";
+import { personOf } from "./people";
 import { handleLlmProxy, type UpstreamFetch } from "./proxy";
 import { type D1Database, handleSync } from "./worlds";
 
@@ -27,7 +36,7 @@ export interface Fetcher {
 
 export interface Env {
   readonly ASSETS: Fetcher;
-  /** The database of synced worlds. Bound when sync goes live. */
+  /** The database of people and synced worlds. Bound when sync goes live. */
   readonly DB?: D1Database;
   readonly ACCESS_TEAM_DOMAIN?: string;
   readonly ACCESS_AUD?: string;
@@ -71,16 +80,38 @@ export async function handleRequest(
       fetchUpstream,
     );
   }
-  if (!url.pathname.startsWith(SYNC_API_PREFIX))
+  if (url.pathname === SIGN_IN_PATH) {
+    // Being here is having signed in: Access let the request through.
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: returnUrl(request.url),
+        "cache-control": "no-store",
+      },
+    });
+  }
+  const account = url.pathname === ACCOUNT_PATH;
+  if (!account && !url.pathname.startsWith(SYNC_API_PREFIX))
     return refuse(404, "no such API route");
   if (env.DB === undefined) {
     return refuse(503, "sync is not configured: bind a D1 database as DB");
+  }
+  let person: string;
+  try {
+    person = await personOf(env.DB, access.email);
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    return refuse(500, `the account database failed: ${reason}`);
+  }
+  if (account) {
+    const answer: AccountResponse = { email: access.email };
+    return Response.json(answer, { headers: { "cache-control": "no-store" } });
   }
   return handleSync(
     request,
     url.pathname.slice(SYNC_API_PREFIX.length),
     env.DB,
-    access.owner,
+    person,
   );
 }
 

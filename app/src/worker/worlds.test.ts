@@ -15,18 +15,18 @@ import { inProcessWorker, sqliteD1 } from "./testing";
 import type { D1Database } from "./worlds";
 
 const as =
-  (owner: string): AccessVerifier =>
-  async () => ({ ok: true, owner });
+  (email: string): AccessVerifier =>
+  async () => ({ ok: true, email });
 
 function server(db: D1Database = sqliteD1()) {
   const user =
-    (owner: string) =>
+    (email: string) =>
     async <Op extends SyncOperation>(
       operation: Op,
       request: SyncRequest<Op>,
       // biome-ignore lint/suspicious/noExplicitAny: a test reads whatever came back.
     ): Promise<{ status: number; body: any }> => {
-      const response = await inProcessWorker(as(owner), { db }).fetch(
+      const response = await inProcessWorker(as(email), { db }).fetch(
         `/api/sync/${operation}`,
         { method: "POST", body: JSON.stringify(request) },
       );

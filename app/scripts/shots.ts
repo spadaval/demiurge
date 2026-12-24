@@ -158,11 +158,17 @@ const SHOTS: readonly Shot[] = [
     still: true,
   },
   { name: "scene-ai", at: "/", query: "&generate=send" },
-  { name: "scene-next", at: LAST_SCENE, act: `await ideas();`, still: true },
+  { name: "scene-next", at: LAST_SCENE, act: `await ideas();` },
+  {
+    name: "scene-next-planned",
+    at: LAST_SCENE,
+    act: `for (let i = 0; i < 40 && !document.querySelector(".what-next textarea"); i++) await wait(50); const field = document.querySelector(".what-next textarea"); field.focus(); type(field, ["Kesh opens the door while Ardelia sleeps", "He takes the key from her coat", "The seal is warm"].join(String.fromCharCode(10))); await wait(200);`,
+    still: true,
+  },
   {
     name: "scene-next-written",
     at: LAST_SCENE,
-    act: `await ideas(); document.querySelectorAll(".what-next li button")[2].click(); for (let i = 0; i < 100 && !document.querySelector(".ai-segment[data-status=ready]"); i++) await wait(100);`,
+    act: `await ideas(); document.querySelectorAll(".what-next .tree-way-open")[2].click(); for (let i = 0; i < 100 && !document.querySelector(".ai-segment[data-status=ready]"); i++) await wait(100);`,
   },
   {
     name: "scene-caret",
@@ -195,6 +201,11 @@ const SHOTS: readonly Shot[] = [
     at: BEATS,
     act: `document.querySelector(".beat textarea").focus(); await wait(300);`,
     still: BESIDE,
+  },
+  {
+    name: "beat-matched",
+    at: BEATS,
+    act: `const field = document.querySelector(".beat[data-written] textarea"); field.focus(); type(field, "Kesh finds the door already open"); await wait(50); field.blur(); for (let i = 0; i < 100 && !document.querySelector(".beat-matched"); i++) await wait(100); if (!document.querySelector(".beat-matched")) throw new Error("the text was not changed"); await wait(200);`,
   },
   {
     name: "reference",

@@ -1,6 +1,6 @@
 /**
  * Every synced world, in one D1 database (`app/migrations/`). It answers the
- * operations of `src/sync/protocol.ts` for the identity Access names; the
+ * operations of `src/sync/protocol.ts` for one person (`people.ts`); the
  * rules are in `docs/rebuild/sync.md`.
  *
  * D1 has no transaction across round trips, so a condition on what the
@@ -68,7 +68,7 @@ function open(db: D1Database, owner: string, now: () => number): Handlers {
     (await run(statement))[0] as Row[];
 
   /**
-   * Refuses a world that isn't this identity's. A world never changes hands
+   * Refuses a world that isn't this person's. A world never changes hands
    * and is never deleted, so what follows needn't ask again.
    */
   const find = async (world: string) => {
@@ -395,7 +395,7 @@ function open(db: D1Database, owner: string, now: () => number): Handlers {
 
 const answer = (body: unknown, status = 200) => Response.json(body, { status });
 
-/** Answers one `POST /api/sync/<operation>` from `owner`. */
+/** Answers one `POST /api/sync/<operation>` from the person `owner`. */
 export async function handleSync(
   request: Request,
   operation: string,

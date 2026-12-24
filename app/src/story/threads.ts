@@ -12,6 +12,21 @@ import { activeStory } from "./trash";
 /** Of each kind, the newest few: a long list would crowd out the story. */
 const OF_EACH = 4;
 
+/** What the scenes up to `scene` planted and none has paid off, oldest first. */
+export function unusedSetUps(
+  story: Story,
+  scene: number,
+): { ref: Ref; title: string }[] {
+  const told = activeStory(story).scenes.slice(0, scene + 1);
+  const paid = new Set(told.flatMap((s) => s.paysOff.map(formatRef)));
+  const planted = new Map<string, { ref: Ref; title: string }>();
+  for (const { plants, title } of told)
+    for (const ref of plants)
+      if (!paid.has(formatRef(ref)))
+        planted.set(formatRef(ref), { ref, title });
+  return [...planted.values()];
+}
+
 /** The threads left open after the scene at `scene` in telling order. */
 export function looseThreads(story: Story, scene: number): string[] {
   story = activeStory(story);
@@ -24,13 +39,7 @@ export function looseThreads(story: Story, scene: number): string[] {
     .sort((a, b) => placeOf(a.opensAt) - placeOf(b.opensAt))
     .map((q) => `The reader is waiting to learn: ${q.question.trim()}`);
 
-  const paid = new Set(told.flatMap((s) => s.paysOff.map(formatRef)));
-  const planted = new Map<string, { ref: Ref; title: string }>();
-  for (const { plants, title } of told)
-    for (const ref of plants)
-      if (!paid.has(formatRef(ref)))
-        planted.set(formatRef(ref), { ref, title });
-  const setUp = [...planted.values()].map(
+  const setUp = unusedSetUps(story, scene).map(
     ({ ref, title }) =>
       `Set up${title.trim() ? ` in “${title.trim()}”` : ""} and not used yet: ${refLabel(story, ref)}`,
   );
