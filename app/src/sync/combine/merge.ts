@@ -532,6 +532,14 @@ function mergeParts(
     for (const name of unit) done.add(name);
     mergeText(views, unit);
   }
+  // Nor may what this device wrote in an item both deleted go unlisted: an undo
+  // or a third device can bring the item back with the other's text.
+  for (const part of views.local.said.keys())
+    if (
+      isItem(part) &&
+      ![into, theirs, views.end.parts].some((is) => is.has(part))
+    )
+      mergeText({ ...views, into: new Map() }, [part]);
   // Storage takes every record apart again when it next reads one.
   return whole
     ? splitRecord(server.collection, recordOf({ ...server, parts: into }))

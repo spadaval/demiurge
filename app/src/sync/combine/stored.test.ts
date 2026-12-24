@@ -1732,6 +1732,81 @@ describe.each([
     expect(await findable(a, B1, "B")).toBe(true);
   });
 
+  // Finding 1-ihoq.1 of worldcrafter-zgie.
+  const withoutX2 = beats((all) => all.filter(({ id }) => id !== "x2"));
+  const withoutV2 = versions((all) => all.filter(({ id }) => id !== "v2"));
+  const typeV2 = (text: string) => alternative("v2", text);
+  const V2 = "annotations/passage-branches:d1 version:r1/v2";
+  const X2 = "annotations/passage-beats:d1 beat:x2";
+  const BOTH_DELETED: [string, (text: string) => Edit, Edit, string, Edit][] = [
+    [
+      "a paragraph",
+      (text) => block("b1", text),
+      withoutB1,
+      B1,
+      block("b1", "C"),
+    ],
+    ["a beat", (text) => beat("x2", text), withoutX2, X2, beat("x2", "C")],
+    ["an alternative", typeV2, withoutV2, V2, typeV2("C")],
+    ["a passage", typeV2, withoutPassages, V2, typeV2("C")],
+  ];
+  describe.each(
+    BOTH_DELETED,
+  )("%s that two devices typed in and deleted", (_, type, remove, unit, keep) => {
+    const typedAndDeleted = async () => {
+      const all = await setUp(open);
+      const c = await all.join();
+      const deletions: string[] = [];
+      for (const [device, text] of [
+        [all.a, "A"],
+        [all.b, "B"],
+      ] as const) {
+        await device.save(type(text));
+        deletions.push(await device.save(remove));
+        await device.sync();
+      }
+      return { ...all, c, ofB: deletions[1] as string };
+    };
+    test("has both texts when one undoes its deletion", async () => {
+      const { a, b, ofB, agree } = await typedAndDeleted();
+      await b.undo(ofB);
+      await agree(b, a);
+      for (const device of [a, b])
+        for (const text of ["A", "B"])
+          expect(await findable(device, unit, text)).toBe(true);
+    });
+    test("has both texts when a third device keeps it", async () => {
+      const { a, b, c, agree } = await typedAndDeleted();
+      await c.save(keep);
+      await agree(c, a, b);
+      has(await a.says(), "C");
+      for (const text of ["A", "B"])
+        expect(await findable(a, unit, text)).toBe(true);
+    });
+  });
+  test("an AI segment both changed and then accepted lists nothing: its frame holds no writing", async () => {
+    const status = (to: string) =>
+      inContent((all) =>
+        all.map((one) => (one.id === "g1" ? { ...one, status: to } : one)),
+      );
+    const accept = inContent((all) =>
+      all.flatMap((one) =>
+        one.id === "g1" ? (one.children as Json[]) : [one],
+      ),
+    );
+    const { a, b, agree } = await setUp(open);
+    for (const [device, to] of [
+      [a, "failed"],
+      [b, "stopped"],
+    ] as const) {
+      await device.save(status(to));
+      await device.save(accept);
+      await device.sync();
+    }
+    await agree(a, b);
+    has(await a.says(), "c1", "c2");
+    expect(await a.listed()).toEqual([]);
+  });
   test("a document both deleted, after one had typed in it and undone that, keeps the other's text for a third", async () => {
     const { a, b, join, agree } = await setUp(open);
     const c = await join();
