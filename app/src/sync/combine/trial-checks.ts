@@ -1139,6 +1139,9 @@ function checkMeaning(
     for (const { part, after } of change.parts) {
       const kept = now.get(name)?.parts.find((other) => other.part === part);
       if (kept === undefined || isComposed(part)) continue;
+      // The same for which alternative of a passage an undo puts back in use.
+      // The alternatives themselves are parts of their own.
+      if (isUndo(old.change) && part.startsWith("branch:")) continue;
       // What it deleted is there for another device's edit to it.
       const there = server.get(name)?.parts;
       const passage = /^version:([^/]+)/.exec(part)?.[1];

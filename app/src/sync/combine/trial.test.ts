@@ -42,6 +42,8 @@ test("a text that a device took outlasts another's dismissal of it", () => {
   // 905, 927 and 980 fail with one of the two or with 547's.
   for (const from of [9, 98])
     trials({ from, count: 1, length: 80, only: DELETIONS });
+  // Taken where it had stood before its device's other changes.
+  trials({ from: 6204771, count: 1, length: 200 });
 });
 
 test("a conflict that was dismissed doesn't come back", () => {

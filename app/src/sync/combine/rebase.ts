@@ -139,15 +139,12 @@ export function rebase(
       }
       put(side, name, after);
     };
-    /** Who wrote last where each conflict is, and what stood there before. */
-    const found = new Map<RecordName, { device: string; place: string }>();
     /** What seems to have been taken where that isn't known. */
     const guessed = new Map<RecordName, string>();
     return ({
       change: made,
       records,
-      device,
-    }: Pick<HistoryEntry, "change" | "records" | "device">) => {
+    }: Pick<HistoryEntry, "change" | "records">) => {
       const names = records.map(({ collection, key }) =>
         nameOf(collection, key),
       );
@@ -181,15 +178,12 @@ export function rebase(
           dismissed: new Map<string, Dismissed>(),
         };
         settled.set(name, { taken, dismissed });
-        // One that is there again with its document is not taken from the list,
-        // nor is one that its device put back where it had found it.
+        // One that is there again with its document is not taken from the list.
+        // One that a device seems only to have put back is: once rebased, a
+        // text it took can look like that, and a loss is worse than a conflict
+        // too many.
         const before = was?.place;
-        if (is.place && before && is.place !== before) {
-          const last = found.get(name);
-          const first = last?.device === device ? last.place : before;
-          found.set(name, { device, place: first });
-          if (is.place !== first) taken.add(is.place);
-        }
+        if (is.place && before && is.place !== before) taken.add(is.place);
         // In a document made anew after a deletion, nothing says what stood
         // there. A listed text that stands there now was taken, as far as this
         // device can tell, until the document is deleted again.

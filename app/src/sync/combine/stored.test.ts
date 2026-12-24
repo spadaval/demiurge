@@ -974,24 +974,27 @@ describe.each([
         const listed = (await a.listed()).filter(([at]) => at === B1).flat();
         expect(listed).toContain("A");
       });
-    test("an edit undone and done again takes no text of another device", async () => {
+    test("a text taken where it stood before is kept, dismissed elsewhere", async () => {
       const { a, b, join, agree } = await setUp(open);
       const c = await join();
-      const typed = await a.save(block("b1", "X"));
-      await agree(a, b, c);
-      await a.undo((await a.undo(typed)).change ?? "");
-      await b.save(block("b1", "B"));
-      await b.sync();
-      await a.loses("before");
-      await c.save(block("b1", "C"));
-      await c.sync();
-      expect(await c.listed()).toEqual([[B1, "B"]]);
-      await dismiss(c, "block:b1");
-      await c.sync();
+      await a.save(block("b1", "A"));
       await a.sync();
+      await b.save(block("b1", "B"));
+      await b.loses("before");
+      await c.save(block("b1", "C"));
+      await c.loses("before");
+      // On the server "A" gives way to "C" and stands there again after it, as
+      // if C had only put it back.
+      const [found] = await c.conflicts();
+      if (!found?.texts[0]) throw new Error("nothing is listed");
+      await value(settleConflict(c.storage, found, found.texts[0]));
+      await c.sync();
+      has(await c.says(), "A");
+      await dismiss(b, "block:b1");
+      await b.sync();
       await agree(a, b, c);
-      has(await a.says(), "C");
-      expect(await a.listed()).toEqual([]);
+      has(await a.says(), "B");
+      expect((await a.listed()).flat()).toContain("A");
     });
     test("a text undone with its document and done again is kept", async () => {
       const { a, b, agree } = await setUp(open);
