@@ -1372,11 +1372,12 @@ test("the pending document title shares the article draft and renames its owner"
     );
     await until(
       () =>
-        view.querySelector(".document-head input[aria-label=Title]") !== null,
+        view.querySelector(".document-head textarea[aria-label=Title]") !==
+        null,
       "the document title",
     );
-    const field = view.querySelector<HTMLInputElement>(
-      ".document-head input[aria-label=Title]",
+    const field = view.querySelector<HTMLTextAreaElement>(
+      ".document-head textarea[aria-label=Title]",
     );
     expect(field?.value).toBe("Article-side draft");
     await act(async () => field?.focus());
@@ -1414,8 +1415,8 @@ test("the pending document title shares the article draft and renames its owner"
   );
   await until(
     () =>
-      again.view.querySelector<HTMLInputElement>(
-        ".document-head input[aria-label=Title]",
+      again.view.querySelector<HTMLTextAreaElement>(
+        ".document-head textarea[aria-label=Title]",
       )?.value === "Saltcombe renamed",
     "the renamed document after reload",
   );
@@ -2132,7 +2133,7 @@ for (const looseId of [
       }),
     );
     const looseField = () =>
-      view.querySelector<HTMLInputElement>(
+      view.querySelector<HTMLTextAreaElement>(
         '.document-head textarea[aria-label="Title"]',
       );
     await until(

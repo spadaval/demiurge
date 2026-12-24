@@ -668,15 +668,16 @@ const PROSE = `JSON.stringify([...document.querySelectorAll(".prose > *")].map((
 /**
  * What can be seen but not pressed, because something lies over its middle. A
  * bar that stays put while the page scrolls under it may cover what it likes.
+ * In whole pixels, as the browser finds what is at a point.
  */
 const COVERED = `JSON.stringify([...document.querySelectorAll(".page :is(button, a[href], input, select, textarea, summary)")].flatMap((control) => {
   if (!control.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || control.disabled) return [];
   const b = control.getClientRects()[0];
   if (!b || b.width < 8 || b.height < 8) return [];
-  const x = b.x + b.width / 2, y = b.y + b.height / 2;
+  const x = Math.floor(b.x + b.width / 2), y = Math.floor(b.y + b.height / 2);
   for (let up = control.parentElement; up; up = up.parentElement) {
     const box = up.getBoundingClientRect();
-    if (getComputedStyle(up).overflow !== "visible" && (x < box.left || x > box.right || y < box.top || y > box.bottom)) return [];
+    if (getComputedStyle(up).overflow !== "visible" && (x < box.left || x >= box.right || y < box.top || y >= box.bottom)) return [];
   }
   const hit = document.elementFromPoint(x, y);
   if (!hit || hit.contains(control) && hit.matches("label") || control.contains(hit) || hit.closest("label")?.contains(control)) return [];

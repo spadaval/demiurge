@@ -201,13 +201,16 @@ export function createWhatNext(options: {
       const { documentId } = made.value;
       // What was typed and offered stays, for Undo to come back to.
       asked.get(id)?.abort.abort();
+      const written = generation.generateNext(documentId);
       objects.sceneAdded(documentId, named.title, id, async () => {
         const arriving = generation.active(documentId).get() !== null;
         await generation.stop(documentId);
+        // Stopped while its request was being saved, it is busy until then.
+        await written;
         // It would say that the text so far is kept.
         if (arriving) generation.dismissNotice();
       });
-      await generation.generateNext(documentId);
+      await written;
     },
   };
 }

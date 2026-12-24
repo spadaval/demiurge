@@ -29,7 +29,7 @@ The writer should be able to grow the manuscript the way a story tree grows: fro
 - [x] The request for a scene with little text holds the end of the scenes before it, within the same window and budget, and the context viewer shows it. A request with no earlier scenes is byte for byte what it was.
 - [x] The model is no longer told that a character wants something they have already met, given up or replaced by that scene.
 - [x] A long title wraps on the page and is never cut off, for scenes and articles.
-- [ ] `bun run check`, the seven Chrome checks, and `bun run shots` at 1440x900 and 390x844 pass.
+- [x] `bun run check`, the seven Chrome checks, and `bun run shots` at 1440x900 and 390x844 pass.
 
 ## Scope
 
@@ -43,7 +43,8 @@ The writer should be able to grow the manuscript the way a story tree grows: fro
 - The ideas are asked for with what is left hanging as the scene ends (`threads.ts`): questions the reader waits on, things set up and not used, open questions and live wants, the newest four of each. At least two ideas are told to ignore them. The writer never sees that list.
 - A scene with a name and no text is now written from its name by Generate next anywhere, not only from here.
 - The first AI text on a blank page now starts the page. It used to land under an empty line.
-- Stop during the moment a request is being put together now frees the document at once. Before, Trash refused it for that moment.
 - A stored request can now hold `window.earlier` and `mention.within`. Both are optional, so older requests read as before, and an older build reads a newer request without them.
+- `bun run shots` reported a control as covered when its middle was within half a pixel of the page's edge. It now looks at whole pixels, as the browser does.
+- Checked: `bun run check` (5,267 tests), the seven Chrome checks, and 127 shots at 1440x900 and at 390x844. The end of a scene was also looked at by hand at 2560px.
 - Not tried with a real model: the prompts are only tested against stubs and the demo's canned one.
 - Review is by Opus 5.6, as Sumeet asked for this work.

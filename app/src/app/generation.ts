@@ -696,8 +696,7 @@ export function createGeneration(options: GenerationOptions): Generation {
           openingOf(session),
         );
       } finally {
-        // Stopping it already took it off the count.
-        if (!fire.cancelled) pendingAssemblies--;
+        pendingAssemblies--;
         if (firing.get(documentId) === fire) firing.delete(documentId);
       }
       // Stopped, or the document closed (or reopened as a new session),
@@ -851,7 +850,6 @@ export function createGeneration(options: GenerationOptions): Generation {
       const fire = firing.get(documentId);
       if (fire) {
         fire.cancelled = true;
-        pendingAssemblies--;
         firing.delete(documentId);
       }
       generatorOf(documentId)?.cancel();
