@@ -2,6 +2,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { okAsync } from "neverthrow";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { createAccount } from "~/account/account";
 import type { Fetch } from "~/llm/types";
 import type { openIndexedDbStorage } from "~/storage/indexeddb";
 import type { StorageAdapter } from "~/storage/types";
@@ -256,6 +257,17 @@ async function start(root: HTMLElement) {
     ...(opened.worlds ? { worlds: opened.worlds } : {}),
     ...(opened.history ? { history: opened.history } : {}),
     ...(opened.fetch ? { fetch: opened.fetch } : {}),
+    // Nothing in the demo is kept, so it has nobody to belong to.
+    ...(params.has("demo")
+      ? {}
+      : {
+          account: createAccount({
+            fetch: (url, init) => fetch(url, init),
+            here: () => window.location.href,
+            go: (url) => window.location.assign(url),
+            save: () => workspace.flushAll(),
+          }),
+        }),
   });
   // Save what can be saved before the tab goes away, and ask the browser to
   // warn the writer if something is still unsaved.

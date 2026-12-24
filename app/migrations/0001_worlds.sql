@@ -4,7 +4,7 @@
 CREATE TABLE worlds (
   -- Made by the server. A device's own ID for the world never gets here.
   world TEXT PRIMARY KEY NOT NULL,
-  -- The lowercased email of the Cloudflare Access identity that made it.
+  -- The person who made it, from `people`. Never an email address.
   owner TEXT NOT NULL,
   -- Made by the device, so that asking twice makes one world.
   token TEXT NOT NULL,

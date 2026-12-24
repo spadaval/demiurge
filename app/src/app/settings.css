@@ -638,6 +638,11 @@ textarea.settings-code {
     display: none;
   }
 
+  /* The others start with a heading, which brings its own room. */
+  .settings-section-title + .settings-card {
+    margin-top: 16px;
+  }
+
   .settings-section {
     padding-inline: 16px;
   }
