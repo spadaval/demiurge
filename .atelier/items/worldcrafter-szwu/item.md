@@ -41,6 +41,10 @@ The writer should be able to direct the next scene as closely as they like befor
 - The scene, who is in it and what it pays off are saved together, in one change. Beats are saved just after, by the same code that adds one by hand.
 - Beats are written by the existing "Draft unwritten beats", one request for each.
 - What is typed stays with the scene before until the tab closes, so Undo gives it back.
-- Checked: `bun run check` (5,276 tests), the seven Chrome checks, and 130 shots at 1440x900 and at 390x844, one of them new for a planned scene.
+- Checked: `bun run check` (5,280 tests), the seven Chrome checks, and 130 shots at 1440x900 and at 390x844, one of them new for a planned scene. `check:story-trees` failed once on its time limit (126 ms for a row step) with other work on the machine, and passed alone (19 ms).
+- Undo ends the whole run of beats, also while a finished one is being put in the page. The test presses it at that moment, and fails without the fix.
+- An idea's pencil goes once the writer has typed a plan of their own, so it can't replace one.
+- Who was added or taken out is dropped with the plan it was chosen for: when the field is emptied, an idea replaces its text, or an edit keeps less than half of it.
+- The two deferred findings are fixed too: a second press while the scene is being added does nothing, and a person an earlier scene set up can be paid off without being put in the scene.
 - Not tried with a real model.
 - Review is by Opus 5.6, as Sumeet asked for this work.

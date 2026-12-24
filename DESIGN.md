@@ -425,7 +425,7 @@ A beat is one sentence saying what happens. Its text is a draft of it, so the pl
 Under its text and its beats, a scene says where the story goes from there (`next-scene.tsx`). It is one place, on the text's own edges, and it shows one of two things.
 
 - **A scene with another after it** ends with one row: "Next" and that scene's title.
-- **The last scene** ends with **What happens next**, the list a [story tree's](#story-trees) page has: a field, "Suggest" for five ideas, and each idea as one row. Pressing a row, or Enter in the field, adds the scene and writes it at once, with Undo in the corner. A row's pencil puts its words in the field instead.
+- **The last scene** ends with **What happens next**, the list a [story tree's](#story-trees) page has: a field, "Suggest" for five ideas, and each idea as one row. Pressing a row, or Enter in the field, adds the scene and writes it at once, with Undo in the corner. A row's pencil puts its words in the field instead. It goes once the writer has typed a plan of their own, which it would replace.
 - **The field grows into a plan** and has no other mode. The first line says what happens and each further line is a beat (Shift+Enter, or Enter on touch). The people its words name stand under it as buttons that take them out, and a menu adds others and what an earlier scene set up. None of this shows until something is typed. "Only add" makes the scene and leaves the writing.
 - An idea is never saved, and never said to be a problem the story has. What is left hanging is material the model gets, not a list the writer sees.
 - Nothing is shown while the text is still arriving, or on a last scene with no text.

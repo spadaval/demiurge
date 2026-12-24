@@ -8,12 +8,13 @@
  * ignore it, so the story isn't only ever tidied.
  */
 
-import { formatRef, parseRef } from "~/story/refs";
+import { formatRef } from "~/story/refs";
 import { sceneOfDocument } from "~/story/scenes";
 import { type Ref, refExists, type Story } from "~/story/story";
 import { looseThreads } from "~/story/threads";
 import { activeStory } from "~/story/trash";
 import { readIdeas } from "~/trees/request";
+import type { DocumentSession } from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import { draftingSlot, draftUnwritten } from "./beat-drafting";
@@ -30,8 +31,9 @@ import type { NamedScene } from "./scene-creation";
 export interface NextScene {
   /** What is typed in the field: what happens, then a beat on each line. */
   readonly typed: string;
-  /** Refs the writer added to what the text names, and those they took off. */
-  readonly added: readonly string[];
+  /** What the writer added to the people the text names (`linkKey`). */
+  readonly added: readonly NextLink[];
+  /** People the text names who are not in the scene, until it is another. */
   readonly removed: readonly string[];
   readonly ideas: readonly string[];
   /** Whether the Brainstorm model was asked since the page was opened. */
@@ -55,7 +57,7 @@ export interface WhatNext {
   suggest(documentId: string): Promise<void>;
   stop(documentId: string): void;
   /** Puts someone or something in the next scene, or takes it out. */
-  link(documentId: string, ref: Ref, on: boolean): void;
+  link(documentId: string, link: NextLink, on: boolean): void;
   /** Adds the scene an idea names after this document's, and writes it. */
   write(documentId: string, idea: string, opener?: HTMLElement): Promise<void>;
   /** The same for what is typed, or only adds it, to go on planning. */
@@ -66,10 +68,18 @@ export interface WhatNext {
   ): Promise<void>;
 }
 
+/** Someone in the next scene, or something set up earlier that it uses. */
+export interface NextLink {
+  readonly how: "in" | "paysOff";
+  readonly ref: Ref;
+}
+
+export const linkKey = ({ how, ref }: NextLink) => `${how} ${formatRef(ref)}`;
+
 interface Plan {
   readonly idea: string;
   readonly beats: readonly string[];
-  readonly links: readonly Ref[];
+  readonly links: readonly NextLink[];
 }
 
 /** Longer than this, an idea is the scene's synopsis and its start the title. */
@@ -124,15 +134,29 @@ export function peopleNamed(story: Story, text: string): string[] {
 }
 
 /** Who and what the next scene has: named in the text, or put there. */
-export function linksOf(story: Story, next: NextScene): Ref[] {
-  const refs = [
-    ...peopleNamed(story, next.typed).map((id) => `actor:${id}`),
-    ...next.added,
-  ];
-  return [...new Set(refs)]
-    .filter((ref) => !next.removed.includes(ref))
-    .flatMap((ref) => parseRef(ref).unwrapOr(null) ?? [])
-    .filter((ref) => refExists(activeStory(story), ref));
+export function linksOf(story: Story, next: NextScene): NextLink[] {
+  const links = [...peopleIn(story, next.typed), ...next.added].filter(
+    (link) =>
+      !next.removed.includes(linkKey(link)) &&
+      refExists(activeStory(story), link.ref),
+  );
+  return [...new Map(links.map((link) => [linkKey(link), link])).values()];
+}
+
+const peopleIn = (story: Story, text: string): NextLink[] =>
+  peopleNamed(story, text).map((id) => ({
+    how: "in",
+    ref: { kind: "actor", id },
+  }));
+
+/** Whether `next` is `text` after an edit that kept at least half of it. */
+function goesOn(text: string, next: string): boolean {
+  const length = Math.min(text.length, next.length);
+  let start = 0;
+  while (start < length && text[start] === next[start]) start++;
+  let end = 0;
+  while (end < length - start && text.at(-1 - end) === next.at(-1 - end)) end++;
+  return start + end >= text.length / 2;
 }
 
 /** What the Brainstorm model is asked, beside the text and the bible. */
@@ -192,41 +216,38 @@ export function createWhatNext(options: {
   const change = (id: string, next: Partial<NextScene>) =>
     state.set(new Map(state.get()).set(id, { ...of(id), ...next }));
 
-  const make = async (
+  /** Saves this scene, and adds and opens the next with its plan. */
+  const prepare = async (
     id: string,
+    session: DocumentSession,
+    sceneId: string,
     { idea, beats, links }: Plan,
-    write: boolean,
     opener?: HTMLElement,
   ) => {
-    const session = workspace.session(id);
-    const reading = bible.state.get();
-    if (!session || session.readOnly || !idea.trim()) return;
-    if (reading.kind !== "ready" || manuscript.creation.get().pending) return;
-    const scene = sceneOfDocument(reading.story, id);
-    if (!scene) return;
-    if (write && !generation.profile.get())
-      return change(id, {
-        problem: "Choose a Writing model in Settings first.",
-      });
-    change(id, { problem: null });
+    const refuse = (problem: string) => {
+      change(id, { problem });
+      return null;
+    };
     // The new scene is written from this one as it is saved.
     const saved = await session.flush();
     if (saved.kind !== "saved")
-      return change(id, {
-        problem: "This scene hasn’t saved yet, so the next one wasn’t added.",
-      });
+      return refuse(
+        "This scene hasn’t saved yet, so the next one wasn’t added.",
+      );
     const named = {
       ...sceneNamed(idea),
-      actors: links.flatMap((r) => (r.kind === "actor" ? [r.id] : [])),
-      paysOff: links.filter((r) => r.kind !== "actor"),
+      actors: links.flatMap(({ how, ref }) => (how === "in" ? [ref.id] : [])),
+      paysOff: links.flatMap(({ how, ref }) =>
+        how === "paysOff" ? [ref] : [],
+      ),
     };
     const made = await manuscript.createScene(
-      { kind: "after", id: scene.id },
+      { kind: "after", id: sceneId },
       opener,
       named,
     );
     // Why not is said where every new scene says it.
-    if (made.isErr()) return;
+    if (made.isErr()) return null;
     const { documentId } = made.value;
     // What was typed and offered stays, for Undo to come back to.
     asked.get(id)?.abort.abort();
@@ -236,28 +257,58 @@ export function createWhatNext(options: {
       background: true,
     });
     if (opened.isErr())
-      return change(id, {
-        problem: `The scene was added but not written. ${describeCommandError(opened.error)}`,
-      });
+      return refuse(
+        `The scene was added but not written. ${describeCommandError(opened.error)}`,
+      );
     const added = workspace.session(documentId);
-    if (!added) return;
+    if (!added) return null;
     const controller = getPassagesController(added);
     await controller.ready();
     for (const name of beats) {
       const beat = await controller.createBeat({ name });
       if (beat.isErr())
-        return change(id, {
-          problem: `The scene was added without all of its beats. ${describePassageError(beat.error)}`,
-        });
+        return refuse(
+          `The scene was added without all of its beats. ${describePassageError(beat.error)}`,
+        );
     }
+    return { documentId, title: named.title, added };
+  };
+
+  /** The documents whose next scene is being added. */
+  const making = new Set<string>();
+  const make = async (
+    id: string,
+    plan: Plan,
+    write: boolean,
+    opener?: HTMLElement,
+  ) => {
+    const session = workspace.session(id);
+    const reading = bible.state.get();
+    if (!session || session.readOnly || !plan.idea.trim()) return;
+    if (reading.kind !== "ready" || manuscript.creation.get().pending) return;
+    const scene = sceneOfDocument(reading.story, id);
+    if (!scene || making.has(id)) return;
+    if (write && !generation.profile.get())
+      return change(id, {
+        problem: "Choose a Writing model in Settings first.",
+      });
+    change(id, { problem: null });
+    making.add(id);
+    const ready = await prepare(id, session, scene.id, plan, opener).finally(
+      () => making.delete(id),
+    );
+    if (!ready) return;
+    const { documentId, title, added } = ready;
     const slot = draftingSlot(documentWork, documentId);
+    const run = new AbortController();
     const written = !write
       ? Promise.resolve()
-      : beats.length > 0
-        ? draftUnwritten(slot, generation, added)
+      : plan.beats.length > 0
+        ? draftUnwritten(slot, generation, added, run.signal)
         : generation.generateNext(documentId);
-    objects.sceneAdded(documentId, named.title, id, async () => {
+    objects.sceneAdded(documentId, title, id, async () => {
       const arriving = generation.active(documentId).get() !== null;
+      run.abort();
       slot.state.get().stop?.();
       await generation.stop(documentId);
       // Stopped while its request was being saved, it is busy until then.
@@ -271,14 +322,27 @@ export function createWhatNext(options: {
   return {
     state,
     of,
-    type: (id, typed) => change(id, { typed }),
-    link(id, ref, on) {
-      const { added, removed } = of(id);
-      const key = formatRef(ref);
-      const rest = (refs: readonly string[]) => refs.filter((r) => r !== key);
+    type(id, typed) {
+      const { typed: before, added, removed } = of(id);
+      const reading = bible.state.get();
+      const story = reading.kind === "ready" ? reading.story : null;
+      const named = story ? peopleIn(story, typed).map(linkKey) : [];
+      // What was chosen for one plan is not for the next.
+      const same = typed.trim() !== "" && goesOn(before, typed);
       change(id, {
-        added: on ? [...rest(added), key] : rest(added),
-        removed: on ? rest(removed) : [...rest(removed), key],
+        typed,
+        added: same || before.trim() === "" ? added : [],
+        removed: same ? removed.filter((key) => named.includes(key)) : [],
+      });
+    },
+    link(id, link, on) {
+      const { added, removed } = of(id);
+      const key = linkKey(link);
+      const others = added.filter((l) => linkKey(l) !== key);
+      const kept = removed.filter((k) => k !== key);
+      change(id, {
+        added: on ? [...others, link] : others,
+        removed: on ? kept : [...kept, key],
       });
     },
 
@@ -334,9 +398,7 @@ export function createWhatNext(options: {
     write(id, idea, opener) {
       const reading = bible.state.get();
       if (reading.kind !== "ready") return Promise.resolve();
-      const links = peopleNamed(reading.story, idea).map(
-        (actor): Ref => ({ kind: "actor", id: actor }),
-      );
+      const links = peopleIn(reading.story, idea);
       return make(id, { idea, beats: [], links }, true, opener);
     },
 

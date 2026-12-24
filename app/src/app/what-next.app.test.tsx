@@ -17,6 +17,7 @@ import {
 import { activeStory } from "~/story/trash";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace, type Workspace } from "~/workspace/workspace";
+import { draftingSlot } from "./beat-drafting";
 import { AppProviders, type AppServices } from "./hooks";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
@@ -374,7 +375,11 @@ test("lines are beats and names are people, and each beat is written", async () 
   );
   expect(linked()).toEqual(["Mara Vale"]);
   await act(async () =>
-    services.whatNext.link("two", { kind: "object", id: "lamp" }, true),
+    services.whatNext.link(
+      "two",
+      { how: "paysOff", ref: { kind: "object", id: "lamp" } },
+      true,
+    ),
   );
   expect(linked()).toEqual(["Mara Vale", "Pays off The lamp"]);
 
@@ -427,6 +432,80 @@ test("Undo stops the beats still to be written", async () => {
   expect(await titles()).toEqual(["The bell", "The flats"]);
 });
 
+test("Undo between two beats stops the ones after", async () => {
+  await render("/doc/two");
+  replies.push("It broke.", "Never asked for.", "Nor this.");
+  await type("The storm comes in\nThe door goes\nThe lamp goes out\nIt rains");
+  const { undos, undo } = services.objects;
+  // As the first beat's finished text is being put in the page.
+  let undone: Promise<unknown> | undefined;
+  undos.subscribe(() => {
+    const [added] = undos.get();
+    if (added?.target.kind !== "scene" || undone) return;
+    const { state } = draftingSlot(services.documentWork, added.target.id);
+    state.subscribe(() => {
+      const { pending, drafts } = state.get();
+      if (!undone && drafts.length > 0 && pending === null)
+        undone = undo(added.id);
+    });
+  });
+  await press("Write");
+  await until(() => undone !== undefined, "the first draft");
+  await until(() => heading() === "The flats", "the scene before");
+  expect(sent).toHaveLength(1);
+  expect(await titles()).toEqual(["The bell", "The flats"]);
+});
+
+test("two presses add the scene and its beats once", async () => {
+  await render("/doc/two");
+  replies.push("It broke.", "It went out.");
+  await type("The storm comes in\nThe door goes\nThe lamp goes out");
+  await act(async () => {
+    await Promise.all([
+      services.whatNext.add("two", "write"),
+      services.whatNext.add("two", "write"),
+    ]);
+  });
+  expect(sent).toHaveLength(2);
+  expect(await titles()).toHaveLength(3);
+});
+
+test("someone taken out is back in the next plan that names them", async () => {
+  await withPeople();
+  await render("/doc/two");
+  const takeOutIvo = () =>
+    act(async () =>
+      foot()
+        ?.querySelector<HTMLElement>('[aria-label="Take out Ivo"]')
+        ?.click(),
+    );
+  await type("Ivo hides");
+  await takeOutIvo();
+  await type("Ivo hides from the storm");
+  expect(linked()).toEqual([]);
+  await type("");
+  await type("The tide takes Ivo");
+  expect(linked()).toEqual(["Ivo"]);
+  await takeOutIvo();
+  await type("The bell rings for Ivo");
+  expect(linked()).toEqual(["Ivo"]);
+});
+
+test("a person can be paid off, and is not put in the scene by it", async () => {
+  await withPeople();
+  await render("/doc/two", { model: false });
+  await type("The boat comes in");
+  const ivo = { kind: "actor", id: "ivo" } as const;
+  await act(async () =>
+    services.whatNext.link("two", { how: "paysOff", ref: ivo }, true),
+  );
+  await press("Only add");
+  await until(() => heading() === "The boat comes in", "the scene");
+  expect(
+    (await loadStory(storage))._unsafeUnwrap().scenes.at(-1),
+  ).toMatchObject({ actors: [], paysOff: [ivo] });
+});
+
 test("an idea can be changed before it is written", async () => {
   await render("/doc/two");
   replies.push("The tide brings back a boat\n");
@@ -439,6 +518,9 @@ test("an idea can be changed before it is written", async () => {
     "The tide brings back a boat",
   );
   expect(await titles()).toHaveLength(2);
+  // Over a plan of the writer's own it would lose it.
+  await type("The storm comes in\nIvo bars the door");
+  expect(foot()?.querySelector('[aria-label^="Change first"]')).toBeNull();
 });
 
 test("a name is found whole, and a short one only as it is", async () => {

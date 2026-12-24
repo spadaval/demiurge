@@ -18,8 +18,7 @@ import {
 import { NodeApi } from "platejs";
 import { useEditorSelector } from "platejs/react";
 import { type KeyboardEvent, useId, useMemo, useRef } from "react";
-import { formatRef } from "~/story/refs";
-import type { Ref, Story } from "~/story/story";
+import type { Story } from "~/story/story";
 import { unusedSetUps } from "~/story/threads";
 import { refLabel } from "~/story/touches";
 import { activeStory } from "~/story/trash";
@@ -27,7 +26,13 @@ import type { DocumentSession } from "~/workspace/document-session";
 import { worldTab } from "~/workspace/tabs";
 import { useServices, useStore } from "./hooks";
 import { MenuButton, type MenuItem } from "./menu";
-import { linksOf, type NextScene, readPlan } from "./what-next";
+import {
+  linkKey,
+  linksOf,
+  type NextLink,
+  type NextScene,
+  readPlan,
+} from "./what-next";
 import "./story-tree.css";
 
 const icon = { size: 16, "aria-hidden": true } as const;
@@ -134,20 +139,25 @@ function NextIdeas({
                   <Sparkles {...icon} />
                   <span>{idea}</span>
                 </button>
-                <span className="tree-way-actions">
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={`Change first: ${idea}`}
-                    title="Change it before it is written"
-                    onClick={() => {
-                      whatNext.type(documentId, idea);
-                      field.current?.focus();
-                    }}
-                  >
-                    <Pencil {...icon} />
-                  </button>
-                </span>
+                {/* It would take the place of a plan of the writer's own. */}
+                {(!planned || ideas.includes(typed)) && (
+                  <span className="tree-way-actions">
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`Change first: ${idea}`}
+                      title="Change it before it is written"
+                      onClick={() => {
+                        // Another plan, with none of the choices made for the last.
+                        whatNext.type(documentId, "");
+                        whatNext.type(documentId, idea);
+                        field.current?.focus();
+                      }}
+                    >
+                      <Pencil {...icon} />
+                    </button>
+                  </span>
+                )}
                 <ArrowRight {...icon} />
               </div>
             </li>
@@ -254,16 +264,22 @@ function Links({
   next: NextScene;
 }) {
   const { whatNext } = useServices();
-  const refs = linksOf(story, next);
-  const has = (ref: Ref) => refs.some((r) => formatRef(r) === formatRef(ref));
-  const item = (ref: Ref): MenuItem => ({
-    label: refLabel(story, ref),
-    checked: has(ref),
-    run: () => whatNext.link(documentId, ref, !has(ref)),
-  });
+  const links = linksOf(story, next);
+  const item = (link: NextLink): MenuItem => {
+    const on = links.some((l) => linkKey(l) === linkKey(link));
+    return {
+      label: refLabel(story, link.ref),
+      checked: on,
+      run: () => whatNext.link(documentId, link, !on),
+    };
+  };
   const items = (): readonly MenuItem[] => {
-    const people = story.actors.map((a): Ref => ({ kind: "actor", id: a.id }));
-    const setUp = unusedSetUps(story, at).map(({ ref }) => ref);
+    const people = story.actors.map(
+      ({ id }): NextLink => ({ how: "in", ref: { kind: "actor", id } }),
+    );
+    const setUp = unusedSetUps(story, at).map(
+      ({ ref }): NextLink => ({ how: "paysOff", ref }),
+    );
     return [
       ...(people.length > 0
         ? [{ kind: "heading" as const, label: "Who is in it" }]
@@ -277,21 +293,21 @@ function Links({
   };
   return (
     <div className="next-links">
-      {refs.map((ref) => (
+      {links.map((link) => (
         <button
-          key={formatRef(ref)}
+          key={linkKey(link)}
           type="button"
           className="next-link"
-          aria-label={`Take out ${refLabel(story, ref)}`}
+          aria-label={`Take out${link.how === "paysOff" ? ": pays off" : ""} ${refLabel(story, link.ref)}`}
           title={
-            ref.kind === "actor"
+            link.how === "in"
               ? "In the scene. Press to take them out."
               : "Set up earlier, and used here. Press to take it out."
           }
-          onClick={() => whatNext.link(documentId, ref, false)}
+          onClick={() => whatNext.link(documentId, link, false)}
         >
-          {ref.kind !== "actor" && "Pays off "}
-          {refLabel(story, ref)}
+          {link.how === "paysOff" && "Pays off "}
+          {refLabel(story, link.ref)}
           <X size={12} aria-hidden="true" />
         </button>
       ))}
