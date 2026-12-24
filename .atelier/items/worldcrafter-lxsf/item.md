@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-lxsf
 title: Put account, sync and backups in one Settings page that lists every world
-status: in_review
+status: approved
 mission: worldcrafter-ezlm
 labels: []
 priority: high
