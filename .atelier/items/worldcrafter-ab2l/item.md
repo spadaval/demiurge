@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-ab2l
 title: "Write the next scene from the end of the last one: ideas, a title, and the text"
-status: changes_requested
+status: in_review
 mission: null
 labels: []
 priority: medium
