@@ -1501,7 +1501,7 @@ test("an edit that couldn't be saved is said on every page, with the way back", 
   const app = await open("/tree/t");
   const { trees } = app.services;
   await openRow(app, "f");
-  await press(page(app), "Edit");
+  await press(page(app), "Or type this page yourself…");
   await type(editor(app), "Mine.");
   const { batch } = storage;
   const whole = storage as { batch: StorageAdapter["batch"] };

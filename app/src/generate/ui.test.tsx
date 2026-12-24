@@ -310,10 +310,10 @@ describe("segment controls", () => {
         onShowRequest={() => calls.push("request")}
       />,
     );
-    const [request, regenerate, accept] = [...view.querySelectorAll("button")];
+    const [accept, regenerate, request] = [...view.querySelectorAll("button")];
     expect(
       [...view.querySelectorAll("button")].map((b) => b.textContent),
-    ).toEqual(["Request", "Regenerate", "Accept"]);
+    ).toEqual(["Accept", "Regenerate", "Request"]);
     click(accept);
     click(regenerate);
     click(request);
