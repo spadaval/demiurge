@@ -481,6 +481,9 @@ test("someone taken out is back in the next plan that names them", async () => {
     );
   await type("Ivo hides");
   await takeOutIvo();
+  await type("Ivo hides from the storm\nThe door goes\nThe lamp goes out");
+  expect(linked()).toEqual([]);
+  // Cutting its beats leaves it the same plan.
   await type("Ivo hides from the storm");
   expect(linked()).toEqual([]);
   await type("");

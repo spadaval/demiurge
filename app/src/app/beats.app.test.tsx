@@ -458,12 +458,179 @@ test("clearing a beat's sentence puts it back, and saves what else was changed",
 const stale = (p: { card: (name: string) => HTMLElement }, name: string) =>
   p.card(name).textContent?.includes("The text may not match this now.");
 
-test("changing or moving a beat with text says the text may not match, until the writer says it does", async () => {
-  const p = await open({}, THREE);
-  await act(async () => p.name("It ends")?.focus());
-  await p.type(p.name("It ends"), "It ends badly");
+/** Changes a beat's sentence and leaves it. */
+const change = async (
+  p: Awaited<ReturnType<typeof open>>,
+  name: string,
+  to: string,
+) => {
+  await act(async () => p.name(name)?.focus());
+  await p.type(p.name(name), to);
   await act(async () => p.here()?.blur());
-  await p.until(() => stale(p, "It ends badly") === true, "the warning");
+};
+
+test("changing a beat changes its text to match, and the old text can be put back", async () => {
+  const p = await open(
+    {
+      content: [
+        paragraph("p1", "Mara crossed the flats."),
+        {
+          type: "p",
+          id: "p2",
+          children: [
+            { text: "Night " },
+            { text: "fell", italic: true },
+            { text: "." },
+          ],
+        },
+        paragraph("p3", "She waited."),
+      ],
+    },
+    [
+      ["She crosses", ["p1"]],
+      ["It ends", ["p2", "p3"]],
+    ],
+  );
+  const slow = slowAnswer();
+  p.replies.push(slow.reply);
+  await change(p, "It ends", "It ends at dawn");
+  await p.until(() => p.sent.length === 1, "the request");
+  expect(p.sent[0]).toContain("What the plan said:\nIt ends\n");
+  expect(p.sent[0]).toContain("What it says now:\nIt ends at dawn\n");
+  expect(p.sent[0]).toContain("The passage:\nNight *fell*.\n\nShe waited.");
+  expect(p.card("It ends at dawn").textContent).toContain(
+    "Changing the text to match…",
+  );
+  await slow.send("Dawn *came*.\n\nShe waited.");
+  await slow.end();
+  await p.until(() => p.text()[1]?.includes("Dawn") === true, "the change");
+  await p.until(() => p.query(".beat-matched") !== null, "what was done");
+  expect(p.owners()).toEqual(["She crosses", "It ends at dawn"]);
+  expect(p.text()[0]).toBe("Mara crossed the flats.");
+  expect(stale(p, "It ends at dawn")).toBe(false);
+  expect(p.services.documentWork.pending()).toBe(false);
+
+  expect(p.card("It ends at dawn").textContent).toContain(
+    "The text was changed to match.",
+  );
+  await p.click("Put it back", p.card("It ends at dawn"));
+  await p.until(() => p.text()[1] === "Night fell.", "the old text");
+  await p.until(() => stale(p, "It ends at dawn") === true, "the warning");
+  expect(p.query(".beat-matched")).toBeNull();
+  expect(p.sent).toHaveLength(1);
+});
+
+test("Put it back goes to the text the change replaced, and the model hears what that was written for", async () => {
+  const p = await open({}, THREE);
+  p.replies.push(answer("Dawn came."), answer("Noon came."));
+  await change(p, "It ends", "It ends at dawn");
+  await p.until(() => p.query(".beat-matched") !== null, "the first change");
+  await p.click("Put it back", p.card("It ends at dawn"));
+  await p.until(() => stale(p, "It ends at dawn") === true, "the old text");
+  await change(p, "It ends at dawn", "It ends at noon");
+  await p.until(() => p.text()[1] === "Noon came.", "the second change");
+  await p.until(() => p.query(".beat-matched") !== null, "what was done");
+  expect(p.sent[1]).toContain("What the plan said:\nIt ends\n");
+  await p.click("Put it back", p.card("It ends at noon"));
+  await p.until(() => p.text()[1] === "Night fell.", "the old text again");
+});
+
+test("the warning follows the text on the page through Undo and the arrows", async () => {
+  const p = await open({}, THREE);
+  p.replies.push(answer("Dawn came."));
+  await change(p, "It ends", "It ends at dawn");
+  await p.until(() => p.query(".beat-matched") !== null, "the change");
+  expect(stale(p, "It ends at dawn")).toBe(false);
+  await act(async () => p.session().editor.undo());
+  await p.until(() => p.text()[1] === "Night fell.", "the undo");
+  await p.until(() => stale(p, "It ends at dawn") === true, "the warning");
+  expect(p.beat("It ends at dawn").outdated).toBe(true);
+  await p.click("Next draft", p.card("It ends at dawn"));
+  await p.until(() => p.text()[1] === "Dawn came.", "the change again");
+  await p.until(() => stale(p, "It ends at dawn") === false, "it to go");
+  await p.click("Previous draft", p.card("It ends at dawn"));
+  await p.until(() => stale(p, "It ends at dawn") === true, "the warning");
+  // Saying again what the text was written for settles it.
+  await change(p, "It ends at dawn", "It ends");
+  await p.until(() => stale(p, "It ends") === false, "it to fit");
+  await p.idle();
+  expect(p.sent).toHaveLength(1);
+});
+
+test("a changed beat whose text still fits leaves the text alone", async () => {
+  const p = await open({}, THREE);
+  p.replies.push(answer("Night fell.\n"));
+  await change(p, "It ends", "The day ends");
+  await p.until(() => p.sent.length === 1, "the request");
+  await p.until(() => stale(p, "The day ends") === false, "the answer");
+  await p.idle();
+  expect(p.text()).toEqual(["Mara crossed the flats.", "Night fell."]);
+  expect(p.query("[data-ai-segment]")).toBeNull();
+  expect(p.query(".beat-matched")).toBeNull();
+});
+
+test("beats changed one after another are matched in turn, and one changed again starts over", async () => {
+  const p = await open({}, THREE);
+  const slow = slowAnswer();
+  p.replies.push(
+    slow.reply,
+    answer("Mara ran over the flats."),
+    answer("It rained all night."),
+  );
+  await change(p, "It ends", "It rains");
+  await p.until(() => p.sent.length === 1, "the first request");
+  await change(p, "She crosses", "She runs");
+  await change(p, "It rains", "It rains all night");
+  await p.until(() => slow.stopped(), "the first to stop");
+  await p.until(() => p.text()[1] === "It rained all night.", "the last");
+  await p.idle();
+  expect(p.sent).toHaveLength(3);
+  expect(p.sent[1]).toContain("What it says now:\nShe runs");
+  // Its text was written for what the beat said at first.
+  expect(p.sent[2]).toContain("What the plan said:\nIt ends\n");
+  expect(p.text()).toEqual([
+    "Mara ran over the flats.",
+    "It rained all night.",
+  ]);
+  expect(p.query(".beat-problem")).toBeNull();
+});
+
+test("text a model can't give back whole is changed only when asked", async () => {
+  const p = await open(
+    {
+      content: [
+        { type: "h2", id: "p1", children: [{ text: "Dusk" }] },
+        paragraph("p2", "Night fell."),
+      ],
+    },
+    [["It ends", ["p1", "p2"]]],
+  );
+  await change(p, "It ends", "It ends at dawn");
+  await p.until(() => stale(p, "It ends at dawn") === true, "the warning");
+  expect(p.sent).toEqual([]);
+  p.replies.push(answer("Dawn came."));
+  await p.click("Change it to match", p.card("It ends at dawn"));
+  await p.until(() => p.text()[0] === "Dawn came.", "the change");
+});
+
+test("a change that fails or a moved beat says the text may not match, until the writer says it does", async () => {
+  const p = await open({}, THREE);
+  // The model has no answer. Nobody asked, so the beat says no more than this.
+  await change(p, "It ends", "It ends badly");
+  await p.until(() => p.sent.length === 1, "the request");
+  await p.idle();
+  await p.until(() => !p.services.documentWork.pending(), "it to be let go");
+  expect(p.query(".beat .beat-problem")).toBeNull();
+  expect(stale(p, "It ends badly")).toBe(true);
+  // Pressed for, it says why not, and can be tried again.
+  await p.click("Change it to match", p.card("It ends badly"));
+  await p.until(() => p.query(".beat .beat-problem") !== null, "why not");
+  await p.click("Try again", p.card("It ends badly"));
+  await p.until(() => p.sent.length === 3, "the next try");
+  expect(p.sent[2]).toContain("Change the passage to match the plan");
+  expect(p.sent[2]).toContain("What the plan said:\nIt ends\n");
+  await p.until(() => p.query(".beat .beat-problem") !== null, "why not");
+  await p.click("Dismiss", p.card("It ends badly"));
   expect(p.text()).toEqual(["Mara crossed the flats.", "Night fell."]);
   await p.click("It’s fine", p.card("It ends badly"));
   await p.until(() => stale(p, "It ends badly") === false, "it to go");
