@@ -54,3 +54,4 @@ The writer should be able to grow the manuscript the way a story tree grows: fro
 ### Responses
 
 - 1-duzn.1: fixed in 124a8b1299776d486f4bb060755d06b12f09122d
+- 1-duzn.2: fixed in 124a8b1299776d486f4bb060755d06b12f09122d
