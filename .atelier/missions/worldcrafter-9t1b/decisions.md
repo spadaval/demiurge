@@ -21,7 +21,7 @@ Building it (local branch `draft/six-tools`) changed the draft in these ways:
 - Drives, versions, knowledge and candidates stay records of their own, not fields of a person or event. A list that is given replaces the old one, so as fields they could be deleted by leaving one out.
 - `remove` can also restore. A deliberate gap is given in `write`, not `check`.
 - `editProse` still can't start a text that doesn't exist, and still quotes the words that ask for the change. Both rules are in `docs/rebuild/story-agent.md` and aren't this item's to drop.
-- The six definitions are 5,554 tokens by the app's estimate, or about 2,800 at four characters a token. The limit of 4,000 first written here mixed the two measures up.
+- The six definitions are about 5,700 tokens by the app's estimate, or about 2,800 at four characters a token. The limit of 4,000 first written here mixed the two measures up.
 
 ## 2. `pi-durable` runs the agent
 
