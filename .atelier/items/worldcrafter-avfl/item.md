@@ -85,3 +85,7 @@ A writer can now turn sync on in Settings, open the world in another browser fro
 - An open World article takes the same path as an open scene, but only a scene was tried.
 - No phone, Safari, touch or narrow window was tried (`worldcrafter-aw8b`).
 - The first upload of a large real world was not timed.
+
+### Responses
+
+- 1-4pee.1: fixed in db6f57e61be53b7c70191989ee7af03490e94bb5
