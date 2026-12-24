@@ -22,6 +22,8 @@ One conversation with the co-author runs on `pi-durable`, with the tools of worl
 
 It owes the mission criteria 5 and 6, and the module that alone imports `pi-durable` (decision 2). Before building, agree with the lead of mission worldcrafter-ezlm how conversations are kept and synced (decision 3), since worldcrafter-qzzq is building on today's sessions.
 
+Today a turn in which the agent moves anything to Trash ends there, and its conversation can't go on, because the conversation may quote what was removed (`src/talk/retry.test.ts`). A co-author asked to "remove Mara and fix her scenes" can't finish. Decide what replaces that rule.
+
 ## Ready for review
 
 The lead writes this list once worldcrafter-ref9 has landed.

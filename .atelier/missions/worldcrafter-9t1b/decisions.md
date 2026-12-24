@@ -2,7 +2,7 @@
 
 ## 1. Six tools, shaped like records
 
-The story agent is offered 111 tools, 96 of them edits, because each story command became a tool. Their definitions are about 13,000 tokens in every request. Adding a person with a goal, a group and something they know takes four calls with four IDs.
+The story agent is offered 111 tools, 96 of them edits, because each story command became a tool. Their definitions are about 13,000 tokens in every request at four characters a token, or 26,000 by the app's own estimate, which counts two bytes a token. Adding a person with a goal, a group and something they know takes four calls with four IDs.
 
 In the five story trials the model had a shell instead, and wrote its own helpers to batch: about 27 to 32 commands in each outline call (`docs/rounds/round-3` to `round-5`, "Shape of use").
 
@@ -10,9 +10,18 @@ Options:
 
 - **Load tools on demand** (`pi-durable` has a tool search). Rejected: it hides the bloat and adds a step where the model guesses what to look for. Sumeet: "it's okay if our tool schema is bloated, tool search will fix it? Really?"
 - **One tool for each kind of record.** Kept as the fallback if models handle one large `write` badly.
-- **Six tools, chosen.** `write` takes what records should say, and code works out the commands. What belongs to a person or an event is a field on it. The first draft is [tools-draft.txt](tools-draft.txt); worldcrafter-ref9 owns the final shape.
+- **Six tools, chosen.** `write` takes what records should say, and code works out the commands. The first draft is [tools-draft.txt](tools-draft.txt); worldcrafter-ref9 owns the final shape.
 
 `write` is compiled to the existing commands and saved by one transaction. So the story's rules, the history, undo and the report of what an edit made stale all go on working.
+
+Building it (local branch `draft/six-tools`) changed the draft in these ways:
+
+- `write` takes a list for each kind of record (`actors`, `events`, `scenes`) instead of one mixed list. Each list then has its own plain schema, where a mixed list needs a union, which providers support unevenly.
+- Refs and field names are the ones the bible already prints (`actor:mara`, `pressures`), so what a model reads it can send back.
+- Drives, versions, knowledge and candidates stay records of their own, not fields of a person or event. A list that is given replaces the old one, so as fields they could be deleted by leaving one out.
+- `remove` can also restore. A deliberate gap is given in `write`, not `check`.
+- `editProse` still can't start a text that doesn't exist, and still quotes the words that ask for the change. Both rules are in `docs/rebuild/story-agent.md` and aren't this item's to drop.
+- The six definitions are 5,554 tokens by the app's estimate, or about 2,800 at four characters a token. The limit of 4,000 first written here mixed the two measures up.
 
 ## 2. `pi-durable` runs the agent
 

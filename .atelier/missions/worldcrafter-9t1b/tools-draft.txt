@@ -1,3 +1,5 @@
+The first draft, kept for the reasons. What was built differs: see decision 1, and app/src/story/write-schema.ts for the shape.
+
 search({ text?, kind?, limit? })
 Find records and prose by words or kind. With neither, list what the world holds. Returns refs with one line each.
 
