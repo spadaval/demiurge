@@ -40,7 +40,10 @@ import {
   matchText,
   placeDraft,
   placeOfBeat,
+  planOf,
+  setPlan,
   unwrittenBeats,
+  wronglyMarked,
 } from "./beat-drafting";
 import {
   dropSuggestions,
@@ -180,6 +183,12 @@ export function Beats({
       ? (state.liveBlocks.at(-1)?.id ?? null)
       : (state.liveBlocks[at - 1]?.id ?? null);
   };
+
+  useEffect(() => {
+    if (readOnly || state.status !== "ready") return;
+    for (const beat of wronglyMarked(work, state))
+      void controller.updateBeat(beat.id, { outdated: !beat.outdated });
+  }, [work, state, controller, readOnly]);
 
   /** Each beat's height while nothing in it is open. */
   const resting = useRef(new Map<string, number>());
@@ -338,6 +347,14 @@ export function Beats({
     }
     const { id: _, ...patch } = draft;
     const written = hasText(beatAnchoredBlocks(controller.state.get(), now.id));
+    // What the text was written for, whatever was tried since.
+    if (written)
+      setPlan(
+        drafting,
+        controller.state.get(),
+        now.id,
+        planOf(drafting.state.get(), controller.state.get(), beat),
+      );
     const saved = await controller.updateBeat(now.id, {
       ...patch,
       ...(written ? { outdated: true } : {}),
@@ -359,10 +376,7 @@ export function Beats({
       generation.profile.get() &&
       canMatch(controller.state.get(), now.id)
     )
-      void matchText(drafting, generation, session, now.id, {
-        was: beatBrief(now.from),
-        asked: false,
-      });
+      void matchText(drafting, generation, session, now.id, false);
     slot.state.set({
       ...slot.state.get(),
       editing: then.draft === now.draft ? null : { ...then, from },
@@ -438,8 +452,10 @@ export function Beats({
   const move = async (beat: Beat, by: "up" | "down") => {
     if (!(await saveEdit(false))) return;
     if (!(await run(() => controller.moveBeat(beat.id, by)))) return;
-    if (hasText(beatAnchoredBlocks(controller.state.get(), beat.id)))
+    if (hasText(beatAnchoredBlocks(controller.state.get(), beat.id))) {
+      setPlan(drafting, controller.state.get(), beat.id, null);
       await controller.updateBeat(beat.id, { outdated: true });
+    }
     focusBeat(beat.id);
   };
   const draft = async (beatId: string, asked = "") => {
@@ -610,16 +626,14 @@ export function Beats({
     };
     const mine = work.beatId === item.id;
     const writing = mine && work.pending !== null;
-    const match = (was: string) =>
-      void matchText(drafting, generation, session, item.id, {
-        was,
-        asked: true,
-      });
-    const matched = textOf(item).find((id) => work.matched.includes(id));
-    const seen = () =>
-      updateWriting(drafting, {
-        matched: work.matched.filter((id) => id !== matched),
-      });
+    const match = () =>
+      void matchText(drafting, generation, session, item.id, true);
+    const replaced = branch && work.matched[branch.activeVersionId];
+    const seen = () => {
+      if (!branch) return;
+      const { [branch.activeVersionId]: _, ...matched } = work.matched;
+      updateWriting(drafting, { matched });
+    };
     const kept = work.drafts.find((d) => d.beatId === item.id && d.problem);
     const trouble = kept?.problem ?? (mine && !writing ? work.problem : "");
     const inPage = kept?.inserted || kept?.replaced;
@@ -700,20 +714,21 @@ export function Beats({
                   type="button"
                   className="text-action"
                   aria-disabled={busy}
-                  onClick={() => !busy && match("")}
+                  onClick={() => !busy && match()}
                 >
                   Change it to match
                 </button>{" "}
                 <button
                   type="button"
                   className="text-action"
-                  onClick={() =>
+                  onClick={() => {
+                    setPlan(drafting, state, item.id, beatBrief(saved));
                     void run(() =>
                       controller
                         .updateBeat(item.id, { outdated: false })
                         .map(() => undefined),
-                    )
-                  }
+                    );
+                  }}
                 >
                   It’s fine
                 </button>
@@ -721,30 +736,22 @@ export function Beats({
             )}
           </p>
         )}
-        {matched !== undefined && !readOnly && !writing && (
+        {branch && replaced && !readOnly && !writing && (
           <p className="beat-matched">
             The text was changed to match.{" "}
-            {version > 0 && (
-              <>
-                <button
-                  type="button"
-                  className="text-action"
-                  onClick={async () => {
-                    if (busy || !branch) return;
-                    const before = branch.versions[version - 1];
-                    if (!before) return;
-                    if (
-                      await run(() =>
-                        controller.switchAlternative(branch.id, before.id),
-                      )
-                    )
-                      await controller.updateBeat(item.id, { outdated: true });
-                  }}
-                >
-                  Put it back
-                </button>{" "}
-              </>
-            )}
+            <button
+              type="button"
+              className="text-action"
+              aria-disabled={busy}
+              onClick={() =>
+                !busy &&
+                void run(() =>
+                  controller.switchAlternative(branch.id, replaced),
+                )
+              }
+            >
+              Put it back
+            </button>{" "}
             <button type="button" className="text-action" onClick={seen}>
               Keep
             </button>
@@ -820,7 +827,7 @@ export function Beats({
                   ? placeDraft(drafting, session, kept, !inPage)
                   : work.was === null
                     ? draft(item.id, work.direction)
-                    : match(work.was))
+                    : match())
               }
             >
               {kept && !inPage ? "Use it" : "Try again"}

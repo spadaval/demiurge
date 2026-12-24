@@ -49,34 +49,73 @@ export function parseGeneratedText(text: string): GeneratedParagraph[] {
     .map((line) => ({ type: "p", children: parseInlines(line) }));
 }
 
-const marksOf = ({ bold, italic }: Text) =>
-  `${bold ? "**" : ""}${italic ? "*" : ""}`;
+type Written = {
+  readonly type: string;
+  readonly children: readonly Inline[];
+  readonly listStyleType?: string;
+};
+
+/** Text with its marks around the words, as the grammar has no spaces just
+ * inside them. */
+function writeLeaf({ text, bold, italic }: Text): string {
+  const marks = `${bold ? "**" : ""}${italic ? "*" : ""}`;
+  return text.replace(/\S(?:[\s\S]*\S)?/, (words) => marks + words + marks);
+}
+
+/** What a paragraph says and how, whatever way its runs are cut: each
+ * character with its marks and link, but no marks on spaces. */
+const looks = ({ children }: Written) => {
+  const chars = children.flatMap((child) =>
+    ("type" in child ? child.children : [child]).flatMap((leaf) =>
+      [...leaf.text].map((char) => ({
+        char: char.replace(/\s/, " "),
+        look: /\s/.test(char)
+          ? ""
+          : `${leaf.bold ? "b" : ""}${leaf.italic ? "i" : ""}${"type" in child ? child.url : ""}`,
+      })),
+    ),
+  );
+  const words = chars.map(({ char }) => char).join("");
+  const start = words.length - words.trimStart().length;
+  return JSON.stringify(
+    chars.filter((_, i) => i >= start).slice(0, [...words.trim()].length),
+  );
+};
 
 /**
  * Paragraphs written out in this grammar, for a model that is to give most of
- * them back as they are. Null if they hold anything the grammar would lose: a
- * heading, a list, struck text, or characters it reads as marks.
+ * them back as they are. Spaces at the ends of a paragraph are left out. Null
+ * if the grammar would lose anything else: a heading, a list, struck text, or
+ * characters it reads as marks.
  */
-export function writeGeneratedText(
-  blocks: readonly { readonly type: string; readonly children: Inline[] }[],
-): string | null {
-  const leaf = (text: Text) => {
-    const marks = marksOf(text);
-    return `${marks}${text.text}${[...marks].reverse().join("")}`;
-  };
+export function writeGeneratedText(blocks: readonly Written[]): string | null {
+  const kept = blocks.every(
+    ({ type, listStyleType, children }) =>
+      type === "p" &&
+      !listStyleType &&
+      children
+        .flatMap((child) => ("type" in child ? child.children : [child]))
+        .every((leaf) => !leaf.strikethrough && !leaf.code),
+  );
+  if (!kept) return null;
   const text = blocks
     .map(({ children }) =>
       children
         .map((child) =>
           "type" in child
-            ? `[${child.children.map(leaf).join("")}](${child.url})`
-            : leaf(child),
+            ? `[${child.children.map(writeLeaf).join("")}](${child.url})`
+            : writeLeaf(child),
         )
-        .join(""),
+        .join("")
+        .trim(),
     )
     .join("\n\n");
-  const bare = blocks.map((block) => ({ ...block, id: undefined }));
-  return JSON.stringify(parseGeneratedText(text)) === JSON.stringify(bare)
+  const back = parseGeneratedText(text);
+  return back.length === blocks.length &&
+    back.every((paragraph, i) => {
+      const block = blocks[i];
+      return block !== undefined && looks(paragraph) === looks(block);
+    })
     ? text
     : null;
 }

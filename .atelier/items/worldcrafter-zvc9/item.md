@@ -43,6 +43,8 @@ Three rules were agreed with Sumeet: what the writer just touched stays put and 
 
 - This reverses DESIGN.md's "Nothing is rewritten unasked", which is what Sumeet asked for. It means that leaving a changed beat sends a request to the Writing model.
 - The change goes in as a new draft of the beat, by the code that already does Redraft, so its checks, saving, Undo and drafts are the same. The whole beat is therefore marked as AI text, also the sentences that stayed.
-- Checked: `bun run check` (5,303 tests), the seven Chrome checks, and 131 shots at each size, one of them new for a beat whose text was changed.
+- Each version of a beat's text now remembers what the beat said when it was written. Put it back, Undo, the drafts' arrows, the warning and what the model is told all go by that. It is kept until the document closes. After that the beat's own mark is all there is, and the model isn't told an earlier plan it can't be sure of.
+- Text goes to the model with spaces moved out of its marks, and is refused only for what would really be lost.
+- Checked: `bun run check` (5,305 tests), the seven Chrome checks, and 131 shots at each size, one of them new for a beat whose text was changed.
 - Not tried with a real model. How little one really changes is the open question.
 - Review is by Opus 5.6, as Sumeet asked for this work.

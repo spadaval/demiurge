@@ -277,8 +277,24 @@ test("text is written out so that it parses to itself, or not at all", () => {
   const text = "He *never* went.\n\nThe [**mill**](old-mill) ***stood***.";
   expect(writeGeneratedText(parseGeneratedText(written))).toBe(text);
   expect(parseGeneratedText(text)).toEqual(parseGeneratedText(written));
+  // As an editor leaves it: spaces at the end and inside the marks, and marks
+  // in the order they were pressed.
+  for (const [children, out] of [
+    [[{ text: "Night fell. " }], "Night fell."],
+    [
+      [{ text: "She " }, { text: "never ", italic: true }, { text: "went." }],
+      "She *never* went.",
+    ],
+    [[{ text: "No", italic: true, bold: true }, { text: "." }], "***No***."],
+    [
+      [{ text: "Un" }, { text: "believ", italic: true }, { text: "able" }],
+      "Un*believ*able",
+    ],
+  ] as const)
+    expect(writeGeneratedText([{ type: "p", children }])).toBe(out);
   for (const block of [
     { type: "h2", children: [{ text: "Dusk" }] },
+    { type: "p", listStyleType: "disc", children: [{ text: "One" }] },
     { type: "p", children: [{ text: "Cut", strikethrough: true as const }] },
     { type: "p", children: [{ text: "2 *3* 4" }] },
     { type: "p", children: [{ text: "One\nTwo" }] },

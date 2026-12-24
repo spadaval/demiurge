@@ -24,6 +24,7 @@ import {
 } from "./passages-model";
 import {
   applyWriting,
+  beatAsked,
   beatBrief,
   changedPassage,
   hasText,
@@ -33,6 +34,7 @@ import {
   updateWriting,
   type WritingDraft,
   type WritingSlot,
+  type WritingState,
   writingSlot,
 } from "./writing-work";
 
@@ -111,6 +113,48 @@ export function draftBrief(state: PassagesState, beat: Beat, note: string) {
     .join("\n\n");
 }
 
+/** What the version of a beat's text on the page goes by in `plans`. */
+const versionOf = (state: PassagesState, beatId: string) =>
+  draftsOf(state, beatId)?.activeVersionId ?? beatId;
+
+/** What the beat said when its text was written, or null if the text is known
+ * not to fit. */
+export function planOf(
+  { plans }: WritingState,
+  state: PassagesState,
+  beat: Beat,
+): string | null {
+  const known = plans[versionOf(state, beat.id)];
+  if (known !== undefined) return known;
+  return beat.outdated ? null : beatBrief(beat);
+}
+
+/** Records what the beat's text on the page was written for. */
+export const setPlan = (
+  slot: WritingSlot,
+  state: PassagesState,
+  beatId: string,
+  plan: string | null,
+) =>
+  updateWriting(slot, {
+    plans: {
+      ...slot.state.get().plans,
+      [versionOf(state, beatId)]: plan,
+    },
+  });
+
+/**
+ * The beats whose mark is wrong for the version of their text on the page,
+ * which Undo and the drafts' arrows change without a word to the beat.
+ */
+export const wronglyMarked = (work: WritingState, state: PassagesState) =>
+  state.beats.filter(
+    (beat) =>
+      hasText(beatAnchoredBlocks(state, beat.id)) &&
+      (planOf(work, state, beat) !== beatBrief(beat)) !==
+        (beat.outdated === true),
+  );
+
 /** The beat's text as a model can give it back, or null if it would lose
  * something the text has, as a heading. */
 function textToMatch(state: PassagesState, beatId: string): string | null {
@@ -119,7 +163,7 @@ function textToMatch(state: PassagesState, beatId: string): string | null {
       .flatMap((block) =>
         block.type === "ai_segment" ? block.children : [block],
       )
-      .filter((block) => topBlockText(block) !== ""),
+      .filter((block) => topBlockText(block).trim() !== ""),
   );
 }
 
@@ -190,33 +234,25 @@ export async function draftBeat(
   const draft = slot.state.get().drafts.find((d) => !kept.includes(d));
   if (!draft) return false;
   if (was !== null && sameBeat(session, draft)) {
-    const now = textToMatch(controller.state.get(), beatId);
-    if (now === writeGeneratedText(parseGeneratedText(draft.text))) {
+    const state = controller.state.get();
+    const now = textToMatch(state, beatId);
+    if (
+      now !== null &&
+      now === writeGeneratedText(parseGeneratedText(draft.text))
+    ) {
       forgetDraft(slot, draft);
       forgetDraft(slot);
+      setPlan(slot, state, beatId, beatBrief(beat));
       await controller.updateBeat(beatId, { outdated: false });
       return true;
     }
   }
-  if (!(await placeDraft(slot, session, draft))) return false;
-  if (was !== null)
-    updateWriting(slot, {
-      matched: [
-        ...slot.state.get().matched,
-        ...beatAnchoredBlocks(controller.state.get(), beatId).map((b) => b.id),
-      ],
-    });
-  return true;
+  return placeDraft(slot, session, draft);
 }
 
-interface Match {
-  /** What the beat said when its text was written, or empty. */
-  readonly was: string;
-  /** The writer pressed for it, and is told why if it fails. */
-  readonly asked: boolean;
-}
-/** Beats whose text is still to be changed to match. */
-const toMatch = new WeakMap<WritingSlot, Map<string, Match>>();
+/** Beats whose text is still to be changed to match, and whether the writer
+ * pressed for it, and is told why if it fails. */
+const toMatch = new WeakMap<WritingSlot, Map<string, boolean>>();
 
 /**
  * Changes a beat's text to match it, after any others being written. Asked
@@ -228,20 +264,16 @@ export async function matchText(
   generation: Generation,
   session: DocumentSession,
   beatId: string,
-  { was, asked }: Match,
+  asked: boolean,
 ): Promise<void> {
   const waiting = toMatch.get(slot);
   if (waiting) {
-    const now = slot.state.get();
-    const running = now.beatId === beatId ? now.was : null;
-    waiting.set(beatId, {
-      was: waiting.get(beatId)?.was ?? running ?? was,
-      asked,
-    });
-    if (running !== null) now.stop?.();
+    waiting.set(beatId, asked);
+    const { beatId: running, was, stop } = slot.state.get();
+    if (running === beatId && was !== null) stop?.();
     return;
   }
-  const queue = new Map([[beatId, { was, asked }]]);
+  const queue = new Map([[beatId, asked]]);
   toMatch.set(slot, queue);
   const controller = getPassagesController(session);
   try {
@@ -249,21 +281,21 @@ export async function matchText(
       await writingEnds(slot, generation, session.documentId);
       const [next] = queue;
       if (!next) return;
-      const [id, match] = next;
+      const [id, pressed] = next;
       queue.delete(id);
       const state = controller.state.get();
       // Settled, removed or emptied since.
-      if (
-        !state.beats.some((b) => b.id === id && b.outdated) ||
-        !hasText(beatAnchoredBlocks(state, id))
-      )
-        continue;
-      if (await draftBeat(slot, generation, session, id, "", false, match.was))
+      const beat = state.beats.find((b) => b.id === id && b.outdated);
+      if (!beat || !hasText(beatAnchoredBlocks(state, id))) continue;
+      const was = planOf(slot.state.get(), state, beat) ?? "";
+      // It says again what its text was written for.
+      if (!pressed && was === beatBrief(beat)) continue;
+      if (await draftBeat(slot, generation, session, id, "", false, was))
         continue;
       const again = queue.has(id);
       // One the writer has moved on from, or never asked for, leaves nothing
       // to dismiss: the beat still says that its text may not match.
-      if (again || !match.asked) {
+      if (again || !pressed) {
         for (const draft of slot.state.get().drafts)
           if (draft.beatId === id && !(draft.inserted || draft.replaced))
             forgetDraft(slot, draft);
@@ -327,6 +359,9 @@ export async function placeDraft(
       });
     }
   }
+  const controller = getPassagesController(session);
+  const before = controller.state.get();
+  const { was } = slot.state.get();
   await applyWriting(slot, draft, draft.target ? "replace" : "insert");
   const { problem, drafts } = slot.state.get();
   const placed = draft.inserted || draft.replaced;
@@ -338,16 +373,40 @@ export async function placeDraft(
     updateWriting(slot, { problem: "", beatId: "", direction: "" });
     return false;
   }
+  const state = controller.state.get();
+  const branch = draftsOf(state, beatId);
+  const { plans, matched } = slot.state.get();
+  // Saved only now, it has been in the page since an earlier try.
+  const old = draft.replaced
+    ? branch &&
+      (branch.versions.find(
+        (v) => v.id === draftsOf(before, beatId)?.activeVersionId,
+      )?.id ??
+        branch.originalVersionId)
+    : undefined;
+  const now = versionOf(state, beatId);
+  const planned = before.beats.find((b) => b.id === beatId);
+  const asked = beatAsked(draft);
+  const { [beatId]: _, ...others } = plans;
   updateWriting(slot, {
     drafts: drafts.filter((d) => d !== draft),
     attempts: [],
     beatId: "",
     direction: "",
     note: "",
+    plans: {
+      ...others,
+      ...(old && planned && old !== now
+        ? { [old]: planOf(slot.state.get(), before, planned) }
+        : {}),
+      [now]: asked && beatBrief(asked),
+    },
+    matched:
+      was !== null && old && old !== now ? { ...matched, [now]: old } : matched,
   });
-  const controller = getPassagesController(session);
-  if (controller.state.get().beats.some((b) => b.id === beatId && b.outdated))
-    await controller.updateBeat(beatId, { outdated: false });
+  const beat = state.beats.find((b) => b.id === beatId);
+  if (beat && wronglyMarked(slot.state.get(), state).includes(beat))
+    await controller.updateBeat(beatId, { outdated: !beat.outdated });
   return true;
 }
 
