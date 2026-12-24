@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-szwu
 title: Say who is in the next scene and what happens in it before it is written
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
