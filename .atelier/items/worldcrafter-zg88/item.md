@@ -45,3 +45,7 @@ A writer should be able to change a scene by changing its text, and have its pla
 - Checked: `bun run check` (5,317 tests), the seven Chrome checks, and 132 shots at each size, one of them new for a beat changed to match.
 - Not tried with a real model.
 - Review is by Opus 5.6, as Sumeet asked for this work.
+
+### Responses
+
+- 1-1jv4.1: fixed in b44c9b5d1c95d182710837d5874125a5bdb7bb86
