@@ -69,7 +69,7 @@ test("the account says who is signed in, and only to them", async () => {
   expect((await get(as("a@example.com"), null)).status).toBe(503);
 });
 
-test("a database without the tables fails with an error, and nothing else", async () => {
+test("a database that fails gives an error, and nothing else", async () => {
   const db = sqliteD1();
   db.sqlite.run("DROP TABLE sign_ins");
   const response = await inProcessWorker(as("a@example.com"), { db }).fetch(

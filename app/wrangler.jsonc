@@ -17,22 +17,18 @@
     "binding": "ASSETS",
     "run_worker_first": ["/api/*"]
   },
-  // Left from an earlier sync design: the class answers nothing and holds
-  // nothing. Deleting it needs a migration step (worldcrafter-zcsu). Sync's
-  // D1 database is bound then too; a binding here before that would create one
-  // on the next push to master.
-  "durable_objects": {
-    "bindings": [{ "name": "SYNC_WORLDS", "class_name": "SyncWorld" }]
-  },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SyncWorld"] }],
+  // An earlier sync design kept each world in a Durable Object. None ever held
+  // one (the namespaces had 0 objects on 2026-12-24), so v2 deletes the class.
+  // Keep both steps: Cloudflare remembers the last one it applied, and without
+  // v2 here the next deploy would make the class again.
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["SyncWorld"] },
+    { "tag": "v2", "deleted_classes": ["SyncWorld"] }
+  ],
   // `bunx wrangler preview` puts the current branch at its own workers.dev
-  // address with its own empty Durable Object storage; production's settings
-  // are not inherited, so the bindings are named again here. Sync and the
-  // inference proxy stay refused there, as Access is not configured.
+  // address. Sync and the inference proxy stay refused there, as neither
+  // Access nor a database is configured.
   "previews": {
-    "durable_objects": {
-      "bindings": [{ "name": "SYNC_WORLDS", "class_name": "SyncWorld" }]
-    },
     "vars": {
       "ACCESS_TEAM_DOMAIN": "",
       "ACCESS_AUD": "",
@@ -52,18 +48,34 @@
   //      "accessClientIdSecret": "HOME_LLAMA_ACCESS_ID",
   //      "accessClientSecretSecret": "HOME_LLAMA_ACCESS_SECRET" }]
   // Empty, the proxy forwards nowhere.
-  // A distinct Worker keeps the original host and its world data intact.
+  // The live site. Only this Worker has a database and an Access application,
+  // so only it syncs (`src/worker/config.test.ts` checks that).
   "env": {
     "ink": {
       "name": "demiurge",
       "workers_dev": false,
       "preview_urls": false,
       "routes": [{ "pattern": "demiurge.spadaval.com", "custom_domain": true }],
-      "durable_objects": {
-        "bindings": [{ "name": "SYNC_WORLDS", "class_name": "SyncWorld" }]
-      },
-      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SyncWorld"] }],
-      "vars": { "ACCESS_TEAM_DOMAIN": "", "ACCESS_AUD": "", "LLM_UPSTREAMS": [] }
+      // Always with its ID: for a binding without one, a deploy makes a new,
+      // empty database. A deploy doesn't apply `migrations/` either: that is a
+      // command of its own, run first (docs/rebuild/sync.md, "Deploying").
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "demiurge",
+          "database_id": "bc06eaf6-88af-4304-a835-49701db0fa08",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["SyncWorld"] },
+        { "tag": "v2", "deleted_classes": ["SyncWorld"] }
+      ],
+      "vars": {
+        "ACCESS_TEAM_DOMAIN": "long-hat-1f11.cloudflareaccess.com",
+        "ACCESS_AUD": "bae9b0132abf1934f6ba44130b3b2df05713ccd1c46a550571c4be739b9c564f",
+        "LLM_UPSTREAMS": []
+      }
     }
   },
   "vars": {

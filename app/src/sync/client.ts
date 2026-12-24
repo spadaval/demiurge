@@ -74,8 +74,19 @@ export type SyncError =
   | BundleError
   /** Storage failed, or `cannot_combine`: neither side moved. */
   | CombineError
-  /** What arrived doesn't have a record's fields. None of it was stored. */
-  | { readonly kind: "invalid_record"; readonly error: WorldFileError }
+  /**
+   * What arrived doesn't have a record's fields. None of it was stored, and
+   * the world syncs again once a later revision mends the record
+   * (docs/rebuild/sync.md, "A revision a device refuses").
+   */
+  | {
+      readonly kind: "invalid_record";
+      readonly error: WorldFileError;
+      /** The one that left the record so, or the one all were read at. */
+      readonly rev: number;
+      readonly collection: LoggedCollectionName;
+      readonly key: string;
+    }
   /** Sync isn't on for this world. */
   | { readonly kind: "not_syncing" }
   /** Only Main syncs so far, and another version is open. */
@@ -212,17 +223,43 @@ function checkStory(
   });
 }
 
-/** Refuses records this build's storage wouldn't have written. */
+/**
+ * Refuses records this build's storage wouldn't have written. `revisionOf`
+ * says which revision left a record as it is.
+ */
 const checkRecords = (
-  records: readonly { collection: LoggedCollectionName; record: unknown }[],
+  records: readonly AgreedRecord[],
+  revisionOf: (collection: LoggedCollectionName, key: string) => number,
 ): Result<void, SyncError> =>
   Result.combine(
-    records.map(({ collection, record }) =>
-      record === null ? ok(null) : checkStoredRecord(collection, record),
-    ),
-  )
-    .map(() => undefined)
-    .mapErr((error) => ({ kind: "invalid_record", error }));
+    records.map((agreed) => {
+      const { collection, record } = agreed;
+      return checkStoredRecord(collection, record).mapErr(
+        (error): SyncError => {
+          const key = agreedKey(agreed);
+          const rev = revisionOf(collection, key);
+          return { kind: "invalid_record", error, rev, collection, key };
+        },
+      );
+    }),
+  ).map(() => undefined);
+
+/** The last of `arrived` to change a record; a start changes all of them. */
+const lastToChange =
+  (arrived: readonly Arrived[]) =>
+  (collection: LoggedCollectionName, key: string): number =>
+    [...arrived]
+      .reverse()
+      .find(({ part }) =>
+        part.entries.some(
+          ({ kind, records }) =>
+            kind === "start" ||
+            records.some(
+              (change) =>
+                change.collection === collection && change.key === key,
+            ),
+        ),
+      )?.rev ?? 0;
 
 // ------------------------------------------------------------------ Sending
 
@@ -723,7 +760,7 @@ function takeIn(
     const parts = rest.map(({ part }) => part);
     yield* checkKnown(parts);
     const { agreed, records } = yield* advance(storage, now.version, parts);
-    yield* checkRecords(agreed);
+    yield* checkRecords(agreed, lastToChange(rest));
     let combined: Pick<SyncWrite, "agreed" | "live">;
     if (place.last > known.sent)
       combined = yield* combineStored(storage, {
@@ -896,7 +933,7 @@ export function downloadWorld(
         ...(deleted ? { deleted } : {}),
       });
     }
-    yield* checkRecords(agreed);
+    yield* checkRecords(agreed, () => rev);
     return ok({
       records: stateFrom(agreed.filter(({ deleted }) => !deleted)),
       deleted: agreed.filter(({ deleted }) => deleted),
@@ -947,7 +984,7 @@ const parseRecord = Result.fromThrowable(
 );
 
 /** Every record of the world, all as one revision left them. */
-function currentRecords(
+export function currentRecords(
   transport: SyncTransport,
   world: string,
 ): ResultAsync<{ rev: number; rows: RecordRow[] }, SyncError> {

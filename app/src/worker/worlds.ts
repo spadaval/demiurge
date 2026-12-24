@@ -32,6 +32,10 @@ export interface D1Statement {
 }
 export interface D1Result {
   readonly results: unknown[];
+  readonly meta?: {
+    readonly rows_read?: number;
+    readonly rows_written?: number;
+  };
 }
 export interface D1Database {
   prepare(sql: string): D1Statement;

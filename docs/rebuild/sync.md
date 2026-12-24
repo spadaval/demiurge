@@ -2,9 +2,7 @@
 
 One writer moves between a laptop and a phone. Each device keeps the whole world in its own IndexedDB and works offline. A Cloudflare Worker keeps every synced world in one D1 database and passes on what each device wrote, with its history.
 
-**The app has all of this, and no site offers it yet**, because none has a database bound (`worldcrafter-zcsu`). There the app shows nothing of sync. What a first trial can do without is `worldcrafter-aw8b`.
-
-An earlier design sent whole records with a revision each, to one Durable Object for each world. It never ran for anybody, and its code is gone. Only the empty `SyncWorld` class is left, bound in `wrangler.jsonc` and answering nothing, until `worldcrafter-zcsu` deletes it.
+**Only https://demiurge.spadaval.com is set up for it** (`env.ink` in `app/wrangler.jsonc`). Anywhere else the API refuses every request and the app shows nothing of sync. What a first trial can do without is `worldcrafter-aw8b`.
 
 ## Pieces
 
@@ -174,7 +172,7 @@ ORDER BY collection, key, part
 
 **Pages can mix revisions.** Read `rev` from `worlds` in the same batch as each page, and start again if it changed.
 
-A world whose `finished` is null is still being uploaded and isn't complete. The records can always be made again by replaying the log. The tests compare the two, but no script does so for a real database yet.
+A world whose `finished` is null is still being uploaded and isn't complete. The records can always be made again by replaying the log. `bun scripts/sync-server.ts check` compares the two ("Restoring a world from the server's log").
 
 ### What fits
 
@@ -204,7 +202,7 @@ For anyone else, every request about a world answers 404, the same as for a worl
 
 Reloading the app doesn't sign in, because the app isn't behind Access. Go to `signInUrl` (`app/src/account/protocol.ts`).
 
-Until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, the API refuses every request with 503. It does the same for sync and accounts while no database is bound as `DB`. The app then shows neither Account nor Sync. With Access in front of it, Account still shows a sign-in, because Access answers before the Worker does.
+Until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, the API refuses every request with 503. It does the same for sync and accounts while no database is bound as `DB`, while its schema is older than the build, and while `SYNC_OFF` is set. The app then shows neither Account nor Sync. With Access in front of it, Account still shows a sign-in, because Access answers before the Worker does.
 
 ## What it costs
 
@@ -230,7 +228,7 @@ Stored requests and agent sessions aren't in these figures, because they don't s
 
 Most of the log's size is that each save is a bundle of its own. A day's entries compress about 17 times when taken together, and here the log is little more than half its size on the device, so syncing less often would shrink it.
 
-The free plan allows a Worker 10 ms of CPU for a request. Here the Worker's part of a push took 0.5 ms at the median, and the largest request of the first upload 11 ms, database included. Cloudflare's machines will differ, so `worldcrafter-zcsu` should look at the first upload of a real world.
+The free plan allows a Worker 10 ms of CPU for a request. Here the Worker's part of a push took 0.5 ms at the median, and the largest request of the first upload 11 ms, database included. Cloudflare's machines will differ, so `worldcrafter-3ajr` should look at the first upload of a real world.
 
 Figures from 2026-12-23, on a 12-core Linux desktop that was busy with other work, so the times are on the high side.
 
@@ -238,13 +236,107 @@ Figures from 2026-12-23, on a 12-core Linux desktop that was busy with other wor
 
 `app/src/worker/testing.ts` runs the Worker in the test's own process, with `bun:sqlite` in place of D1, the real migrations, and D1's limits on row length and bound values. `app/src/sync/client.test.ts` carries worlds between devices through it, and `app/src/app/sync.test.ts` does it with the whole app on both. `bun run check:sync` does it in two real browsers, over the built app.
 
-On 2026-12-23 the same Worker code, migration and client also ran against D1 in `workerd`, Cloudflare's own runtime, on this machine: a first upload with a record of 2.8 MB, 1,500 deletions in one push, five pushes racing for one revision, and a second identity. It behaved the same. That was tried by hand and isn't part of `bun run check`.
+On 2026-12-23 the same Worker code, migration and client also ran against D1 in `workerd`, Cloudflare's own runtime, on this machine: a first upload with a record of 2.8 MB, 1,500 deletions in one push, five pushes racing for one revision, and a second identity. It behaved the same. That was tried by hand and isn't part of `bun run check`. On 2026-12-24 `sync-live.ts` and `sync-server.ts` ran the same way, against D1 in `workerd` with the schema `wrangler d1 migrations apply --local` made.
 
-## Deploying (Sumeet)
+## Deploying
 
-This is `worldcrafter-zcsu`. Don't add a D1 binding to `wrangler.jsonc` before then: pushing `master` deploys, and a binding without a database ID makes `wrangler deploy` create a database in the account. Migrations are applied by a command of their own.
+Pushing `master` deploys. How isn't in this repository: a build connected to it in the Cloudflare account does it. All commands here run from `app/`, and those with `--remote` or `--env ink` need `bunx wrangler login`.
 
-The Access application, its AUD tag and the team domain are needed for the inference proxy as well. They go in `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `app/wrangler.jsonc`.
+**Apply migrations before the push.** A deploy doesn't apply them.
+
+1. `bunx wrangler d1 migrations apply demiurge --env ink --remote` applies the files of `app/migrations/` that the database doesn't have. To try it first on a database on this machine, use `--local` in place of `--remote`.
+2. `bunx wrangler d1 migrations list demiurge --env ink --remote` should then say there are none to apply.
+3. Merge, and push `master`.
+4. Check the site:
+   - `curl -sI https://demiurge.spadaval.com/` answers 200.
+   - `curl -sI https://demiurge.spadaval.com/api/account` answers 302 to `long-hat-1f11.cloudflareaccess.com`.
+   - Signed in, `/api/account` shows your address. A 503 there names the migration that is missing.
+   - With the network off, the site still opens after a reload.
+   - The old `worldcrafter` Worker answers `/api/account` with 503.
+
+**If the push goes first**, nothing breaks. Until the newest migration is applied (`app/src/worker/schema.ts`), the Worker answers sync and accounts with 503, and the app carries on locally. It goes on by itself once the migration is there.
+
+**A new migration** has to leave the Worker that is live working, because it is applied before the new one. Add columns and tables, and don't rename or drop any. Put its name in `NEWEST_MIGRATION`; a test fails until you do.
+
+**Never add a database binding without its `database_id`**: `wrangler deploy` makes a new database for one. `app/src/worker/config.test.ts` checks this.
+
+**Going back.** The first deploy with sync also deletes the unused Durable Object class `SyncWorld`. Cloudflare doesn't roll a Worker back past such a step, so neither the dashboard's rollback nor `wrangler rollback` reaches an earlier version. Revert the commit and push instead, but keep the `migrations` lists and leave `SyncWorld` out. To stop only sync, use the switch below.
+
+### Turning sync off for everyone
+
+```sh
+echo 1 | bunx wrangler secret put SYNC_OFF --env ink    # off
+bunx wrangler secret delete SYNC_OFF --env ink          # on again
+```
+
+This needs no push, and later deploys keep it. While it is set, the Worker answers sync and accounts with 503 before it reads the database. A world that syncs says that sync is turned off on the server, keeps its changes on the device and tries again every minute. A world that doesn't sync shows nothing of sync. The database keeps everything.
+
+To try it, set it, press **Sync now** in the test world, write something, unset it and press **Sync now** again.
+
+### Restoring a world from the server's log
+
+The log on the server is enough to make a world again, as it is now or as any revision left it. It works with sync turned off.
+
+```sh
+bunx wrangler d1 export demiurge --env ink --remote --output ~/sync-dump.sql \
+  --table worlds --table pushes --table bundles --table records
+bun scripts/sync-server.ts check ~/sync-dump.sql
+bun scripts/sync-server.ts restore ~/sync-dump.sql <world> ~/restored.json [revision]
+```
+
+`check` lists every world with its ID and newest revision, makes each again from its log, and names every record that the `records` rows have differently. It exits with 1 if there are any. `restore` writes a file for the world chooser's import, which makes a new world on the device. The file has the text and the story but not the history, which stays on the server.
+
+To go on syncing the restored world, turn sync on for it. It then gets a copy of its own on the server. Turn sync off for the old one, or rename it, so that nobody goes on writing there.
+
+The export holds everything anybody wrote. Keep it out of the repository and delete it afterwards. The database can't be used while the export runs.
+
+If the database itself was damaged, Cloudflare's Time Travel can put all of it back to an earlier minute: `bunx wrangler d1 time-travel info demiurge --env ink`.
+
+### A revision a device refuses
+
+A device takes nothing from a pull that leaves a record its build can't read. Settings, Sync then names the revision, the record and what is wrong with it, for example `revision 12 … documents/arrival (record.colour: not a field of this record)`. Nothing on the device changes, and its own writing waits there unsent.
+
+1. Reload the page. A newer build may know the field.
+2. If it doesn't help, mend the record. A device checks records only as the last revision it pulls leaves them, so one more revision with a good record gets every device past the bad one:
+
+```sh
+bun scripts/sync-live.ts <site> record <world> <collection> <key> > record.json
+# correct record.json by hand
+bun scripts/sync-live.ts <site> mend <world> <collection> <key> record.json
+```
+
+`mend` refuses a record that this checkout's build would refuse, so run it from the commit that is deployed. Deleting the record isn't enough, because a deleted record keeps what it last said.
+
+3. If the bundle itself can't be read, no later revision gets past it. Restore the world at the revision before, as above. Export a backup first on every device that has unsent writing.
+
+To try this on a test world, add a field the app doesn't know to `record.json`, `mend` with `--unchecked`, look at what the devices say, and mend it again.
+
+### Trying the live server
+
+`bun scripts/sync-live.ts` talks to the site as a signed-in device. It takes a Cloudflare Access token from `SYNC_TOKEN`. Get one with `cloudflared access login https://demiurge.spadaval.com/api/account` and then `cloudflared access token --app=https://demiurge.spadaval.com/api/account`, or copy the `CF_Authorization` cookie from a signed-in browser. It is a sign-in: don't store it or paste it anywhere else.
+
+```sh
+bun scripts/sync-live.ts https://demiurge.spadaval.com worlds
+bun scripts/sync-live.ts https://demiurge.spadaval.com race
+bun scripts/sync-live.ts https://demiurge.spadaval.com measure [world-file.json]
+```
+
+- `race` sends two pushes for one revision at once, 10 times, and fails unless exactly one lands each time. Its world is never offered to a device.
+- `measure` uploads a scene or an exported world, saves 10 times, opens the world on a second device in memory, and prints the rows read and written, the time and the size of each kind of request. The rows come from the `x-sync-rows` header that every sync answer has. It leaves a world called "Sync trial".
+
+For CPU time, run this in another terminal meanwhile, and compare with the plan's limit. The Worker's Metrics page in the dashboard shows it too.
+
+```sh
+bunx wrangler tail demiurge --format json | jq -r 'select(.event.request.url | contains("/api/")?) | "\(.event.request.url) \(.cpuTime) ms CPU, \(.outcome)"'
+```
+
+To take a trial world off the server, once no device needs it, run this with its ID. It can't be undone:
+
+```sh
+bunx wrangler d1 execute demiurge --env ink --remote --command "DELETE FROM records WHERE world = '<world>'; DELETE FROM bundles WHERE world = '<world>'; DELETE FROM pushes WHERE world = '<world>'; DELETE FROM worlds WHERE world = '<world>'"
+```
+
+### Access
 
 The Access application covers the path `api` of the hostname, and nothing else of the site. Leave its cookie path setting off, set SameSite to Lax so that another site can't send requests as whoever is signed in, and allow only the addresses that may have an account.
 

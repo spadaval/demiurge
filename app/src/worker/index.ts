@@ -2,7 +2,8 @@
  * The Cloudflare Worker (`app/wrangler.jsonc`): serves the built app from
  * `./dist` and the sync API under `/api/sync/` (`src/sync/protocol.ts`),
  * which keeps every world in the D1 database bound as `DB` (`worlds.ts`).
- * While none is bound, sync refuses every request.
+ * While none is bound, its schema is older than this build needs
+ * (`schema.ts`) or `SYNC_OFF` is set, sync refuses every request.
  *
  * The app itself is open to anyone. Under `/api/` everything needs somebody
  * signed in: the API answers only requests that carry a valid Cloudflare
@@ -23,11 +24,12 @@ import {
   SIGN_IN_PATH,
 } from "../account/protocol";
 import { LLM_PROXY_PREFIX } from "../llm/proxy";
-import { SYNC_API_PREFIX } from "../sync/protocol";
+import { ROWS_HEADER, SYNC_API_PREFIX } from "../sync/protocol";
 import { type AccessVerifier, createAccessVerifier } from "./access";
 import { personOf } from "./people";
 import { handleLlmProxy, type UpstreamFetch } from "./proxy";
-import { type D1Database, handleSync } from "./worlds";
+import { missingMigration } from "./schema";
+import { type D1Database, type D1Result, handleSync } from "./worlds";
 
 /** The parts of the Workers runtime types this Worker uses. */
 export interface Fetcher {
@@ -36,8 +38,14 @@ export interface Fetcher {
 
 export interface Env {
   readonly ASSETS: Fetcher;
-  /** The database of people and synced worlds. Bound when sync goes live. */
+  /** The database of people and synced worlds. Only the live site has one. */
   readonly DB?: D1Database;
+  /**
+   * Set to anything, turns sync and accounts off for everyone. It is a Worker
+   * secret, because one takes effect at once and outlives later deploys
+   * (docs/rebuild/sync.md, "Turning sync off for everyone").
+   */
+  readonly SYNC_OFF?: string;
   readonly ACCESS_TEAM_DOMAIN?: string;
   readonly ACCESS_AUD?: string;
   /**
@@ -50,6 +58,23 @@ export interface Env {
 
 const refuse = (status: number, error: string) =>
   Response.json({ error }, { status });
+
+/** `db`, adding up what D1 says each batch read and wrote. */
+function counted(db: D1Database) {
+  const rows = { read: 0, written: 0 };
+  const counting: D1Database = {
+    prepare: (sql) => db.prepare(sql),
+    async batch(statements) {
+      const results: D1Result[] = await db.batch(statements);
+      for (const { meta } of results) {
+        rows.read += meta?.rows_read ?? 0;
+        rows.written += meta?.rows_written ?? 0;
+      }
+      return results;
+    },
+  };
+  return { db: counting, rows };
+}
 
 /**
  * Routes one request: static assets, or an API call checked against Access:
@@ -96,9 +121,17 @@ export async function handleRequest(
   if (env.DB === undefined) {
     return refuse(503, "sync is not configured: bind a D1 database as DB");
   }
+  if (env.SYNC_OFF) return refuse(503, "sync is turned off for now");
+  const { db, rows } = counted(env.DB);
   let person: string;
   try {
-    person = await personOf(env.DB, access.email);
+    const missing = await missingMigration(env.DB);
+    if (missing !== null)
+      return refuse(
+        503,
+        `the sync database is older than this build: apply ${missing}`,
+      );
+    person = await personOf(db, access.email);
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message : String(cause);
     return refuse(500, `the account database failed: ${reason}`);
@@ -107,24 +140,18 @@ export async function handleRequest(
     const answer: AccountResponse = { email: access.email };
     return Response.json(answer, { headers: { "cache-control": "no-store" } });
   }
-  return handleSync(
+  const response = await handleSync(
     request,
     url.pathname.slice(SYNC_API_PREFIX.length),
-    env.DB,
+    db,
     person,
   );
-}
-
-/**
- * The Durable Object an earlier design kept each world in. Nothing calls it.
- * It stays exported and bound, because removing the class deletes what it
- * holds, and that this is nothing has to be checked first
- * (`worldcrafter-zcsu`).
- */
-export class SyncWorld {
-  fetch(): Response {
-    return refuse(410, "worlds are not kept here any more");
-  }
+  // For `scripts/sync-live.ts measure`: D1's limits are in these.
+  response.headers.set(
+    ROWS_HEADER,
+    `${rows.read} read, ${rows.written} written`,
+  );
+  return response;
 }
 
 /** One verifier per isolate, so fetched Access keys are reused. */

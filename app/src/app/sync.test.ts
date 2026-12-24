@@ -408,7 +408,10 @@ test("the status says why it can't sync, and writing goes on", async () => {
   expect(kind()).toBe("signed_out");
   laptop.net.site = "not set up";
   await at.sync.now();
-  expect(kind()).toBe("attention");
+  expect(at.sync.state.get().status).toMatchObject({
+    kind: "attention",
+    message: expect.stringContaining("Sync is turned off on the server"),
+  });
   const { session } = await at.say("one", " on");
   await at.workspace.flushAll();
   expect(session.hasUnsavedChanges()).toBe(false);

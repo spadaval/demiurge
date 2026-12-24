@@ -888,7 +888,13 @@ describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
       }),
     );
     const before = await everything(laptop.storage);
-    expect((await failed(syncWorld(laptop))).kind).toBe("invalid_record");
+    const refused = {
+      kind: "invalid_record",
+      rev: (agreed ?? 0) + 1,
+      collection: "storyRecords",
+      key: "count/bad",
+    };
+    expect(await failed(syncWorld(laptop))).toMatchObject(refused);
     expect(await everything(laptop.storage)).toEqual(before);
     // Bundles of a later build say so.
     const newer = JSON.stringify({ format: 2 });

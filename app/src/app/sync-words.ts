@@ -128,13 +128,23 @@ export function describeSyncError(error: SyncError): string {
     case "http":
       return error.status === 404
         ? "The server doesn't have this world for the account you are signed in with. Your writing is safe here."
-        : `The server answered with an error (${error.status}). Your writing is safe here.`;
+        : error.status === 503
+          ? "Sync is turned off on the server for now. You can go on writing, and changes sync when it is back."
+          : `The server answered with an error (${error.status}). Your writing is safe here.`;
     case "storage":
       return describeStorageError(error.error);
+    case "invalid_record": {
+      const { rev, collection, key } = error;
+      const why =
+        error.error.kind === "invalid_world_file"
+          ? ` (${error.error.path}: ${error.error.reason})`
+          : "";
+      return `This app can't read revision ${rev} of this world on the server: ${collection}/${key}${why}. Nothing here was changed, and what you write stays on this device until that is mended. Reload the page first, in case a newer app can read it.`;
+    }
+    case "protocol":
+      return `Something the server sent couldn't be read, so nothing here was changed: ${error.error.path}: ${error.error.reason}. Reload the page and try again.`;
     case "not_empty":
     case "not_syncing":
-    case "invalid_record":
-    case "protocol":
       return "Something the server sent couldn't be read, so nothing here was changed. Reload the page and try again.";
   }
 }
