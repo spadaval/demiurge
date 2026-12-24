@@ -50,3 +50,7 @@ The writer should be able to grow the manuscript the way a story tree grows: fro
 - Checked: `bun run check` (every test), the seven Chrome checks, and 129 shots, two of them new for the end of a scene, at 1440x900 and at 390x844. The end of a scene was also looked at by hand at 2560px.
 - Not tried with a real model: the prompts are only tested against stubs and the demo's canned one.
 - Review is by Opus 5.6, as Sumeet asked for this work.
+
+### Responses
+
+- 1-duzn.1: fixed in 124a8b1299776d486f4bb060755d06b12f09122d
