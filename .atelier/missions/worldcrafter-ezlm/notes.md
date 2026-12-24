@@ -61,3 +61,10 @@ Gemini 4 Neon ran out of quota opening worldcrafter-dpeh's round 1 and is out un
 - Decision 16 replaces 13, 14 and 15. `rebase.ts` went from 436 lines to 133. A dismissed conflict comes back in about 1 run in 750, more than before. Seed 412556 fails the rule run: a text one device put back by undo ends marked dismissed everywhere. The devices agree and the text is in the conflict record, so I left it as part of that limit.
 - worldcrafter-avfl now holds only what a first trial needs, and the rest is in worldcrafter-aw8b, to be done only if the trial says sync is worth keeping. Findings `1-ihoq.2` and `.3` are lines of those two items.
 - Unproven: real D1, a real browser, open editors, and what downloading deleted records adds for a new device.
+
+## 2026-12-24: worldcrafter-avfl merged at `784dbbd3`
+
+- One round. Opus 5.6 approved on one condition, and Grok 4.6 as second reviewer found nothing. The condition: the live site answers `/api/account` with Cloudflare Access's 302, which the app read as "signed out" and so as "this site has sync". Sync is now offered only when the account request says who is signed in, which the Worker does only with a database bound (`app/src/worker/index.ts` refuses with 503 first). I checked that before merging.
+- The app now calls sync, but no site offers it until worldcrafter-zcsu binds a database. Settings, Account on the live site still offers a sign-in that ends in the Worker's 503, as it did before.
+- Next is worldcrafter-zcsu, which needs Sumeet. worldcrafter-qzzq, worldcrafter-m2op, worldcrafter-9xrl and worldcrafter-aw8b wait for his trial: he has said he doesn't know whether sync is worth keeping.
+- Unproven: real D1, `workerd`, sign-in through Access, an open World article, a phone, Safari, and the first upload of a large world.
