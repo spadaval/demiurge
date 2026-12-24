@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-p3ud
 title: Carry on a discussion on a device that didn't start it
-status: changes_requested
+status: in_review
 mission: worldcrafter-ezlm
 labels: []
 priority: medium
