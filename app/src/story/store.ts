@@ -919,6 +919,15 @@ export type SceneDestination = {
   id: string;
 };
 
+/** What a new scene starts with besides its name and its place. */
+export interface ScenePlan {
+  readonly summary?: string;
+  /** Who is in it. */
+  readonly actors?: readonly string[];
+  /** What earlier scenes set up and this one uses. */
+  readonly paysOff?: readonly Ref[];
+}
+
 /**
  * Adds a scene at the end of the telling order whose prose is `document`, a
  * new document: the scene takes the document's ID and title, and continues
@@ -933,7 +942,7 @@ export function addSceneWithDocument(
   document: StoredDocument,
   now: number = Date.now(),
   destination?: SceneDestination,
-  summary = "",
+  plan: ScenePlan = {},
 ) {
   return serialised(
     storage,
@@ -996,7 +1005,12 @@ export function addSceneWithDocument(
             .filter((s) => visible.has(s.id)).length;
         }
         const commands: StoryCommand[] = [
-          { type: "addScene", id, title: document.title, summary },
+          {
+            type: "addScene",
+            id,
+            title: document.title,
+            summary: plan.summary ?? "",
+          },
           { type: "setSceneDocument", id, documentId: id },
           ...(!destination && bookId === null && chapterId === null
             ? []
@@ -1009,6 +1023,25 @@ export function addSceneWithDocument(
                   chapterId,
                 },
               ]),
+          ...(plan.actors?.length
+            ? [
+                {
+                  type: "setSceneActors" as const,
+                  id,
+                  actors: [...plan.actors],
+                },
+              ]
+            : []),
+          ...(plan.paysOff?.length
+            ? [
+                {
+                  type: "setSceneLinks" as const,
+                  id,
+                  how: "paysOff" as const,
+                  refs: [...plan.paysOff],
+                },
+              ]
+            : []),
         ];
         const change = applyStoryCommands(story, commands, now);
         if (change.isErr()) {

@@ -329,6 +329,15 @@ export function buildContext(
   return proseBeforeCursor(documentId, input.content, input.cursor).andThen(
     ({ prose, excludedSegments }) => {
       const packet = input.bible?.packet ?? null;
+      // Text after the cursor counts too: the scene is no longer only planned.
+      const unwritten = proseBeforeCursor(
+        documentId,
+        input.content,
+        null,
+      ).match(
+        (whole) => whole.prose.trim() === "",
+        () => false,
+      );
       const bibleText = (sections: ContextSection[]) =>
         packet === null || sections.length === 0
           ? null
@@ -500,7 +509,7 @@ export function buildContext(
 
       const mentioned = [
         ...findMentions(
-          prose.trim() === "" ? (input.about ?? "") : "",
+          unwritten ? (input.about ?? "") : "",
           input.entries,
         ).map((m) => ({
           ...m,

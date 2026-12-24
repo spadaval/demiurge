@@ -211,11 +211,17 @@ export async function draftUnwritten(
   slot: WritingSlot,
   generation: Generation,
   session: DocumentSession,
+  /** Ends the run, also between two beats, when there is no request to stop. */
+  signal?: AbortSignal,
 ): Promise<void> {
   const controller = getPassagesController(session);
   await controller.ready();
   for (const { id } of unwrittenBeats(controller.state.get()))
-    if (!(await draftBeat(slot, generation, session, id, "", true))) return;
+    if (
+      signal?.aborted ||
+      !(await draftBeat(slot, generation, session, id, "", true))
+    )
+      return;
 }
 
 /** Lets go of a draft kept out of the page, or of why there is none. */

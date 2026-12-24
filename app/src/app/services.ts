@@ -314,6 +314,7 @@ export async function createAppServices(
     objects.notice.set({ text, error: true }),
   );
   const whatNext = createWhatNext({
+    documentWork,
     workspace,
     bible,
     manuscript,
