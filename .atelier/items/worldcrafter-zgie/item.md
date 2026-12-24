@@ -64,7 +64,7 @@ The rule, the client and the conflict commands lost 1,226 lines and gained 956, 
 
 So the gain is a simpler rule more than a much shorter one. The tests and the checks of the random runs grew by 428 lines.
 
-Three places still treat deletions by themselves, all in `merge.ts`. A deleted passage is read with its last alternatives (`withBranch`). A record both devices deleted is still merged, so that what each typed is found if a third device keeps it. And something this device wrote in and then deleted stays in its unsent entries until the one that deletes it (`survives`). Without that, a third device got a text back that its writer had undone, and the right one was lost (seed 200104, now a named test).
+Four places still treat deletions by themselves, all in `merge.ts`. A deleted passage is read with its last alternatives (`withBranch`). A record both devices deleted is still merged, so that what each typed is found if a third device keeps it. And something this device wrote in and then deleted stays in its unsent entries until the one that deletes it (`survives`). Without that, a third device got a text back that its writer had undone, and the right one was lost (seed 200104, now a named test). The fourth came with review round 1: what this device wrote in a paragraph, beat or alternative that both deleted is listed (the end of `mergeParts`). Before, an undo or a third device brought the item back with one text, and the other was lost (finding `1-ihoq.1`).
 
 `rebase` takes the server's state, not the arrived entries. `remember` makes that state by replaying them in order, for two reasons: it notes which change wrote each text, and it keeps what they deleted.
 
@@ -91,6 +91,16 @@ Three places still treat deletions by themselves, all in `merge.ts`. A deleted p
 | IndexedDB | 2,000 | 600 | 0 |
 
 **The false alarm is seed 300189 at 200 steps.** A writer had a listed text in view and dismissed it, and another device had listed the same text of the same change by itself. Seed 102054 at 200 steps, from an earlier pass, may still give another: a device types over its own text and restores it, without knowing that the first version had arrived, and another dismisses exactly that text. I left both in the checks, because nothing is lost.
+
+**After the fix for `1-ihoq.1`:** `cd app && bun run check` gives 5,590 pass, 0 fail. `origin/master` had not moved. A sweep of about 4 minutes, all with deletions, seeds from 400000 at 80 steps and 410000 at 200:
+
+| On | Runs at 80 steps | Runs at 200 steps | Failed |
+|---|---|---|---|
+| The rule | 6,000 | 3,000 | 1, seed 412556 |
+| Memory | 2,000 | 600 | 0 |
+| IndexedDB | 1,200 | 350 | 0 |
+
+**Seed 412556 fails the same way without that fix, and I left it.** A and C each list B's text from the same change. A dismisses it. B, not having heard, undoes A's edit and so puts its text back, and C's edit then takes its place. The lists merge, and the text is marked dismissed on all three devices. It is still in the conflict record and the log, and a writer had it in view when dismissing it. But B's wish to have it back is not shown to anyone. It is close to seed 102054.
 
 **A rare loss may be left.** The pass before this one, just as long, found seed 200104, which was a real one. It is fixed, and this pass found none.
 
