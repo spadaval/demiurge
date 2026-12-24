@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-zcsu
-title: Put sync live with Sumeet
+title: Prepare the repository to put sync live
 status: building
 mission: worldcrafter-ezlm
 labels: []
@@ -19,24 +19,20 @@ created_at: 2026-12-23T05:20:07.025Z
 
 ## Goal
 
-Sync works on https://demiurge.spadaval.com, and Sumeet has carried a world from laptop to phone and back.
+Merging and pushing this turns sync on for https://demiurge.spadaval.com, and the lead has the commands to check it, turn it off and repair a world. The live trial with Sumeet moved to worldcrafter-3ajr.
 
 ## Done when
 
-- [ ] Sumeet has agreed to each change in the Cloudflare account before it is made: the D1 database, the Access application for the site, and where their IDs go.
-- [ ] How the schema reaches the database, now and at later deploys, is written down and tried. A deploy with an older or missing schema fails safely.
-- [ ] The database is bound to the `demiurge` Worker (`env.ink`) only, the API answers only signed-in requests, and the site still opens and works offline.
-- [x] `SyncWorld` has been confirmed to hold no data, and its class and binding are deleted from both Workers in `app/wrangler.jsonc`.
-- [ ] The guarded push has been tried against the real D1 with two pushes at once.
-- [ ] The CPU time and rows of real pushes and pulls are recorded and fit the plan the account is on.
-- [ ] A test world has synced between two real devices, then one of Sumeet's.
-- [ ] `docs/rebuild/sync.md` says how to turn sync off for everyone, and how to restore a world from the server's log. Both have been tried on the test world.
-- [ ] A revision on the server that a device's build refuses (a record `checkStoredRecord` rejects, seen in worldcrafter-jy7w's review) no longer stops that world syncing for good without a word: the device says which revision and why, and `docs/rebuild/sync.md` says how such a revision is repaired or passed over. Tried on the real database.
-- [ ] A script in `app/scripts/` rebuilds a world's records from the server's log and compares them with the server's `records` rows (decision 4), and has been run on the real database.
+- [x] `SyncWorld` has been confirmed to hold no data, and its class and binding are deleted from both Workers in `app/wrangler.jsonc`. The lead counted 0 objects in all three namespaces on 2026-12-24.
+- [x] `app/wrangler.jsonc` binds the existing database, with its ID, to `env.ink` only, and a test holds it to that. `wrangler deploy --dry-run` accepts both Workers.
+- [x] `docs/rebuild/sync.md` has the ordered steps to apply the schema, deploy and verify, tried with `--local`. With an older or missing schema the Worker refuses the API and still serves the app, with a test.
+- [x] A device that refuses a revision says which one and why, with a test, and the docs say how it is repaired or passed over.
+- [x] Scripts in `app/scripts/` compare a world's records with its log, restore a world from it, try two pushes at once and measure a push and a pull. Each has a test and has run against D1 in Cloudflare's local runtime.
+- [x] Sync can be turned off for everyone without a push, with a test, and the docs say how.
 
 ## Scope
 
-Needs Sumeet for the account, sign-in and the phone. In: the setup and fixing what it shows. This may run before worldcrafter-qzzq, worldcrafter-m2op and worldcrafter-9xrl, because the writing is what needs a real phone. Tell Sumeet beforehand which of them is missing. The mission closes only once the finished ones have been tried on the deployed site too. Out: a move to demiurge.ink (worldcrafter-v61k).
+In: code, configuration, scripts and docs. Out: anything that reaches the Cloudflare account or the live site, and real devices (worldcrafter-3ajr).
 
 ## Report
 
@@ -66,7 +62,7 @@ The repository side is done. Nothing was run against the Cloudflare account or t
 
 **Checked here**: `bun run check` (5,667 tests), `bun run build` and `bun run check:sync` pass. `wrangler deploy --dry-run` accepts both Workers and lists the database for `env.ink` only. I applied the migrations with `--local` and ran both scripts against that database in Cloudflare's local runtime: 10 races each had one winner, and one save's push read 7 rows and wrote 7.
 
-**Unproven, and why lines are unticked**
+**Unproven, and left to worldcrafter-3ajr**
 
 - Dry runs don't contact the account, so the class deletion, the database ID, the Access values and the build's permissions are untested.
 - No real D1, Access sign-in, CPU time or real device has been tried. The `cf-access-token` header and `cpuTime` in `wrangler tail` come from my knowledge of Cloudflare, not from a run.

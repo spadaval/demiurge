@@ -228,7 +228,7 @@ Stored requests and agent sessions aren't in these figures, because they don't s
 
 Most of the log's size is that each save is a bundle of its own. A day's entries compress about 17 times when taken together, and here the log is little more than half its size on the device, so syncing less often would shrink it.
 
-The free plan allows a Worker 10 ms of CPU for a request. Here the Worker's part of a push took 0.5 ms at the median, and the largest request of the first upload 11 ms, database included. Cloudflare's machines will differ, so `worldcrafter-zcsu` should look at the first upload of a real world.
+The free plan allows a Worker 10 ms of CPU for a request. Here the Worker's part of a push took 0.5 ms at the median, and the largest request of the first upload 11 ms, database included. Cloudflare's machines will differ, so `worldcrafter-3ajr` should look at the first upload of a real world.
 
 Figures from 2026-12-23, on a 12-core Linux desktop that was busy with other work, so the times are on the high side.
 
