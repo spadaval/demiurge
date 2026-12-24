@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-lxsf
 title: Put account, sync and backups in one Settings page that lists every world
-status: open
+status: building
 mission: worldcrafter-ezlm
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A7475b1fb-a9e9-447f-8002-63afbd04f314%3Adelegate-task%3Ab25c6915-40c5-42e7-b4e7-69d3ff5a56c8
 ready: null
 trivial: null
 caused_by: null
