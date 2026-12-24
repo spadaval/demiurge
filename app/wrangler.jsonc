@@ -48,7 +48,7 @@
   //      "accessClientIdSecret": "HOME_LLAMA_ACCESS_ID",
   //      "accessClientSecretSecret": "HOME_LLAMA_ACCESS_SECRET" }]
   // Empty, the proxy forwards nowhere.
-  // The live site. Only this Worker has a database and an Access application,
+  // The live site. Only this Worker has a database, a bucket and an Access application,
   // so only it syncs (`src/worker/config.test.ts` checks that).
   "env": {
     "ink": {
@@ -66,6 +66,10 @@
           "database_id": "bc06eaf6-88af-4304-a835-49701db0fa08",
           "migrations_dir": "migrations"
         }
+      ],
+      // The bodies of requests and agent sessions. Made by hand, once.
+      "r2_buckets": [
+        { "binding": "REQUESTS", "bucket_name": "demiurge-requests" }
       ],
       "migrations": [
         { "tag": "v1", "new_sqlite_classes": ["SyncWorld"] },

@@ -5,12 +5,14 @@
  *
  *   bun scripts/sync-live.ts <site> race [rounds]
  *   bun scripts/sync-live.ts <site> measure [world-file.json]
+ *   bun scripts/sync-live.ts <site> bodies
  *   bun scripts/sync-live.ts <site> worlds
  *   bun scripts/sync-live.ts <site> record <world> <collection> <key>
  *   bun scripts/sync-live.ts <site> mend <world> <collection> <key> <record.json> [--unchecked]
  *
  * `race` sends two pushes at once and checks that one lands. `measure` makes
  * a world called "Sync trial" and prints the rows and time of each request.
+ * `bodies` tries the bucket: it sends a request and reads it back.
  * `record` prints a record and why this build refuses it, and `mend` adds a
  * revision that replaces it. `--unchecked` lets `mend` write a record this
  * build refuses, to try on a test world what a device then says.
@@ -20,6 +22,7 @@ import type { JsonValue } from "../src/storage/types";
 import { listWorlds } from "../src/sync/client";
 import { createFetchTransport } from "../src/sync/transport";
 import {
+  bodies,
   measure,
   measuring,
   mend,
@@ -35,7 +38,7 @@ const unchecked = process.argv.includes("--unchecked");
 const [site, command, ...rest] = args;
 const usage = (): never => {
   console.error(
-    "SYNC_TOKEN=<token> bun scripts/sync-live.ts <site> race [rounds] | measure [world-file.json] | worlds | record <world> <collection> <key> | mend <world> <collection> <key> <record.json> [--unchecked]",
+    "SYNC_TOKEN=<token> bun scripts/sync-live.ts <site> race [rounds] | measure [world-file.json] | bodies | worlds | record <world> <collection> <key> | mend <world> <collection> <key> <record.json> [--unchecked]",
   );
   process.exit(2);
 };
@@ -65,6 +68,9 @@ try {
     const world = await measure(transport, meter.phase, 10, file);
     for (const line of report(meter.calls)) console.log(line);
     console.log(`World ${world}, "Sync trial".`);
+  } else if (command === "bodies") {
+    const world = await bodies(transport);
+    console.log(`A request went to the bucket and came back. World ${world}.`);
   } else if (command === "worlds") {
     for (const { world, name, rev } of await value(listWorlds(transport)))
       console.log(`${world}  revision ${rev}  ${name}`);

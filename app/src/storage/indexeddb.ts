@@ -29,6 +29,7 @@ import {
   createSync,
   openSynced,
   readAgreed,
+  readBodies,
   readDetails,
   readPlace,
   readRange,
@@ -36,6 +37,7 @@ import {
   readSyncState,
   removeOutlived,
   renameDevice,
+  STATE as SYNC_STATE,
   SYNC_STORES,
   SYNC_WRITE_STORES,
   type SyncStoreName,
@@ -927,6 +929,24 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
       place: () => readSync(readPlace),
       begin: (token, name) => writeForSync(beginSync(token, name)),
       open: (options) => writeForSync(openSynced(options, writeRecord)),
+      bodies: () => readSync(readBodies),
+      keepBodies: (progress) =>
+        runIn({ operation: "save" }, [SYNC_STATE], "readwrite", (tx) => {
+          tx.objectStore(SYNC_STATE).put(progress, "bodies");
+          return () => undefined;
+        }),
+      linkedKeys: ({ collection, after, limit }) =>
+        runIn(
+          { operation: "list", collection },
+          [collection],
+          "readonly",
+          (tx) => {
+            const keys = tx
+              .objectStore(collection)
+              .getAllKeys(IDBKeyRange.lowerBound(after, true), limit);
+            return () => keys.result as string[];
+          },
+        ),
       write: (write) => writeForSync(writeSync(write, writeRecord)),
       rename: (options) => writeForSync(renameDevice(options)),
       agreed: (keys) => readSync(readAgreed(keys)),

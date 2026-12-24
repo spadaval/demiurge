@@ -85,6 +85,7 @@ async function render(
       status: { kind: "synced" },
       onServer: view.mode === "on",
       historyArriving: false,
+      requestsLate: false,
       problem: null,
       ...view,
     }),

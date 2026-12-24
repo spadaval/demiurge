@@ -8,6 +8,7 @@ import { newChangeId } from "../../src/storage/change-log";
 import { createMemoryStorage } from "../../src/storage/memory";
 import type { JsonValue } from "../../src/storage/types";
 import { checkStoredRecord, importWorld } from "../../src/storage/world-file";
+import { readingBodies, sendBodies } from "../../src/sync/bodies";
 import { encodeBundle } from "../../src/sync/bundle";
 import {
   currentRecords,
@@ -184,6 +185,31 @@ export async function measure(
   );
   if (canonicalJson(a) !== canonicalJson(b))
     throw new Error(`the two devices differ in world ${world}`);
+  return world;
+}
+
+/**
+ * Sends a request of 200 KB from one device and reads it on another, which
+ * tries the bucket: it fails unless the same comes back.
+ */
+export async function bodies(transport: SyncTransport): Promise<string> {
+  const laptop = { storage: createMemoryStorage(), transport };
+  const phone = { storage: createMemoryStorage(), transport };
+  const sent = {
+    id: crypto.randomUUID(),
+    documentId: null,
+    request: { prompt: "The lamp 🏮 turned. ".repeat(10_000) },
+    createdAt: Date.now(),
+  };
+  await value(laptop.storage.requests.save(sent));
+  await value(turnOn({ ...laptop, name: "Sync trial" }));
+  const world = (await value(laptop.storage.sync.state()))?.world ?? "";
+  await value(sendBodies({ ...laptop, name: "sync-live" }));
+  await value(openWorld({ ...phone, world }));
+  const reading = readingBodies(phone, (error) => JSON.stringify(error));
+  const read = await value(reading.requests.load(sent.id));
+  if (canonicalJson(read) !== canonicalJson(sent))
+    throw new Error(`the request came back different in world ${world}`);
   return world;
 }
 

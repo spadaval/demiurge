@@ -10,6 +10,7 @@ import type {
   ChangeOrigin,
   HistoryEntry,
   LineStep,
+  LinkChange,
   LoggedCollectionName,
   RecordChange,
   WorldState,
@@ -53,6 +54,24 @@ export interface StoredRevision {
   readonly device: string;
   readonly first: number;
   readonly last: number;
+}
+
+/**
+ * How far this device has sent the bodies of its stored requests and agent
+ * sessions (`sync/bodies.ts`). It moves apart from `SyncState`, so that
+ * neither ever waits for the other.
+ */
+export interface BodyProgress {
+  /** Those named by this device's own entries up to this `seq` are sent. */
+  readonly log: number;
+  /**
+   * Those that were here when it began, which are sent in the order of their
+   * keys: the last one sent. Null once all are.
+   */
+  readonly backlog: {
+    readonly collection: LinkChange["collection"];
+    readonly after: string;
+  } | null;
 }
 
 export interface RecordKey {
@@ -199,6 +218,18 @@ export interface SyncStore {
     readonly deleted?: readonly AgreedRecord[];
     readonly device?: string;
   }): ResultAsync<void, StorageError | SyncMovedError>;
+  /** Null before the first body is sent. */
+  bodies(): ResultAsync<BodyProgress | null, StorageError>;
+  keepBodies(progress: BodyProgress): ResultAsync<void, StorageError>;
+  /**
+   * The next keys of a collection the log only names, in order, without
+   * reading the records, which can be large.
+   */
+  linkedKeys(options: {
+    readonly collection: LinkChange["collection"];
+    readonly after: string;
+    readonly limit: number;
+  }): ResultAsync<string[], StorageError>;
   /** Everything in `write` in one step, or nothing. */
   write(write: SyncWrite): ResultAsync<void, StorageError | SyncMovedError>;
   /**

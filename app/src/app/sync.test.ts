@@ -7,6 +7,7 @@ import { afterEach, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync, okAsync, type Result } from "neverthrow";
 import { createAccount } from "~/account/account";
+import { describeStorageError } from "~/storage/describe";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import type { StorageAdapter } from "~/storage/types";
 import { openWorldRegistry, worldDatabaseName } from "~/storage/world-registry";
@@ -20,6 +21,7 @@ import type { WriterRole } from "~/workspace/writer-lock";
 import { beatDraft, beatPatch, beatSlot, NO_BEATS } from "./beat-work";
 import { createLayerSource } from "./layers";
 import { createAppServices } from "./services";
+import { deviceName } from "./sync";
 import { placeOf, SYNC_WORDS } from "./sync-words";
 import { CONFLICTS_KEY } from "./undo";
 import { createWorldManagement } from "./world-management";
@@ -171,7 +173,7 @@ function world() {
     }
     return { registry, worlds, net, asked, sent, page, held };
   }
-  return { browser };
+  return { browser, worker };
 }
 
 const scene = (id: string, ...paragraphs: string[]) => ({
@@ -187,7 +189,7 @@ const scene = (id: string, ...paragraphs: string[]) => ({
 
 /** A laptop whose world syncs, and a phone that opened it from the server. */
 async function together() {
-  const { browser } = world();
+  const { browser, worker } = world();
   const [laptop, phone] = [await browser(), await browser()];
   const row = await value(laptop.worlds.create("Ninefold"));
   const at = await laptop.page(row.id);
@@ -205,7 +207,8 @@ async function together() {
   const opened = await value(phone.worlds.server.open(listed.worlds[0]));
   const on = await phone.page(opened.id);
   await on.sync.now();
-  return { laptop, phone, at, on, row, opened, listed: listed.worlds[0] };
+  const { env } = worker;
+  return { laptop, phone, at, on, row, opened, listed: listed.worlds[0], env };
 }
 
 test("a world opened on a second device has its name and text, and is offered once", async () => {
@@ -645,4 +648,64 @@ test("the open world is said to be on the server only once all of it is", async 
   expect(await listed()).toHaveLength(1);
   const { where, hint } = placeOf(await row());
   expect([where, hint]).toEqual([SYNC_WORDS.onBoth, null]);
+});
+
+test("a request is fetched when it is opened, and one that can't be never holds up writing", async () => {
+  const { laptop, phone, at, on, env } = await together();
+  const save = (id: string) =>
+    value(
+      at.storage.requests.save({
+        id,
+        documentId: "one",
+        request: { prompt: id },
+        createdAt: 1,
+      }),
+    );
+  Object.assign(env, { REQUESTS_OFF: "1" });
+  await save("first");
+  await (await at.say("one", " deep")).held.release();
+  await at.sync.now();
+  await until(() => at.sync.state.get().requestsLate, "it to say so");
+  expect(at.sync.state.get().status).toEqual({ kind: "synced" });
+  await on.sync.now();
+  expect(await on.text("one")).toContain("Water deep");
+  const open = (id: string) => on.services.behindText.requests.load(id);
+  const why = async (id: string) =>
+    describeStorageError((await open(id))._unsafeUnwrapErr());
+  expect(await why("first")).toMatch(/^This was sent from .+, which hasn't/);
+
+  // Not with every save, but at once when asked.
+  laptop.asked.length = 0;
+  await (await at.say("one", " and")).held.release();
+  Object.assign(env, { REQUESTS_OFF: undefined });
+  await at.sync.now();
+  await until(() => !at.sync.state.get().requestsLate, "it to be sent");
+  await on.sync.now();
+  expect(phone.asked.some((each) => each.startsWith("body"))).toBe(false);
+  expect((await value(open("first"))).request).toEqual({ prompt: "first" });
+  expect(await value(on.storage.requests.list())).toEqual([]);
+
+  phone.net.site = "offline";
+  expect(await why("first")).toContain("Try again when you are online");
+  phone.net.site = "up";
+  await on.sync.turnOff();
+  phone.asked.length = 0;
+  expect(await why("first")).toContain("sync is off on this one");
+  expect(phone.asked).toEqual([]);
+});
+
+test("a device is called by its browser and system", () => {
+  const like = (rest: string) => deviceName(`Mozilla/5.0 ${rest}`);
+  expect(
+    like(
+      "(Linux; Android 10; K) AppleWebKit/537.36 Chrome/140.0 Safari/537.36",
+    ),
+  ).toBe("Chrome on Android");
+  expect(
+    like("(X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"),
+  ).toBe("Firefox on Linux");
+  expect(like("(Windows NT 10.0) Chrome/140.0 Safari/537.36 Edg/140.0")).toBe(
+    "Edge on Windows",
+  );
+  expect(like("")).toBe("a browser on another device");
 });
