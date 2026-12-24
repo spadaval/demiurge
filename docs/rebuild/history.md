@@ -18,7 +18,7 @@ The demo is kept in memory and has one version. Changing versions needs the brow
 
 ## Backups
 
-Browser storage can be cleared or evicted, so keep a copy somewhere else. **Settings → World File → Export as JSON** saves the world with the history of every version, archived ones included. That history can hold text you have since deleted. Turn off **Include the history of every version** for a file you mean to share: it then has only the version that is open. Prompts and discussions are in both. Provider settings, keys and open tabs are in neither.
+Browser storage can be cleared or evicted, so keep a copy somewhere else. **Settings → Worlds → Export as JSON** saves the world with the history of every version, archived ones included. That history can hold text you have since deleted. Turn off **Include the history of every version** for a file you mean to share: it then has only the version that is open. Prompts and discussions are in both. Provider settings, keys and open tabs are in neither.
 
 **Import JSON…** always makes a separate world. With history, it has every version, every named moment and every change, and undo works on all of them. Without, it starts a history of its own.
 

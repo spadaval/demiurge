@@ -33,6 +33,7 @@ import type { ArticleKind } from "~/story/wiki";
 import { isSheetTab, SCRATCHPAD_TAB } from "~/workspace/tabs";
 import { useServices, useStore } from "./hooks";
 import { type InspectorView, parseAt } from "./inspector-model";
+import { kindHue } from "./kind-hue";
 import {
   containerOfTab,
   folderOfTab,
@@ -75,6 +76,12 @@ export const kindIcons = {
   technology: Cog,
   note: NotebookText,
 } as const satisfies Record<ArticleKind, LucideIcon>;
+
+/** An article's icon in its kind's colour, as the sidebar has it. */
+export function KindIcon({ kind }: { kind: ArticleKind }) {
+  const Icon = kindIcons[kind];
+  return <Icon size={16} aria-hidden="true" color={kindHue(kind)} />;
+}
 
 /** A record takes the icon of the planning page that lists it. */
 function recordIcon(kind: Ref["kind"]): LucideIcon {

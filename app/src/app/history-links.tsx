@@ -1,10 +1,9 @@
-/** The ways into History from an open document (DESIGN.md, History): two
- * icons, as the tools' four words fill the room there is for a line. */
-import { History, Pilcrow } from "lucide-react";
+/** The way into History from an open document (DESIGN.md, History). */
+import { History } from "lucide-react";
 import { ElementApi } from "platejs";
-import { useState } from "react";
 import type { DocumentSession } from "~/workspace/document-session";
 import { useWorkspace } from "./hooks";
+import { MenuButton } from "./menu";
 import { historyTab } from "./tab-routes";
 
 /** The paragraph the caret is in, inside an AI segment or not. */
@@ -20,42 +19,42 @@ export function blockAtCaret({
     : null;
 }
 
-export function HistoryLinks({ session }: { session: DocumentSession }) {
+export function HistoryMenu({
+  session,
+  className,
+}: {
+  session: DocumentSession;
+  className?: string;
+}) {
   const { commands } = useWorkspace();
-  const [asked, setAsked] = useState(false);
+  const { documentId } = session;
   return (
-    <span className="history-ways">
-      <button
-        type="button"
-        className="icon-button"
-        aria-label="History"
-        title="History"
-        onClick={() => commands.showTab(historyTab(session.documentId))}
-      >
-        <History size={16} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className="icon-button"
-        aria-label="Paragraph history"
-        title="Paragraph history"
-        onBlur={() => setAsked(false)}
-        onClick={() => {
-          // Read when it is pressed: following the caret would render the
-          // toolbar with every key.
-          const block = blockAtCaret(session);
-          setAsked(block === null);
-          if (block !== null)
-            commands.showTab(historyTab(session.documentId, block));
-        }}
-      >
-        <Pilcrow size={16} aria-hidden="true" />
-      </button>
-      {asked && (
-        <output className="history-asked">
-          Put the caret in a paragraph first.
-        </output>
-      )}
-    </span>
+    <MenuButton
+      label="History"
+      title="History"
+      icon={History}
+      {...(className === undefined ? {} : { className })}
+      items={() => {
+        // Read when it is pressed: following the caret would render the
+        // toolbar with every key.
+        const block = blockAtCaret(session);
+        return [
+          {
+            label: "The whole text",
+            run: () => commands.showTab(historyTab(documentId)),
+          },
+          {
+            label: "The paragraph at the caret",
+            disabled: block === null,
+            run: () => {
+              if (block !== null)
+                commands.showTab(historyTab(documentId, block));
+            },
+          },
+        ];
+      }}
+    >
+      <span className="document-tool-name">History</span>
+    </MenuButton>
   );
 }

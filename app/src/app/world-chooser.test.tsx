@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { err, okAsync } from "neverthrow";
+import { err, ok, okAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createAccount } from "~/account/account";
@@ -10,11 +10,13 @@ import { openWorldRegistry } from "~/storage/world-registry";
 import { createFetchTransport } from "~/sync/transport";
 import { chooseMenuItem, menuLabels, openMenu, press } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
+import { createStore } from "~/workspace/store";
 import { createWorkspace } from "~/workspace/workspace";
 import { createAppUpdate } from "./app-update";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
 import { createAppServices } from "./services";
+import { SYNC_WORDS } from "./sync-words";
 import { preventDeparture } from "./work-guards";
 import { WorldChooser, WorldRecovery, WorldSwitcher } from "./world-chooser";
 import {
@@ -30,7 +32,7 @@ afterEach(() => {
   act(() => root?.unmount());
   container?.remove();
 });
-async function fixture(server?: ServerWorlds) {
+async function fixture(server?: Pick<ServerWorlds, "list" | "open">) {
   const factory = new IDBFactory();
   const registry = (await openWorldRegistry({ factory }))._unsafeUnwrap();
   const worlds = {
@@ -43,7 +45,16 @@ async function fixture(server?: ServerWorlds) {
         },
       },
     }),
-    ...(server ? { server } : {}),
+    ...(server
+      ? {
+          server: {
+            turnOn: async () => ok(undefined),
+            turnOff: async () => ok(undefined),
+            turning: createStore(new Map()),
+            ...server,
+          },
+        }
+      : {}),
   };
   container = document.createElement("div");
   document.body.append(container);
@@ -466,35 +477,76 @@ test("retrying recovery after lock denial shows one current error and opens no s
   f.registry.close();
 });
 
-test("the chooser offers the worlds on the server, once there are any to offer", async () => {
+test("a world only on the server is a row of the one list, and opens with one choice", async () => {
   let list: ServerList = { kind: "unavailable" };
   const calls: string[] = [];
+  let answer: (made: Awaited<ReturnType<ServerWorlds["open"]>>) => void =
+    () => {};
   const f = await fixture({
     list: async () => list,
-    open: async ({ name }) => {
+    open: ({ name }) => {
       calls.push(name);
-      return err({ kind: "world_unavailable", message: "It was refused." });
+      return new Promise((resolve) => {
+        answer = resolve;
+      });
     },
   });
+  const harbor = (await f.worlds.create("Harbor"))._unsafeUnwrap();
+  const went: string[] = [];
   const show = async () => {
-    await act(async () => root?.render(<WorldChooser worlds={f.worlds} />));
+    await act(async () =>
+      root?.render(
+        <WorldChooser
+          worlds={f.worlds}
+          navigate={(href) => void went.push(href)}
+        />,
+      ),
+    );
     await act(async () => void window.dispatchEvent(new Event("focus")));
   };
+  const rows = () => [
+    ...(container?.querySelectorAll('[aria-label="Worlds"] > li') ?? []),
+  ];
+  const lighthouse = () =>
+    rows().find((row) => row.textContent?.includes("Lighthouse"));
   await show();
-  expect(container?.textContent).not.toContain("On the server");
+  await until(() => rows().length === 1);
   list = {
     kind: "worlds",
     worlds: [{ world: "s1", name: "Lighthouse" }] as never,
   };
   await show();
-  await until(() => container?.textContent?.includes("Lighthouse") === true);
-  await act(async () => button("Open here").click());
-  await until(() => container?.textContent?.includes("refused") === true);
-  expect(calls).toEqual(["Lighthouse"]);
-  list = { kind: "unavailable" };
+  await until(() => rows().length === 2);
+  expect(container?.querySelectorAll(".world-list")).toHaveLength(1);
+  expect(container?.querySelectorAll("h2")).toHaveLength(0);
+  expect(lighthouse()?.textContent).toContain(SYNC_WORDS.onlyThere);
+  // Nothing here to rename or remove yet.
+  expect(lighthouse()?.querySelectorAll("button")).toHaveLength(1);
+
+  const choose = () =>
+    act(async () => lighthouse()?.querySelector("button")?.click());
+  await choose();
+  expect(lighthouse()?.textContent).toContain(SYNC_WORDS.opening);
+  await act(async () =>
+    answer(err({ kind: "world_unavailable", message: "It was refused." })),
+  );
+  await until(() => lighthouse()?.textContent?.includes("refused") === true);
+  expect(went).toEqual([]);
+
+  await until(() => lighthouse()?.querySelector("button")?.disabled === false);
+  await choose();
+  expect(lighthouse()?.textContent).not.toContain("refused");
+  await act(async () => answer(ok(harbor)));
+  await until(() => went.length === 1);
+  expect(went[0]).toContain(harbor.id);
+  expect(calls).toEqual(["Lighthouse", "Lighthouse"]);
+
+  list = { kind: "problem", message: "It broke." };
   await show();
-  await until(() => container?.textContent?.includes("Lighthouse") === false);
-  expect(container?.textContent).not.toContain("On the server");
+  await until(
+    () => container?.textContent?.includes(SYNC_WORDS.unlisted) === true,
+  );
+  expect(rows().map((row) => row.textContent)).toEqual(["Harbor"]);
 });
 
 test.each([

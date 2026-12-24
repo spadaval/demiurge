@@ -128,7 +128,15 @@ function Page({ story, at }: { story: Story; at: InspectorAt }) {
   if (at.kind === "view") {
     const View = planning[at.view];
     return (
-      <div className="page-sheet page-sheet-wide" data-view={at.view}>
+      // Only Scene order has columns to fill the wider page.
+      <div
+        className={
+          at.view === "reader-order"
+            ? "page-sheet page-sheet-wide"
+            : "page-sheet"
+        }
+        data-view={at.view}
+      >
         <View />
       </div>
     );

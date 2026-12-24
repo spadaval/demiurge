@@ -162,10 +162,12 @@
     flex-basis: 100%;
   }
 
+  .scratchpad .page-head > .button,
   .scratchpad-tool > .button {
     padding-inline: 8px;
   }
 
+  .scratchpad .page-head > .button > svg,
   .scratchpad-tool > .button > svg {
     display: none;
   }

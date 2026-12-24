@@ -71,7 +71,11 @@ With `deletions`, devices do little else than delete what others write in, which
 
 ## In the app
 
-**Settings, Sync** turns it on for the world that is open, after saying what will be stored on the server. The same place says how it is going, has Sync now, lists what clashed, and turns it off. It is there only for somebody signed in, or for a world that has synced already. The world chooser lists the server only for somebody signed in. That is the one answer only a working API gives: Cloudflare Access can stand in front of a site that has none, and sends everybody to sign in. Signing in is under Settings, Account. An icon in the sidebar says the same in short.
+**Settings, Worlds** lists every world and turns sync on or off for each, after saying what will be stored on the server. For the open world it also says how it is going, has Sync now and lists what clashed. Turning sync on is offered only to somebody signed in, and the server's worlds are listed only for them. That is the one answer only a working API gives: Cloudflare Access can stand in front of a site that has none, and sends everybody to sign in. An icon in the sidebar says the same in short.
+
+**A world that isn't open** is turned on from its row (`ServerWorlds.turnOn`, `app/src/app/world-management.ts`). It takes the world's writer lock, does what opening the world would do to its storage, and sends it with the steps the open world uses (`app/src/app/sync-switch.ts`). A world open in another tab is refused. If the upload fails, sync is off for that world, the row says why, and turning it on again goes on from where it stopped. If the page closes during the upload, it goes on when the world is next opened. A world syncs only while it is open, so what was written before sync was turned on *again* goes up then.
+
+**The storage notice** at the foot of the page is left out once the server holds a whole copy of the open world and keeps it up (`SyncView.onServer`).
 
 **A sync runs** when the world opens, when the page comes back into view or the network returns, 3 seconds after a save, every minute while the page is in view, and on Sync now. Only the tab that may write runs it, one at a time.
 
@@ -79,7 +83,7 @@ With `deletions`, devices do little else than delete what others write in, which
 
 **Applying waits**, with the reason in the status, while anything here would later save over what arrived: text being generated, a form, title or beat with unsaved words, or a document that can't be saved. It tries again every 5 seconds. This device's own changes wait with it, because a device sends only on top of what it has taken in.
 
-**The world chooser** lists the server's worlds that aren't on this device, and makes a new local world from one. All of it is downloaded before anything is made here. The registry remembers which world on the server each local one is ([registry](world-registry.md)), so none is offered twice.
+**The world chooser** has the server's worlds that aren't on this device in the same list as the others. Choosing one makes a local world from it and opens it. All of it is downloaded before anything is made here. The registry remembers which world on the server each local one is ([registry](world-registry.md)), so none is offered twice.
 
 **Turning it off** is for one device. Nothing is sent or taken in there until it is turned on again, which goes on from the same place.
 
@@ -314,7 +318,7 @@ If the database itself was damaged, Cloudflare's Time Travel can put all of it b
 
 ### A revision a device refuses
 
-A device takes nothing from a pull that leaves a record its build can't read. Settings, Sync then names the revision, the record and what is wrong with it, for example `revision 12 … documents/arrival (record.colour: not a field of this record)`. Nothing on the device changes, and its own writing waits there unsent.
+A device takes nothing from a pull that leaves a record its build can't read. Settings, Worlds then names the revision, the record and what is wrong with it, for example `revision 12 … documents/arrival (record.colour: not a field of this record)`. Nothing on the device changes, and its own writing waits there unsent.
 
 1. Reload the page. A newer build may know the field.
 2. If it doesn't help, mend the record. A device checks records only as the last revision it pulls leaves them, so one more revision with a good record gets every device past the bad one:

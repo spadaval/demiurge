@@ -90,13 +90,6 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   color: var(--ink-3);
 }
 
-.rail-foot > .icon-button:has(.rail-count) {
-  display: flex;
-  gap: 4px;
-  width: auto;
-  padding: 0 6px;
-}
-
 .rail-foot > .icon-button:hover {
   color: var(--ink);
 }

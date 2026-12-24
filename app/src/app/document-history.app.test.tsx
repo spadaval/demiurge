@@ -14,6 +14,7 @@ import documentsFile from "~/story/fixtures/lighthouse.documents.json";
 import { SCRATCHPAD_ID } from "~/story/scratchpad-id";
 import { saveStory } from "~/story/store";
 import { parseStory } from "~/story/story";
+import { chooseMenuItem } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -194,6 +195,7 @@ test("restores the text with the document open beside it, and takes that back", 
     editor?.tf.insertText(" Unsaved.");
   });
   await press("History", ".document-toolbar");
+  await chooseMenuItem("The whole text");
   await until(() => rows()[0] === "Typing", "the unsaved words in the list");
   await choose(2);
   await press("Restore this text");
@@ -233,13 +235,26 @@ test("puts one removed paragraph back and leaves the rest", async () => {
 test("a paragraph shows its earlier wordings, from the caret", async () => {
   await open(`/doc/${SCENE}`);
   await until(() => services.workspace.session(SCENE) !== undefined, "it");
-  await press("Paragraph history", ".document-toolbar");
-  expect(texts(".history-asked")).toEqual([
-    "Put the caret in a paragraph first.",
+  // With no caret there is no paragraph to show.
+  await press("History", ".document-toolbar");
+  expect(
+    [...document.querySelectorAll<HTMLButtonElement>(".menu button")].map(
+      (item) => [
+        item.textContent,
+        item.getAttribute("aria-disabled") === "true",
+      ],
+    ),
+  ).toEqual([
+    ["The whole text", false],
+    ["The paragraph at the caret", true],
   ]);
+  await chooseMenuItem("The whole text");
+  await until(() => rows().length > 0, "the whole text's history");
+  await act(() => router.navigate({ to: `/doc/${SCENE}` }));
   const editor = services.workspace.session(SCENE)?.editor;
   await act(async () => editor?.tf.select({ path: [0, 0], offset: 3 }));
-  await press("Paragraph history", ".document-toolbar");
+  await press("History", ".document-toolbar");
+  await chooseMenuItem("The paragraph at the caret");
   await until(() => all(".history-wordings li").length === 2, "the wordings");
   expect(router.state.location.search).toEqual({ block: "a" });
   expect(texts(".history-wordings .history-prose")).toEqual([
@@ -346,6 +361,7 @@ test("Trash leads to the history of what is in it, and of what is deleted", asyn
 test("a read-only tab shows history and offers no change", async () => {
   await open(`/doc/${SCENE}`, true);
   await press("History", ".document-toolbar");
+  await chooseMenuItem("The whole text");
   await choose(1);
   expect(button("Restore this text")).toBeUndefined();
   await press("More for the paragraph “The sea was calm.”");
@@ -364,6 +380,7 @@ test("the Scratchpad has a history too", async () => {
   await until(() => scratchpad.state.get().session !== null, "its document");
   await type(", and a worse one");
   await press("History", ".scratchpad .page-head");
+  await chooseMenuItem("The whole text");
   await until(() => rows().length === 2, "its history");
   expect(texts(".history-sheet h1")).toEqual(["History of World Scratchpad"]);
   expect(rows()).toEqual(["Typing", "Created"]);

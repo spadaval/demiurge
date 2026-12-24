@@ -255,7 +255,12 @@ const SHOTS: readonly Shot[] = [
     act: `document.querySelector(".prose [data-entry]").click(); await wait(400);`,
     still: true,
   },
-  { name: "history", at: "/", act: press("History") },
+  {
+    name: "history",
+    at: "/",
+    act: `${press("History")} ${press("The whole text")}`,
+  },
+  { name: "history-menu", at: "/", act: press("History") },
   {
     name: "write-caret",
     at: "/",
@@ -315,7 +320,9 @@ const SHOTS: readonly Shot[] = [
     name: "scratchpad-written",
     at: "/scratchpad",
     write: WRITE_IDEAS,
-    act: press("Discuss"),
+    act: `${press("Discuss")}
+      const word = [...document.querySelectorAll(".scratchpad .page-head .button span")].find((e) => e.textContent === "History");
+      if (!word || word.getBoundingClientRect().width < 20) throw new Error("the Scratchpad's History button doesn't show its name");`,
     still: true,
   },
   // Everything Process shows, and none of it moves the writing.
@@ -423,7 +430,7 @@ const SHOTS: readonly Shot[] = [
   {
     name: "book-new",
     at: "/book?id=ninefold%3Abook-one",
-    act: press("New in Book One"),
+    act: press("New scene or chapter in Book One"),
   },
   {
     name: "chapter-row-menu",
@@ -565,7 +572,7 @@ const SHOTS: readonly Shot[] = [
     name: "topics-scene",
     at: "/talk?about=scene%3Ascene-4-2",
   },
-  { name: "settings-file", at: "/settings?section=file" },
+  { name: "settings-worlds", at: "/settings?section=worlds" },
   { name: "settings-role", at: "/settings?section=writing" },
   {
     // A llama.cpp server, with XTC and DRY open because one is in use.

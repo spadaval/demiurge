@@ -2,28 +2,32 @@
  * Every sentence the sync screens say (`sync-settings.tsx`, the sidebar's
  * status, the world chooser), so that the wording can be changed in one place.
  */
+import type { RegisteredWorld } from "~/storage/world-registry";
 import type { SyncError } from "~/sync/client";
 import { describeStorageError } from "./environment";
 import type { SyncStatus } from "./sync";
 
 export const SYNC_WORDS = {
-  heading: "This world",
-  offTitle: "This world is only on this device",
+  /** Where a world lives, in Settings and the world chooser. */
+  onlyHere: "Only on this device",
+  onBoth: "On this device and the server",
+  onlyThere: "Only on the server",
+  offHere: "Sync is off",
+  unfinished: "The first upload to the server isn't finished.",
+  demo: "A demo, and nothing in it is saved",
   /** Shown before sync is turned on: what leaves the device. */
   consent:
-    "Turn on sync to go on writing on another device. The world, its history and its discussions will then be stored on the server, in your account. Model connections and keys always stay on this device.",
+    "Sync stores a world, its history and its discussions in your account, so that you can go on writing on another device. Model connections and keys stay on this device.",
   turnOn: "Turn on sync",
-  turnOnAgain: "Turn sync on again",
-  turnedOffTitle: "Sync is off on this device",
-  turnedOff:
-    "This world stays here as it is, and the copy on the server stays too. Changes made on either side wait until you turn sync on again.",
+  turnedOff: "Changes made on either side wait until you turn sync on again.",
+  turningOn: "Sending the world to the server…",
   turnOff: "Turn off sync",
-  turnOffTitle: "Stop syncing on this device",
   turnOffHint:
     "The world stays on this device, and the copy on the server stays too.",
   syncNow: "Sync now",
-  signIn: "Sign in",
-  signInFirst: "Sign in under Account to turn sync on.",
+  signInFirst: "Sign in to turn it on.",
+  openElsewhere:
+    "This world is open in another tab. Turn sync on or off there.",
   otherTab:
     "Another tab has this world open for writing. Sync runs there, and is set up there.",
   noLocks:
@@ -34,8 +38,7 @@ export const SYNC_WORDS = {
     "The World Wiki couldn't be prepared, so sync wasn't turned on. Reload the page and try again.",
   historyArriving:
     "The history from before this device opened the world is still arriving.",
-  notSynced:
-    "The requests and agent sessions behind AI text don't sync yet. They stay on the device that made them.",
+  notSynced: "The requests and agent sessions behind AI text don't sync yet.",
 
   conflicts: "Written in two places",
   conflictsIntro:
@@ -61,12 +64,34 @@ export const SYNC_WORDS = {
   takenBack: "Undone. It is listed again.",
   settledAgain: "Settled again.",
 
-  serverWorlds: "On the server",
-  serverHint: "Opening one makes a new world on this device.",
-  open: "Open here",
+  unlisted: "Your worlds on the server couldn't be listed.",
+  opening: "Opening…",
   unreachable: "The server can't be reached. Try again when you are online.",
   alreadyHere: "That world is on this device already.",
 } as const;
+
+/**
+ * What the registry says of a world on this device: where it lives, and what
+ * is to be known of its sync. How the open world's sync goes is `statusTitle`.
+ */
+export function placeOf(row: RegisteredWorld | undefined): {
+  readonly where: string;
+  readonly status: string | null;
+  readonly hint: string | null;
+} {
+  const sync = row?.sync;
+  const copied = !!sync?.world && !sync.unfinished;
+  const off = sync?.on === false;
+  return {
+    where: copied ? SYNC_WORDS.onBoth : SYNC_WORDS.onlyHere,
+    status: off ? SYNC_WORDS.offHere : null,
+    hint: sync?.unfinished
+      ? SYNC_WORDS.unfinished
+      : copied && off
+        ? SYNC_WORDS.turnedOff
+        : null,
+  };
+}
 
 /** The status as the sidebar and Settings title it. */
 export function statusTitle(status: SyncStatus): string {
@@ -88,16 +113,16 @@ export function statusTitle(status: SyncStatus): string {
   }
 }
 
-export function statusHint(status: SyncStatus): string {
+/** What the title leaves unsaid, or null. */
+export function statusHint(status: SyncStatus): string | null {
   switch (status.kind) {
     case "synced":
-      return "This world is up to date with the server.";
     case "syncing":
-      return "You can go on writing.";
+      return null;
     case "offline":
-      return "The server can't be reached. You can go on writing, and changes sync when it is back.";
+      return "You can go on writing. Changes sync when the server can be reached again.";
     case "signed_out":
-      return "Sign in to go on syncing. You can go on writing without it.";
+      return "Sign in to go on syncing.";
     case "waiting":
       return `Changes from another device have arrived. ${status.reason}`;
     case "paused":

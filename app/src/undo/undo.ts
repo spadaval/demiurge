@@ -68,6 +68,7 @@ import {
   type ListedText,
   listedKey,
 } from "../sync/combine/conflicts";
+import { talkQueue } from "../talk/records";
 import { timelineQueue } from "../time/store";
 import { parseTreeRecord } from "../trees/records";
 import { treeQueue } from "../trees/store";
@@ -861,6 +862,7 @@ export function inQueues<T, E extends { readonly kind: string } = UndoError>(
   const onThrow = (cause: unknown) => failure({ operation: "save" }, cause);
   // The story's is innermost, since a fact command saves a document in it.
   const queues = [
+    ["talkRecords", talkQueue],
     ["treeRecords", treeQueue],
     ["outlines", outlineQueue],
     ["timelines", timelineQueue],

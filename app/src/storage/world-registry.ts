@@ -28,6 +28,8 @@ export interface WorldSync {
   readonly world: string;
   /** Whether it is kept up to date from here. */
   readonly on: boolean;
+  /** The first upload hasn't ended, so the server holds no whole copy yet. */
+  readonly unfinished?: true;
 }
 
 export interface WorldRegistry {

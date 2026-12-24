@@ -1,5 +1,4 @@
 import { Link } from "@tanstack/react-router";
-import { Plus } from "lucide-react";
 import { Fragment, useEffect, useRef } from "react";
 import type { WikiTreeFolder } from "~/story/wiki";
 import { wikiTree } from "~/story/wiki";
@@ -7,10 +6,10 @@ import { ArticleCreationProblem } from "./article-create";
 import { useServices, useStore } from "./hooks";
 import { MenuButton, type MenuItem, SEPARATOR } from "./menu";
 import { useNewItems, useObjectMenu } from "./object-menus";
-import { ObjectRow } from "./object-row";
+import { AddRow, ObjectRow } from "./object-row";
 import { PageFieldEditor } from "./page-field-editor";
 import { folderTab, worldTab } from "./tab-routes";
-import { thingIcons } from "./view-icons";
+import { KindIcon, thingIcons } from "./view-icons";
 import { ARTICLE_KINDS, flatFolders, suggestedKind } from "./wiki-model";
 
 function findFolder(
@@ -240,7 +239,7 @@ export function FolderPage({ id }: { id: string }) {
                     <ObjectRow
                       tab={worldTab(`${ref.kind}:${ref.id}`)}
                       target={{ kind: "article", ref }}
-                      lead={<thingIcons.article size={16} aria-hidden="true" />}
+                      lead={<KindIcon kind={kind} />}
                       name={article.record.name || "Untitled"}
                       note={article.record.summary}
                       // A folder of people needn't say "Person" on every row.
@@ -256,14 +255,11 @@ export function FolderPage({ id }: { id: string }) {
             </ul>
           )}
           {!workspace.readOnly && (
-            <MenuButton
-              label={`New in ${folder.name}`}
-              icon={Plus}
-              className="add-row"
+            <AddRow
+              place={folder.name}
+              text="New article or folder"
               items={() => newItems({ kind: "folder", id })}
-            >
-              New
-            </MenuButton>
+            />
           )}
         </section>
       )}

@@ -389,14 +389,14 @@ test("nested defaults inherit, clear and keep article creation at the chosen des
   await until(() => !f.services.folders.hasPending());
   // Saved, so nothing about it stays on the page.
   expect(page().querySelector("select")).toBeNull();
-  await pick("New in Maps", "New object");
+  await pick("New article or folder in Maps", "New object");
   expect(control<HTMLInputElement>(view, "Title").value).toBe(
     "Untitled object",
   );
   await act(() => f.router.navigate(tabRoute(folderTab("lost:maps"))));
   await chosen("Chosen by the folder above");
   await until(() => !f.services.folders.hasPending());
-  await pick("New in Maps", "New place");
+  await pick("New article or folder in Maps", "New place");
   const title = control<HTMLInputElement>(view, "Title");
   await type(title, "Coast");
   await act(async () =>
@@ -414,7 +414,7 @@ test("nested defaults inherit, clear and keep article creation at the chosen des
 
 test("create a child folder directly, focus its title, then preserve destination through moves and deletion", async () => {
   const f = await render();
-  await pick("New in Maps", "New folder");
+  await pick("New article or folder in Maps", "New folder");
   const child = (await loadStory(f.storage))
     ._unsafeUnwrap()
     .folders.find((f) => f.name === "Untitled folder");

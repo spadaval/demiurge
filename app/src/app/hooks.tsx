@@ -104,7 +104,7 @@ export interface AppServices {
   readonly talk: AppTalk;
   /** What each title field has typed, per document, across pages. */
   readonly titleDrafts: TitleDrafts;
-  /** Settings' World File: export and import of the whole world. */
+  /** Settings, Worlds: export and import of the whole world. */
   readonly worldFile: WorldFile;
   /** The prose of articles not written yet, per article, across pages. */
   readonly articleDrafts: ArticleDrafts;

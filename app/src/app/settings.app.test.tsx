@@ -1,7 +1,7 @@
 /**
  * The Settings sheet rendered (DESIGN.md, Settings): its head and sections,
  * the `/model` redirect, Test connection against a fake server, the agent
- * defaults, and World file import.
+ * defaults, and import.
  */
 import { afterAll, afterEach, expect, test } from "bun:test";
 import {
@@ -203,7 +203,7 @@ async function type(
 test("/settings opens one Settings sheet with its head and sections in order", async () => {
   await render("/settings");
   expect(query(".settings-title")?.textContent).toBe("Settings");
-  const sections = ["Models", "World file"];
+  const sections = ["Models", "Worlds"];
   expect(texts(".role-toggle strong")).toEqual([
     "Writing",
     "Agent & Discussion",
@@ -221,11 +221,11 @@ test("/settings opens one Settings sheet with its head and sections in order", a
   expect(query<HTMLDialogElement>(".settings-dialog")?.open).toBe(true);
   expect(texts(".tab-strip .tab-title")).not.toContain("Settings");
   // The index moves to the section it names.
-  await click(indexLink("World file"));
-  expect(section("file")?.hidden).toBe(false);
+  await click(indexLink("Worlds"));
+  expect(section("worlds")?.hidden).toBe(false);
   expect(section("models")?.hidden).toBe(true);
   expect(query(".settings-index-link[aria-current=true]")?.textContent).toBe(
-    "World file",
+    "Worlds",
   );
 });
 
@@ -666,7 +666,7 @@ test("closing Settings keeps a provider's unsaved changes, from another section 
   await render("/settings", { settings: withProfile() });
   await click(query(".provider-list button"));
   await type(field("Name", query(".provider-page")), "Renamed");
-  await click(button("World file", query(".settings-index")));
+  await click(button("Worlds", query(".settings-index")));
   expect(section("models")?.hidden).toBe(true);
   await click(query('[aria-label="Close Settings"]'));
   expect(query<HTMLDialogElement>(".settings-dialog")?.open).toBe(true);
@@ -928,7 +928,7 @@ test("the arrow keys walk the model list and come back to its search", async () 
 
 test("Import JSON… leaves the live app for the import page", async () => {
   const { imports } = await render("/settings");
-  await click(button("Import JSON…", section("file")));
+  await click(button("Import JSON…", section("worlds")));
   expect(imports).toHaveLength(1);
 });
 
@@ -937,7 +937,7 @@ test("Import JSON… can create another world from a read-only source", async ()
     readOnly: true,
     settings: withProfile(),
   });
-  const file = section("file");
+  const file = section("worlds");
   expect(button("Import JSON…", file)?.disabled).toBe(false);
   expect(button("Export as JSON", file)?.disabled).toBe(false);
   expect(file?.textContent).toContain("Opens as a new world");
@@ -990,9 +990,9 @@ test("Settings opens over the page and closes back to it, leaving nothing in Bac
   const page = query(".pane");
   await press(",", { ctrlKey: true });
   await until(() => query(".settings-dialog") !== null, "the shortcut");
-  await click(button("World file", query(".settings-index")));
-  expect(section("file")?.hidden).toBe(false);
-  expect(history.location.search).toContain("section=file");
+  await click(button("Worlds", query(".settings-index")));
+  expect(section("worlds")?.hidden).toBe(false);
+  expect(history.location.search).toContain("section=worlds");
   expect(workspace.tabs.get()).toBe(tabs);
   expect(query(".pane")).toBe(page);
   await cancelled();
@@ -1039,38 +1039,45 @@ const sectionNames = () =>
   [...(container?.querySelectorAll(".settings-index-link") ?? [])].map(
     (b) => b.textContent,
   );
-const accountSection = () =>
-  container?.querySelector<HTMLElement>("[data-section=account]");
+const worldsSection = () =>
+  container?.querySelector<HTMLElement>("[data-section=worlds]");
 
-test("Settings has an Account only where the site has accounts", async () => {
-  await render("/settings?section=account", {
+test.each([
+  "file",
+  "sync",
+  "account",
+])("an old link to %s opens Worlds, on a site without accounts too", async (old) => {
+  await render(`/settings?section=${old}`, {
     account: accountAnswering(() => new Response("", { status: 404 })),
   });
-  await until(() => sectionNames().length === 2, "the sections");
-  expect(sectionNames()).toEqual(["Models", "World file"]);
-  expect(
-    container?.querySelector<HTMLElement>("[data-section=models]")?.hidden,
-  ).toBe(false);
+  await until(
+    () => !worldsSection()?.textContent?.includes("Checking"),
+    "the account",
+  );
+  expect(sectionNames()).toEqual(["Models", "Worlds"]);
+  expect(worldsSection()?.hidden).toBe(false);
+  expect(worldsSection()?.textContent).not.toContain("Sign");
+  expect(worldsSection()?.textContent).toContain("Only on this device");
 });
 
 test("Account says who is signed in, and signs in from there", async () => {
   const went: string[] = [];
   let answer = () => new Response("", { status: 401 });
   const account = accountAnswering(() => answer(), went);
-  await render("/settings?section=account", { account });
+  await render("/settings?section=worlds", { account });
   await until(
-    () => accountSection()?.textContent?.includes("Not signed in") === true,
+    () => worldsSection()?.textContent?.includes("Not signed in") === true,
     "the account",
   );
-  expect(accountSection()?.hidden).toBe(false);
-  await act(async () => accountSection()?.querySelector("button")?.click());
+  expect(worldsSection()?.hidden).toBe(false);
+  await act(async () => worldsSection()?.querySelector("button")?.click());
   expect(went).toEqual([
     `/api/sign-in?to=${encodeURIComponent("/#/settings")}`,
   ]);
   answer = () => Response.json({ email: "writer@example.com" });
   await act(() => account.check());
-  expect(accountSection()?.textContent).toContain("writer@example.com");
-  expect(accountSection()?.querySelector("button")?.textContent).toBe(
+  expect(worldsSection()?.textContent).toContain("writer@example.com");
+  expect(worldsSection()?.querySelector("button")?.textContent).toBe(
     "Sign out",
   );
 });

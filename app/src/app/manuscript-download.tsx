@@ -67,6 +67,59 @@ export function ManuscriptDownload({ inSettings = false }) {
       }
     }
   };
+  const button = (
+    <button
+      type="button"
+      className={inSettings ? "button" : "button button-primary"}
+      aria-disabled={busy}
+      onClick={() => void run()}
+    >
+      <Download size={16} aria-hidden="true" />
+      Download manuscript
+    </button>
+  );
+  const progress = (
+    <>
+      {busy && (
+        <output className={inSettings ? "settings-wide field-hint" : undefined}>
+          {workspace.readOnly ? "Preparing…" : "Saving and preparing…"}
+        </output>
+      )}
+      {outcome && (
+        <div
+          className={
+            inSettings
+              ? outcome.problem
+                ? "settings-wide settings-problem"
+                : "settings-wide field-hint"
+              : undefined
+          }
+          role={outcome.problem ? "alert" : "status"}
+        >
+          {outcome.lines.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
+      )}
+    </>
+  );
+  if (inSettings)
+    return (
+      <section
+        className="settings-line"
+        aria-label="Manuscript download"
+        aria-busy={busy}
+      >
+        <div>
+          <strong>Manuscript</strong>
+          <p className="field-hint">
+            Every written scene in reading order, as Markdown.
+          </p>
+        </div>
+        {button}
+        {progress}
+      </section>
+    );
   return (
     <section
       className="manuscript-download"
@@ -77,33 +130,9 @@ export function ManuscriptDownload({ inSettings = false }) {
         One Markdown file of every written scene, in reading order under its
         book and chapter. Notes, plans and articles stay out.
       </p>
-      <p>
-        It can’t restore your world;{" "}
-        {inSettings
-          ? "the full backup below can."
-          : "a full backup in Settings can."}
-      </p>
-      <button
-        type="button"
-        className="button button-primary"
-        aria-disabled={busy}
-        onClick={() => void run()}
-      >
-        <Download size={16} aria-hidden="true" />
-        Download manuscript
-      </button>
-      {busy && (
-        <output>
-          {workspace.readOnly ? "Preparing…" : "Saving and preparing…"}
-        </output>
-      )}
-      {outcome && (
-        <div role={outcome.problem ? "alert" : "status"}>
-          {outcome.lines.map((line) => (
-            <p key={line}>{line}</p>
-          ))}
-        </div>
-      )}
+      <p>It can’t restore your world; a full backup in Settings can.</p>
+      {button}
+      {progress}
     </section>
   );
 }

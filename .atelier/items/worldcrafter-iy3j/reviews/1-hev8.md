@@ -37,6 +37,7 @@ Could not check Safari, a physical phone, a live model turn, or the rest of the 
 ## Finding 1: Useful: Escape does not close a discussion slip while its panel has the focus it is given on open
 
 Recommendation: defer
+Dropped by 905adc02-8d96-421b-845f-771f42259f38: Fixed in worldcrafter-xbn5: SlipHost, which takes focus, handles Escape.
 
 `DESIGN.md` still says Escape closes a slip except from a field. `SlipHost` focuses `.side-panel.topic-slip` when the slip opens. Escape is handled on the inner `.context-viewer` (`closeOnEscape` in `agent-slip.tsx`), which never sees a key whose target is the wrapper.
 

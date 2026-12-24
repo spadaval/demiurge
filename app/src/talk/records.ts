@@ -29,6 +29,7 @@ import {
   scratchpadScopeProblem,
 } from "../agent/scope";
 import type { Sampler } from "../llm/types";
+import { createCommandQueue } from "../storage/queue";
 import type {
   JsonValue,
   StorageAdapter,
@@ -194,6 +195,13 @@ export function messageRecord(message: TalkMessage): StoredTalkRecord {
     updatedAt: message.createdAt,
   };
 }
+
+/**
+ * Every write that follows from what a discussion holds waits here, and so do
+ * sync, undo and restore (`inQueues` in `undo/undo.ts`). Otherwise two could
+ * give different messages the same number, and one would replace the other.
+ */
+export const talkQueue = createCommandQueue();
 
 /** Saves `topic`, and `messages` with it, as one write. */
 export function saveTalk(

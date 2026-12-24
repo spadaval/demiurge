@@ -217,6 +217,7 @@ describe("the World inspector", () => {
       ["Timeline", undefined],
       ["Cast", undefined],
       ["Contradictions", "1"],
+      ["Discussions", undefined],
     ]);
     expect(
       view.querySelector("#sidebar-plan [aria-current='page']")?.textContent,
@@ -226,6 +227,7 @@ describe("the World inspector", () => {
       ["Scene order", undefined],
       ["Open questions", undefined],
       ["Scratchpad", undefined],
+      ["Discussions", undefined],
     ]);
   });
 
@@ -739,7 +741,7 @@ describe("direct edits in the World inspector", () => {
     const story = await stored();
     const question = story.openQuestions.find((q) => q.id === "why-leave");
     expect(question?.answer).toBeUndefined();
-    expect(rows(view, "Questions")[0]).toBe("Why did Ivo leave the guild?open");
+    expect(rows(view, "Questions")[0]).toBe("Why did Ivo leave the guild?");
     // The rail counts it undecided again.
     expect(rail(view, "Open questions")).toBe("1");
   });
