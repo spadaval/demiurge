@@ -35,6 +35,7 @@ import { activeStory, inTrash } from "./trash";
 import {
   type ContainerKind,
   isContainer,
+  kindName,
   nameOf,
   type WriteArgs,
   type WriteKind,
@@ -255,6 +256,9 @@ class Draft {
   }
 
   private absent(ref: string, kind: WriteKind, id: string) {
+    // An ID is a short word or two joined up. A sentence was meant as one.
+    if (/\s/.test(id))
+      return `"${id}" is not a ref. Write it as ${/^[aeiou]/.test(kindName(kind)) ? "an" : "a"} ${kindName(kind)} of its own in this call, and give that one's ref here.`;
     return inTrash(this.story, { kind, id })
       ? `${ref} is in Trash. Bring it back with remove's restore, or leave it out.`
       : `${ref} does not exist. Add it in the same call, or correct the ref.${likely(this.active, kind, id)}`;

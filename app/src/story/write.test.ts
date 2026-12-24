@@ -478,6 +478,13 @@ describe("write", () => {
         scenes: [{ ref: "scene:arrival", reveals: ["The lamp is out"] }],
       })[0],
     ).toContain("Write it as a record in this call, such as a fact");
+    expect(
+      refused(lighthouse, {
+        events: [{ ref: "event:wreck", causes: ["The rope parted."] }],
+      }),
+    ).toEqual([
+      'events[0].causes[0]: "The rope parted." is not a ref. Write it as an event of its own in this call, and give that one\'s ref here.',
+    ]);
   });
 
   test("a relation is said once, whichever of its drives says it", () => {
