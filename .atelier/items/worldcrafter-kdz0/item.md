@@ -4,7 +4,7 @@ schema_version: 3
 id: worldcrafter-kdz0
 title: "Show history in the app itself: this page's in the sidebar, the world's in a tab, the past on the real pages"
 status: open
-mission: null
+mission: worldcrafter-9t1b
 labels: []
 priority: high
 blocked_by: []
