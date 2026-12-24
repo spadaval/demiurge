@@ -1,17 +1,16 @@
 /**
- * What clashed, as records (decision 3 of mission worldcrafter-ezlm).
+ * What clashed, as records (decisions 3 and 16 of mission
+ * worldcrafter-ezlm).
  *
  * A conflict lists the other texts of one *unit*: a part of a record, a few
  * fields that only make sense together, or the record itself (`unit: null`).
- * Its key comes from the unit, so a unit never has two. It is open while the
- * record exists: taking a text or dismissing the conflict deletes the record.
+ * Its key comes from the unit, so a unit never has two.
  *
- * The rule treats a unit as a set of texts: the one in place and the ones
- * listed. Two devices' sets merge like any set. What either added is there,
- * what either replaced, took out or dismissed is gone. `combineTexts` is all
- * of it, and a retry needs nothing more: the text a refused push listed goes
- * once its writer has replaced it, and stays if what arrived was about
- * something else.
+ * Each text is known by the change it came from, and none is ever taken off
+ * the list: dismissing or taking it marks it as ended. So a text that is
+ * missing is one a device never heard of, and two devices' lists combine by
+ * putting them together (`joinTexts`). The same words written by another
+ * change are another text, which nobody has dismissed yet.
  *
  * Storage keeps a conflict as an annotation of a kind of its own, about the
  * document when there is one. So it is recorded, sent, exported and restored
@@ -22,12 +21,22 @@
  *     documentId  the document's ID, or "" for a unit of any other record
  *     data        { collection, key, unit, texts, kept }
  *
+ * It stays when all its texts have ended, and then no reader lists it.
+ *
  * `docs/rebuild/sync.md`, "Conflicts", has the fields. Undo, restores and
  * emptied Trash leave these records alone (`isConflictKey`).
  */
 import type { LoggedCollectionName } from "../../storage/change-log";
 import type { JsonValue } from "../../storage/types";
-import { type Held, isObject, meaning, nameOf, type RecordName } from "./world";
+import {
+  type Held,
+  isObject,
+  type Kept,
+  meaning,
+  nameOf,
+  type RecordName,
+  type TextSource,
+} from "./world";
 
 export const CONFLICT_KIND = "sync_conflict";
 const PREFIX = "sync-conflict:";
@@ -44,18 +53,22 @@ export interface Unit {
  * record is only `THERE`: its parts have units of their own.
  */
 export type Text = { readonly value: JsonValue } | { readonly gone: true };
-/** The change a text came from, by the names the log has for them. */
-export interface TextSource {
-  readonly device: string;
-  readonly change: string;
-}
+/**
+ * How a text came to be off the list. `gone` is dismissed too, but at a time
+ * when what it is about was deleted and there was nothing to put it in. Should
+ * another device have kept that, it is listed again.
+ */
+export type Ended = "gone" | "dismissed" | "taken";
 /** `from` is absent when nothing that was combined had written the text. */
-export type ListedText = Text & { readonly from?: TextSource };
+export type ListedText = Text & {
+  readonly from?: TextSource;
+  readonly ended?: Ended;
+};
 export const GONE: Text = { gone: true };
 export const THERE: Text = { value: true };
 
 export interface Conflict extends Unit {
-  /** The other texts, oldest first; never empty. */
+  /** The other texts, oldest first, with those that have ended; never empty. */
   readonly texts: readonly ListedText[];
   /**
    * The text that was left in place when `texts` were last listed. Writing
@@ -120,7 +133,7 @@ export function conflictRecord(conflict: Conflict, at: number): Held {
   };
 }
 
-export function readConflict(held: Held | undefined): Conflict | null {
+export function readConflict(held: Kept | undefined): Conflict | null {
   if (held === undefined) return null;
   const unit = unitOfConflict(held.collection, held.key);
   const data = held.parts.get("data");
@@ -131,97 +144,138 @@ export function readConflict(held: Held | undefined): Conflict | null {
   return { ...unit, texts, ...(kept ? { kept } : {}) };
 }
 
-/** A unit on one device: what is in place, and what its conflict lists. */
-export interface Texts {
-  /** Null when the record it was in is gone: that is the record's to say. */
-  readonly place: Text | null;
-  readonly listed: readonly ListedText[];
+/** What makes a listed text that one and no other. */
+export const listedKey = (text: ListedText) =>
+  JSON.stringify([textKey(text), text.from?.device, text.from?.change]);
+
+/**
+ * The texts still to settle, each said once; null when there are none. `gone`
+ * says whether what the conflict is about is deleted.
+ */
+export function openPart(conflict: Conflict, gone: boolean): Conflict | null {
+  const texts = new Map<string, ListedText>();
+  for (const { ended, ...text } of conflict.texts as readonly ListedText[])
+    if (!ended || (ended === "gone" && !gone))
+      if (!texts.has(textKey(text as Text)))
+        texts.set(textKey(text as Text), text as ListedText);
+  return texts.size === 0 ? null : { ...conflict, texts: [...texts.values()] };
 }
 
-/** What one side did to a unit's texts since both agreed, by `textKey`. */
-export interface Settled {
-  /** Put in place, whether or not it stands there still. */
-  readonly taken: ReadonlySet<string>;
-  /** Taken off the list, and not put in place. */
-  readonly dismissed: ReadonlyMap<string, Dismissed>;
+/** `conflict` once its writer has settled the texts in `seen`. */
+export const endTexts = (
+  conflict: Conflict,
+  seen: readonly Text[],
+  taken: Text | null,
+  gone: boolean,
+): Conflict => ({
+  ...conflict,
+  texts: conflict.texts.map((text) => {
+    if (!seen.some((other) => sameText(other, text))) return text;
+    const ended: Ended =
+      taken && sameText(taken, text) ? "taken" : gone ? "gone" : "dismissed";
+    return furthest(text.ended, ended) === text.ended
+      ? text
+      : { ...text, ended };
+  }),
+});
+
+const ORDER = [undefined, "gone", "dismissed", "taken"] as const;
+const furthest = (a: Ended | undefined, b: Ended | undefined) =>
+  ORDER.indexOf(a) > ORDER.indexOf(b) ? a : b;
+
+const byKey = (texts: readonly ListedText[]) =>
+  new Map(texts.map((text) => [listedKey(text), text]));
+const withEnd = (
+  { ended: _, ...text }: ListedText,
+  ended: Ended | undefined,
+): ListedText => ({ ...(text as ListedText), ...(ended ? { ended } : {}) });
+
+/**
+ * Two devices' lists as one: every text of both. Whether one has ended merges
+ * three ways like anything else. If both ended it, taking it says more than
+ * dismissing it.
+ */
+export function joinTexts(
+  agreed: readonly ListedText[],
+  server: readonly ListedText[],
+  local: readonly ListedText[],
+): ListedText[] {
+  const [was, theirs, ours] = [agreed, server, local].map(byKey) as [
+    Map<string, ListedText>,
+    Map<string, ListedText>,
+    Map<string, ListedText>,
+  ];
+  return [...new Map([...theirs, ...ours])].map(([key, text]) => {
+    const [there, here] = [theirs.get(key), ours.get(key)];
+    if (!there || !here) return text;
+    const old = was.get(key)?.ended;
+    if (there.ended === old) return here;
+    if (here.ended === old) return there;
+    return withEnd(there, furthest(there.ended, here.ended));
+  });
 }
-export interface Dismissed {
-  readonly text: ListedText;
-  /** Whether what it was in was gone by then. */
-  readonly whenGone: boolean;
+
+/** One device's view of a unit. */
+export interface Side {
+  readonly listed: readonly ListedText[];
+  /** What it says there, deleted or not. A deletion says `GONE` as well. */
+  readonly says: readonly Text[];
 }
 
 /** The texts a unit's conflict lists once two devices' changes are combined. */
 export function combineTexts(
-  agreed: Texts,
-  server: Texts,
-  local: Texts,
+  agreed: Side,
+  server: Side,
+  local: Side,
   /** What the merge left in place, or null where the record is gone. */
   place: Text | null,
-  /**
-   * One side deleted what the text is in. The text itself may be as it was,
-   * such as a document's with one paragraph edited, and still it did something.
-   */
-  outlived: boolean,
-  settled: {
-    readonly server?: Settled | undefined;
-    readonly local?: Settled | undefined;
-  } = {},
+  /** The texts the merge left out though their device had written them. */
+  found: readonly ListedText[],
+  /** A text that a side has in place, with the change that put it there. */
+  signed: (text: Text, side: "server" | "local") => ListedText,
 ): ListedText[] {
-  const texts = new Map<string, ListedText>();
-  const setOf = ({ place, listed }: Texts) => {
-    const keys = new Set<string>();
-    for (const text of place === null ? listed : [...listed, place]) {
-      const key = textKey(text);
-      keys.add(key);
-      // One in place doesn't say whose it is, as one already listed does.
-      if ("from" in text || !texts.get(key)?.from) texts.set(key, text);
+  const has = (texts: readonly Text[], text: Text) =>
+    texts.some((other) => sameText(other, text));
+  const open = (texts: readonly ListedText[]) =>
+    texts.filter(({ ended }) => !ended);
+  const texts = byKey(joinTexts(agreed.listed, server.listed, local.listed));
+  const again: ListedText[] = [...found];
+  for (const [side, other, name] of [
+    [server, local, "server"],
+    [local, server, "local"],
+  ] as const) {
+    const theirs = byKey(other.listed);
+    const old = byKey(agreed.listed);
+    for (const text of side.listed) {
+      const key = listedKey(text);
+      // It stood in place when both last agreed, and the other device then
+      // wrote over it: nobody wants it any more. Where that device lists the
+      // same words, it wrote before it had heard of them.
+      if (
+        !old.has(key) &&
+        !theirs.has(key) &&
+        has(agreed.says, text) &&
+        !has(other.says, text) &&
+        !has(open(other.listed), text)
+      )
+        texts.set(key, withEnd(text, furthest(text.ended, "dismissed")));
+      // One device settled it as what stands there, and the other, which may
+      // have relied on the list, has something else there.
+      const there = theirs.get(key)?.ended;
+      if (
+        text.ended === old.get(key)?.ended ||
+        furthest(text.ended, there) === there ||
+        !has(side.says, text)
+      )
+        continue;
+      if (text.ended === "taken") again.push(signed(text, name));
+      else if (!has(other.says, text)) again.push(text);
     }
-    return keys;
-  };
-  const was = setOf(agreed);
-  const theirs = setOf(server);
-  const ours = setOf(local);
-  const equal = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
-    a.size === b.size && [...a].every((key) => b.has(key));
-  const keyOf = (text: Text | null) => text && textKey(text);
-  const moved = (side: Texts) => keyOf(side.place) !== keyOf(agreed.place);
-  const listedIn = ({ listed }: Texts) => new Set(listed.map(textKey));
-  // Compared apart from the text in place: a dismissal of a text that says the
-  // same as the one in place is one too.
-  const unmoved = (side: Texts) =>
-    !moved(side) && equal(listedIn(side), listedIn(agreed));
-  // Dismissing a text says nothing of the other device's having taken it
-  // meanwhile: taking wins, also if a third has written over it by now.
-  const { server: byThem, local: byUs } = settled;
-  const outlasts = (
-    keys: ReadonlySet<string>,
-    by: Settled | undefined,
-    other: Settled | undefined,
-    key: string,
-  ) => keys.has(key) && by?.taken.has(key) && other?.dismissed.has(key);
-  const apart = (key: string) =>
-    outlasts(theirs, byThem, byUs, key) || outlasts(ours, byUs, byThem, key);
-  // What arrived was about something else, or nothing was done here. A side that
-  // took a text can have ended where it began, once a third had written there.
-  if (!outlived && ![...texts.keys()].some(apart)) {
-    if (unmoved(server)) return [...local.listed];
-    if (unmoved(local)) return [...server.listed];
   }
-  const added = (side: Texts, key: string, keys: ReadonlySet<string>) =>
-    keys.has(key) &&
-    (!was.has(key) ||
-      // A listed text that was taken was put there anew, whatever the other
-      // device did with the list. Not so where all that was in place is gone.
-      (place !== null && key === keyOf(side.place) && moved(side)));
-  return [...texts]
-    .filter(
-      ([key]) =>
-        key !== keyOf(place) &&
-        ((theirs.has(key) && ours.has(key)) ||
-          apart(key) ||
-          added(server, key, theirs) ||
-          added(local, key, ours)),
-    )
-    .map(([, text]) => text);
+  // What stands in the document now needs no listing. One that is listed again
+  // was put in place again since anybody dismissed it.
+  for (const text of again)
+    if (place === null || !sameText(text, place))
+      texts.set(listedKey(text), withEnd(text, undefined));
+  return [...texts.values()];
 }

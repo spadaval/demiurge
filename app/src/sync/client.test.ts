@@ -181,7 +181,7 @@ async function replayed(storage: StorageAdapter): Promise<WorldState> {
 function serverRecords(from: ReturnType<typeof server>): WorldState {
   const joined = new Map<string, { collection: string; json: string }>();
   for (const { collection, key, body } of from.rows(
-    "SELECT * FROM records WHERE version = 'main' ORDER BY collection, key, part",
+    "SELECT * FROM records WHERE version = 'main' AND deleted = 0 ORDER BY collection, key, part",
   )) {
     const at = `${collection}/${key}`;
     const json = `${joined.get(at)?.json ?? ""}${body}`;
@@ -210,7 +210,9 @@ async function expectSame(
   expect(await logOf(b)).toEqual(log);
   for (const storage of [a, b]) {
     expect(await replayed(storage)).toEqual(world);
-    const agreed = await value(storage.sync.agreed());
+    const agreed = (await value(storage.sync.agreed())).filter(
+      ({ deleted }) => !deleted,
+    );
     expect(agreed).toHaveLength(Object.values(world).flat().length);
   }
 }
@@ -652,12 +654,14 @@ describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
           ...cleared.map(({ collection, key }) => ({
             collection: String(collection),
             key: String(key),
-            json: null,
+            json: "{}",
+            deleted: true,
           })),
           ...state.storyRecords.map((record) => ({
             collection: "storyRecords",
             key: record.id,
             json: JSON.stringify(record),
+            deleted: false,
           })),
         ],
       }),

@@ -30,11 +30,11 @@ import {
   openSynced,
   readAgreed,
   readDetails,
-  readOutlived,
   readPlace,
   readRange,
   readRevisions,
   readSyncState,
+  removeOutlived,
   renameDevice,
   SYNC_STORES,
   SYNC_WRITE_STORES,
@@ -118,7 +118,7 @@ import { MAIN, type WorldHistory } from "./versions";
  * 14: what combining remembers of records another device deleted
  * (`indexeddb-sync.ts`). Earlier builds would sync without keeping it.
  */
-export const DB_VERSION = 14;
+export const DB_VERSION = 15;
 const OBJECTS = "gitObjects";
 
 const DOCUMENT_INDEX = "byDocument";
@@ -276,6 +276,7 @@ export function upgrade(
   } else versions();
   if (step(12)) createSync(db);
   if (step(14)) createOutlived(db);
+  if (step(15)) removeOutlived(db);
 }
 
 export interface IndexedDbStorageOptions {
@@ -929,7 +930,6 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
       write: (write) => writeForSync(writeSync(write, writeRecord)),
       rename: (options) => writeForSync(renameDevice(options)),
       agreed: (keys) => readSync(readAgreed(keys)),
-      outlived: () => readSync(readOutlived),
       details: (entries) => readSync(readDetails(entries)),
       revisions: () => readSync(readRevisions),
       entries: (range) => readSync(readRange(range)),

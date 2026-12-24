@@ -17,7 +17,6 @@
 import { err, ok, okAsync, Result, ResultAsync, safeTry } from "neverthrow";
 import { canonicalJson } from "~/storage/canonical";
 import {
-  createReplay,
   EMPTY_STATE,
   type HistoryEntry,
   LOGGED_COLLECTIONS,
@@ -26,13 +25,14 @@ import {
   newChangeId,
   type WorldState,
 } from "~/storage/change-log";
-import { failure, syncedKey } from "~/storage/internal";
+import { failure } from "~/storage/internal";
 import { createCommandQueue } from "~/storage/queue";
 import {
+  type AgreedRecord,
+  agreedKey,
   documentInParts,
   type LogPlace,
   type ReceivedEntries,
-  type RecordKey,
   type RecordWrite,
   type SyncMovedError,
   type SyncState,
@@ -47,12 +47,8 @@ import type {
 import { checkStoredRecord, type WorldFileError } from "~/storage/world-file";
 import { type BundleError, decodeBundle, encodeBundle } from "./bundle";
 import { storyProblem } from "./combine/loads";
-import {
-  type CombineError,
-  combineStored,
-  outlivedAfter,
-} from "./combine/stored";
-import { type HeldRecord, stateFrom, worldOf } from "./combine/world";
+import { advance, type CombineError, combineStored } from "./combine/stored";
+import { stateFrom, worldOf } from "./combine/world";
 import {
   type BundleCursor,
   type BundleRow,
@@ -126,92 +122,6 @@ const written = <T>(
 ): ResultAsync<T, SyncError> =>
   result.mapErr((error) =>
     error.kind === "sync_moved" ? moved : { kind: "storage", error },
-  );
-
-const placeAt = ({ collection, key }: RecordKey) => `${collection}/${key}`;
-
-const keyed = (state: WorldState) =>
-  new Map(
-    LOGGED_COLLECTIONS.flatMap((collection) =>
-      state[collection].map((record) => {
-        const key = syncedKey(collection, record);
-        const write = {
-          collection,
-          key,
-          record: record as unknown as JsonValue,
-        };
-        return [placeAt(write), write] as const;
-      }),
-    ),
-  );
-
-/**
- * What `parts`, in the server's order, make of the agreed records: every
- * record they touched as they leave it. The log is the only source, for what
- * is sent as much as for what arrives, so the records and the log can't come
- * to say different things.
- */
-function advance(
-  storage: StorageAdapter,
-  version: string,
-  parts: readonly Pick<ReceivedEntries, "entries" | "starts">[],
-): ResultAsync<RecordWrite[], SyncError> {
-  const steps = parts.flatMap(({ entries, starts }) =>
-    entries
-      .filter((entry) => entry.version === version)
-      .map((entry) => ({
-        entry,
-        state:
-          entry.kind === "start"
-            ? (starts.find(({ seq }) => seq === entry.seq)?.state ??
-              EMPTY_STATE)
-            : null,
-      })),
-  );
-  const touched = new Map<string, RecordKey & { deletedAt: number }>();
-  for (const { entry } of steps)
-    for (const { collection, key } of entry.records)
-      touched.set(placeAt({ collection, key }), {
-        collection,
-        key,
-        deletedAt: entry.at,
-      });
-  // A start replaces the whole version, so every record may have changed.
-  const from = steps.map(({ state }) => state !== null).lastIndexOf(true);
-  const start = steps[from];
-  return stored(
-    storage.sync.agreed(start ? undefined : [...touched.values()]),
-  ).map((agreed) => {
-    const replay = createReplay(start?.state ?? stateFrom(agreed));
-    for (const { entry } of steps.slice(from + 1)) replay.apply(entry);
-    const now = keyed(replay.state());
-    if (start) {
-      const deletedAt = start.entry.at;
-      for (const [place, { collection, key }] of [
-        ...keyed(stateFrom(agreed)),
-        ...now,
-      ])
-        if (!touched.has(place))
-          touched.set(place, { collection, key, deletedAt });
-    }
-    return [...touched].map(([place, write]) => ({
-      ...write,
-      record: now.get(place)?.record ?? null,
-    }));
-  });
-}
-
-/** What a write that moves the agreed records past this device's own needs. */
-const agreedAfter = (
-  storage: StorageAdapter,
-  version: string,
-  parts: readonly Pick<ReceivedEntries, "entries" | "starts">[],
-) =>
-  advance(storage, version, parts).andThen((agreed) =>
-    outlivedAfter(storage, version, agreed).map((outlived) => ({
-      agreed,
-      outlived,
-    })),
   );
 
 /** Refuses entries about a collection this build doesn't have. */
@@ -331,11 +241,12 @@ function packed(
   });
 }
 
-const sentRecords = (records: readonly RecordWrite[]): SentRecord[] =>
-  records.map(({ collection, key, record }) => ({
-    collection,
-    key,
-    json: record === null ? null : JSON.stringify(record),
+const sentRecords = (records: readonly AgreedRecord[]): SentRecord[] =>
+  records.map((agreed) => ({
+    collection: agreed.collection,
+    key: agreedKey(agreed),
+    json: JSON.stringify(agreed.record),
+    deleted: agreed.deleted ?? false,
   }));
 
 /** Sends `part` as the revision after `base`. */
@@ -432,13 +343,7 @@ function upload(
 
     const agreed = yield* stored(storage.sync.agreed());
     if (finished === null) {
-      const records = sentRecords(
-        [...keyed(stateFrom(agreed)).values()].map((record) => ({
-          ...record,
-          deletedAt: 0,
-        })),
-      );
-      for (const batch of batches(records)) {
+      for (const batch of batches(sentRecords(agreed))) {
         const sent = await transport.send("upload", {
           world,
           version,
@@ -464,7 +369,7 @@ function batches(records: readonly SentRecord[]): SentRecord[][] {
   const made: SentRecord[][] = [];
   let length = Number.POSITIVE_INFINITY;
   for (const record of records) {
-    const size = record.json?.length ?? 0;
+    const size = record.json.length;
     const open = made.at(-1);
     if (
       open &&
@@ -652,7 +557,7 @@ function takeIn(
         storage.sync.write({
           from: now,
           to,
-          ...(yield* agreedAfter(storage, now.version, parts)),
+          agreed: (yield* advance(storage, now.version, parts)).agreed,
           revisions: landed.map(({ rev, part }) => revisionOf(rev, part)),
         }),
       );
@@ -663,9 +568,9 @@ function takeIn(
     const rest = arrived.slice(others);
     const parts = rest.map(({ part }) => part);
     yield* checkKnown(parts);
-    const records = yield* advance(storage, now.version, parts);
-    yield* checkRecords(records);
-    let combined: Pick<SyncWrite, "agreed" | "outlived" | "live">;
+    const { agreed, records } = yield* advance(storage, now.version, parts);
+    yield* checkRecords(agreed);
+    let combined: Pick<SyncWrite, "agreed" | "live">;
     if (place.last > known.sent)
       combined = yield* combineStored(storage, {
         version: now.version,
@@ -679,7 +584,7 @@ function takeIn(
       // Nothing here is unsent, so the records become the server's.
       yield* checkStory(storage, records);
       const live = { last: place.last, records };
-      combined = { agreed: records, outlived: [], live };
+      combined = { agreed, live };
     }
     const received = parts.map((part) => ({
       ...part,
@@ -765,9 +670,7 @@ function pushAll(
       if (entries.length === 0) return ok(state);
       if (state === start) yield* checkStory(storage);
       const part = yield* packed(storage, entries);
-      const { agreed, outlived } = yield* agreedAfter(storage, state.version, [
-        part,
-      ]);
+      const { agreed } = yield* advance(storage, state.version, [part]);
       const { rev } = yield* push(
         connection,
         { ...state, world: state.world as string },
@@ -783,7 +686,6 @@ function pushAll(
           from: state,
           to,
           agreed,
-          outlived,
           revisions: [revision],
         }),
       );
@@ -819,17 +721,22 @@ export function openWorld(
         world,
         device: place.device,
       });
-      const records: HeldRecord[] = [];
-      for (const { collection, body } of rows) {
+      const agreed: AgreedRecord[] = [];
+      for (const { collection, body, deleted } of rows) {
         const name = LOGGED_COLLECTIONS.find((known) => known === collection);
         if (!name) return err<never, SyncError>({ kind: "newer_app" });
         const record = yield* parseRecord(body);
-        records.push({ collection: name, record });
+        agreed.push({
+          collection: name,
+          record,
+          ...(deleted ? { deleted } : {}),
+        });
       }
-      yield* checkRecords(records);
+      yield* checkRecords(agreed);
       yield* written(
         storage.sync.open({
-          records: stateFrom(records),
+          records: stateFrom(agreed.filter(({ deleted }) => !deleted)),
+          deleted: agreed.filter(({ deleted }) => deleted),
           state: {
             token: null,
             world,

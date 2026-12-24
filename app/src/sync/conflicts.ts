@@ -32,12 +32,13 @@ import {
   CONFLICT_KIND,
   type Conflict,
   conflictName,
+  openPart,
   readConflict,
   type Text,
 } from "./combine/conflicts";
 import { combinedProblem } from "./combine/loads";
-import { placeOf } from "./combine/merge";
-import { takeText } from "./combine/settle";
+import { openConflict, placeOf } from "./combine/merge";
+import { settle } from "./combine/settle";
 import {
   changesBetween,
   nameOf,
@@ -71,7 +72,7 @@ export const listConflicts = (
       .map((state) => {
         const world = state ? worldOf(state) : new Map();
         return [...world.values()].flatMap((held): OpenConflict[] => {
-          const conflict = readConflict(held);
+          const conflict = openConflict(held, world);
           if (conflict === null) return [];
           const now = placeOf(conflict, world);
           const gone = now === null || "gone" in now;
@@ -94,13 +95,14 @@ export const conflictsOf = (
 const read = (record: AnnotationRecord): Conflict | null => {
   if (record.kind !== CONFLICT_KIND) return null;
   const [held] = worldOf({ ...EMPTY_STATE, annotations: [record] }).values();
-  return readConflict(held);
+  const conflict = readConflict(held);
+  return conflict && openPart(conflict, false);
 };
 
 /**
  * Ends a conflict: `text`, one of those it lists, goes in place of what is
- * there, or nothing changes when it is null. One already ended somewhere else
- * is left so. Open editors have to be held, as for an undo (`UndoHooks`).
+ * there, or nothing changes when it is null. The record stays and says how each
+ * text ended. One already ended somewhere else is left so. Open editors have to be held, as for an undo (`UndoHooks`).
  */
 export function settleConflict(
   storage: StorageAdapter,
@@ -125,13 +127,12 @@ export function settleConflict(
       const live = await take(current.versions.state(active));
       if (live === null) throw new Error("the open version has no records");
       const world = worldOf(live);
-      if (!world.has(conflictName(conflict))) return outcome("already");
-      const taken = text ? takeText(world, conflict, text, now) : world;
+      const held = world.get(conflictName(conflict));
+      if (!held || !openConflict(held, world)) return outcome("already");
+      const next = settle(world, conflict, text, now);
       // Its place is gone, or something else still needs what is there.
-      if (text && taken === world)
+      if (next === null)
         throw new Halt<UndoError>({ kind: "refused", reason: "missing" });
-      const next = new Map(taken);
-      next.delete(conflictName(conflict));
       if (combinedProblem(next, world, world))
         throw new Halt<UndoError>({ kind: "refused", reason: "unreadable" });
 

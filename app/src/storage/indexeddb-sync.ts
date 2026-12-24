@@ -4,8 +4,7 @@
  *
  *     syncState        "state": `SyncState`; none while the world doesn't sync
  *     syncRevisions    by rev: `StoredRevision`
- *     syncRecords      [collection, key]: each agreed record, as a `StateRow`
- *     syncOutlived     [collection, key]: `OutlivedRecord`
+ *     syncRecords      [collection, key]: `AgreedRecord`
  *
  * Entries of other devices go into the change log's own stores under their
  * own device, indexed as `indexeddb-history.ts` indexes this device's.
@@ -15,7 +14,6 @@ import {
   type HistoryChange,
   type HistoryEntry,
   LOGGED_COLLECTIONS,
-  type LoggedCollectionName,
   lineSpans,
   type RecordChange,
   receiveEntry,
@@ -45,12 +43,13 @@ import {
 } from "./indexeddb-history";
 import { syncedKey } from "./internal";
 import {
+  type AgreedRecord,
+  agreedKey,
   checkRebased,
   checkReceived,
   documentsIn,
   type EntryDetails,
   type LogPlace,
-  type OutlivedRecord,
   type RebasedEntries,
   type ReceivedEntries,
   type RecordKey,
@@ -67,8 +66,9 @@ import type { AnnotationRecord, JsonValue } from "./types";
 const STATE = "syncState";
 const REVISION_ROWS = "syncRevisions";
 const AGREED = "syncRecords";
+/** Only a world made at `DB_VERSION` 14 ever had it, and always empty. */
 const OUTLIVED = "syncOutlived";
-export const SYNC_STORES = [STATE, REVISION_ROWS, AGREED, OUTLIVED] as const;
+export const SYNC_STORES = [STATE, REVISION_ROWS, AGREED] as const;
 export type SyncStoreName = (typeof SYNC_STORES)[number];
 
 /** Every store a sync write can touch, but for the tombstones. */
@@ -86,9 +86,17 @@ export function createSync(db: IDBDatabase): void {
   db.createObjectStore(AGREED);
 }
 
-/** Step 14 of `upgrade`: empty until a device keeps what another deleted. */
+/** Step 14 of `upgrade`, which step 15 takes back. */
 export function createOutlived(db: IDBDatabase): void {
   db.createObjectStore(OUTLIVED);
+}
+
+/**
+ * Step 15 of `upgrade`: agreed records say themselves what was deleted. Those
+ * from before stay as they are, for they are all records that are there.
+ */
+export function removeOutlived(db: IDBDatabase): void {
+  db.deleteObjectStore(OUTLIVED);
 }
 
 /** Writes a record or its tombstone, as every other write of one does. */
@@ -117,9 +125,7 @@ export const readPlace: Read<LogPlace> = (tx) => {
 };
 
 export const readAgreed =
-  (
-    keys?: readonly RecordKey[],
-  ): Read<{ collection: LoggedCollectionName; record: JsonValue }[]> =>
+  (keys?: readonly RecordKey[]): Read<AgreedRecord[]> =>
   (tx) => {
     const store = tx.objectStore(AGREED);
     if (keys === undefined) {
@@ -131,11 +137,6 @@ export const readAgreed =
     );
     return () => found.flatMap(({ result }) => result ?? []);
   };
-
-export const readOutlived: Read<OutlivedRecord[]> = (tx) => {
-  const all = tx.objectStore(OUTLIVED).getAll();
-  return () => all.result;
-};
 
 export const readRevisions: Read<StoredRevision[]> = (tx) => {
   const all = tx.objectStore(REVISION_ROWS).getAll();
@@ -217,6 +218,12 @@ export function putState(
     ]);
 }
 
+function putAgreed(tx: IDBTransaction, records: readonly AgreedRecord[]): void {
+  const store = tx.objectStore(AGREED);
+  for (const agreed of records)
+    store.put(agreed, [agreed.collection, agreedKey(agreed)]);
+}
+
 /** `SyncStore.begin`. */
 export const beginSync =
   (token: string, name: string): Read<SyncState> =>
@@ -249,12 +256,13 @@ export const openSynced =
     options: {
       readonly state: SyncState;
       readonly records: WorldState;
+      readonly deleted?: readonly AgreedRecord[];
       readonly device?: string;
     },
     write: WriteRecord,
   ): Read<void> =>
   (tx, abort) => {
-    const { state, records } = options;
+    const { state, records, deleted = [] } = options;
     const meta = tx.objectStore(META);
     const held = tx.objectStore(STATE).get("state");
     const log = meta.get("log");
@@ -279,6 +287,7 @@ export const openSynced =
       meta.put(true, ["start", device, version, 0]);
       putState(tx.objectStore(STATES), records, device, 0);
       putState(tx.objectStore(AGREED), records);
+      putAgreed(tx, deleted);
       tx.objectStore(STATE).put(state, "state");
       for (const { collection, record, key } of rowsOf(records))
         write(tx, {
@@ -294,15 +303,7 @@ export const openSynced =
 /** `SyncStore.write`. */
 export const writeSync =
   (
-    {
-      from,
-      to,
-      revisions = [],
-      agreed = [],
-      outlived,
-      received = [],
-      live,
-    }: SyncWrite,
+    { from, to, revisions = [], agreed = [], received = [], live }: SyncWrite,
     write: WriteRecord,
   ): Read<void> =>
   (tx, abort) => {
@@ -326,23 +327,13 @@ export const writeSync =
           first,
           last,
         } satisfies StoredRevision);
-      const store = tx.objectStore(AGREED);
-      for (const { collection, key, record } of agreed) {
-        if (record === null) store.delete([collection, key]);
-        else store.put({ collection, record }, [collection, key]);
-      }
+      putAgreed(tx, agreed);
       // One at a time: two pushes can carry parts of the same change.
       const next = (index: number) => {
         const entries = received[index];
         if (entries) receive(tx, abort, entries, () => next(index + 1));
       };
       next(0);
-      if (outlived) {
-        const kept = tx.objectStore(OUTLIVED);
-        kept.clear();
-        for (const record of outlived)
-          kept.put(record, [record.collection, record.key]);
-      }
       if (!live) return;
       for (const record of live.records) write(tx, record);
       const row = log.result as LogRow;
