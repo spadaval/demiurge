@@ -1,7 +1,11 @@
 import { err, errAsync, ok, ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
 import { recordedAs } from "~/storage/origin";
-import { addSceneWithDocument, type SceneDestination } from "~/story/store";
+import {
+  addSceneWithDocument,
+  type SceneDestination,
+  type ScenePlan,
+} from "~/story/store";
 import { createStore } from "~/workspace/store";
 import {
   type CommandError,
@@ -12,9 +16,8 @@ import type { Bible } from "./bible";
 import { describeCommandError, describeRefusal } from "./environment";
 
 /** What a new scene is called when the writer has already said. */
-export interface NamedScene {
+export interface NamedScene extends ScenePlan {
   readonly title: string;
-  readonly summary: string;
 }
 
 /** The reservation survives failed reads; only an explicit new request writes again. */
@@ -109,7 +112,7 @@ export function createSceneCreation(
             document,
             document.updatedAt,
             destination,
-            named?.summary,
+            named,
           );
           if (result.isErr()) {
             const error: CommandError = {

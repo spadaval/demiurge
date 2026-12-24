@@ -1,17 +1,33 @@
 /**
  * The end of a scene (DESIGN.md, What happens next). The last scene ends with
  * the list a story tree's page has: a field for what happens next, and ideas
- * when the writer asks. Pressing one is the next scene. Every other scene
+ * when the writer asks. Pressing one is the next scene. What is typed can say
+ * more: a beat on each further line, and who is in it, read from the names. Every other scene
  * ends with one line, the scene that follows it.
  */
-import { ArrowRight, Feather, Plus, Sparkles, Square } from "lucide-react";
+import {
+  ArrowRight,
+  Feather,
+  Pencil,
+  Plus,
+  Sparkles,
+  Square,
+  UserPlus,
+  X,
+} from "lucide-react";
 import { NodeApi } from "platejs";
 import { useEditorSelector } from "platejs/react";
-import { useId, useMemo, useRef } from "react";
+import { type KeyboardEvent, useId, useMemo, useRef } from "react";
+import { formatRef } from "~/story/refs";
+import type { Ref, Story } from "~/story/story";
+import { unusedSetUps } from "~/story/threads";
+import { refLabel } from "~/story/touches";
 import { activeStory } from "~/story/trash";
 import type { DocumentSession } from "~/workspace/document-session";
 import { worldTab } from "~/workspace/tabs";
 import { useServices, useStore } from "./hooks";
+import { MenuButton, type MenuItem } from "./menu";
+import { linksOf, type NextScene, readPlan } from "./what-next";
 import "./story-tree.css";
 
 const icon = { size: 16, "aria-hidden": true } as const;
@@ -31,10 +47,12 @@ export function WhatNext({
     (editor) => editor.children.every((n) => NodeApi.string(n).trim() === ""),
     [],
   );
-  const scenes = useMemo(
-    () => (reading.kind === "ready" ? activeStory(reading.story).scenes : []),
+  const story = useMemo(
+    () => (reading.kind === "ready" ? activeStory(reading.story) : null),
     [reading],
   );
+  if (!story) return null;
+  const { scenes } = story;
   const at = scenes.findIndex((s) => s.documentId === documentId);
   if (at === -1) return null;
   const next = scenes[at + 1];
@@ -58,19 +76,42 @@ export function WhatNext({
     );
   // Nothing follows a scene that has no text, or that is still arriving.
   if (readOnly || blank || writing) return null;
-  return <NextIdeas documentId={documentId} />;
+  return <NextIdeas documentId={documentId} story={story} at={at} />;
 }
 
-function NextIdeas({ documentId }: { documentId: string }) {
+function NextIdeas({
+  documentId,
+  story,
+  at,
+}: {
+  documentId: string;
+  story: Story;
+  at: number;
+}) {
   const { whatNext, manuscript } = useServices();
   useStore(whatNext.state);
-  const { typed, ideas, state, problem } = whatNext.of(documentId);
+  const next = whatNext.of(documentId);
+  const { typed, ideas, state, problem } = next;
   const { pending } = useStore(manuscript.creation);
   const title = useId();
-  const field = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const asking = state === "asking";
-  const write = (idea: string, opener: HTMLElement | null) =>
-    void whatNext.write(documentId, idea, opener ?? undefined);
+  const planned = typed.trim() !== "";
+  const { beats } = readPlan(typed);
+  const add = (how: "write" | "plan") =>
+    void whatNext.add(documentId, how, field.current ?? undefined);
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    if (event.shiftKey || event.altKey) return;
+    // A phone has no Shift to start a line with.
+    if (
+      !(event.ctrlKey || event.metaKey) &&
+      window.matchMedia("(pointer: coarse)").matches
+    )
+      return;
+    event.preventDefault();
+    if (planned) add("write");
+  };
   return (
     <section className="what-next tree-next" aria-labelledby={title}>
       <h2 id={title} className="section-title">
@@ -80,17 +121,35 @@ function NextIdeas({ documentId }: { documentId: string }) {
         <ul aria-busy={asking || undefined}>
           {ideas.map((idea) => (
             <li key={idea}>
-              <button
-                type="button"
-                className="tree-way"
-                title="Write this scene now"
-                aria-disabled={pending || undefined}
-                onClick={(event) => write(idea, event.currentTarget)}
-              >
-                <Sparkles {...icon} />
-                <span>{idea}</span>
+              <div className="tree-way">
+                <button
+                  type="button"
+                  className="tree-way-open"
+                  title="Write this scene now"
+                  aria-disabled={pending || undefined}
+                  onClick={(event) =>
+                    void whatNext.write(documentId, idea, event.currentTarget)
+                  }
+                >
+                  <Sparkles {...icon} />
+                  <span>{idea}</span>
+                </button>
+                <span className="tree-way-actions">
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`Change first: ${idea}`}
+                    title="Change it before it is written"
+                    onClick={() => {
+                      whatNext.type(documentId, idea);
+                      field.current?.focus();
+                    }}
+                  >
+                    <Pencil {...icon} />
+                  </button>
+                </span>
                 <ArrowRight {...icon} />
-              </button>
+              </div>
             </li>
           ))}
         </ul>
@@ -99,20 +158,61 @@ function NextIdeas({ documentId }: { documentId: string }) {
         className="tree-add"
         onSubmit={(event) => {
           event.preventDefault();
-          write(typed, field.current);
+          if (planned) add("write");
         }}
       >
         <Plus {...icon} />
-        <input
+        <textarea
           ref={field}
+          rows={1}
           aria-label="What happens next"
           placeholder="Say what happens…"
-          autoComplete="off"
           value={typed}
           onChange={(event) => whatNext.type(documentId, event.target.value)}
+          onKeyDown={onKeyDown}
         />
-        <span className="tree-way-actions">
-          {typed.trim() ? (
+        {!planned && (
+          <button
+            type="button"
+            className="button button-ghost button-small"
+            title={
+              asking
+                ? "Stop, and keep the ideas that came"
+                : "Ask the Brainstorm model for a few ideas"
+            }
+            onClick={() =>
+              asking
+                ? whatNext.stop(documentId)
+                : void whatNext.suggest(documentId)
+            }
+          >
+            {asking ? (
+              <Square size={16} fill="currentColor" aria-hidden="true" />
+            ) : (
+              <Sparkles {...icon} />
+            )}
+            {asking ? "Stop" : ideas.length > 0 ? "Suggest others" : "Suggest"}
+          </button>
+        )}
+        {planned && (
+          <div className="next-plan">
+            <Links documentId={documentId} story={story} at={at} next={next} />
+            <p className="next-hint">
+              {beats.length === 0
+                ? "Each new line is a beat."
+                : beats.length === 1
+                  ? "1 beat"
+                  : `${beats.length} beats`}
+            </p>
+            <button
+              type="button"
+              className="button button-ghost button-small"
+              title="Add this scene without writing it, to go on planning"
+              aria-disabled={pending || undefined}
+              onClick={() => add("plan")}
+            >
+              Only add
+            </button>
             <button
               type="submit"
               className="button button-primary button-small"
@@ -122,34 +222,8 @@ function NextIdeas({ documentId }: { documentId: string }) {
               <Feather {...icon} />
               Write
             </button>
-          ) : (
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              title={
-                asking
-                  ? "Stop, and keep the ideas that came"
-                  : "Ask the Brainstorm model for a few ideas"
-              }
-              onClick={() =>
-                asking
-                  ? whatNext.stop(documentId)
-                  : void whatNext.suggest(documentId)
-              }
-            >
-              {asking ? (
-                <Square size={16} fill="currentColor" aria-hidden="true" />
-              ) : (
-                <Sparkles {...icon} />
-              )}
-              {asking
-                ? "Stop"
-                : ideas.length > 0
-                  ? "Suggest others"
-                  : "Suggest"}
-            </button>
-          )}
-        </span>
+          </div>
+        )}
       </form>
       <output className="visually-hidden">
         {asking
@@ -164,5 +238,70 @@ function NextIdeas({ documentId }: { documentId: string }) {
         </p>
       )}
     </section>
+  );
+}
+
+/** Who is in the next scene and what it pays off: press one to take it out. */
+function Links({
+  documentId,
+  story,
+  at,
+  next,
+}: {
+  documentId: string;
+  story: Story;
+  at: number;
+  next: NextScene;
+}) {
+  const { whatNext } = useServices();
+  const refs = linksOf(story, next);
+  const has = (ref: Ref) => refs.some((r) => formatRef(r) === formatRef(ref));
+  const item = (ref: Ref): MenuItem => ({
+    label: refLabel(story, ref),
+    checked: has(ref),
+    run: () => whatNext.link(documentId, ref, !has(ref)),
+  });
+  const items = (): readonly MenuItem[] => {
+    const people = story.actors.map((a): Ref => ({ kind: "actor", id: a.id }));
+    const setUp = unusedSetUps(story, at).map(({ ref }) => ref);
+    return [
+      ...(people.length > 0
+        ? [{ kind: "heading" as const, label: "Who is in it" }]
+        : []),
+      ...people.map(item),
+      ...(setUp.length > 0
+        ? [{ kind: "heading" as const, label: "Pays off" }]
+        : []),
+      ...setUp.map(item),
+    ];
+  };
+  return (
+    <div className="next-links">
+      {refs.map((ref) => (
+        <button
+          key={formatRef(ref)}
+          type="button"
+          className="next-link"
+          aria-label={`Take out ${refLabel(story, ref)}`}
+          title={
+            ref.kind === "actor"
+              ? "In the scene. Press to take them out."
+              : "Set up earlier, and used here. Press to take it out."
+          }
+          onClick={() => whatNext.link(documentId, ref, false)}
+        >
+          {ref.kind !== "actor" && "Pays off "}
+          {refLabel(story, ref)}
+          <X size={12} aria-hidden="true" />
+        </button>
+      ))}
+      {(story.actors.length > 0 || unusedSetUps(story, at).length > 0) && (
+        <MenuButton
+          label="Add who or what is in it"
+          icon={UserPlus}
+          items={items}
+        />
+      )}
+    </div>
   );
 }

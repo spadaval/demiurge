@@ -7,23 +7,32 @@
  * is never shown as something to fix, and some of the ideas are asked to
  * ignore it, so the story isn't only ever tidied.
  */
+
+import { formatRef, parseRef } from "~/story/refs";
 import { sceneOfDocument } from "~/story/scenes";
-import type { Story } from "~/story/story";
+import { type Ref, refExists, type Story } from "~/story/story";
 import { looseThreads } from "~/story/threads";
 import { activeStory } from "~/story/trash";
 import { readIdeas } from "~/trees/request";
 import { createStore, type Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
+import { draftingSlot, draftUnwritten } from "./beat-drafting";
 import type { Bible } from "./bible";
+import type { DocumentWork } from "./document-work";
 import { describeCommandError } from "./environment";
 import type { Generation } from "./generation";
 import type { Manuscript } from "./manuscript";
 import type { Objects } from "./objects";
+import { getPassagesController } from "./passages-controller";
+import { describePassageError } from "./passages-model";
 import type { NamedScene } from "./scene-creation";
 
 export interface NextScene {
-  /** What is typed in the field. */
+  /** What is typed in the field: what happens, then a beat on each line. */
   readonly typed: string;
+  /** Refs the writer added to what the text names, and those they took off. */
+  readonly added: readonly string[];
+  readonly removed: readonly string[];
   readonly ideas: readonly string[];
   /** Whether the Brainstorm model was asked since the page was opened. */
   readonly state: "idle" | "asking" | "ready";
@@ -32,6 +41,8 @@ export interface NextScene {
 
 const NOTHING: NextScene = {
   typed: "",
+  added: [],
+  removed: [],
   ideas: [],
   state: "idle",
   problem: null,
@@ -43,8 +54,22 @@ export interface WhatNext {
   type(documentId: string, text: string): void;
   suggest(documentId: string): Promise<void>;
   stop(documentId: string): void;
-  /** Adds the scene after this document's, opens it and writes it. */
+  /** Puts someone or something in the next scene, or takes it out. */
+  link(documentId: string, ref: Ref, on: boolean): void;
+  /** Adds the scene an idea names after this document's, and writes it. */
   write(documentId: string, idea: string, opener?: HTMLElement): Promise<void>;
+  /** The same for what is typed, or only adds it, to go on planning. */
+  add(
+    documentId: string,
+    how: "write" | "plan",
+    opener?: HTMLElement,
+  ): Promise<void>;
+}
+
+interface Plan {
+  readonly idea: string;
+  readonly beats: readonly string[];
+  readonly links: readonly Ref[];
 }
 
 /** Longer than this, an idea is the scene's synopsis and its start the title. */
@@ -62,6 +87,52 @@ export function sceneNamed(idea: string): NamedScene {
     title: `${cut.replace(/[\s,;:]+\S*$/, "") || cut}…`,
     summary: text,
   };
+}
+
+/** What is typed, taken apart: the first line, and a beat for each other. */
+export function readPlan(typed: string): { idea: string; beats: string[] } {
+  const [idea = "", ...beats] = typed
+    .split("\n")
+    .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim())
+    .filter(Boolean);
+  return { idea, beats };
+}
+
+/**
+ * The people a text names, in the order the story has them: by name, alias,
+ * or the first word of a name that nobody shares.
+ */
+export function peopleNamed(story: Story, text: string): string[] {
+  const { actors } = activeStory(story);
+  const first = (name: string) => name.trim().split(/\s+/)[0] ?? "";
+  const says = (name: string) =>
+    name.trim() !== "" &&
+    new RegExp(
+      `(?<![\\p{L}\\p{N}])${name.trim().replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}(?![\\p{L}\\p{N}])`,
+      "u",
+    ).test(text);
+  return actors
+    .filter(({ id, name, aliases }) => {
+      const short = first(name);
+      const own =
+        short.length > 2 &&
+        !/^(the|a|an)$/i.test(short) &&
+        !actors.some((a) => a.id !== id && first(a.name) === short);
+      return [name, ...(aliases ?? []), ...(own ? [short] : [])].some(says);
+    })
+    .map((a) => a.id);
+}
+
+/** Who and what the next scene has: named in the text, or put there. */
+export function linksOf(story: Story, next: NextScene): Ref[] {
+  const refs = [
+    ...peopleNamed(story, next.typed).map((id) => `actor:${id}`),
+    ...next.added,
+  ];
+  return [...new Set(refs)]
+    .filter((ref) => !next.removed.includes(ref))
+    .flatMap((ref) => parseRef(ref).unwrapOr(null) ?? [])
+    .filter((ref) => refExists(activeStory(story), ref));
 }
 
 /** What the Brainstorm model is asked, beside the text and the bible. */
@@ -108,8 +179,10 @@ export function createWhatNext(options: {
   readonly manuscript: Manuscript;
   readonly generation: Generation;
   readonly objects: Pick<Objects, "sceneAdded">;
+  readonly documentWork: DocumentWork;
 }): WhatNext {
-  const { workspace, bible, manuscript, generation, objects } = options;
+  const { workspace, bible, manuscript, generation, objects, documentWork } =
+    options;
   const state = createStore<ReadonlyMap<string, NextScene>>(new Map());
   const asked = new Map<
     string,
@@ -119,10 +192,95 @@ export function createWhatNext(options: {
   const change = (id: string, next: Partial<NextScene>) =>
     state.set(new Map(state.get()).set(id, { ...of(id), ...next }));
 
+  const make = async (
+    id: string,
+    { idea, beats, links }: Plan,
+    write: boolean,
+    opener?: HTMLElement,
+  ) => {
+    const session = workspace.session(id);
+    const reading = bible.state.get();
+    if (!session || session.readOnly || !idea.trim()) return;
+    if (reading.kind !== "ready" || manuscript.creation.get().pending) return;
+    const scene = sceneOfDocument(reading.story, id);
+    if (!scene) return;
+    if (write && !generation.profile.get())
+      return change(id, {
+        problem: "Choose a Writing model in Settings first.",
+      });
+    change(id, { problem: null });
+    // The new scene is written from this one as it is saved.
+    const saved = await session.flush();
+    if (saved.kind !== "saved")
+      return change(id, {
+        problem: "This scene hasn’t saved yet, so the next one wasn’t added.",
+      });
+    const named = {
+      ...sceneNamed(idea),
+      actors: links.flatMap((r) => (r.kind === "actor" ? [r.id] : [])),
+      paysOff: links.filter((r) => r.kind !== "actor"),
+    };
+    const made = await manuscript.createScene(
+      { kind: "after", id: scene.id },
+      opener,
+      named,
+    );
+    // Why not is said where every new scene says it.
+    if (made.isErr()) return;
+    const { documentId } = made.value;
+    // What was typed and offered stays, for Undo to come back to.
+    asked.get(id)?.abort.abort();
+    // Adding it leaves the page alone when the writer has gone elsewhere
+    // meanwhile. They still asked for it, so it is written out of sight.
+    const opened = await workspace.commands.openDocument(documentId, {
+      background: true,
+    });
+    if (opened.isErr())
+      return change(id, {
+        problem: `The scene was added but not written. ${describeCommandError(opened.error)}`,
+      });
+    const added = workspace.session(documentId);
+    if (!added) return;
+    const controller = getPassagesController(added);
+    await controller.ready();
+    for (const name of beats) {
+      const beat = await controller.createBeat({ name });
+      if (beat.isErr())
+        return change(id, {
+          problem: `The scene was added without all of its beats. ${describePassageError(beat.error)}`,
+        });
+    }
+    const slot = draftingSlot(documentWork, documentId);
+    const written = !write
+      ? Promise.resolve()
+      : beats.length > 0
+        ? draftUnwritten(slot, generation, added)
+        : generation.generateNext(documentId);
+    objects.sceneAdded(documentId, named.title, id, async () => {
+      const arriving = generation.active(documentId).get() !== null;
+      slot.state.get().stop?.();
+      await generation.stop(documentId);
+      // Stopped while its request was being saved, it is busy until then.
+      await written;
+      // It would say that the text so far is kept.
+      if (arriving) generation.dismissNotice();
+    });
+    await written;
+  };
+
   return {
     state,
     of,
     type: (id, typed) => change(id, { typed }),
+    link(id, ref, on) {
+      const { added, removed } = of(id);
+      const key = formatRef(ref);
+      const rest = (refs: readonly string[]) => refs.filter((r) => r !== key);
+      change(id, {
+        added: on ? [...rest(added), key] : rest(added),
+        removed: on ? rest(removed) : [...rest(removed), key],
+      });
+    },
 
     async suggest(id) {
       const session = workspace.session(id);
@@ -173,54 +331,24 @@ export function createWhatNext(options: {
 
     stop: (id) => asked.get(id)?.abort.abort(),
 
-    async write(id, idea, opener) {
-      const session = workspace.session(id);
+    write(id, idea, opener) {
       const reading = bible.state.get();
-      if (!session || session.readOnly || !idea.trim()) return;
-      if (reading.kind !== "ready" || manuscript.creation.get().pending) return;
-      const scene = sceneOfDocument(reading.story, id);
-      if (!scene) return;
-      if (!generation.profile.get())
-        return change(id, {
-          problem: "Choose a Writing model in Settings first.",
-        });
-      change(id, { problem: null });
-      // The new scene is written from this one as it is saved.
-      const saved = await session.flush();
-      if (saved.kind !== "saved")
-        return change(id, {
-          problem: "This scene hasn’t saved yet, so the next one wasn’t added.",
-        });
-      const named = sceneNamed(idea);
-      const made = await manuscript.createScene(
-        { kind: "after", id: scene.id },
-        opener,
-        named,
+      if (reading.kind !== "ready") return Promise.resolve();
+      const links = peopleNamed(reading.story, idea).map(
+        (actor): Ref => ({ kind: "actor", id: actor }),
       );
-      // Why not is said where every new scene says it.
-      if (made.isErr()) return;
-      const { documentId } = made.value;
-      // What was typed and offered stays, for Undo to come back to.
-      asked.get(id)?.abort.abort();
-      // Adding it leaves the page alone when the writer has gone elsewhere
-      // meanwhile. They still asked for it, so it is written out of sight.
-      const opened = await workspace.commands.openDocument(documentId, {
-        background: true,
-      });
-      if (opened.isErr())
-        return change(id, {
-          problem: `The scene was added but not written. ${describeCommandError(opened.error)}`,
-        });
-      const written = generation.generateNext(documentId);
-      objects.sceneAdded(documentId, named.title, id, async () => {
-        const arriving = generation.active(documentId).get() !== null;
-        await generation.stop(documentId);
-        // Stopped while its request was being saved, it is busy until then.
-        await written;
-        // It would say that the text so far is kept.
-        if (arriving) generation.dismissNotice();
-      });
-      await written;
+      return make(id, { idea, beats: [], links }, true, opener);
+    },
+
+    add(id, how, opener) {
+      const reading = bible.state.get();
+      if (reading.kind !== "ready") return Promise.resolve();
+      const next = of(id);
+      const plan = {
+        ...readPlan(next.typed),
+        links: linksOf(reading.story, next),
+      };
+      return make(id, plan, how === "write", opener);
     },
   };
 }

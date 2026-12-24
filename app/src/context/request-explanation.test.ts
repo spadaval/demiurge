@@ -247,3 +247,16 @@ test("a task and a title change nothing about a scene that has its own text", ()
     if (cards.isOk()) expect(cards.value).not.toContain("Saltcombe");
   }
 });
+
+test("a scene with text under the cursor is not one still to be written", () => {
+  const input = {
+    ...windowInput(),
+    content: [p("p0", { text: "" }), p("p1", { text: "The rain fell." })],
+    cursor: { blockId: "p0", offset: 0 },
+    about: "Saltcombe burns",
+  };
+  const built = buildContext(input)._unsafeUnwrap();
+  expect(built.breakdown.cards.some((c) => c.title === "Saltcombe")).toBe(
+    false,
+  );
+});
