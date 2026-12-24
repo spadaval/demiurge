@@ -17,17 +17,14 @@ created_at: 2026-12-24T05:51:36.478Z
 
 ## Goal
 
-Taken from deferred finding worldcrafter-ipub/1-onkn.1, in .atelier/items/worldcrafter-ipub/reviews/1-onkn.md:
-
-> Finding 1: Useful: exclusive refusal still tells the writer to open a saved story review after that list is gone
-> Recommendation: defer
->
-> **Case:** A writer starts Process while another exclusive run is pending or invalid, or a second Process in the same tab loses the exclusive race (`scratchpad-process.test.ts` asserts the details contain `"saved story review"`).
->
-> **What breaks:** The Scratchpad no longer has a list of saved reviews. `proposals.ts` still refuses with "Open the saved story review and accept or decline it before another Process run. Unsupported reviews need a compatible app." The waiting set is on the Process menu (dot) and on Home as a row. For an unsupported record the second sentence still holds, and Home still lists waiting rows. They are not stuck; the sentence points at a list this item removed.
->
-> **Required fix:** Point them at the Process menu or Home, or name the waiting review, instead of a saved list.
+Two leftovers in the Process review after worldcrafter-ipub. When a second run is refused because a review waits, the message says to open "the saved story review", a list that worldcrafter-ipub removed (finding worldcrafter-ipub/1-onkn.1). And the review column has a heading "Memberships", which is the story model's term and not a writer's.
 
 ## Ready for review
 
+- [ ] The refusal says where the waiting review is: Process's menu on the Scratchpad, or Home.
+- [ ] The column has no "Memberships" heading. A membership stands with the people and groups it joins, in a writer's words, and can still be left out on its own.
+- [ ] `bun run check` passes, and the review shots at 1440x900 and 390x844 are looked at.
+
 ## Scope
+
+- `app/src/agent/proposals.ts` for the sentence, `app/src/app/story-review.tsx` and its CSS and tests for the heading.
