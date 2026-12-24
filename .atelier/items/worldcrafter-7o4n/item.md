@@ -5,7 +5,9 @@ id: worldcrafter-7o4n
 title: Decide which overlapping pages and buttons to fold together
 status: open
 mission: null
-labels: []
+labels:
+- decision
+- needs-human
 priority: medium
 blocked_by: []
 implementers: []
