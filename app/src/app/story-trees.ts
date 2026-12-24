@@ -44,7 +44,6 @@ import {
   loadTrees,
   type NodeWriting,
   newTreeId,
-  type RecordWriting,
   runTreeCommand,
   type TreeCommand,
   type TreeStoreError,
@@ -181,13 +180,6 @@ export interface AppTrees {
   undo(tree: string): Promise<void>;
   /** Brings a pruned branch back and goes to it. */
   restoreBranch(tree: string, node: string): Promise<string | null>;
-  /** Keeps `wanted` of the two texts and dismisses the copy. */
-  settle(
-    tree: string,
-    copy: string,
-    expected: RecordWriting | null,
-    wanted: RecordWriting,
-  ): Promise<string | null>;
 
   /** The idea being typed in each tree. */
   readonly drafts: Store<ReadonlyMap<string, string>>;
@@ -963,8 +955,6 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       go(id, node);
       return null;
     },
-    settle: (tree, copy, expected, wanted) =>
-      outcome({ type: "settleCopy", tree, copy, expected, wanted }),
 
     drafts,
     setDraft: (tree, text) => put(drafts, tree, text === "" ? null : text),
@@ -1324,8 +1314,6 @@ export function describeTreeError(error: TreeStoreError): string {
       return "This page was deleted. Restore it to go on.";
     case "stale_edit":
       return "It changed since you read it. Look at it again, then decide.";
-    case "copy_not_found":
-      return "This was already settled somewhere else.";
     case "unsupported_record":
       return "A newer version of Demiurge wrote this, so this version can't change it.";
     case "invalid_id":

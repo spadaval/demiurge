@@ -637,10 +637,6 @@ button.tree-way,
   background: rgb(245 207 151 / 0.18);
 }
 
-.tree-kept .tree-text {
-  font-size: var(--text-md);
-}
-
 /* ── A new start ──────────────────────────────────────────────────────── */
 
 .tree-start {
@@ -811,12 +807,7 @@ button.tree-row-fold:hover {
   border-left: 1px solid var(--rule-strong);
 }
 
-.tree-row:is(
-    [data-state="failed"],
-    [data-state="unsaved"],
-    [data-state="twice"]
-  )
-  > .tree-row-mark {
+.tree-row:is([data-state="failed"], [data-state="unsaved"]) > .tree-row-mark {
   color: var(--warn);
 }
 

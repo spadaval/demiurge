@@ -4,12 +4,7 @@
  * request sends.
  */
 
-import {
-  branchOf,
-  nodeRecordId,
-  type StoryTree,
-  type TreeNode,
-} from "./records";
+import { branchOf, type StoryTree, type TreeNode } from "./records";
 
 /** The nodes the writer can see: everything but pruned branches. */
 export const shownNodes = (tree: StoryTree): readonly TreeNode[] =>
@@ -165,8 +160,6 @@ export interface PrunedBranch {
   readonly count: number;
   /** Branches inside it that were pruned on their own, and stay pruned. */
   readonly inside: number;
-  /** Nodes in it with a second device's text waiting for a choice. */
-  readonly editedTwice: number;
   /** Nodes another device added to it after it was pruned. */
   readonly added: number;
 }
@@ -188,9 +181,6 @@ export function prunedBranches(tree: StoryTree): PrunedBranch[] {
         count: branch.filter((each) => each?.prunedBy === node.id).length,
         inside: branch.filter(
           (each) => each?.prunedBy === each?.id && each?.id !== node.id,
-        ).length,
-        editedTwice: branch.filter(
-          (each) => each && keptCopiesOf(tree, each.id).length > 0,
         ).length,
         added: tree.problems.filter(
           (problem) =>
@@ -214,13 +204,3 @@ export function treeName(tree: StoryTree): string {
     ? nodeName({ direction: first.direction, text: first.text })
     : "New story tree";
 }
-
-/** The edits another device made to the same record as `node`. */
-export const keptCopiesOf = (tree: StoryTree, node: string) =>
-  tree.problems.flatMap((problem) =>
-    problem.kind === "edited_twice" &&
-    problem.kept.kind === "node" &&
-    problem.record === nodeRecordId(tree.id, node)
-      ? [{ copy: problem.copy, writing: problem.kept }]
-      : [],
-  );

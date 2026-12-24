@@ -25,10 +25,12 @@ import {
 } from "./indexeddb-history";
 import {
   beginSync,
+  createOutlived,
   createSync,
   openSynced,
   readAgreed,
   readDetails,
+  readOutlived,
   readPlace,
   readRange,
   readRevisions,
@@ -112,8 +114,11 @@ import { MAIN, type WorldHistory } from "./versions";
  * 13: same stores. The versions of the world move from Git's list to the
  * change log (`indexeddb-versions.ts`). Earlier builds would look for the
  * open version in the wrong place.
+ *
+ * 14: what combining remembers of records another device deleted
+ * (`indexeddb-sync.ts`). Earlier builds would sync without keeping it.
  */
-export const DB_VERSION = 13;
+export const DB_VERSION = 14;
 const OBJECTS = "gitObjects";
 
 const DOCUMENT_INDEX = "byDocument";
@@ -270,6 +275,7 @@ export function upgrade(
     createHistory(db, transaction, oldVersion === 0, device, versions);
   } else versions();
   if (step(12)) createSync(db);
+  if (step(14)) createOutlived(db);
 }
 
 export interface IndexedDbStorageOptions {
@@ -923,6 +929,7 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
       write: (write) => writeForSync(writeSync(write, writeRecord)),
       rename: (options) => writeForSync(renameDevice(options)),
       agreed: (keys) => readSync(readAgreed(keys)),
+      outlived: () => readSync(readOutlived),
       details: (entries) => readSync(readDetails(entries)),
       revisions: () => readSync(readRevisions),
       entries: (range) => readSync(readRange(range)),

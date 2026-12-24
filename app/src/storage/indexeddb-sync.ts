@@ -5,6 +5,7 @@
  *     syncState        "state": `SyncState`; none while the world doesn't sync
  *     syncRevisions    by rev: `StoredRevision`
  *     syncRecords      [collection, key]: each agreed record, as a `StateRow`
+ *     syncOutlived     [collection, key]: `OutlivedRecord`
  *
  * Entries of other devices go into the change log's own stores under their
  * own device, indexed as `indexeddb-history.ts` indexes this device's.
@@ -16,15 +17,18 @@ import {
   LOGGED_COLLECTIONS,
   type LoggedCollectionName,
   lineSpans,
+  type RecordChange,
   receiveEntry,
   type WorldState,
 } from "./change-log";
 import {
   type Abort,
+  add,
   askActive,
   BY_CHANGE,
   CHANGES,
   ENTRIES,
+  getChange,
   HISTORY_STORES,
   type LogRow,
   META,
@@ -41,10 +45,13 @@ import {
 } from "./indexeddb-history";
 import { syncedKey } from "./internal";
 import {
+  checkRebased,
   checkReceived,
   documentsIn,
   type EntryDetails,
   type LogPlace,
+  type OutlivedRecord,
+  type RebasedEntries,
   type ReceivedEntries,
   type RecordKey,
   type RecordWrite,
@@ -53,13 +60,15 @@ import {
   type SyncState,
   type SyncWrite,
   sameState,
+  touchesOf,
 } from "./sync-store";
 import type { AnnotationRecord, JsonValue } from "./types";
 
 const STATE = "syncState";
 const REVISION_ROWS = "syncRevisions";
 const AGREED = "syncRecords";
-export const SYNC_STORES = [STATE, REVISION_ROWS, AGREED] as const;
+const OUTLIVED = "syncOutlived";
+export const SYNC_STORES = [STATE, REVISION_ROWS, AGREED, OUTLIVED] as const;
 export type SyncStoreName = (typeof SYNC_STORES)[number];
 
 /** Every store a sync write can touch, but for the tombstones. */
@@ -75,6 +84,11 @@ export function createSync(db: IDBDatabase): void {
   db.createObjectStore(STATE);
   db.createObjectStore(REVISION_ROWS, { keyPath: "rev" });
   db.createObjectStore(AGREED);
+}
+
+/** Step 14 of `upgrade`: empty until a device keeps what another deleted. */
+export function createOutlived(db: IDBDatabase): void {
+  db.createObjectStore(OUTLIVED);
 }
 
 /** Writes a record or its tombstone, as every other write of one does. */
@@ -117,6 +131,11 @@ export const readAgreed =
     );
     return () => found.flatMap(({ result }) => result ?? []);
   };
+
+export const readOutlived: Read<OutlivedRecord[]> = (tx) => {
+  const all = tx.objectStore(OUTLIVED).getAll();
+  return () => all.result;
+};
 
 export const readRevisions: Read<StoredRevision[]> = (tx) => {
   const all = tx.objectStore(REVISION_ROWS).getAll();
@@ -275,12 +294,21 @@ export const openSynced =
 /** `SyncStore.write`. */
 export const writeSync =
   (
-    { from, to, revisions = [], agreed = [], received = [], live }: SyncWrite,
+    {
+      from,
+      to,
+      revisions = [],
+      agreed = [],
+      outlived,
+      received = [],
+      live,
+    }: SyncWrite,
     write: WriteRecord,
   ): Read<void> =>
   (tx, abort) => {
     const held = tx.objectStore(STATE).get("state");
     const place = readPlace(tx, abort);
+    const log = tx.objectStore(META).get("log");
     // Asked for last, so that the place has been read too.
     const ready = tx.objectStore(STATE).count();
     whenAll([held, ready], abort, () => {
@@ -309,10 +337,96 @@ export const writeSync =
         if (entries) receive(tx, abort, entries, () => next(index + 1));
       };
       next(0);
-      if (live) for (const record of live.records) write(tx, record);
+      if (outlived) {
+        const kept = tx.objectStore(OUTLIVED);
+        kept.clear();
+        for (const record of outlived)
+          kept.put(record, [record.collection, record.key]);
+      }
+      if (!live) return;
+      for (const record of live.records) write(tx, record);
+      const row = log.result as LogRow;
+      if (live.rebased) rewrite(tx, abort, row, live.rebased);
+      if (live.added)
+        add(tx, abort, {
+          log: row,
+          draft: {
+            kind: "edit",
+            at: Date.now(),
+            version,
+            records: live.added.records,
+            links: [],
+          },
+          origin: live.added.origin,
+          documentOf: (id) => documentsAbout(live.added?.records).get(id),
+        });
     });
     return () => undefined;
   };
+
+const documentsAbout = (records: readonly RecordChange[] = []) =>
+  documentsIn([{ records }]);
+
+/**
+ * Puts entries of this device's in place of the ones with their names. What a
+ * change is found by comes from its entries, so that is worked out again.
+ */
+function rewrite(
+  tx: IDBTransaction,
+  abort: Abort,
+  log: LogRow,
+  { entries, about }: RebasedEntries,
+): void {
+  const store = tx.objectStore(ENTRIES);
+  const now = new Map(entries.map((entry) => [entry.seq, entry]));
+  const held = entries.map(({ device, seq }) => store.get([device, seq]));
+  const spans = lineSpans(log);
+  const changes = [
+    ...new Map(
+      entries.map(({ version, change }) => [
+        `${version}\n${change}`,
+        { version, change },
+      ]),
+    ).values(),
+  ].map(({ version, change }) => ({
+    version,
+    change,
+    entries: getChange(tx, spans, version, change),
+  }));
+  // Asked for last, so that every read above has been answered.
+  const ready = store.count([log.device, 0]);
+  whenAll([ready], abort, () => {
+    const touches = tx.objectStore(TOUCHES);
+    entries.forEach((entry, index) => {
+      const was = held[index]?.result as HistoryEntry | undefined;
+      checkRebased(was, entry);
+      store.put(entry);
+      if (was?.kind !== "start" || entry.kind === "start") return;
+      const { device, version, seq } = entry;
+      tx.objectStore(META).delete(["start", log.device, version, seq]);
+      tx.objectStore(STATES).delete(within(device, seq));
+    });
+    for (const { version, change, entries } of changes) {
+      const was = entries();
+      const next = was.map((entry) => now.get(entry.seq) ?? entry);
+      const documents = documentsIn([...was, ...next]);
+      const documentOf = (id: string) => about[id] ?? documents.get(id);
+      const { device } = log;
+      const left = touchesOf(next, documentOf);
+      for (const subject of touchesOf(was, documentOf).keys())
+        if (!left.has(subject))
+          touches.delete([device, version, subject, change]);
+      for (const [subject, last] of left)
+        touches.put({
+          device,
+          version,
+          subject,
+          change,
+          last,
+        } satisfies TouchRow);
+    }
+  });
+}
 
 /** Adds another device's entries to the log, and calls `done`. */
 function receive(

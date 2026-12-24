@@ -7,12 +7,13 @@
  *     <tree>/label/<node>     LabelData: the name the writer gave a node
  *     <tree>/removed          MarkerData: the tree is removed
  *     <tree>/pruned/<node>    MarkerData: this node and all below it are pruned
- *     <tree>/copy/<hash>      CopyData: an edit that lost to another device's
  *
  * Each node is its own record, so two devices adding to one tree never write
  * the same record. Removing and pruning are markers beside what they hide,
  * so they never compete with an edit to it, and undoing one deletes only the
- * marker. A label is a record of its own for the same reason.
+ * marker. A label is a record of its own for the same reason. Two devices
+ * that edited one record differently leave a conflict beside the tree
+ * (`sync/conflicts.ts`), not in it.
  *
  * Nothing in a tree is canon, and nothing here is deleted because it can't be
  * read. `readTrees` shows whatever sync has brought so far: a node whose
@@ -63,18 +64,6 @@ export type MarkerData = {
   nodes: string[];
 };
 
-/**
- * An edit that lost to another device's, kept whole. Nothing makes these yet:
- * the sync that did was never turned on.
- */
-export type CopyData = {
-  version: 1;
-  /** The ID of the record edited on both devices. */
-  of: string;
-  kind: string;
-  data: JsonValue;
-};
-
 export const treeRecordId = (tree: string) => `${tree}/tree`;
 export const nodeRecordId = (tree: string, node: string) =>
   `${tree}/node/${node}`;
@@ -98,8 +87,16 @@ export type TreeRecord =
       readonly kind: "pruned";
       readonly node: string;
       readonly data: MarkerData;
-    }
-  | { readonly kind: "copy"; readonly data: CopyData };
+    };
+
+/** The kinds this build knows. Any other is left as it is. */
+export const TREE_RECORD_KINDS: readonly string[] = [
+  "tree",
+  "node",
+  "label",
+  "removed",
+  "pruned",
+] satisfies TreeRecord["kind"][];
 
 type Fields = { readonly [key: string]: JsonValue };
 
@@ -156,15 +153,6 @@ export function parseTreeRecord(record: StoredTreeRecord): TreeRecord | null {
       const node = idAfter(prunedRecordId(treeId, ""), id);
       return node === null ? null : { kind, node, data: marker };
     }
-    case "copy":
-      return typeof data.of === "string" &&
-        typeof data.kind === "string" &&
-        data.data !== undefined
-        ? {
-            kind,
-            data: { version: 1, of: data.of, kind: data.kind, data: data.data },
-          }
-        : null;
     default:
       return null;
   }
@@ -196,19 +184,6 @@ export interface TreeNode {
   readonly prunedBy: string | null;
 }
 
-/** The writing in an edit that lost to another device's. */
-export type KeptWriting =
-  | {
-      readonly kind: "node";
-      readonly node: string;
-      readonly direction: string;
-      readonly text: string;
-    }
-  | { readonly kind: "tree"; readonly title: string }
-  | { readonly kind: "label"; readonly node: string; readonly label: string }
-  /** From a record this build can't read. */
-  | { readonly kind: "unknown"; readonly data: JsonValue };
-
 /** Something sync brought that commands on one device can't make. */
 export type TreeProblem =
   /** Nodes arrived without the tree's own record, or it can't be read. */
@@ -225,14 +200,6 @@ export type TreeProblem =
       readonly kind: "added_to_pruned_branch";
       readonly node: string;
       readonly prunedBy: string;
-    }
-  | {
-      readonly kind: "edited_twice";
-      /** The record edited on both devices. */
-      readonly record: string;
-      /** The record that keeps the edit that lost. */
-      readonly copy: string;
-      readonly kept: KeptWriting;
     };
 
 export interface StoryTree {
@@ -278,7 +245,6 @@ export function readTrees(records: readonly StoredTreeRecord[]): StoryTrees {
         labels: new Map(),
         removed: null,
         pruned: [],
-        copies: [],
       };
       groups.set(stored.treeId, group);
     }
@@ -298,16 +264,11 @@ export function readTrees(records: readonly StoredTreeRecord[]): StoryTrees {
       case "pruned":
         group.pruned.push([parsed.node, new Set(parsed.data.nodes)]);
         break;
-      case "copy":
-        group.copies.push({ id: stored.id, treeId: stored.treeId, ...parsed });
-        break;
     }
   }
   const trees = [...groups].flatMap(([id, group]) =>
     // Markers alone are not a tree: what they hide has yet to arrive.
-    group.tree !== null || group.nodes.length > 0 || group.copies.length > 0
-      ? [readTree(id, group)]
-      : [],
+    group.tree !== null || group.nodes.length > 0 ? [readTree(id, group)] : [],
   );
   return { trees: trees.sort(oldestFirst), unread };
 }
@@ -322,11 +283,6 @@ interface Group {
   readonly labels: Map<string, string>;
   /** Pruned nodes, each with the nodes its marker lists. */
   readonly pruned: [string, ReadonlySet<string>][];
-  readonly copies: {
-    readonly id: string;
-    readonly treeId: string;
-    readonly data: CopyData;
-  }[];
 }
 
 function readTree(id: string, group: Group): StoryTree {
@@ -390,14 +346,6 @@ function readTree(id: string, group: Group): StoryTree {
     waiting.push(...[...(below.get(node.id) ?? [])].reverse());
   }
 
-  for (const { id: copy, treeId, data } of group.copies) {
-    problems.push({
-      kind: "edited_twice",
-      record: data.of,
-      copy,
-      kept: keptWriting(treeId, data),
-    });
-  }
   return {
     id,
     title: group.tree?.title ?? null,
@@ -406,22 +354,6 @@ function readTree(id: string, group: Group): StoryTree {
     nodes,
     problems,
   };
-}
-
-function keptWriting(treeId: string, copy: CopyData): KeptWriting {
-  const { of: id, kind, data } = copy;
-  const parsed = parseTreeRecord({ id, treeId, kind, data, updatedAt: 0 });
-  if (parsed?.kind === "node") {
-    const { id: node, direction, text } = parsed.data;
-    return { kind: "node", node, direction, text };
-  }
-  if (parsed?.kind === "tree") {
-    return { kind: "tree", title: parsed.data.title };
-  }
-  if (parsed?.kind === "label") {
-    return { kind: "label", node: parsed.node, label: parsed.data.label };
-  }
-  return { kind: "unknown", data };
 }
 
 /**

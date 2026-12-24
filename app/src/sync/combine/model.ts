@@ -122,9 +122,9 @@ export class ModelDevice {
   }
 
   /** Saves a whole next state; null when nothing differs. */
-  save(next: World, at: number): HistoryEntry | null {
+  save(next: World, at: number, change?: string): HistoryEntry | null {
     const records = changesBetween(this.world, next);
-    return records.length === 0 ? null : this.write(records, at);
+    return records.length === 0 ? null : this.write(records, at, change);
   }
 
   /** Steps 1 and 2. In the app the second is one IndexedDB transaction. */

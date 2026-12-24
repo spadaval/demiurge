@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { LoggedCollectionName } from "../../storage/change-log";
 import type { JsonValue } from "../../storage/types";
 import { type Conflict, GONE, type Text } from "./conflicts";
-import { merge } from "./merge";
+import { clustersChanged, mergeCluster, namesByCluster } from "./merge";
 import {
   baseWorld,
   beat,
@@ -18,7 +18,7 @@ import {
   sceneRecord,
   segment,
 } from "./trial-world";
-import { nameOf, recordOf, type World } from "./world";
+import { nameOf, put, recordOf, type World } from "./world";
 
 type Change = (record: Json) => Json | undefined;
 type Edit = (world: World) => World;
@@ -36,6 +36,32 @@ const gone =
   (collection: LoggedCollectionName, key: string): Edit =>
   (world) =>
     edited(world, collection, key, 100, () => undefined);
+
+/**
+ * Three states combined by themselves, for the rows of decision 3. Only a test
+ * may do that: `rebase` also knows what each device has deleted.
+ */
+function merge(agreed: World, server: World, local: World) {
+  const nothing = {
+    outlived: new Map(),
+    server: new Map(),
+    local: new Map(),
+    settled: { server: new Map(), local: new Map() },
+  };
+  const world = new Map(server);
+  const conflicts: Conflict[] = [];
+  const names = namesByCluster(clustersChanged(agreed, local), [
+    agreed,
+    server,
+    local,
+  ]);
+  for (const [cluster, held] of names) {
+    const merged = mergeCluster(cluster, agreed, server, local, held, nothing);
+    for (const [name, record] of merged.records) put(world, name, record);
+    conflicts.push(...merged.conflicts);
+  }
+  return { world, conflicts };
+}
 
 function combine(server: Edit, local: Edit) {
   const before = [server(base), local(base)] as const;

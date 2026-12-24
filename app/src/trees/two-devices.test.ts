@@ -4,13 +4,9 @@ import { IDBFactory } from "fake-indexeddb";
 import type { Result } from "neverthrow";
 import { openIndexedDbStorage } from "../storage/indexeddb";
 import { createMemoryStorage } from "../storage/memory";
-import type {
-  JsonValue,
-  StorageAdapter,
-  StoredTreeRecord,
-} from "../storage/types";
+import type { StorageAdapter, StoredTreeRecord } from "../storage/types";
 import { createExchange } from "../test/exchange";
-import { type KeptWriting, nodeRecordId, type StoryTree } from "./records";
+import { nodeRecordId, type StoryTree } from "./records";
 import { loadTree, loadTrees, runTreeCommand, type TreeCommand } from "./store";
 
 const ADAPTERS: [string, () => Promise<StorageAdapter>][] = [
@@ -221,67 +217,6 @@ describe.each(ADAPTERS)("story trees from two devices over %s", (_, open) => {
         .filter((n) => n.prunedBy !== null)
         .map((n) => n.id),
     ).toEqual(["b", "c"]);
-  });
-
-  test("an edit kept in a copy is reported with its writing, whatever it was of", async () => {
-    const { laptop, phone, converge } = await startedTogether(open);
-    const kept: [string, string, JsonValue, unknown][] = [
-      [
-        "t/node/b",
-        "node",
-        {
-          version: 1,
-          id: "b",
-          parent: "a",
-          direction: "Ask b",
-          text: "The phone's harbour",
-          createdAt: 3,
-        },
-        {
-          kind: "node",
-          node: "b",
-          direction: "Ask b",
-          text: "The phone's harbour",
-        },
-      ],
-      [
-        "t/tree",
-        "tree",
-        { version: 1, id: "t", title: "Bells", createdAt: 1 },
-        { kind: "tree", title: "Bells" },
-      ],
-      [
-        "t/label/b",
-        "label",
-        { version: 1, label: "Docks" },
-        { kind: "label", node: "b", label: "Docks" },
-      ],
-      [
-        "t/later/b",
-        "later",
-        { version: 9 },
-        { kind: "unknown", data: { version: 9 } },
-      ],
-    ];
-    for (const [i, [of, kind, data]] of kept.entries())
-      await ok(
-        phone.storage.treeRecords.save({
-          id: `t/copy/${i}`,
-          treeId: "t",
-          kind: "copy",
-          data: { version: 1, of, kind, data },
-          updatedAt: 1,
-        }),
-      );
-    await converge();
-    expect((await laptop.tree()).problems).toEqual(
-      kept.map(([record, , , writing], i) => ({
-        kind: "edited_twice",
-        record,
-        copy: `t/copy/${i}`,
-        kept: writing as KeptWriting,
-      })),
-    );
   });
 
   test("records of an unknown kind or version are kept unchanged", async () => {

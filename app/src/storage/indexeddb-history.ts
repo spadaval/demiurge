@@ -490,7 +490,7 @@ export const readChanges =
   };
 
 /** Requests a change's entries, under every ID this device's log has had. */
-const getChange = (
+export const getChange = (
   tx: IDBTransaction,
   spans: readonly LineSpan[],
   version: string,

@@ -25,6 +25,8 @@ import {
 import { createMemoryHistory, MEMORY_VERSION } from "./memory-history";
 import {
   checkReceived,
+  documentsIn,
+  type OutlivedRecord,
   type RecordKey,
   type RecordWrite,
   type StoredRevision,
@@ -309,6 +311,7 @@ export function createMemoryStorage(): StorageAdapter {
     let state: SyncState | null = null;
     const revisions = new Map<number, StoredRevision>();
     const agreed = new Map<string, { write: RecordWrite; at: string }>();
+    let outlived: readonly OutlivedRecord[] = [];
     const place = ({ collection, key }: RecordKey) => `${collection}/${key}`;
     const live = () =>
       stateOf(
@@ -403,10 +406,12 @@ export function createMemoryStorage(): StorageAdapter {
                 if (history.range({ device, first: seq, last: seq }).length > 0)
                   throw new Error(`entry ${device}/${seq} is here already`);
             }
-            return (
+            const current =
               sameState(state, from) &&
-              (!live || live.last === history.place().last)
-            );
+              (!live || live.last === history.place().last);
+            if (current && live?.rebased)
+              history.checkRewrite(live.rebased.entries);
+            return current;
           },
           (next) => {
             state = next.to;
@@ -414,7 +419,23 @@ export function createMemoryStorage(): StorageAdapter {
               revisions.set(revision.rev, revision);
             next.agreed?.forEach(keep);
             next.received?.forEach(history.receive);
-            next.live?.records.forEach(writeLive);
+            if (next.outlived) outlived = next.outlived;
+            if (!next.live) return;
+            const { records, rebased, added } = next.live;
+            records.forEach(writeLive);
+            if (rebased) history.rewrite(rebased);
+            if (added)
+              history.add(
+                {
+                  kind: "edit",
+                  at: Date.now(),
+                  version: MEMORY_VERSION,
+                  records: added.records,
+                  links: [],
+                },
+                added.origin,
+                (id) => documentsIn([added]).get(id),
+              );
           },
         ),
       rename: (options) =>
@@ -432,6 +453,7 @@ export function createMemoryStorage(): StorageAdapter {
             record === null ? [] : [{ collection, record }],
           ),
         ),
+      outlived: () => read(() => [...outlived]),
       details: (entries) => read(() => history.details(entries)),
       revisions: () =>
         read(() => [...revisions.values()].sort((a, b) => a.rev - b.rev)),

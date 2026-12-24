@@ -2,7 +2,7 @@
 
 One writer moves between a laptop and a phone. Each device keeps the whole world in its own IndexedDB and works offline. A Cloudflare Worker keeps every synced world in one D1 database and passes on what each device wrote, with its history.
 
-**The app doesn't use this yet, and nothing is deployed.** So far a sync stops, changing nothing, when two devices both have unsent changes. The rest is mission `worldcrafter-ezlm`: combining (`worldcrafter-tpzx`), the screens (`worldcrafter-avfl`) and going live (`worldcrafter-zcsu`).
+**The app doesn't use this yet, and nothing is deployed.** What two devices wrote apart is combined, and what clashed is kept in a list. No screen shows the list yet. The rest is mission `worldcrafter-ezlm`: the screens (`worldcrafter-avfl`) and going live (`worldcrafter-zcsu`).
 
 An earlier design sent whole records with a revision each, to one Durable Object for each world. It never ran for anybody, and its code is gone. Only the empty `SyncWorld` class is left, bound in `wrangler.jsonc` and answering nothing, until `worldcrafter-zcsu` deletes it.
 
@@ -10,6 +10,8 @@ An earlier design sent whole records with a revision each, to one Durable Object
 
 - `app/src/sync/protocol.ts`: what a device and the Worker say to each other, with the checks both sides make.
 - `app/src/sync/client.ts`: `turnOn`, `openWorld`, `fetchLog` and `syncWorld`, over a `StorageAdapter`. `transport.ts` reaches the Worker with `fetch`, `bundle.ts` packs log entries, and `device.ts` keeps the browser profile's ID.
+- `app/src/sync/combine/`: how two devices' changes become one world. `merge.ts` and `conflicts.ts` hold the rule, `rebase.ts` applies it to the log, and `stored.ts` turns the answer into one storage write.
+- `app/src/sync/conflicts.ts`: what clashed, and how the writer ends it.
 - `app/src/storage/sync-store.ts`: what a device keeps for sync, and the writes that change it (`storage.sync`).
 - `app/src/worker/`: `index.ts` routes requests and serves the static app, `access.ts` checks the Cloudflare Access token, and `worlds.ts` holds all the SQL. The schema is `app/migrations/`.
 - `app/src/worker/proxy.ts` and `app/src/llm/proxy.ts`: the optional inference proxy, below.
@@ -20,7 +22,7 @@ What travels is the change log ([history](history.md), "The change log"). Every 
 
 A world on the server has a **revision**, a number that goes up by one with each push. A **push** carries one device's next entries, and every record they changed as they left it. It names the revision it was built on.
 
-1. **Pull** every push after the revision this device last agreed with. Apply them in one transaction.
+1. **Pull** every push after the revision this device last agreed with. If this device has unsent entries too, combine the two. Apply the result in one transaction.
 2. **Push** this device's unsent entries, built on that revision.
 3. If the server refuses, because another device pushed meanwhile, go back to 1.
 
@@ -36,6 +38,61 @@ The records a device sends and those it applies are both worked out by replaying
 
 **Clocks order nothing.** `at` in an entry and `updatedAt` in a record travel as data.
 
+## Combining
+
+The device that syncs second combines, once, and every other device takes the result as written. The unit is a part of a record (`splitRecord` in [history](history.md)): a paragraph, a title, a field.
+
+| Both devices, since they last agreed | Result |
+|---|---|
+| Changed different parts, or made the same change | Everything stays, and nothing is listed |
+| Changed the same part | The combining device's text stays in place, and the other is listed |
+| Added, removed or moved items in one list | All of it applies. If both moved the same item, the combining device's place wins, and that isn't listed |
+| One edited what the other deleted | It stays, with the edit, and the deletion is listed. What the other had written in it before deleting it is combined too |
+| Both replied in one discussion | Every message stays, the combining device's after the other's |
+
+**The unsent entries are rewritten.** They become the changes that lead from the server's state to the combined one, as Git's rebase does, and keep their names, times and authors. So each `before` is what stood there, undoing the later of two clashing edits brings back the other device's text, and every state in the log is one the app can load. An entry with nothing left to say stays, empty. If the push is refused again, the same entries are rewritten again.
+
+**A record kept after a deletion is remembered.** When this device keeps a record another one deleted, the agreed records no longer hold it. The device stores the text both last had in common (`storage.sync.outlived()`). Without it, an old paragraph this device never touched would go over another device's edit of it.
+
+**A deletion takes the record, and says nothing about its texts.** If another device's edit keeps a document, a paragraph that was typed and then deleted with it is listed when both devices changed it, and stays in place when only one did. If both deleted the document, what is listed about it stays listed, in case a third device keeps it. Such a conflict can only be dismissed until the document is back.
+
+**Undoing a deletion that was already sent** puts this device's text back in place and lists what the other device wrote meanwhile. Restoring an earlier state does the same. If the other device's edit had already arrived and kept the document, its text stays in place and this device's is the one listed.
+
+**If the combined world wouldn't load**, `syncWorld` answers `cannot_combine` with the records that clashed, and neither side changes.
+
+The three-device test runs random edits, syncs and failures over the real storage and the Worker's code, and compares what is left with what was written. `bun run check` makes a short run. After a change to the rule, make long ones:
+
+- `bun scripts/combine-trial.ts <first seed> <seeds> <steps> [deletions]` tests the rule alone.
+- `bun scripts/sync-trial.ts <memory|IndexedDB> <first seed> <seeds> <steps> [deletions]` tests it on storage.
+- `bun scripts/trial-sweep.ts <rule|memory|IndexedDB> <first seed> <seeds> <steps> [deletions] [processes=N]` tests either, goes on past a failure and lists every seed that failed. The two above stop at the first and cut it down to the steps it needs.
+
+With `deletions`, devices do little else than delete what others write in, which is where the rare faults have been. Seeds 1 to 20,000 of the rule take a few minutes, and a fault that loses a text can need all of them to show.
+
+## Conflicts
+
+A conflict is a record, so it travels, is recorded and reaches a new device like any other. It is an annotation of the kind `sync_conflict`, about the document it is in, or about `""` for any other record. Its ID is made from the place it is about, so a place never has two.
+
+| Field of `data` | |
+|---|---|
+| `collection`, `key` | The record |
+| `unit` | The part of it, several that only make sense together joined by `+`, or null for the whole record |
+| `texts` | The other texts, oldest first. Each is a `value`, or `gone` for a deletion, and `from` names the device and change it came from |
+| `kept` | The text that was in place when `texts` were last listed, in the same form. What is in place now is the record's to say |
+
+`listConflicts` gives the ones to settle, and `settleConflict` ends one, by putting a listed text in place or by dismissing it. Ending it deletes the record, which ends it on every device. Editing the place doesn't. If one device takes a text while another dismisses the conflict, the text is taken. If a third has written over it by then, it is listed. If two devices take different texts, that is a new conflict.
+
+A dismissed conflict is listed again if another device, before it heard of the dismissal, did one of these:
+
+- put the text in place, by taking it, typing it or undoing something;
+- found the same clash and listed it;
+- kept a document or passage that was gone when the conflict was dismissed, or when the dismissal was sent;
+- kept a deleted document, which brought the text back in it;
+- wrote over the text, or deleted the document, where the dismissed text also stood in place.
+
+Decision 15 of mission `worldcrafter-ezlm` says why each has to be. Now and then one returns for no such reason, which loses nothing. The three-device test counts those and names their seeds, and doesn't fail on them.
+
+Undo, restores and emptying Trash leave these records alone.
+
 ## What a device keeps
 
 All of it is in the world's own IndexedDB, so it moves in the same transaction as the records and the log.
@@ -44,6 +101,7 @@ All of it is in the world's own IndexedDB, so it moves in the same transaction a
 |---|---|
 | The **agreed revision**, the newest whose changes are in this device's records | Received changes are applied, or a push of this device's is known to have landed |
 | The **agreed records**, as they were at that revision | With it |
+| What it last had in common with the server of records that it kept and another device deleted (`syncOutlived`) | With it |
 | **Sent up to**, the last of its own entries known to be on the server | A push is known to have landed |
 | Which entries each revision holds, for the order of the whole log | With the entries |
 | How far the first upload or the first download of the log has got | With each part of it |
@@ -70,7 +128,7 @@ If another device pushes while the records are downloading, the pages would mix 
 
 Copying a browser profile gives two devices one ID, and both number their next entry the same. The device that pulls second finds an entry with its own ID that it didn't make. It then takes a new ID for everything it hasn't sent. What it had sent keeps its name, because the server and other devices have it under that one. Numbers go on from where they were, so the entry after `old/41` is `new/42`, and its first push says which entry it follows.
 
-If both profiles have unsent work, the new ID is all that changes, and the sync then stops as it does for any two devices.
+If both profiles have unsent work, it is then combined as it is for any two devices.
 
 A browser that opens a world whose entries on the server already carry its ID, for example after its storage was cleared, also takes a new ID for that world. It asks what the server holds after it has read the records, so that a push under its ID in between can't be missed.
 

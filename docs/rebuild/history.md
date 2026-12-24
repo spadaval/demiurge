@@ -75,7 +75,7 @@ A regeneration is one change, `generation:<new segment ID>`. It holds the new se
 
 ### Entries and changes
 
-An **entry** is one storage transaction. It is never removed, and once another device could have it, it never changes. `device` and `seq` name it. Only an entry that sync hasn't sent yet can get a new name, when a copied browser profile turns out to use the same one ([sync](sync.md)). An entry also holds the time, the version of the world, the parts of each record that changed, and the keys of any requests or session records written with it.
+An **entry** is one storage transaction. It is never removed, and it is permanent once it is on the server. `device` and `seq` name it. Until sync has sent it, two things can still change it ([sync](sync.md)). It says different differences once another device's changes have gone in before it, and it can be left with none. It gets a new name when a copied browser profile turns out to use the same one. An entry also holds the time, the version of the world, the parts of each record that changed, and the keys of any requests or session records written with it.
 
 A **change** is every entry with the same change ID: one thing somebody did. An agent run is one change however many steps it takes, through failures, stops and resumes. Typing in one open document is one change until the writer pauses for a minute, five minutes pass, the document closes or someone else changes it.
 
@@ -92,7 +92,7 @@ Entries are in the order that device committed them. Don't compare the `seq` or 
 
 Two kinds of entry are not edits. A **start** holds a version's whole state, as it was when the log first met it: a new or imported world, an upgrade, or a switch to a version it hadn't recorded. A version started by the writer begins with one too. A **checkout** records a switch to a version the log knows, as `switchVersion`. In older logs it can also be `restoreVersion`, `adoptVersion` or `restoreActivity`, from when Versions ran on Git.
 
-Stored requests and agent sessions are linked and never copied. A link must lead to a record the world stores, since entries are permanent; `brokenLinks` in `app/src/test/change-log.ts` checks it in tests. A write that changes nothing is not recorded.
+Stored requests and agent sessions are linked and never copied. A link must lead to a record the world stores, since entries are never removed; `brokenLinks` in `app/src/test/change-log.ts` checks it in tests. A write that changes nothing is not recorded.
 
 ### Reading it
 

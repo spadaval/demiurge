@@ -15,7 +15,13 @@ import {
 import { FIXTURE_NAME, readStores } from "./fixtures/old-world";
 import { openIndexedDbStorage } from "./indexeddb";
 import { createMemoryStorage } from "./memory";
-import type { ReceivedEntries, RecordWrite, SyncState } from "./sync-store";
+import type {
+  OutlivedRecord,
+  ReceivedEntries,
+  RecordWrite,
+  SyncState,
+  SyncWrite,
+} from "./sync-store";
 import type { JsonValue, StorageAdapter } from "./types";
 
 const ADAPTERS: [string, () => Promise<StorageAdapter>][] = [
@@ -121,6 +127,7 @@ const everything = async (storage: StorageAdapter) => ({
   state: await value(storage.sync.state()),
   place: await value(storage.sync.place()),
   agreed: await value(storage.sync.agreed()),
+  outlived: await value(storage.sync.outlived()),
   revisions: await value(storage.sync.revisions()),
   log: await value(storage.history.log()),
   changes: await value(storage.history.changes()),
@@ -333,6 +340,140 @@ describe.each(ADAPTERS)("what sync keeps, in %s", (_, open) => {
       )._unsafeUnwrapErr(),
     ).toEqual({ kind: "sync_moved" });
     expect(await everything(storage)).toEqual(before);
+  });
+
+  /** The device's entry 4 as combining leaves it: one part, over a new text. */
+  const rebased = (entry: HistoryEntry, note: string): HistoryEntry => ({
+    ...entry,
+    records: [
+      {
+        collection: "storyRecords",
+        key: "probe/1",
+        before: 7,
+        after: 8,
+        parts: [{ part: "data:note", before: "theirs", after: note }],
+      },
+    ],
+  });
+  /** A write that combines `theirs` with the entry this device hasn't sent. */
+  async function combining() {
+    const { storage, state } = await syncing();
+    const origin = { who: "writer", change: "mine", label: "test" } as const;
+    await value(storage.storyRecords.save(row("probe/1", "mine", 8), origin));
+    const [entry] = await value(storage.history.log({ after: 3 }));
+    if (!entry) throw new Error("no entry");
+    const outlived = [
+      {
+        collection: "documents",
+        key: "old",
+        at: 3,
+        parts: [["title", "Old"]],
+      },
+    ] as const satisfies readonly OutlivedRecord[];
+    const listed = note("clash", "d", "theirs");
+    const combined: SyncWrite = {
+      from: state,
+      to: { ...state, agreed: 2 },
+      agreed: [write("probe/1", row("probe/1", "theirs", 7))],
+      outlived,
+      live: {
+        last: 4,
+        records: [
+          write("probe/1", row("probe/1", "both", 8)),
+          {
+            collection: "annotations",
+            key: "clash",
+            record: listed,
+            deletedAt: 0,
+          },
+        ],
+        rebased: { entries: [rebased(entry, "both")], about: {} },
+        added: {
+          records: [
+            {
+              collection: "annotations",
+              key: "clash",
+              before: null,
+              after: 1,
+              parts: [
+                { part: "field:documentId", after: "d" },
+                { part: "field:kind", after: "note" },
+                { part: "data:text", after: "theirs" },
+              ],
+            },
+          ],
+          origin: { who: "app", label: "listed" },
+        },
+      },
+    };
+    return { storage, entry, outlived, combined };
+  }
+
+  test("a combining write rewrites unsent entries, adds one and remembers, in one step", async () => {
+    const { storage, entry, outlived, combined } = await combining();
+    await value(storage.sync.write(combined));
+    expect(await value(storage.sync.outlived())).toEqual([...outlived]);
+    const [again, added, ...none] = await value(
+      storage.history.log({ after: 3 }),
+    );
+    expect(none).toEqual([]);
+    expect(again).toEqual(rebased(entry, "both"));
+    expect(added).toMatchObject({ seq: 5, kind: "edit" });
+    const { changes } = await value(storage.history.changes());
+    expect(changes.map(({ id, label }) => [id, label])).toContainEqual([
+      "mine",
+      "test",
+    ]);
+    expect(changes.map(({ label }) => label)).toContain("listed");
+    const { documents, annotations, storyRecords } = await value(
+      storage.dump(),
+    );
+    expect(documents).toHaveLength(1);
+    expect(annotations.map(({ id }) => id)).toEqual(["clash"]);
+    expect(storyRecords).toEqual([row("probe/1", "both", 8)]);
+    // The rewritten entry is what the history of its record reads.
+    expect(
+      await value(
+        storage.history.recordAt(
+          again as HistoryEntry,
+          "storyRecords",
+          "probe/1",
+        ),
+      ),
+    ).toMatchObject({ data: { note: "both" } });
+    // Left out, what was remembered stays; given, it takes the old one's place.
+    const { to } = combined;
+    await value(storage.sync.write({ from: to, to: { ...to, agreed: 3 } }));
+    expect(await value(storage.sync.outlived())).toHaveLength(1);
+    await value(
+      storage.sync.write({
+        from: { ...to, agreed: 3 },
+        to: { ...to, agreed: 4 },
+        outlived: [],
+      }),
+    );
+    expect(await value(storage.sync.outlived())).toEqual([]);
+  });
+
+  test("a combining write that can't be made changes nothing", async () => {
+    const { storage, entry, combined } = await combining();
+    const before = await everything(storage);
+    const live = combined.live as NonNullable<SyncWrite["live"]>;
+    const wrong: SyncWrite[] = [
+      // Somebody else's entry, one that isn't there, and one worked out before
+      // the writer saved again.
+      { ...entry, device: "phone" },
+      { ...entry, seq: 9 },
+      { ...entry, change: "other" },
+    ].map((other) => ({
+      ...combined,
+      live: { ...live, rebased: { entries: [other], about: {} } },
+    }));
+    wrong.push({ ...combined, live: { ...live, last: 3 } });
+    for (const write of wrong) {
+      expect((await storage.sync.write(write)).isErr()).toBe(true);
+      expect(await everything(storage)).toEqual(before);
+    }
   });
 
   test("entries that arrive before older ones of their change can still be looked up", async () => {

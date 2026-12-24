@@ -35,6 +35,21 @@ export const nameOf = (
 
 export type World = ReadonlyMap<RecordName, Held>;
 
+export interface HeldRecord {
+  readonly collection: LoggedCollectionName;
+  readonly record: JsonValue;
+}
+
+/** Records as a state, as `createReplay` starts from. */
+export function stateFrom(records: readonly HeldRecord[]): WorldState {
+  const state = Object.fromEntries(
+    LOGGED_COLLECTIONS.map((name): [string, JsonValue[]] => [name, []]),
+  );
+  for (const { collection, record } of records) state[collection]?.push(record);
+  // Storage or `checkStoredRecord` vouches for each record's shape.
+  return state as unknown as WorldState;
+}
+
 export function worldOf(state: WorldState): World {
   const world = new Map<RecordName, Held>();
   for (const collection of LOGGED_COLLECTIONS)
