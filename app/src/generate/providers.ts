@@ -1,5 +1,6 @@
 /** Provider secrets live once per world. Each role keeps a list of models,
- * most recently selected first. Only the resolved profile reaches a request. */
+ * most recently selected first. Only the resolved profile reaches a request.
+ * In a world that syncs, `shared-settings.ts` carries them to other devices. */
 import { err, ok, type Result } from "neverthrow";
 import type { BackendProfile } from "~/llm/types";
 import { createStore, type Store } from "~/workspace/store";
@@ -11,6 +12,12 @@ import {
   type ProfileStore,
   parseProfile,
 } from "./profile";
+import {
+  adoptSettings,
+  changeSettings,
+  readSettings,
+  type SettingsName,
+} from "./settings-keys";
 
 export const ROLES = ["prose", "agent", "ideas"] as const;
 export type Provider = Pick<
@@ -35,6 +42,8 @@ export type Catalog = {
 
 export interface ProviderStore extends Store<Catalog> {
   save(next: Catalog): Result<void, string>;
+  /** Puts another device's settings in place of these. */
+  adopt(next: Catalog): Result<void, string>;
   profiles: Record<ModelRole, ProfileStore>;
 }
 
@@ -176,9 +185,13 @@ export function selectModel(
   });
 }
 
-function read(keyValue: KeyValueStore, key: string): unknown {
+function read(
+  keyValue: KeyValueStore,
+  worldId: string,
+  name: SettingsName,
+): unknown {
   try {
-    return JSON.parse(keyValue.getItem(key) ?? "null");
+    return JSON.parse(readSettings(keyValue, worldId, name) ?? "null");
   } catch {
     return null;
   }
@@ -186,7 +199,7 @@ function read(keyValue: KeyValueStore, key: string): unknown {
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-function parseCatalog(value: unknown): Catalog | null {
+export function parseCatalog(value: unknown): Catalog | null {
   if (!record(value) || !Array.isArray(value.providers) || !record(value.roles))
     return null;
   const providers: Provider[] = [];
@@ -283,14 +296,13 @@ export function createProviderStore(
   keyValue: KeyValueStore,
   worldId: string,
 ): ProviderStore {
-  const key = `worldcrafter:${worldId}:backend-profile`;
-  const raw = read(keyValue, key);
+  const raw = read(keyValue, worldId, "models");
   const catalog =
     parseCatalog(raw) ??
     legacyCatalog(
       parseProfile(raw),
-      parseProfile(read(keyValue, `${key}:agent`)),
-      parseProfile(read(keyValue, `${key}:ideas`)),
+      parseProfile(read(keyValue, worldId, "oldAgent")),
+      parseProfile(read(keyValue, worldId, "oldIdeas")),
     );
   const state = createStore(catalog);
   const profiles = {
@@ -298,35 +310,39 @@ export function createProviderStore(
     agent: createStore(resolveProfile(catalog, "agent")),
     ideas: createStore(resolveProfile(catalog, "ideas")),
   };
+  const store = (
+    next: Catalog,
+    write: typeof changeSettings,
+  ): Result<void, string> => {
+    try {
+      write(keyValue, worldId, "models", JSON.stringify(next));
+    } catch (cause) {
+      return err(
+        `The browser refused to store the model settings (${cause instanceof Error ? cause.message : String(cause)}).`,
+      );
+    }
+    state.set({ ...next });
+    for (const role of ROLES) profiles[role].set(resolveProfile(next, role));
+    // Retire old copies of credentials only after the complete catalog is durable.
+    try {
+      for (const name of ["oldAgent", "oldIdeas"] as const) {
+        const old = readSettings(keyValue, worldId, name);
+        // Clearing them says nothing new.
+        if (old !== null && old !== "null")
+          adoptSettings(keyValue, worldId, name, "null");
+      }
+    } catch {
+      return err(
+        "Settings saved, but the browser could not clear the old provider credentials.",
+      );
+    }
+    return ok(undefined);
+  };
   return {
     get: state.get,
     subscribe: state.subscribe,
     profiles,
-    save(next) {
-      try {
-        keyValue.setItem(key, JSON.stringify(next));
-      } catch (cause) {
-        return err(
-          `The browser refused to store the model settings (${cause instanceof Error ? cause.message : String(cause)}).`,
-        );
-      }
-      state.set({ ...next });
-      for (const role of ROLES) profiles[role].set(resolveProfile(next, role));
-      // Retire old copies of credentials only after the complete catalog is durable.
-      try {
-        for (const suffix of [":agent", ":ideas"]) {
-          if (
-            keyValue.getItem(key + suffix) !== null &&
-            keyValue.getItem(key + suffix) !== "null"
-          )
-            keyValue.setItem(key + suffix, "null");
-        }
-      } catch {
-        return err(
-          "Settings saved, but the browser could not clear the old provider credentials.",
-        );
-      }
-      return ok(undefined);
-    },
+    save: (next) => store(next, changeSettings),
+    adopt: (next) => store(next, adoptSettings),
   };
 }

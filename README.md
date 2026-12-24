@@ -49,7 +49,7 @@ Existing worlds keep their connections. If a role used the Writing model, it sta
 
 For a small context window, enter its size in tokens and reserve room for output. The estimate uses two UTF-8 bytes per token, with extra space for chat framing. The server's tokenizer decides the actual count.
 
-Direct connections need a server that allows requests from the app's origin. API keys live in browser storage, outside world files. Presets cover llama.cpp, Featherless, NanoGPT, OpenRouter, OpenAI and xAI. The OpenAI and xAI presets use API billing. The public Cloudflare deployment has no upstream credentials. Sync and inference proxy requests are refused until a private installation configures Access and its upstreams.
+Direct connections need a server that allows requests from the app's origin. API keys live in browser storage, outside world files. A world you turn sync on for also stores its connections and keys in your account on the server, so your other devices need no setup. Presets cover llama.cpp, Featherless, NanoGPT, OpenRouter, OpenAI and xAI. The OpenAI and xAI presets use API billing. The public Cloudflare deployment has no upstream credentials. Sync and inference proxy requests are refused until a private installation configures Access and its upstreams.
 
 ### Local subscription edition
 

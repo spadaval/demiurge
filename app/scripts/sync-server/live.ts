@@ -4,7 +4,11 @@
  */
 import type { ResultAsync } from "neverthrow";
 import { canonicalJson } from "../../src/storage/canonical";
-import { newChangeId } from "../../src/storage/change-log";
+import {
+  isModelSettings,
+  MODEL_SETTINGS_KEY,
+  newChangeId,
+} from "../../src/storage/change-log";
 import { createMemoryStorage } from "../../src/storage/memory";
 import type { JsonValue } from "../../src/storage/types";
 import { checkStoredRecord, importWorld } from "../../src/storage/world-file";
@@ -249,6 +253,14 @@ export async function readRecord(
   return { rev, held, problem: problemOf(held) };
 }
 
+/** A record as the script prints it: of one with API keys, only its length. */
+export const shown = ({ collection, record }: HeldRecord): string => {
+  const text = JSON.stringify(record, null, 2);
+  return isModelSettings(collection, String((record as { id?: unknown }).id))
+    ? `${collection}/${MODEL_SETTINGS_KEY} is there, ${JSON.stringify(record).length} characters long. It holds API keys, so it isn't printed.`
+    : text;
+};
+
 const problemOf = ({ collection, record }: HeldRecord): string | null =>
   checkStoredRecord(collection, record).match(
     () => null,
@@ -268,6 +280,11 @@ export async function mend(
   record: JsonValue,
   { unchecked = false }: { unchecked?: boolean } = {},
 ): Promise<number> {
+  // `record` doesn't print it, so a file to mend it with can't be whole.
+  if (isModelSettings(collection, key))
+    throw new Error(
+      "model settings aren't mended by hand: save them again in the app, under Settings, Models",
+    );
   const { rev, held } = await readRecord(transport, world, collection, key);
   const next: HeldRecord = { collection: held.collection, record };
   const problem = problemOf(next);

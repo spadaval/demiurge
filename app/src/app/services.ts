@@ -2,6 +2,7 @@ import { err, ok } from "neverthrow";
 import { type Account, noAccount } from "~/account/account";
 import { createAgentDefaultsStore } from "~/agent/defaults";
 import { createProviderStore } from "~/generate/providers";
+import { createSharedSettings } from "~/generate/shared-settings";
 import { createLayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
 import { registerTrashGuard } from "~/story/store";
@@ -118,6 +119,7 @@ export async function createAppServices(
   const manuscript = createAppManuscript(workspace, world, bible);
   const providers = createProviderStore(keyValue, workspace.worldId);
   const { prose: profile, agent, ideas } = providers.profiles;
+  const defaults = createAgentDefaultsStore(keyValue, workspace.worldId);
   // Talk turns write the bible through the bible service's storage, so what
   // the model changes shows in open scenes and the World inspector at once.
   const talk = createAppTalk({
@@ -158,7 +160,7 @@ export async function createAppServices(
           }),
     },
     profile: agent,
-    defaults: createAgentDefaultsStore(keyValue, workspace.worldId),
+    defaults,
     readOnly: workspace.readOnly,
     ...(input.fetch ? { fetch: input.fetch } : {}),
   });
@@ -355,6 +357,13 @@ export async function createAppServices(
         ? { transport: input.transport, registry: input.worlds.registry }
         : null,
     name: () => home.name.get() ?? "",
+    settings: createSharedSettings(
+      bible.storage,
+      providers,
+      defaults,
+      keyValue,
+      workspace.worldId,
+    ),
     waitsFor: () => holdsOffSync(services),
     async refresh(written) {
       await refreshViews(

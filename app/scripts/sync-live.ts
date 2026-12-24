@@ -13,7 +13,8 @@
  * `race` sends two pushes at once and checks that one lands. `measure` makes
  * a world called "Sync trial" and prints the rows and time of each request.
  * `bodies` tries the bucket: it sends a request and reads it back.
- * `record` prints a record and why this build refuses it, and `mend` adds a
+ * `record` prints a record and why this build refuses it (of the one with API
+ * keys, only its length), and `mend` adds a
  * revision that replaces it. `--unchecked` lets `mend` write a record this
  * build refuses, to try on a test world what a device then says.
  */
@@ -29,6 +30,7 @@ import {
   race,
   readRecord,
   report,
+  shown,
   value,
 } from "./sync-server/live";
 
@@ -77,7 +79,7 @@ try {
   } else if (command === "record" && rest.length === 3) {
     const [world, collection, key] = rest as [string, string, string];
     const found = await readRecord(transport, world, collection, key);
-    console.log(JSON.stringify(found.held.record, null, 2));
+    console.log(shown(found.held));
     console.error(found.problem ?? "This build accepts it.");
   } else if (command === "mend" && rest.length === 4) {
     const [world, collection, key, file] = rest as [

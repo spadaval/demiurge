@@ -8,9 +8,16 @@
  * Like the profile itself (`generate/profile.ts`), this is configuration of
  * this browser, kept per world in a key-value store (localStorage), keyed by
  * the profile's stable `name`, so relabelling the profile keeps its defaults.
+ * In a world that syncs, `generate/shared-settings.ts` carries it to other
+ * devices.
  */
 
 import { err, ok, type Result } from "neverthrow";
+import {
+  adoptSettings,
+  changeSettings,
+  readSettings,
+} from "../generate/settings-keys";
 import { withoutOutputLimit } from "../llm/client";
 import type { Sampler } from "../llm/types";
 import type { KeyValueStore } from "../workspace/tabs";
@@ -66,12 +73,11 @@ export interface AgentDefaultsStore {
     role: AgentRole,
     changes: DefaultChanges,
   ): Result<void, string>;
+  /** Calls `listener` after every save, so that a world that syncs sends it. */
+  subscribe(listener: () => void): () => void;
 }
 
 type Saved = Record<string, Partial<Record<AgentRole, RoleDefaults>>>;
-
-// Keeps the old product name, as every other key does.
-const keyFor = (worldId: string) => `worldcrafter:${worldId}:agent-defaults`;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -115,14 +121,49 @@ function parse(text: string | null): Saved {
   return saved;
 }
 
+/** All that is saved for a world, for its other devices
+ * (`generate/shared-settings.ts`). */
+export const readAgentDefaults = (keyValue: KeyValueStore, worldId: string) =>
+  parse(readSettings(keyValue, worldId, "defaults"));
+
+/** Puts what another device saved in place of what is saved here. */
+export function replaceAgentDefaults(
+  keyValue: KeyValueStore,
+  worldId: string,
+  saved: unknown,
+): Result<void, string> {
+  return write(
+    adoptSettings,
+    keyValue,
+    worldId,
+    parse(JSON.stringify(saved ?? {})),
+  );
+}
+
+function write(
+  put: typeof changeSettings,
+  keyValue: KeyValueStore,
+  worldId: string,
+  saved: Saved,
+): Result<void, string> {
+  try {
+    put(keyValue, worldId, "defaults", JSON.stringify(saved));
+  } catch (cause) {
+    return err(
+      `The browser refused to store the default (${cause instanceof Error ? cause.message : String(cause)}).`,
+    );
+  }
+  return ok(undefined);
+}
+
 export function createAgentDefaultsStore(
   keyValue: KeyValueStore,
   worldId: string,
 ): AgentDefaultsStore {
-  const key = keyFor(worldId);
+  const listeners = new Set<() => void>();
   return {
     get(profile, role) {
-      const saved = parse(keyValue.getItem(key))[profile]?.[role] ?? {};
+      const saved = readAgentDefaults(keyValue, worldId)[profile]?.[role] ?? {};
       return {
         systemPrompt: saved.systemPrompt ?? defaultSystemPrompt(role),
         ...(saved.model === undefined ? {} : { model: saved.model }),
@@ -136,7 +177,7 @@ export function createAgentDefaultsStore(
           `The step limit must be a whole number from ${MAX_STEPS_RANGE.min} to ${MAX_STEPS_RANGE.max}.`,
         );
       }
-      const saved = parse(keyValue.getItem(key));
+      const saved = readAgentDefaults(keyValue, worldId);
       const roles = saved[profile] ?? {};
       const { model, ...rest } = changes;
       const next: RoleDefaults = { ...roles[role], ...rest };
@@ -144,14 +185,13 @@ export function createAgentDefaultsStore(
       else if (model !== undefined) next.model = model;
       roles[role] = next;
       saved[profile] = roles;
-      try {
-        keyValue.setItem(key, JSON.stringify(saved));
-      } catch (cause) {
-        return err(
-          `The browser refused to store the default (${cause instanceof Error ? cause.message : String(cause)}).`,
-        );
-      }
-      return ok(undefined);
+      return write(changeSettings, keyValue, worldId, saved).andTee(() => {
+        for (const listener of [...listeners]) listener();
+      });
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
   };
 }

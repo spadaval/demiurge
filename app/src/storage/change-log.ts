@@ -322,6 +322,22 @@ export const LOGGED_COLLECTIONS = [
 export const STORY_IDENTITY_PREFIX = "story-identities/";
 
 /**
+ * The agent record with a synced world's model settings, API keys included
+ * (`generate/shared-settings.ts`, docs/rebuild/sync.md, "Model settings"). A
+ * world that never synced has none.
+ *
+ * It is under the markers' prefix because those are the agent records the log
+ * keeps. Combining takes one device's whole record there and lists no
+ * conflict, and undo and restoring leave it alone. No marker's key has a
+ * literal slash after the prefix except in `long/`, and whoever reads markers
+ * skips a record of another session or kind.
+ */
+export const MODEL_SETTINGS_KEY = `${STORY_IDENTITY_PREFIX}settings/models`;
+
+export const isModelSettings = (collection: string, key: string): boolean =>
+  collection === "agentRecords" && key === MODEL_SETTINGS_KEY;
+
+/**
  * True for a stored request or an agent session's record: the log links it,
  * and no switch of version removes it. Told by key alone, so a delete can be
  * recorded without the record.
@@ -855,6 +871,8 @@ export function subjectsOf(
   for (const record of entry.records) {
     const { collection, key, parts } = record;
     subjects.add(recordSubject(collection, key));
+    // Nothing a writer could read or take back, and it holds API keys.
+    if (isModelSettings(collection, key)) continue;
     // Saved again as it was: only its time moved, so it isn't worth listing.
     if (parts.length === 0 && record.before !== null && record.after !== null)
       continue;

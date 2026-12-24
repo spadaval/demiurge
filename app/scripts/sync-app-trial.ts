@@ -4,9 +4,9 @@
  * SQL (`src/worker/testing.ts`), which this script starts and stops. It
  * guards what the tests can't see without real pages: a world made and turned
  * on in one browser is opened from the chooser of the other, one that isn't
- * open is turned on from its row, writing goes both ways under open editors,
- * a clash is listed and settled, and a request sent to a model on one can be
- * opened on the other.
+ * open is turned on from its row, the models set up on one are there on the
+ * other, writing goes both ways under open editors, a clash is listed and
+ * settled, and a request sent to a model on one can be opened on the other.
  *
  * Run `bun run build` first, then `bun run check:sync`. With a folder as its
  * argument it saves screenshots there.
@@ -41,6 +41,8 @@ const SHOWN = `(document.querySelector(${quoted(PROSE)})?.textContent ?? "")`;
 const BODY = `(document.querySelector(".settings-section[data-section=worlds]")?.textContent ?? "")`;
 const named = (name: string) =>
   `[...document.querySelectorAll("button, a")].find((b) => b.offsetWidth > 0 && (b.textContent.trim() === ${quoted(name)} || (b.getAttribute("aria-label") ?? "").startsWith(${quoted(name)})))`;
+/** Where the open world's model settings are in the browser. */
+const MODELS = `"worldcrafter:" + new URLSearchParams(location.search).get("world") + ":backend-profile"`;
 const status = (title: string) =>
   `(document.querySelector("[data-sync]")?.getAttribute("aria-label") ?? "").startsWith(${quoted(`Sync: ${title}`)})`;
 
@@ -146,6 +148,19 @@ try {
     await laptop.app();
   }
   await laptop.page.evaluate(`${inPage}; trial.seed().then(trial.ask)`);
+  await laptop.page.evaluate(
+    `localStorage.setItem(${MODELS}, ${quoted(
+      quoted({
+        name: "trial",
+        label: "Trial models",
+        kind: "generic",
+        baseUrl: "http://127.0.0.1:9/v1",
+        apiKey: "sk-test-123",
+        model: "fake",
+        sampler: {},
+      }),
+    )}); true`,
+  );
   await laptop.page.evaluate("location.reload(); true");
   await sleep(500);
   await laptop.app();
@@ -189,6 +204,16 @@ try {
   await press(phone.page, offered, false);
   await phone.app();
   await phone.page.until(status("Synced"), "the phone's sync");
+  await phone.page.until(
+    `(localStorage.getItem(${MODELS}) ?? "").includes("sk-test-123")`,
+    "the laptop's API key on the phone",
+  );
+  await phone.go("#/settings?section=models");
+  await phone.page.until(
+    `document.body.textContent.includes("Trial models")`,
+    "the laptop's models in the phone's Settings",
+  );
+  await shot(phone.page, "models");
   await Promise.all([laptop.scene(), phone.scene()]);
   const same = async (what: string) => {
     for (let i = 0; i < 100; i++) {
