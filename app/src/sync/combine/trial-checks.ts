@@ -82,6 +82,10 @@ export const withoutConflicts = (world: World): World =>
 const written = (name: string, part: string, value: JsonValue | undefined) =>
   JSON.stringify([name, part, value === undefined ? null : meaning(value)]);
 
+/** Whether it takes a listed text or dismisses one. */
+const settlesIn = ({ records }: HistoryEntry) =>
+  records.some(({ key }) => isConflictKey(key));
+
 const isUndo = (change: string) => change.startsWith("undo/");
 
 /** A text taken out of a device's world by something done there. */
@@ -233,6 +237,8 @@ export class Witness {
   private readonly made = new Map<string, Set<string>>();
   /** How much of the log each device had when it last combined. */
   private readonly heard = new Map<string, number>();
+  /** What `deletedTexts` found at each revision. */
+  private readonly deleted = new Map<number, Set<string>>();
   /** The server's records at each revision it has had since the start. */
   private readonly states = new Map<number, World>();
 
@@ -316,11 +322,11 @@ export class Witness {
     }
     // A text put back is in use again, whatever this device knew of its end.
     // Only what had ended it before the edit this takes back still has.
-    // Nor is it for an undo of a deletion that had been sent: that brings back
-    // what the deleted record last said, which is no writing of its own.
-    const lastSaid = isUndo(entry.change)
-      ? this.deletedTexts(device)
-      : new Set<string>();
+    // Nor is it where an undo or a restore takes back a deletion that had been
+    // sent: what the deleted record last said is no writing of its own.
+    const lastSaid = settlesIn(entry)
+      ? new Set<string>()
+      : this.deletedTexts(device);
     const back = [...now].filter(
       (text) => !old.has(text) && !lastSaid.has(text),
     );
@@ -385,9 +391,12 @@ export class Witness {
   }
 
   /** What was deleted by the time `device` last synced, as it last said. */
-  private deletedTexts({ landed }: DeviceView): Set<string> {
+  private deletedTexts({ landed, agreed }: DeviceView): Set<string> {
+    const known = this.deleted.get(agreed.rev);
+    if (known) return known;
     const start = this.states.get(this.first) as World;
     const found = new Set<string>();
+    this.deleted.set(agreed.rev, found);
     for (const held of remember(start, landed).world.values()) {
       if (isConflictKey(held.key)) continue;
       const parts = held.deleted ? held.parts : held.lost;
@@ -453,7 +462,7 @@ export class Witness {
     // never written over: nobody else hears of either.
     const old = new Set([
       ...textsIn(withoutConflicts(device.agreed.world)),
-      ...(isUndo(entry.change) ? this.deletedTexts(device) : []),
+      ...(settlesIn(entry) ? [] : this.deletedTexts(device)),
     ]);
     for (const text of stands)
       if (!stood.has(text) && !old.has(text))
@@ -499,7 +508,7 @@ export class Witness {
     }
     // One dismissed while its record was gone is off the list once that is
     // gone again, which is nobody's doing.
-    const settles = entry.records.some(({ key }) => isConflictKey(key));
+    const settles = settlesIn(entry);
     for (const text of was)
       if (settles && !is.has(text) && !stands.has(text) && !stood.has(text))
         this.taken.push({
@@ -577,7 +586,16 @@ export class Witness {
     const heardOf = new Set(device.landed.map(nameOfEntry));
     const writesIn = (name: RecordName) =>
       (this.writes.get(name) ?? []).filter(({ entry }) => heardOf.has(entry));
-    checkFields(from, device.agreed.world, before, device.world, writesIn);
+    const own = new Set(waiting.map(nameOfEntry));
+    checkFields(
+      from,
+      device.agreed.world,
+      before,
+      device.world,
+      writesIn,
+      (name) =>
+        (this.writes.get(name) ?? []).filter(({ entry }) => own.has(entry)),
+    );
     checkPlaces(
       device,
       this.madeBy(device.id),
@@ -600,11 +618,18 @@ export class Witness {
       if (differs) fail(`${device.id} and the server differ in ${differs}`);
     }
     checkLog(this.first, this.states, final, log);
-    checkTexts(final, this.replaced, this.authors);
+    const gone = new Set([
+      ...saidWhenDeleted(
+        this.states.get(this.first) as World,
+        log.map(({ entry }) => entry),
+      ),
+      ...dismissedWithWhole(final),
+    ]);
+    checkTexts(final, gone, this.replaced, this.authors);
     const start = [...textsIn(this.states.get(this.first) as World)].map(
       (text): Put => ({ text, entry: "", known: new Set() }),
     );
-    checkPuts(final, [...start, ...this.puts], this.taken, this.writes);
+    checkPuts(final, gone, [...start, ...this.puts], this.taken, this.writes);
     let world = this.states.get(this.first) as World;
     const landed = log.map(({ entry }): Landed => {
       const before = world;
@@ -932,6 +957,8 @@ function checkFields(
   combined: World,
   /** What devices wrote in a record, of what the server has taken. */
   writesIn: (name: RecordName) => readonly Wrote[],
+  /** What this device wrote in it and hasn't sent. */
+  unsentIn: (name: RecordName) => readonly Wrote[],
 ): void {
   const was = conflictsIn(agreed);
   const theirs = conflictsIn(server);
@@ -996,6 +1023,7 @@ function checkFields(
         { held: here, conflicts: ours.get(name) ?? [] },
       ],
       writesIn(name),
+      unsentIn(name),
     );
   }
 }
@@ -1046,6 +1074,7 @@ function checkListed(
   open: readonly Conflict[],
   [was, theirs, ours]: readonly [View, View, View],
   writes: readonly Wrote[],
+  unsent: readonly Wrote[],
 ): void {
   const says = (a: Text, b: Text) =>
     "gone" in a || "gone" in b
@@ -1070,14 +1099,18 @@ function checkListed(
         const replaced = !inView(listingOnly(other, unit, text), unit, text);
         if (replaced && inView(was, unit, text)) continue;
         // It was deleted when both last agreed. The other device put the item
-        // back with other words since, as a restore does.
-        const back = !("gone" in textAt(other.held, unit));
-        if (replaced && back && "gone" in textAt(was.held, unit)) {
-          const stood = writes.some(
-            ({ before }) =>
-              before && inView({ held: before, conflicts: [] }, unit, text),
+        // back with other words since, as a restore does, or had written over
+        // this text where it stood.
+        if (replaced && "gone" in textAt(was.held, unit)) {
+          const back = !("gone" in textAt(other.held, unit));
+          const done = [...writes, ...unsent].some(
+            ({ before, after }) =>
+              before &&
+              inView({ held: before, conflicts: [] }, unit, text) &&
+              (back || (after && !("gone" in textAt(after, unit)))) &&
+              !(after && says(textAt(after, unit), text)),
           );
-          if (stood) continue;
+          if (done) continue;
         }
         // The agreed records can lack what it is in, deleted by then. It is
         // back on the server, and somebody wrote over this text where it stood.
@@ -1300,16 +1333,43 @@ function checkLog(
   if (problem) fail(`the final world doesn't load: ${problem}`);
 }
 
+/** Texts dismissed when what they are about was deleted, as it is now. */
+const dismissedWithWhole = (world: World): string[] =>
+  [...world.values()].flatMap((held) => {
+    const conflict = readConflict(held);
+    if (!conflict || placeOf(conflict, world) !== null) return [];
+    const texts = conflict.texts.filter(({ ended }) => ended === "gone");
+    return JSON.stringify(texts).match(TEXT) ?? [];
+  });
+
+/** What the deleted records of a world say, which sync keeps (decision 16). */
+function saidWhenDeleted(
+  start: World,
+  log: readonly HistoryEntry[],
+): Set<string> {
+  const { world } = remember(start, log);
+  return textsIn(
+    withoutConflicts(
+      new Map(
+        [...world].flatMap(([name, { deleted, ...held }]) =>
+          deleted ? [[name, held] as const] : [],
+        ),
+      ),
+    ),
+  );
+}
+
 /** No text is gone that nobody replaced, or back in place of a newer one. */
 function checkTexts(
   final: World,
+  gone: ReadonlySet<string>,
   replaced: readonly Replaced[],
   authors: ReadonlyMap<string, ReadonlySet<string>>,
 ): void {
   const there = textsIn(final);
   const ends = new Set(replaced.map(({ text }) => text));
   for (const text of authors.keys())
-    if (!there.has(text) && !ends.has(text))
+    if (!there.has(text) && !gone.has(text) && !ends.has(text))
       fail(`${text} was saved, and is nowhere`);
   const inPlace = textsIn(withoutConflicts(final));
   // Another device may go back to an older text on purpose.
@@ -1332,12 +1392,14 @@ function checkTexts(
  * - or somebody dismissed it who knew of this. A dismissal says nothing of
  *   another device that has taken the text meanwhile, unless that only undid
  *   what the dismissing device never heard of;
- * - or the record it stood in was deleted, and is gone. Deleting a record says
+ * - or the record it stood in was deleted, and is gone. That record still says
+ *   it, so a dismissal elsewhere takes nothing more away. Deleting a record says
  *   nothing of its texts while another device's edit keeps it, and nor does
  *   dismissing them after that.
  */
 function checkPuts(
   final: World,
+  gone: ReadonlySet<string>,
   puts: readonly Put[],
   taken: readonly Taken[],
   wrote: ReadonlyMap<RecordName, readonly Wrote[]>,
@@ -1347,7 +1409,7 @@ function checkPuts(
   for (const end of taken)
     ends.set(end.text, [...(ends.get(end.text) ?? []), end]);
   for (const { text, entry, known, undoes } of puts) {
-    if (there.has(text)) continue;
+    if (there.has(text) || gone.has(text)) continue;
     const all = ends.get(text) ?? [];
     // One device let it go with its record, and another didn't want it where
     // something else stood: nobody is left who does.

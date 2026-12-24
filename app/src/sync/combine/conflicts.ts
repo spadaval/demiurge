@@ -261,11 +261,15 @@ export function combineTexts(
         texts.set(key, withEnd(text, furthest(text.ended, "dismissed")));
       // One device settled it as what stands there, and the other, which may
       // have relied on the list, has something else there.
-      const [was, there] = [old.get(key)?.ended, theirs.get(key)?.ended];
-      if (!text.ended || text.ended === was || !has(side.says, text)) continue;
-      if (text.ended === "taken" && there !== "taken")
-        again.push(signed(text, name));
-      else if (!there && place !== null) again.push(text);
+      const there = theirs.get(key)?.ended;
+      if (
+        text.ended === old.get(key)?.ended ||
+        furthest(text.ended, there) === there ||
+        !has(side.says, text)
+      )
+        continue;
+      if (text.ended === "taken") again.push(signed(text, name));
+      else if (!has(other.says, text)) again.push(text);
     }
   }
   // What stands in the document now needs no listing. One that is listed again

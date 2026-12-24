@@ -838,9 +838,7 @@ describe.each([
       await c.save(block("b1", "C"));
       const gone = await c.save(withoutDocument);
       await agree(c, a, b);
-      expect(await a.listed()).toContainEqual(
-        how === "taken" ? [B1, "A", "C"] : [B1, "C"],
-      );
+      expect(await a.listed()).toContainEqual([B1, "A", "C"]);
       // Where it stood, it is what the deleted document last said.
       await c.undo(gone);
       await agree(c, a, b);
