@@ -53,3 +53,4 @@ Checked at 320px as well, which the project doesn't ask for. 20 of the 148 shots
 ### Responses
 
 - 1-oirf.1: fixed in 646729a2f7191e0be73279d9dad5d9cd0c03de80
+- 1-oirf.2: fixed in 646729a2f7191e0be73279d9dad5d9cd0c03de80
