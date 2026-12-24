@@ -222,6 +222,7 @@ Demiurge is a place to write for hours, so the writer's words are the brightest 
 - **One main thing on each screen.** A page has a title, one line of facts, its content, and at most one primary button. To make something stand out, quiet what is next to it first.
 - **One way to do each thing.** A thing's actions are in one menu, reached from its row, from its page and by right-click. The writer learns it once.
 - **Colour carries meaning.** The interface is neutral, so a hue always tells the writer something.
+- **Actions stand where the thing ends.** What can be done with a text stands right under it, from its left edge: a paragraph at the caret, a selection, AI text, a story tree's page, a turn in a discussion.
 - **Say only what helps.** Leave out text that explains the interface, zero counts, and lines saying that nothing is there.
 
 ### Adding a page
@@ -394,11 +395,11 @@ Layers mark what the world knows about a scene: speakers, story time, subtext, w
 
 - Every mark is always in the page. A `data-layer-*` attribute on the sheet shows it. A speaker's name stands in the gap above what they say, a time phrase has a band behind its lower half, an implied passage has dots under it, and a name has a line in the colour of its kind. A scene shown with its beats has the names' lines without the layer, and pressing a name opens its article on the right.
 - **Gloss notes** are lettered. A small letter follows the words, and the note stands level with them in the notes column, joined by a line in the gutter. They have no boxes, so they read as notes on the text.
-- **AI-made text** has a faint wash and a vermilion left edge, with a caption naming the model and offering Request, Regenerate and Accept. It reaches 16px past the prose on both sides, so its lines don't rewrap when it is accepted.
-  - Once a place has more than one result, "Version 2 of 3" stands between two arrows before Request, in neutral ink, because it says which text this is and not who wrote it. At either end the arrow is `aria-disabled`, so it keeps focus.
-  - Each version is a block of its own. After an arrow or Regenerate, focus goes to the same action on the text that took its place, unless it has moved elsewhere. While the new text is written, focus is on the caption, one Tab before Stop.
+- **AI-made text** has a faint wash and a vermilion left edge, and a foot under the words with Accept, Regenerate, Request and the model's name. The foot stays in sight while a long text runs off the page. It reaches 16px past the prose on both sides and takes no room above it, so its words stay where they are when it is accepted.
+  - Once a place has more than one result, "Version 2 of 3" stands between two arrows after Regenerate, in neutral ink, because it says which text this is and not who wrote it. At either end the arrow is `aria-disabled`, so it keeps focus.
+  - Each version is a block of its own. After an arrow or Regenerate, focus goes to the same action on the text that took its place, unless it has moved elsewhere. While the new text is written, focus is on the foot, one Tab before Stop.
   - Accept puts the caret after the accepted words, and a notice says where the other versions are: beside the beat they are drafts of, or under Earlier versions. None of them is offered as the original, since none is the writer's.
-  - Beside the beat it is for, it has the edge alone: the beat has its actions, and a scene drafted throughout would be all wash.
+  - Beside the beat it is for, it has the edge alone, because a scene drafted throughout would be all wash. Its actions stand in the gap under it while the pointer or the caret is in it.
 - **The agent's mark** (`agent-mark-view.tsx`) is a 2px `ink-3` rule in the margin beside a paragraph an agent wrote or changed. The text is the writer's manuscript, changed because they asked, so it takes no vermilion. It goes when the paragraph is edited, the change is undone or it is dismissed.
   - Pressing it opens a card with what was asked, "Open the request" and "Dismiss". Below 960px there is no margin to press, so the words "Agent’s edit" stand in the gap above the paragraph.
   - The marks are one tab stop before the prose. ↑ and ↓ move between them, and dismissing one moves focus to the next. A read-only tab shows them without Dismiss.
@@ -442,10 +443,10 @@ Under its text and its beats, a scene says where the story goes from there (`nex
 
 ### Inline Generate, Write and Prompt
 
-"Generate next", "Write…" and "Prompt" appear in the gap under the caret's paragraph after it has rested for 600ms. They hide while the writer types, selects or generates. Generation starts where the text will go, so there is no button for it in the tab strip.
+"Generate next", "Write…" and "Prompt" appear in the gap under the caret's paragraph, at its left edge or after the next speaker's cue, once it has rested for 600ms. They hide while the writer types, selects or generates. Generation starts where the text will go, so there is no button for it in the tab strip.
 
 - ⌘↵ or Ctrl+Enter generates at once. Write opens Write & revise on the right. Prompt opens the [request slip](#agent-slip) first. With no model, both lead to Settings.
-- Selecting prose shows a toolbar above it with Discuss, Rewrite, Beat and Cite. It sits below the selection on touch, where the system's own menu is above. It waits until the pointer is released.
+- Selecting prose shows a toolbar right under it with Discuss, Rewrite, Beat and Cite. It goes above only where the page ends. It waits until the pointer is released.
 - **A comparison** (`text-comparison.tsx`) shows both versions whole, one above the other. Removals are struck through and additions double-underlined, with a list in words for screen readers. A stale draft can be copied or discarded but not used.
 
 ### Sidebar
@@ -499,7 +500,7 @@ A discussion is always about one thing: the world, a scene, a chapter, a passage
 - **Turns.** The writer's words are in a raised block and the model's are plain on the page, each under its author's name. There are no avatars, alternating sides or typing dots. Tool calls fold into one line.
 - **Starting one.** The first message creates the discussion and names it, so nothing asks for a title. Before that, the draft lives in memory until it is sent or discarded.
 - **Composer** (`ComposerBox`): one box with its send button in the corner, at the foot of the page. A line says what the model will read, and Context opens it. Ctrl or ⌘+Enter sends. A resolved discussion shows Reopen in its place.
-- **While it runs,** Stop is on the turn. A failed or stopped turn keeps the question and offers Try again.
+- **While it runs,** Stop is under the turn's text, and Request takes its place once it has ended. A failed or stopped turn keeps the question and offers Try again.
 - **What a turn changed** (`run-change.tsx`) is one quiet line under it: "Changed 4 articles and 2 scenes." with Show and Undo. The agent acts without asking first, and this line is where the writer takes it back. A turn that changed nothing has no line.
   - Show puts before and after side by side, or stacked on a narrow page. Undo becomes Redo, and neither asks first.
   - What the writer has changed since stays. It is listed with the reason and its older text, with Copy and Put back. A refusal is one line saying what to do, and nothing was changed.
@@ -570,7 +571,8 @@ A story tree is for trying ideas that are not canon. It is an outline of every p
 - **What happens next** is the one place to type: the pages that follow, the ideas not written yet, and a field for another. Enter saves an idea and stays for the next, and Ctrl or ⌘+Enter saves and writes it. On touch, Enter starts a line.
 - **Suggest** asks the Brainstorm model for ideas, each with Keep and Write. They are never saved unless the writer takes one, and nothing is suggested unasked.
 - **Regenerate** writes another version of the same idea and keeps the old one. Pressing the idea above the text changes it, and writes it as a page of its own.
-- **While a page is written,** Stop joins the toolbar and Escape presses it. A screen reader hears the start and the end, not each word.
+- **A page's tools** (Regenerate, its versions, Edit, Copy, Delete and "⋯") stand under its text, and stay in sight while a long one runs off the page. An idea has no Edit, because the place to type is on its page.
+- **While a page is written,** Stop joins them and Escape presses it. A screen reader hears the start and the end, not each word.
 - **An empty tree** is the same list with no page above it, called Ways to start.
 - **Below 760px** the outline and the page take turns.
 - **Read-only** keeps the outline, the text, the list, the versions, Copy and What was sent.

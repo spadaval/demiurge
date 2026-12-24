@@ -84,13 +84,16 @@ export function useGenerateActions(documentId: string | null) {
   };
 }
 
+/** Between a speaker's cue and the actions beside it. */
+const CUE_GAP = 12;
+
 /** How long the caret rests before the inline actions show. */
 export const CARET_REST_MS = 600;
 
 /**
  * Generate next and Prompt, at the caret (DESIGN.md, Inline Generate and
- * Prompt): right-aligned in the paragraph gap below the block holding the
- * caret, out of flow, so showing or moving them never moves the prose. They
+ * Prompt): in the paragraph gap right under the block holding the caret, at
+ * the text's own edge or after the next speaker's cue, out of flow, so showing or moving them never moves the prose. They
  * show once the caret has rested in the focused editor, and not while the
  * writer types or selects, while a generation runs, while the request slip
  * is open here, or in a read-only tab.
@@ -121,6 +124,8 @@ export function InlineGenerate({
       : undefined;
   const anchorRef = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState<number | null>(null);
+  /** Clear of the cue that shares the gap. */
+  const [left, setLeft] = useState(0);
   const [rested, setRested] = useState(false);
   const [within, setWithin] = useState(false);
 
@@ -144,6 +149,10 @@ export function InlineGenerate({
       // Not rendered (yet).
     }
     if (!block) return setTop(null);
+    const cue = block.nextElementSibling?.querySelector<HTMLElement>(".cue");
+    setLeft(
+      cue?.closest("[data-layer-speakers]") ? cue.offsetWidth + CUE_GAP : 0,
+    );
     setTop(
       Math.round(
         block.getBoundingClientRect().bottom -
@@ -200,7 +209,11 @@ export function InlineGenerate({
   return (
     <div className="inline-generate-anchor" ref={anchorRef}>
       {top !== null && (
-        <div className="inline-generate" data-visible={shown} style={{ top }}>
+        <div
+          className="inline-generate"
+          data-visible={shown}
+          style={{ top, left }}
+        >
           <button
             type="button"
             className="inline-generate-next"
@@ -253,7 +266,7 @@ export function InlineGenerate({
   );
 }
 
-/** An AI segment's actions, in its caption. */
+/** An AI segment's actions, in its foot. */
 export function SegmentActions({
   documentId,
   id,

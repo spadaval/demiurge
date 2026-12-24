@@ -4,8 +4,8 @@
  */
 
 /* ── Arrangement ──────────────────────────────────────────────────────── */
-/* The outline, and beside it the open page under its toolbar. Only the
-   outline's rows and the page scroll, so the toolbar is always in reach. */
+/* The outline, and beside it the open page. Only the outline's rows and the
+   page scroll. */
 
 .page:has(> .story-tree-sheet) {
   overflow: hidden;
@@ -55,13 +55,17 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable both-edges;
-  padding: 24px var(--inset) 96px;
+  padding: var(--page-top) var(--inset) 96px;
 }
 
-/* The toolbar and the page share the prose's two edges. */
 .tree-page > * {
   max-width: var(--prose-width);
   margin-inline: auto;
+}
+
+/* Words and marks, not their fills, stand on the text's edge. */
+.tree-page > .tree-piece-tools > :first-child {
+  margin-left: -8px;
 }
 
 .tree-toast {
@@ -74,7 +78,7 @@
   translate: -50% 0;
 }
 
-.tree-toolbar :is(.tree-outline-toggle, .tree-toolbar-undo) {
+.tree-toolbar {
   display: none;
 }
 
@@ -105,60 +109,40 @@
     visibility: hidden;
   }
 
-  .story-tree[data-view="outline"] .tree-piece-tools {
-    display: none;
-  }
-
-  .tree-toolbar .tree-outline-toggle {
-    display: inline-flex;
-  }
-
-  .tree-toolbar .tree-toolbar-undo {
-    display: inline-grid;
+  .tree-toolbar {
+    display: flex;
   }
 }
 
-/* ── Toolbar ──────────────────────────────────────────────────────────── */
+/* ── Toolbars ─────────────────────────────────────────────────────────── */
 
-.tree-toolbar,
-.tree-piece-tools {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-/* Room at each end for the buttons that hang past the prose's edges. */
 .tree-toolbar {
   flex: none;
-  width: min(var(--prose-width) + 16px, 100% - 2 * var(--inset) + 16px);
-  margin-inline: auto;
+  align-items: center;
   height: var(--toolbar);
   padding-inline: 8px;
 }
 
+/* Right under the text, and in reach while a long one runs off the page. */
 .tree-piece-tools {
-  flex: 1;
-  justify-content: flex-end;
-  min-width: 0;
-}
-
-/* Words and marks, not their fills, stand on the two edges. */
-.tree-piece-tools > :last-child {
-  margin-right: -6px;
+  position: sticky;
+  /* The page's own padding counts, and it is to stand on the very edge. */
+  bottom: -96px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: var(--toolbar);
+  background: var(--ground);
 }
 
 .tree-switch {
   display: flex;
   align-items: center;
-  margin: 0 auto 0 -6px;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--ink-3);
-}
-
-.tree-toolbar .tree-outline-toggle {
-  margin-left: -8px;
 }
 
 .tree-outline-toggle[aria-pressed="true"] {
@@ -927,13 +911,6 @@ button.tree-row-fold:hover {
 
 /* ── Touch and narrow pages ───────────────────────────────────────────── */
 
-/* Tools are their icons once the words don't fit beside the versions. */
-@container pane (max-width: 860px) {
-  .tree-piece-tools .button > span {
-    display: none;
-  }
-}
-
 @container pane (max-width: 759px) {
   .tree-page {
     padding-top: 12px;
@@ -1048,17 +1025,16 @@ button.tree-row-fold:hover {
     font-size: var(--text-md);
   }
 
-  .tree-toolbar,
   .tree-piece-tools {
     gap: 0;
   }
 
-  .tree-piece-tools :is([data-tool="copy"], .tree-switch-word),
-  .tree-toolbar:has(.tree-toolbar-undo) .tree-outline-toggle > span {
+  /* Tools are their icons once the words don't fit beside the versions. */
+  .tree-piece-tools :is(.button > span, .tree-switch-word) {
     display: none;
   }
 
-  .tree-toolbar .icon-button {
+  .tree-piece-tools .icon-button {
     width: 36px;
   }
 
@@ -1071,8 +1047,7 @@ button.tree-row-fold:hover {
 }
 
 @container pane (max-width: 359px) {
-  .tree-outline-toggle > span,
-  .tree-piece-tools > [data-tool="delete"] {
+  .tree-piece-tools > :is([data-tool="copy"], [data-tool="delete"]) {
     display: none;
   }
 }

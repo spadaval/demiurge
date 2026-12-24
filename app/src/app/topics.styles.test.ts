@@ -182,7 +182,7 @@ test("nothing in a topic's slip is set in vermilion", () => {
 });
 
 test("discussions keep phone targets and wrap long names", () => {
-  for (const control of [".topic-filter", ".turn-request"])
+  for (const control of [".topic-filter", ".button"])
     expect(coarse(control, "min-height")).toBe("44px");
   // The row's menu is always there without a pointer to bring it out.
   expect(coarse(".topic-row-end > .icon-button", "opacity")).toBe("1");

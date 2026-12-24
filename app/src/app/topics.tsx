@@ -890,21 +890,6 @@ function Turn({
           >
             {formatTime(message.createdAt)}
           </time>
-          {requested && (
-            <button
-              type="button"
-              className="text-action turn-request"
-              aria-expanded={open}
-              onClick={() =>
-                talk.showSlip(
-                  topicId,
-                  open ? null : { kind: "turn", message: message.index },
-                )
-              }
-            >
-              Request
-            </button>
-          )}
         </div>
         <TalkBody text={message.body} />
         {message.endedByRemoval && (
@@ -915,6 +900,21 @@ function Turn({
         )}
         <ToolCalls calls={message.calls} />
         {change !== null && <RunChange change={change} running={running} />}
+        {requested && (
+          <button
+            type="button"
+            className="button button-ghost button-small turn-action"
+            aria-expanded={open}
+            onClick={() =>
+              talk.showSlip(
+                topicId,
+                open ? null : { kind: "turn", message: message.index },
+              )
+            }
+          >
+            Request
+          </button>
+        )}
       </div>
       {open && author.kind === "model" && (
         <TurnSlip
@@ -1172,17 +1172,17 @@ function RunningTurnView({
         <div className="turn turn-model" aria-busy="true">
           <div className="turn-head">
             <span className="turn-author">{label ?? "Model"}</span>
-            <button
-              type="button"
-              className="button button-small"
-              onClick={() => talk.stop(id)}
-            >
-              Stop
-            </button>
           </div>
           <output className="turn-status">{turn.status}</output>
           {turn.text !== "" && <TalkBody text={turn.text} />}
           <ToolCalls calls={turn.calls} />
+          <button
+            type="button"
+            className="button button-small turn-action"
+            onClick={() => talk.stop(id)}
+          >
+            Stop
+          </button>
         </div>
       </li>
     </>
