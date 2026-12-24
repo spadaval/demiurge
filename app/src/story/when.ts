@@ -18,6 +18,17 @@ const at =
   (path: string) =>
   (message: string): Issue[] => [{ path, message }];
 
+/** `1000 BC`, `55 ARC`: a year in an era of the world's own. */
+const ERA_YEAR = /^\d+(?:\.\d+)?\s*\p{L}[\p{L}. ]*$/u;
+
+/** A time, or what is wrong with it; an era's year says how to write one. */
+const whenOf = (text: string) =>
+  parseWhen(text).mapErr((message) =>
+    ERA_YEAR.test(text.trim())
+      ? `"${text}" has words in it. Write the year alone, negative if its era counts back from year 0: -1000 for 1000 BC`
+      : message,
+  );
+
 /** A position from `start`, to the end of `end` or else of `start`'s span. */
 export function positionFrom({
   start,
@@ -28,9 +39,8 @@ export function positionFrom({
   end?: string;
   precision?: string;
 }): Result<{ start: number; end: number; precision?: string }, Issue[]> {
-  const from = parseWhen(start).mapErr(at("start"));
-  const to =
-    end === undefined ? ok(undefined) : parseWhen(end).mapErr(at("end"));
+  const from = whenOf(start).mapErr(at("start"));
+  const to = end === undefined ? ok(undefined) : whenOf(end).mapErr(at("end"));
   return from.andThen((span) =>
     to.map((last) => ({
       start: span.start,

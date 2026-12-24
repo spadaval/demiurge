@@ -216,6 +216,47 @@ describe("edits", () => {
     );
   });
 
+  test("a rewritten summary says who may still say the old one", async () => {
+    await run("write", {
+      actors: [
+        {
+          ref: "actor:guild",
+          name: "The guild",
+          kind: "organization",
+          summary:
+            "Burned out. Its ledgers, seals and charter survive in a cellar.",
+        },
+        {
+          ref: "actor:wardens",
+          name: "The Wardens",
+          kind: "organization",
+          summary: "They guard the charter, seals and ledgers of the guild.",
+        },
+      ],
+    });
+    const { result } = await run("write", {
+      actors: [{ ref: "actor:guild", summary: "It thrives again." }],
+    });
+    expect(result).toMatchObject({
+      suspects: [{ target: { ref: "actor:wardens" } }],
+    });
+  });
+
+  test("the same mistake over and over is explained once", async () => {
+    const { said } = await run("write", {
+      events: ["1000 BRC", "5 BRC", "0 ARC"].map((start, i) => ({
+        ref: `event:e${i}`,
+        label: "It happens",
+        when: { start },
+      })),
+    });
+    expect(said.split("\n")).toEqual([
+      "Nothing was saved. Put these right and call again:",
+      '- events[0].when.start: "1000 BRC" has words in it. Write the year alone, negative if its era counts back from year 0: -1000 for 1000 BC',
+      '  The same goes for events[1].when.start ("5 BRC"), events[2].when.start ("0 ARC").',
+    ]);
+  });
+
   test("a removal says what named it, and restore brings it back", async () => {
     const { said, sources } = await run("remove", {
       refs: ["actor:ivo", "fact:oil-runs-out"],

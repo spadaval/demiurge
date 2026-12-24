@@ -251,18 +251,36 @@ const notSaved = (name: string) =>
   isEdit(name) ? "Nothing was saved. Put these right and call again:" : "";
 
 /** Every mistake in a call at once, each after the field it is in. */
+/**
+ * One line for each mistake. One made again with another value, such as 28
+ * dates written wrong in the same way, is explained once.
+ */
+function mistakeLines(issues: readonly Issue[]): string[] {
+  const alike = new Map<string, { first: Issue; more: string[] }>();
+  for (const issue of issues) {
+    const value = /^"[^"]*"/.exec(issue.message)?.[0];
+    const key = issue.message.slice(value?.length ?? 0);
+    const known = alike.get(key);
+    if (known === undefined || value === undefined)
+      alike.set(value === undefined ? `${issue.path} ${key}` : key, {
+        first: issue,
+        more: [],
+      });
+    else known.more.push(`${issue.path} (${value})`);
+  }
+  return [...alike.values()].flatMap(({ first: { path, message }, more }) => [
+    path === "" ? `- ${message}` : `- ${path}: ${message}`,
+    ...(more.length === 0 ? [] : [`  The same goes for ${more.join(", ")}.`]),
+  ]);
+}
+
 const mistakes = (name: string, issues: Issue[]): StoryToolRun => ({
   result: {
     ok: false,
     tool: name,
     error: {
       kind: "invalid_arguments",
-      message: [
-        notSaved(name),
-        ...issues.map(({ path, message }) =>
-          path === "" ? `- ${message}` : `- ${path}: ${message}`,
-        ),
-      ]
+      message: [notSaved(name), ...mistakeLines(issues)]
         .filter((line) => line !== "")
         .join("\n"),
       issues,

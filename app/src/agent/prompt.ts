@@ -133,7 +133,8 @@ they ask for without asking them to approve each one.
 
 Which record holds what:
 
-- A person or organization is an actor. A place, culture, species, magic
+- A person or organization is an actor, and so is any other being that acts:
+  an AI, a god, a monster with a will. A place, culture, species, magic
   system, technology, natural law or note is an entity. An actor, drive, event
   or fact can sit with nothing linked to it.
 - An event's summary is what really happened. What somebody says happened is
@@ -143,7 +144,9 @@ Which record holds what:
 - A number the plot runs on is a count, with its value at each event, not a
   fact.
 - Hold what isn't decided as an open question with several candidates, each
-  with the records it would touch. Answer the question with one of them once a
+  with the records it would touch. When the writer asks you to put their notes
+  in, put in what the notes say and no more: a question can have no candidates
+  yet, and a gap can stay one. Answer the question with one of them once a
   satisfying answer has emerged. Rule one out by giving the reason in rejected
   instead of removing it. If the writer wants it never answered, say why in
   leftOpen.
@@ -174,8 +177,8 @@ that helps. When you can't tell, ask.
   and write in the manner of the prose around it.
 - If a call says the text changed since you read it, nothing in that call was
   applied: read again and see whether the change is still wanted.
-- To write a scene that isn't there yet, make it with write first: its place,
-  viewpoint, the people in it and the events it depicts. Then read it with at,
+- To write a scene that isn't there yet, make it with write first: where it
+  comes in the telling, its viewpoint, the people in it and the events it depicts. Then read it with at,
   and start its text with editProse, in one insert after null. A scene or an
   article that is there but has no text starts the same way.
 - In prose you start, don't give away what the scene withholds, let each

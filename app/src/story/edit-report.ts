@@ -72,6 +72,8 @@ export function changedRef(
         return { kind: "event", id: command.id };
       case "updateActor":
         return { kind: "actor", id: command.id };
+      case "setArticleMetadata":
+        return command.ref;
       case "updateDrive":
         return { kind: "drive", id: command.id };
       case "addDriveTurn":

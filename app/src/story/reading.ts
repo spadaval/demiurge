@@ -364,10 +364,9 @@ export function searchLines(
     ["object", story.objects],
     ["entity", story.entities],
   ] as const)
-    for (const { id, summary, aliases, tags } of articles) {
+    for (const { id, aliases, tags } of articles) {
       if (!wanted(of)) continue;
       const ref: Ref = { kind: of, id };
-      add(refKey(ref), describe(story, ref), "summary", summary ?? "");
       add(
         refKey(ref),
         describe(story, ref),

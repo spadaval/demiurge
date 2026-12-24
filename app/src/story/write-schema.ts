@@ -137,7 +137,11 @@ const after = (kind: WriteKind, joins: string) =>
 
 const when = convert(
   object(
-    { start: string('1954, 1954-10, 1954-10-12 or "1954-10-12 21:00"') },
+    {
+      start: string(
+        '1954, 1954-10, 1954-10-12 or "1954-10-12 21:00". Years before year 0 are negative: -1000. Say in the world\'s eraNotes what year 0 is',
+      ),
+    },
     {
       end: text,
       precision: string('Your words on how exact it is: "roughly"'),
