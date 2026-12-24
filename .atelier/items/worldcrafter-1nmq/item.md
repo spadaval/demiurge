@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-1nmq
 title: Sync model settings and API keys, so a second device needs no setup
-status: changes_requested
+status: in_review
 mission: worldcrafter-ezlm
 labels: []
 priority: high
