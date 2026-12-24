@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-tpzx
 title: Combine what two devices wrote apart, and list what clashed
-status: in_review
+status: changes_requested
 mission: worldcrafter-ezlm
 labels: []
 priority: high
