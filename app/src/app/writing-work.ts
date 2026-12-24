@@ -109,6 +109,13 @@ export interface WritingAttempt {
   delivery: RequestDelivery;
   problem: string;
 }
+export interface SeenText {
+  readonly text: string;
+  readonly version: string;
+  /** The writer changed it, and whether the beat still tells it has been
+   * asked and not answered. */
+  readonly owed?: true;
+}
 export interface WritingState {
   job: Job;
   direction: string;
@@ -140,6 +147,8 @@ export interface WritingState {
   /** The version of each beat's text on the page when the document was opened,
    * which is the one the beat's own mark is about. */
   opened: Readonly<Record<string, string>>;
+  /** Each beat's text as it was when the beat was last known to tell it. */
+  seen: Readonly<Record<string, SeenText>>;
   /** The versions changed to match a beat, until the writer has seen them,
    * and the version each took the place of. */
   matched: Readonly<Record<string, string>>;
@@ -171,6 +180,7 @@ export function writingSlot(
       was: null,
       plans: {},
       opened: {},
+      seen: {},
       matched: {},
     }),
     pending: (s) =>

@@ -41,6 +41,7 @@ import {
   placeDraft,
   placeOfBeat,
   planOf,
+  seeText,
   setPlan,
   unwrittenBeats,
   wronglyMarked,
@@ -731,6 +732,7 @@ export function Beats({
                   className="text-action"
                   onClick={() => {
                     setPlan(drafting, state, item.id, beatBrief(saved));
+                    seeText(drafting, state, [item.id]);
                     void run(() =>
                       controller
                         .updateBeat(item.id, { outdated: false })

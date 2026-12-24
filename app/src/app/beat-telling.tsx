@@ -10,7 +10,9 @@ import type { DocumentSession } from "~/workspace/document-session";
 import {
   draftingSlot,
   noteOpened,
+  seeText,
   setPlan,
+  textOfBeat,
   versionOf,
   writingEnds,
 } from "./beat-drafting";
@@ -23,8 +25,8 @@ import {
   getPassagesController,
   type PassagesState,
 } from "./passages-controller";
-import { type Beat, topBlockText } from "./passages-model";
-import { beatBrief } from "./writing-work";
+import type { Beat } from "./passages-model";
+import { beatBrief, type SeenText, updateWriting } from "./writing-work";
 
 export interface BeatTelling {
   /** What each beat said before it was changed to match its text, and what it
@@ -65,7 +67,7 @@ const linesOf = (beat: BeatDraft | Beat) =>
 const tellBrief = (beat: Beat, before: string, now: string) =>
   [
     "The writer has changed a passage of this scene by hand, and its plan is to say what happens in it now. If every line of the plan is still true of the passage, answer with the one word SAME. It is still true when only the wording changed, or something the plan doesn’t mention.",
-    "Otherwise answer with the plan alone, each line with its label as it is here. Change only what is no longer true, in as few words as you can, and add nothing that isn’t in the passage. What happens is one plain sentence in the present tense.",
+    "Otherwise answer with the plan alone, each line with its label as it is here. Change only what is no longer true, in as few words as you can, and add nothing that isn’t in the passage. What happens is one plain sentence in the present tense. If another line no longer holds at all, as when the passage now gives away what was to be kept hidden, write its label and NONE.",
     `The plan:\n${linesOf(beat)}`,
     before.trim() && `The passage before:\n${before}`,
     `The passage now:\n${now}`,
@@ -73,62 +75,69 @@ const tellBrief = (beat: Beat, before: string, now: string) =>
     .filter(Boolean)
     .join("\n\n");
 
-/** Reads the model's answer: a changed beat, or null for one that stands. */
-export function readTold(text: string, beat: BeatDraft): BeatDraft | null {
+/**
+ * Reads the model's answer: a changed beat, null for one that stands, or
+ * undefined if it can't be read. A line left out stands.
+ */
+export function readTold(
+  text: string,
+  beat: BeatDraft,
+): BeatDraft | null | undefined {
   const told = { ...beat };
+  let read = /^\W*same\W*$/i.test(text);
   for (const line of text.split("\n"))
     for (const [field, label] of FIELDS) {
       const found = new RegExp(
-        `^\\W*${label}\\W*:[\\s*]*(.+?)[\\s*]*$`,
+        `^\\W*${label}\\W*:[\\s*]*(.*?)[\\s*]*$`,
         "i",
       ).exec(line);
       // A line the plan didn't have is not the model's to add.
-      if (found?.[1] && beat[field] !== "") told[field] = found[1];
+      if (!found || beat[field] === "") continue;
+      const gone = /^(none|nothing)?\W*$/i.test(found[1] ?? "");
+      // Every beat says what happens.
+      if (gone && field === "name") continue;
+      told[field] = gone ? "" : (found[1] ?? "");
+      read = true;
     }
+  if (!read) return undefined;
   return linesOf(told) === linesOf(beat) ? null : told;
 }
-
-const textOf = (state: PassagesState, beatId: string) =>
-  beatAnchoredBlocks(state, beatId).map(topBlockText).join("\n\n");
 
 /** The words alone: new commas and capitals are no news to a beat. */
 const wordsOf = (text: string) =>
   (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ");
 
-/** A beat's text as it was when the beat was last known to tell it. */
-interface Seen {
-  readonly text: string;
-  readonly version: string;
-}
-
 /** Whether a draft took the text's place since, which has a plan of its own.
  * Splitting a draft's paragraphs only takes it out of the drafts. */
-const swapped = (state: PassagesState, beatId: string, seen: Seen) => {
+const swapped = (state: PassagesState, beatId: string, seen: SeenText) => {
   const version = versionOf(state, beatId);
   return version !== beatId && version !== seen.version;
 };
 
-/** Changes the beat if its text, changed since `seen`, no longer fits it.
- * False when that isn't known, so that it is asked again. */
+/** Changes the beat if its text, changed since it was seen, no longer fits it.
+ * Until that is known the text is owed, and is asked about again. */
 async function tellBeat(
   work: DocumentWork,
   generation: Generation,
   documentId: string,
   beatId: string,
-  seen: Seen,
   signal: AbortSignal,
-): Promise<boolean> {
+): Promise<void> {
   const slot = tellingSlot(work, documentId);
   const drafting = draftingSlot(work, documentId);
-  const done = await slot.operate(async (session) => {
+  await slot.operate(async (session) => {
     await writingEnds(drafting, generation, documentId);
     const controller = getPassagesController(session);
     const state = controller.state.get();
     const beat = state.beats.find((b) => b.id === beatId);
-    const text = textOf(state, beatId);
-    // Another version came in meanwhile, which has a plan of its own.
-    if (!beat || !text.trim() || swapped(state, beatId, seen)) return true;
-    if (signal.aborted) return false;
+    const text = textOfBeat(state, beatId);
+    const seen = drafting.state.get().seen[beatId];
+    // Settled, or taken away, while this waited.
+    if (signal.aborted || !beat || !seen?.owed) return;
+    if (!text.trim() || swapped(state, beatId, seen)) {
+      seeText(drafting, state, [beatId]);
+      return;
+    }
     const result = await generation.tryText(
       session,
       tellBrief(beat, seen.text, text),
@@ -137,34 +146,33 @@ async function tellBeat(
       () => {},
       beatAnchoredBlocks(state, beatId).at(-1)?.id,
     );
-    if (!result.ok) return false;
+    if (!result.ok) return;
     const then = controller.state.get();
     // What the writer touched since is newer than the answer.
     if (
-      textOf(then, beatId) !== text ||
+      textOfBeat(then, beatId) !== text ||
       then.beats.find((b) => b.id === beatId) !== beat ||
       signal.aborted ||
       drafting.busy() ||
       beatSlot(work, documentId).state.get().editing?.id === beatId
     )
-      return false;
+      return;
     const from = beatDraft(beat);
     const told = readTold(result.text, from);
-    if (!told && !/\bsame\b/i.test(result.text)) return false;
+    if (told === undefined) return;
     const to = beatBrief({ ...beat, ...told });
     setPlan(drafting, then, beatId, to);
-    const { id: _, ...patch } = told ?? from;
-    const saved = await controller.updateBeat(beatId, {
-      ...patch,
-      outdated: false,
-    });
-    if (told && saved.isOk())
+    seeText(drafting, then, [beatId]);
+    if (told)
       slot.state.set({
         told: { ...slot.state.get().told, [beatId]: { from, to } },
       });
-    return true;
+    const { id: _, ...patch } = told ?? from;
+    await controller.updateBeat(beatId, {
+      ...patch,
+      outdated: false,
+    });
   });
-  return done ?? false;
 }
 
 /** Keeps a scene's beats telling its text, whether they are shown or not. */
@@ -178,64 +186,88 @@ export function BeatTelling({ session }: { session: DocumentSession }) {
     const top = current.children[current.selection?.focus.path[0] ?? -1];
     return typeof top?.id === "string" ? top.id : null;
   }, []);
+  const drafting = draftingSlot(documentWork, documentId);
+  /** The beats seen since this page was opened. */
+  const known = useRef(new Set<string>());
   useEffect(() => {
-    if (status === "ready")
-      noteOpened(draftingSlot(documentWork, documentId), passages);
-  }, [status, passages, documentWork, documentId]);
+    if (status !== "ready") return;
+    noteOpened(drafting, passages);
+    const fresh = passages.beats
+      .map(({ id }) => id)
+      .filter((id) => !known.current.has(id));
+    if (fresh.length === 0) return;
+    for (const id of fresh) known.current.add(id);
+    // What changed while the page was closed is not the writer's, unless it
+    // was asked about and never answered.
+    const { seen } = drafting.state.get();
+    seeText(
+      drafting,
+      passages,
+      fresh.filter((id) => !seen[id]?.owed),
+    );
+  }, [status, passages, drafting]);
   /** Focus is elsewhere in this window; the caret keeps its place. */
   const [away, setAway] = useState(false);
   const beatId = away || !caretBlock ? null : (anchors[caretBlock] ?? null);
 
-  const seen = useRef(new Map<string, Seen>());
+  /** The question open for each beat, and the text it is about. */
   const asking = useRef(new Map<string, AbortController>());
-  const at = useRef<string | null>(null);
-
-  const look = (id: string): Seen => {
+  const asked = useRef(new Map<string, string>());
+  /**
+   * Asks about every beat whose text has changed but the one being written.
+   * An edit can reach beats the caret was never in: Undo does, and so does
+   * deleting from one beat into the next.
+   */
+  const settle = useRef((_writing: string | null) => {});
+  settle.current = (writing) => {
     const state = controller.state.get();
-    return { text: textOf(state, id), version: versionOf(state, id) };
-  };
-  const leave = useRef(() => {});
-  leave.current = () => {
-    const id = at.current;
-    const before = id === null ? undefined : seen.current.get(id);
-    at.current = null;
-    if (id === null || !before) return;
-    const now = look(id);
-    if (
-      wordsOf(now.text) === wordsOf(before.text) ||
-      swapped(controller.state.get(), id, before)
-    ) {
-      seen.current.delete(id);
-      return;
+    const { seen } = drafting.state.get();
+    for (const { id } of state.beats) {
+      const before = seen[id];
+      if (id === writing) continue;
+      if (!before) {
+        seeText(drafting, state, [id]);
+        continue;
+      }
+      const text = textOfBeat(state, id);
+      if (text === before.text && !before.owed) continue;
+      if (
+        wordsOf(text) === wordsOf(before.text) ||
+        swapped(state, id, before)
+      ) {
+        asking.current.get(id)?.abort();
+        seeText(drafting, state, [id]);
+        continue;
+      }
+      // The same question is on its way.
+      const running = asking.current.get(id);
+      if (
+        !generation.profile.get() ||
+        (running && asked.current.get(id) === text)
+      )
+        continue;
+      running?.abort();
+      const control = new AbortController();
+      asking.current.set(id, control);
+      asked.current.set(id, text);
+      updateWriting(drafting, {
+        seen: {
+          ...drafting.state.get().seen,
+          [id]: { ...before, owed: true },
+        },
+      });
+      void tellBeat(
+        documentWork,
+        generation,
+        documentId,
+        id,
+        control.signal,
+      ).then(() => {
+        if (asking.current.get(id) === control) asking.current.delete(id);
+      });
     }
-    if (!generation.profile.get()) return;
-    asking.current.get(id)?.abort();
-    const control = new AbortController();
-    asking.current.set(id, control);
-    void tellBeat(
-      documentWork,
-      generation,
-      documentId,
-      id,
-      before,
-      control.signal,
-    ).then((known) => {
-      if (asking.current.get(id) !== control) return;
-      asking.current.delete(id);
-      if (!known) return;
-      if (at.current === id) seen.current.set(id, now);
-      else seen.current.delete(id);
-    });
   };
-
-  const enter = useRef((_id: string | null) => {});
-  enter.current = (id) => {
-    if (id === at.current) return;
-    leave.current();
-    at.current = id;
-    if (id !== null && !seen.current.has(id)) seen.current.set(id, look(id));
-  };
-  useEffect(() => enter.current(beatId), [beatId]);
+  useEffect(() => settle.current(beatId), [beatId]);
   useEffect(() => {
     const inProse = (event: FocusEvent) =>
       event.target instanceof Element &&
@@ -254,7 +286,7 @@ export function BeatTelling({ session }: { session: DocumentSession }) {
       document.removeEventListener("focusout", out);
       document.removeEventListener("focusin", back);
       // The page is left, with the caret still in the text.
-      leave.current();
+      settle.current(null);
     };
   }, [editor]);
   return null;

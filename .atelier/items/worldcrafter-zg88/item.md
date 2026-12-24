@@ -40,7 +40,8 @@ A writer should be able to change a scene by changing its text, and have its pla
 ## Report
 
 - Leaving text whose words changed sends one request, with the same context as Suggest beats. A writer who moves between beats while revising sends several.
+- Each beat remembers the text it was last known to tell, and all of them are compared when the caret moves on. A question that got no answer is remembered after the page closes, until the app is reloaded. Undoing a change the beat already followed sends another request.
 - After a reopen, stepping to an older draft still shows no warning: what a version was written for isn't stored, so the app doesn't know, and it no longer guesses to the model.
-- Checked: `bun run check` (5,313 tests), the seven Chrome checks, and 132 shots at each size, one of them new for a beat changed to match.
+- Checked: `bun run check` (5,317 tests), the seven Chrome checks, and 132 shots at each size, one of them new for a beat changed to match.
 - Not tried with a real model.
 - Review is by Opus 5.6, as Sumeet asked for this work.

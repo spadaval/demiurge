@@ -646,6 +646,91 @@ test("a draft put in under the caret is not taken for the writer's", async () =>
   await act(async () => tf.select(api.start([0])));
   await p.idle();
   expect(p.sent).toHaveLength(1);
+  // Nor is a first draft, wherever the caret is.
+  p.replies.push(answer("The reeds were still."));
+  await p.click("Draft", p.card("She waits"));
+  await p.until(() => p.text().length === 3, "the first draft");
+  await p.idle();
+  await act(async () => tf.select(api.start([1])));
+  await act(async () => tf.select(api.start([0])));
+  await p.idle();
+  expect(p.sent).toHaveLength(2);
+});
+
+test("Undo after leaving a beat's text, and a cut across two, are asked about too", async () => {
+  const p = await open({}, THREE);
+  const { tf, api } = p.session().editor;
+  p.replies.push(
+    answer("What happens: Dawn comes."),
+    answer("What happens: It ends"),
+  );
+  await rewrite(p, 1, "Dawn came.");
+  await p.until(() => p.names().includes("Dawn comes."), "the beat");
+  await p.idle();
+  await act(async () => p.session().editor.undo());
+  expect(p.text()[1]).toBe("Night fell.");
+  await act(async () => tf.select(api.start([0])));
+  await p.until(() => p.names().includes("It ends"), "the beat to go back");
+  await p.idle();
+
+  p.replies.push(answer("SAME"));
+  await act(async () => {
+    tf.select({
+      anchor: { path: [0, 0], offset: 4 },
+      focus: api.end([1]) ?? { path: [1, 0], offset: 0 },
+    });
+    tf.deleteFragment();
+  });
+  expect(p.text()).toEqual(["Mara"]);
+  await act(async () => tf.deselect());
+  await p.until(() => p.sent.length === 3, "the question");
+  expect(p.sent[2]).toContain("The plan:\nWhat happens: She crosses\n");
+  await p.idle();
+  expect(p.sent).toHaveLength(3);
+});
+
+test("leaving the page asks too, and a failure then is asked about again on return", async () => {
+  const p = await open({}, THREE);
+  const { tf, api } = p.session().editor;
+  await act(async () => tf.select(api.start([1])));
+  await act(async () => tf.insertText("Then "));
+  await act(async () => p.router.navigate({ to: "/world" }));
+  await p.until(() => p.sent.length === 1, "the question");
+  await p.idle();
+  await act(async () => p.router.history.back());
+  await p.until(() => p.query(".beat") !== null, "the scene");
+  p.replies.push(answer("What happens: Then it ends."));
+  const back = p.session().editor;
+  await act(async () => back.tf.select(back.api.start([1])));
+  await act(async () => back.tf.select(back.api.start([0])));
+  await p.until(() => p.names().includes("Then it ends."), "the beat");
+  expect(p.sent.at(-1)).toContain("The passage before:\nNight fell.");
+});
+
+test("a beat follows its text with the beats hidden", async () => {
+  const p = await open({}, THREE);
+  await act(async () => p.services.pageView.show("text"));
+  expect(p.query(".beat")).toBeNull();
+  p.replies.push(answer("What happens: Dawn comes."));
+  await rewrite(p, 1, "Dawn came.");
+  await p.until(
+    () => p.controller.state.get().beats.some((b) => b.name === "Dawn comes."),
+    "the beat",
+  );
+});
+
+test("a beat whose change is saved on a second try can still be put back", async () => {
+  const p = await open({}, THREE);
+  p.replies.push(async () => {
+    p.refuse(true);
+    return answer("What happens: Dawn comes.")();
+  });
+  await rewrite(p, 1, "Dawn came.");
+  await p.until(() => p.names().includes("Dawn comes."), "the beat");
+  p.refuse(false);
+  expect(p.query(".beat-told", p.card("Dawn comes."))).not.toBeNull();
+  await p.click("Put it back", p.card("Dawn comes."));
+  await p.until(() => p.names().includes("It ends"), "the old beat");
 });
 
 test("the model's changed plan is read by its labels, and adds no line", () => {
@@ -664,6 +749,18 @@ test("the model's changed plan is read by its labels, and adds no line", () => {
     ),
   ).toEqual({ ...beat, name: "He tells her." });
   expect(readTold("SAME", beat)).toBeNull();
+  expect(readTold("What happens: He lies", beat)).toBeNull();
+  expect(readTold("I can’t help with that.", beat)).toBeUndefined();
+  // The text gave the secret away. What happens is never emptied.
+  for (const none of [
+    "Keep hidden: NONE",
+    "Keep hidden:",
+    "Keep hidden: nothing.",
+  ])
+    expect(readTold(`What happens:\n${none}`, beat)).toEqual({
+      ...beat,
+      holdsBack: "",
+    });
 });
 
 test("a change saved on a second try can be put back, and says so", async () => {

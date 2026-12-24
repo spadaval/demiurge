@@ -161,6 +161,27 @@ export const wronglyMarked = (work: WritingState, state: PassagesState) =>
     );
   });
 
+export const textOfBeat = (state: PassagesState, beatId: string) =>
+  beatAnchoredBlocks(state, beatId).map(topBlockText).join("\n\n");
+
+/** Takes these beats to tell their text as it is now. */
+export const seeText = (
+  slot: WritingSlot,
+  state: PassagesState,
+  beatIds: readonly string[],
+) =>
+  updateWriting(slot, {
+    seen: {
+      ...slot.state.get().seen,
+      ...Object.fromEntries(
+        beatIds.map((id) => [
+          id,
+          { text: textOfBeat(state, id), version: versionOf(state, id) },
+        ]),
+      ),
+    },
+  });
+
 /** Notes which version of each beat's text is open, once. */
 export function noteOpened(slot: WritingSlot, state: PassagesState) {
   const { opened } = slot.state.get();
@@ -264,6 +285,7 @@ export async function draftBeat(
       forgetDraft(slot, draft);
       forgetDraft(slot);
       setPlan(slot, state, beatId, beatBrief(beat));
+      seeText(slot, state, [beatId]);
       await controller.updateBeat(beatId, { outdated: false });
       return true;
     }
@@ -440,6 +462,7 @@ function notePlaced(
     matched:
       work.was !== null && old ? { ...work.matched, [now]: old } : work.matched,
   });
+  seeText(slot, state, [beatId]);
 }
 
 /** Drafts every beat without text in turn, until one fails or is stopped. */
