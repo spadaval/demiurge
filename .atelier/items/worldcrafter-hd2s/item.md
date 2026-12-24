@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-hd2s
 title: Put every action on a text right under it
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
