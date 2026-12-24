@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-xbn5
 title: Make each page say plainly what it holds and what can be done there
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
