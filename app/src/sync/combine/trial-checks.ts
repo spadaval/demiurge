@@ -544,10 +544,22 @@ function checkEnded(
       placeOf(conflict, new Map(held ? [[name, held]] : []));
     for (const text of open?.texts ?? []) {
       if (!conflict.texts.some((other) => sameText(other, text))) continue;
-      // It stood there then, so it is listed once somebody replaces it. Until
-      // they do, only the settled conflict itself can say it.
+      // It stood there then, so it is listed once somebody who hadn't heard has
+      // something else there. Until they do, only the settled conflict itself
+      // can say it. What stands for a deleted record is that it is gone, and
+      // any edit that keeps the record has something else there.
       const stands = placeOf(conflict, final);
-      const replaced = !(stands && sameText(stands, text));
+      const replaced =
+        !(stands && sameText(stands, text)) &&
+        (wrote.get(name) ?? []).some(({ entry, before, after }) => {
+          const [was, is] = [says(before), says(after)];
+          return (
+            !known.has(entry) &&
+            after !== undefined &&
+            !(is && sameText(is, text)) &&
+            (conflict.unit === null || !(was && is && sameText(was, is)))
+          );
+        });
       // Someone who hadn't heard deleted the record while it stood there, and so
       // left the list as the only place that said it. A third may keep the
       // record.
