@@ -74,5 +74,6 @@ Dropped by mcp:a74d37f6-8309-493e-a9ef-de12e71d1607: A Done when line of worldcr
 ## Finding 3: Useful: Undoing "take this text" leaves the taken text neither in place nor listed
 
 Recommendation: defer
+Dropped by mcp:a74d37f6-8309-493e-a9ef-de12e71d1607: A Done when line of worldcrafter-avfl
 
 B takes A's listed text and then undoes that. B's text is back, and A's is marked `taken`, so it is no longer offered and is only in the log. `2822b83a` did the same, because undo leaves conflict records alone. It matters once worldcrafter-avfl gives writers the button.
