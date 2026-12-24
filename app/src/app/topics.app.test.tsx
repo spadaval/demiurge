@@ -772,8 +772,8 @@ test("a model turn's Request opens its agent slip beside the turn", async () => 
   // Only the model's turn has a request to read.
   const [writer, model] = entries();
   expect(control("Request", ".turns > .turn-entry:first-child")).toBeNull();
-  expect(writer?.querySelector(".turn-head button")).toBeNull();
-  const request = model?.querySelector<HTMLElement>(".turn-head button");
+  expect(writer?.querySelector(".turn-action")).toBeNull();
+  const request = model?.querySelector<HTMLElement>(".turn-action");
   expect(request?.textContent).toBe("Request");
   await click(request ?? null);
   await until(() => slip()?.querySelector(".agent-slip") != null, "the slip");
@@ -966,7 +966,7 @@ test("following a reference in a turn's slip opens its record, and the slip stay
   );
   await newTopic("Who is Mara?", "Tell me about Mara.");
   const topicPath = router.state.location.pathname;
-  await click(entries()[1]?.querySelector(".turn-head button") ?? null);
+  await click(entries()[1]?.querySelector(".turn-action") ?? null);
   await until(() => query(".topic-slip .slip-reference") !== null, "the slip");
 
   const reference = query(".topic-slip .slip-reference");

@@ -1,4 +1,8 @@
-import { PlateElement, type PlateElementProps } from "platejs/react";
+import {
+  PlateElement,
+  type PlateElementProps,
+  useSelected,
+} from "platejs/react";
 import { createContext, type ReactNode, useContext } from "react";
 import type { AiSegmentStatus } from "~/content/schema";
 
@@ -9,7 +13,7 @@ export const SegmentModelsContext = createContext<ReadonlyMap<string, string>>(
 
 /**
  * Renders an AI segment's actions (accept, regenerate, stop) into its
- * caption. The app supplies them; the editor knows nothing of generation.
+ * foot. The app supplies them; the editor knows nothing of generation.
  */
 export const SegmentActionsContext = createContext<
   (segment: { id: string; status: AiSegmentStatus }) => ReactNode
@@ -42,15 +46,16 @@ export function LinkElement(props: PlateElementProps) {
 }
 
 /**
- * AI-made text, on its own plate. The caption says what made it and
- * whether it is still arriving, with the segment's actions; provenance
- * lives in the sidecar, not here.
+ * AI-made text, on its own plate. Its foot, right under the words, has the
+ * segment's actions and says what made it and whether it is still arriving;
+ * provenance lives in the sidecar, not here.
  */
 export function AiSegmentElement(props: PlateElementProps) {
   const generating = props.element.status === "generating";
   const id = String(props.element.id ?? "");
   const model = useContext(SegmentModelsContext).get(id);
   const actions = useContext(SegmentActionsContext);
+  const selected = useSelected();
   return (
     <PlateElement
       {...props}
@@ -60,20 +65,19 @@ export function AiSegmentElement(props: PlateElementProps) {
         ...props.attributes,
         "data-ai-segment": id,
         "data-status": String(props.element.status ?? "ready"),
+        "data-selected": selected || undefined,
         "aria-busy": generating,
         "aria-label": generating ? "AI text, generating" : "AI text",
       }}
     >
-      <span className="ai-segment-label" contentEditable={false}>
+      {props.children}
+      <span className="ai-segment-foot" contentEditable={false}>
+        {actions({ id, status: generating ? "generating" : "ready" })}
         <span className="ai-segment-source">
           {generating ? "AI · writing" : "AI"}
           {model && <span className="ai-segment-model"> · {model}</span>}
         </span>
-        <span className="ai-segment-actions">
-          {actions({ id, status: generating ? "generating" : "ready" })}
-        </span>
       </span>
-      {props.children}
     </PlateElement>
   );
 }

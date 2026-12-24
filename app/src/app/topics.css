@@ -230,18 +230,14 @@
   color: var(--ink-2);
 }
 
-.turn-head > .button {
-  margin-left: auto;
+/* Right under what was said, its words on the text's edge. */
+.turn-action {
+  margin-top: 4px;
 }
 
-.turn-request {
-  margin-left: auto;
-  opacity: 0;
-}
-
-.turn:hover .turn-request,
-.turn-request:is(:focus-visible, [aria-expanded="true"]) {
-  opacity: 1;
+.turn-action.button-ghost {
+  margin-left: -8px;
+  color: var(--ink-3);
 }
 
 .turn-body {
@@ -406,8 +402,7 @@
     grid-area: auto;
   }
 
-  .topic-row-end > .icon-button,
-  .turn-request {
+  .topic-row-end > .icon-button {
     opacity: 1;
   }
 
@@ -415,8 +410,7 @@
     visibility: visible;
   }
 
-  .topic-filter,
-  .turn-request {
+  .topic-filter {
     min-height: 44px;
   }
 }

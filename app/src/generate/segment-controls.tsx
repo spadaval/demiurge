@@ -29,7 +29,7 @@ export interface SegmentControlsProps {
 
 /**
  * The controls for one AI segment (`Generator.accept`, `regenerate`,
- * `cancel`), set in its caption; so phrasing content (spans), not blocks.
+ * `cancel`), set in its foot; so phrasing content (spans), not blocks.
  */
 export function SegmentControls({
   versions,
@@ -61,6 +61,24 @@ export function SegmentControls({
         </button>
       ) : (
         <>
+          <button
+            type="button"
+            className="ai-segment-accept"
+            onClick={onAccept}
+            disabled={disabled}
+            aria-keyshortcuts={ARIA_SHORTCUTS.accept}
+            title={why ?? shortcutLabel("accept")}
+          >
+            Accept
+          </button>
+          <button
+            type="button"
+            onClick={onRegenerate}
+            disabled={disabled}
+            title={why}
+          >
+            Regenerate
+          </button>
           {versions && (
             <VersionSwitch {...versions} disabled={disabled} why={why} />
           )}
@@ -74,23 +92,6 @@ export function SegmentControls({
               Request
             </button>
           )}
-          <button
-            type="button"
-            onClick={onRegenerate}
-            disabled={disabled}
-            title={why}
-          >
-            Regenerate
-          </button>
-          <button
-            type="button"
-            onClick={onAccept}
-            disabled={disabled}
-            aria-keyshortcuts={ARIA_SHORTCUTS.accept}
-            title={why ?? shortcutLabel("accept")}
-          >
-            Accept
-          </button>
         </>
       )}
     </span>
@@ -129,7 +130,8 @@ function VersionSwitch({
         <ChevronLeft size={16} aria-hidden="true" />
       </button>
       <span>
-        Version {at} of {count}
+        <span className="ai-segment-version-word">Version </span>
+        {at} of {count}
       </span>
       <button {...step(1)} aria-label="Next version">
         <ChevronRight size={16} aria-hidden="true" />
