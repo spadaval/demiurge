@@ -170,14 +170,13 @@ export function TalkAction({ tab }: { tab: string | null }) {
 
 /** Room kept between the selected words and the toolbar. */
 const TOOLBAR_GAP = 8;
-const TOOLBAR_HEIGHT = 36;
 
 /**
- * What can be done with the words selected in the prose, floating over them:
+ * What can be done with the words selected in the prose, right under them:
  * Discuss (a scene's), Rewrite, Beat (a scene's) and Cite. It hangs from a zero-height
  * box in the prose's cell, so it never moves a line, and waits for the
  * pointer to come up, so it is never in the way of a selection being made.
- * Under a finger it goes below the words, clear of the system's own menu.
+ * It goes over the words only where the page ends right after them.
  *
  * Right-click in the prose stays the browser's.
  */
@@ -241,14 +240,26 @@ export function SelectionToolbar({
     const rects = range?.getClientRects?.();
     const top = rects?.[0];
     const bottom = rects?.[rects.length - 1];
-    if (top && bottom)
-      box = { top: top.top, bottom: bottom.bottom, left: top.left };
+    // One rectangle for each piece of text: a line can have several.
+    if (rects && top && bottom)
+      box = {
+        top: top.top,
+        bottom: bottom.bottom,
+        left: Math.min(
+          ...[...rects]
+            .filter((rect) => rect.bottom > bottom.top)
+            .map((rect) => rect.left),
+        ),
+      };
     const pane = anchor.closest(".page")?.getBoundingClientRect();
-    const above = box.top - TOOLBAR_HEIGHT - TOOLBAR_GAP;
-    const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-    const below = coarse || (pane !== undefined && above < pane.top);
-    const width =
-      anchor.querySelector<HTMLElement>(".selection-toolbar")?.offsetWidth ?? 0;
+    const toolbar = anchor.querySelector<HTMLElement>(".selection-toolbar");
+    const width = toolbar?.offsetWidth ?? 0;
+    const height = toolbar?.offsetHeight ?? 0;
+    const above = box.top - height - TOOLBAR_GAP;
+    const below =
+      pane === undefined ||
+      box.bottom + TOOLBAR_GAP + height <= pane.bottom ||
+      above < pane.top;
     setPlace({
       top: Math.round((below ? box.bottom + TOOLBAR_GAP : above) - base.top),
       left: Math.round(

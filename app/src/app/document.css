@@ -339,25 +339,34 @@ textarea.title-field:focus-visible {
 /* ── AI-made text ─────────────────────────────────────────────────────── */
 
 /* A tinted plate that reaches past the measure on both sides, so the words
-   break exactly where they will once accepted. */
+   break exactly where they will once accepted. Its head is taken back by the
+   margin, so accepting leaves the words where they are. */
 .prose .ai-segment {
   position: relative;
-  margin: 0 -16px 20px;
-  padding: 0 16px 12px;
+  margin: -8px -16px 20px;
+  padding: 8px 16px 0;
   border-radius: var(--radius-sm) var(--radius) var(--radius) var(--radius-sm);
   background: var(--ai-wash);
   box-shadow: inset 2px 0 var(--ai);
 }
 
-.prose .ai-segment > p:last-child {
+.prose .ai-segment > p:last-of-type {
   margin-bottom: 0;
 }
 
-.ai-segment-label {
+/* Right under the words, and in reach while a long text runs off the page. */
+.ai-segment-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 16px;
-  height: 36px;
+  height: 40px;
+  margin: 0 -14px;
+  padding: 0 14px;
+  border-radius: 0 0 var(--radius) 0;
+  background: linear-gradient(var(--ai-wash), var(--ai-wash)), var(--ground);
   font: 500 var(--text-xs) / 1.4 var(--font-apparatus);
   white-space: nowrap;
   color: var(--ai);
@@ -365,6 +374,7 @@ textarea.title-field:focus-visible {
 }
 
 .ai-segment-source {
+  margin-left: auto;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -374,18 +384,14 @@ textarea.title-field:focus-visible {
   color: var(--ink-3);
 }
 
-.ai-segment-actions {
-  margin-left: auto;
-}
-
 .ai-segment-controls {
   display: flex;
   align-items: center;
-  margin-right: -8px;
+  margin-left: -8px;
 }
 
 .ai-segment-controls button {
-  height: var(--control-sm);
+  height: min(var(--control-sm), 100%);
   padding: 0 8px;
   border: 0;
   border-radius: var(--radius);
@@ -393,6 +399,11 @@ textarea.title-field:focus-visible {
   font: inherit;
   color: var(--ink-2);
   cursor: pointer;
+}
+
+.ai-segment-controls .ai-segment-accept:enabled {
+  font-weight: 600;
+  color: var(--ink);
 }
 
 .ai-segment-controls button:hover:not(:disabled, [aria-disabled="true"]) {
@@ -410,7 +421,6 @@ textarea.title-field:focus-visible {
 .ai-segment-versions {
   display: flex;
   align-items: center;
-  margin-right: 8px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   color: var(--ink-2);
@@ -451,17 +461,16 @@ textarea.title-field:focus-visible {
   height: 0;
 }
 
-/* On the first line the toolbar covers the line above the prose. */
+/* The toolbar covers the line after the words. */
 .inline-generate-anchor:has(> .selection-toolbar) {
   z-index: 4;
 }
 
-/* In the gap below the caret's paragraph. */
+/* In the gap right under the caret's paragraph. */
 .inline-generate {
   position: absolute;
-  right: 0;
   display: flex;
-  gap: 4px;
+  margin-left: -8px;
   height: 20px;
   font: 500 var(--text-xs) / 20px var(--font-apparatus);
   white-space: nowrap;
@@ -991,7 +1000,8 @@ textarea.title-field:focus-visible {
 
 /* Notes and the request wait underneath, out of reach. */
 .page-frame:has(> .document-tools[data-open])
-:is(.gloss-note, .leaders, .request-slip) {
+:is(.gloss-note, .leaders, .request-slip),
+.page-frame:has(> .request-slip) :is(.gloss-note, .leaders) {
   visibility: hidden;
 }
 
@@ -1461,22 +1471,15 @@ div.writing-quote {
 }
 
 @container pane (max-width: 540px) {
-  /* With a switch between versions the actions take a line of their own. */
-  .ai-segment-label:has(.ai-segment-versions) {
-    flex-wrap: wrap;
-    height: auto;
-    padding-top: 8px;
-    row-gap: 0;
+  /* With a switch between versions, what made it gives up its place. */
+  .ai-segment-foot:has(.ai-segment-versions) > .ai-segment-source,
+  .ai-segment-version-word {
+    display: none;
   }
 
-  .ai-segment-label:has(.ai-segment-versions) > .ai-segment-actions {
-    flex-basis: 100%;
-  }
-
-  .ai-segment-controls:has(.ai-segment-versions) {
-    flex-wrap: wrap;
-    /* The arrow lines up with the text; its target reaches past it. */
-    margin-left: -8px;
+  .ai-segment-foot {
+    margin-inline: -10px;
+    padding-inline: 10px;
   }
 
   /* Short of the screen's edges on both sides, so they match. */
@@ -1513,6 +1516,17 @@ div.writing-quote {
   }
 }
 
+/* The smallest phones: the last action goes under the others. */
+@container pane (max-width: 379px) {
+  .ai-segment-foot:has(.ai-segment-versions) {
+    height: auto;
+  }
+
+  .ai-segment-controls {
+    flex-wrap: wrap;
+  }
+}
+
 @media (pointer: coarse) {
   /* The line keeps its height; a finger's 44px reach past it. */
   .writing-count > summary {
@@ -1544,8 +1558,8 @@ div.writing-quote {
     min-width: 44px;
   }
 
-  .ai-segment-label {
-    min-height: 48px;
+  .ai-segment-foot {
+    height: 48px;
   }
 
   .selection-toolbar {

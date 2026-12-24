@@ -710,7 +710,7 @@ describe("UpdateNotice and safe reload guards", () => {
         ?.click();
     });
     const dialog =
-      container?.querySelector<HTMLElement>(".provider-dialog") ?? null;
+      container?.querySelector<HTMLElement>(".provider-page") ?? null;
     await typeField(field("API key", dialog), "unsaved-key");
     await act(async () => {
       expect(await update.reload()).toBe(false);
@@ -720,7 +720,7 @@ describe("UpdateNotice and safe reload guards", () => {
     await act(async () => {
       button("Save", dialog)?.click();
     });
-    expect(container?.querySelector(".provider-dialog")).toBeNull();
+    expect(container?.querySelector(".provider-page")).toBeNull();
     const writing = section("writing");
     await act(async () => {
       writing?.querySelector<HTMLButtonElement>(".role-toggle")?.click();

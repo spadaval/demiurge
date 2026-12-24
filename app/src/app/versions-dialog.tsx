@@ -119,7 +119,7 @@ export default function VersionsDialog({
   const dismiss = useRef(close);
   dismiss.current = close;
 
-  // What an action asks, and what a moment held, open at the top.
+  // What a version's action asks, and what a moment held, open at the top.
   useEffect(() => {
     if (busy) return;
     if (!form && !question && page === CHANGES) {
@@ -252,6 +252,8 @@ export default function VersionsDialog({
   useEffect(() => {
     const dialog = modal.current;
     dialog?.showModal();
+    // Not on Refresh, its first button, which nobody came here to press.
+    dialog?.querySelector<HTMLElement>(".dialog-title")?.focus();
     void start.current();
     return () => closeModal(dialog);
   }, []);
@@ -428,6 +430,41 @@ export default function VersionsDialog({
   // One filled button at a time: a form's or a question's comes first.
   const main = form || question ? "button" : ("button button-primary" as const);
 
+  /** Asked right under what asked it: a moment's actions, or the version. */
+  const asking = (
+    <>
+      {form && (
+        <NameForm
+          key={JSON.stringify(form)}
+          form={form}
+          name={form.kind === "rename" ? (selected?.name ?? "") : ""}
+          onSubmit={(text) => void submit(text)}
+          onCancel={() => setForm(null)}
+        />
+      )}
+      {question && (
+        <div className="versions-question" role="alert">
+          <p>{question.text}</p>
+          <div className="actions">
+            <button
+              type="button"
+              className="button button-ghost"
+              onClick={() => setQuestion(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={() => void run(question.work)}
+            >
+              {question.yes}
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
   return (
     <dialog
       ref={modal}
@@ -438,7 +475,9 @@ export default function VersionsDialog({
       })}
     >
       <header className="dialog-head versions-header">
-        <h1 className="dialog-title">Versions</h1>
+        <h1 className="dialog-title" tabIndex={-1}>
+          Versions
+        </h1>
         <button
           type="button"
           className="button button-ghost button-small"
@@ -586,36 +625,7 @@ export default function VersionsDialog({
                 </p>
               )}
               {selected.note && <blockquote>{selected.note}</blockquote>}
-              {form && (
-                <NameForm
-                  key={JSON.stringify(form)}
-                  form={form}
-                  name={form.kind === "rename" ? selected.name : ""}
-                  onSubmit={(text) => void submit(text)}
-                  onCancel={() => setForm(null)}
-                />
-              )}
-              {question && (
-                <div className="versions-question" role="alert">
-                  <p>{question.text}</p>
-                  <div className="actions">
-                    <button
-                      type="button"
-                      className="button button-ghost"
-                      onClick={() => setQuestion(null)}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      className="button button-primary"
-                      onClick={() => void run(question.work)}
-                    >
-                      {question.yes}
-                    </button>
-                  </div>
-                </div>
-              )}
+              {page.kind !== "moment" && asking}
             </div>
             {page.kind !== "changes" && (
               <button
@@ -690,7 +700,7 @@ export default function VersionsDialog({
                   {current && (
                     <button
                       type="button"
-                      className={main}
+                      className={`${main} button-small`}
                       onClick={() => askRestore(page.at)}
                     >
                       Restore this moment
@@ -698,7 +708,7 @@ export default function VersionsDialog({
                   )}
                   <button
                     type="button"
-                    className="button"
+                    className="button button-small"
                     onClick={() =>
                       begin({
                         kind: "version",
@@ -711,14 +721,14 @@ export default function VersionsDialog({
                   </button>
                   <button
                     type="button"
-                    className="button"
+                    className="button button-small"
                     onClick={() => begin({ kind: "moment", at: page.at })}
                   >
                     Name this moment
                   </button>
                   <button
                     type="button"
-                    className="button"
+                    className="button button-small"
                     onClick={() =>
                       void compare(when(page.at.at), async () => {
                         const state = value(
@@ -738,6 +748,7 @@ export default function VersionsDialog({
                     Compare with current
                   </button>
                 </div>
+                {asking}
                 <Kinds
                   held={page.held}
                   whole

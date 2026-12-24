@@ -761,7 +761,7 @@ test("Talk sends no output limit, with one saved for its own agent or for Writin
   expect(stub.received[1]).not.toHaveProperty("max_tokens");
 });
 
-test("a model turn's Request opens its agent slip beside the turn", async () => {
+test("a model turn's Request opens its agent slip in the side column", async () => {
   await render("/inbox");
   stub.script(
     streamedToolCalls({ name: "show", args: { ref: "scene:storm-night" } }),
@@ -772,15 +772,15 @@ test("a model turn's Request opens its agent slip beside the turn", async () => 
   // Only the model's turn has a request to read.
   const [writer, model] = entries();
   expect(control("Request", ".turns > .turn-entry:first-child")).toBeNull();
-  expect(writer?.querySelector(".turn-head button")).toBeNull();
-  const request = model?.querySelector<HTMLElement>(".turn-head button");
+  expect(writer?.querySelector(".turn-action")).toBeNull();
+  const request = model?.querySelector<HTMLElement>(".turn-action");
   expect(request?.textContent).toBe("Request");
   await click(request ?? null);
   await until(() => slip()?.querySelector(".agent-slip") != null, "the slip");
 
-  // The slip is in the model turn's entry, beside it, and nowhere else.
+  // The slip is in the page's side column, and nowhere else.
   expect(queryAll(".topic-slip")).toHaveLength(1);
-  expect(model?.querySelector(".topic-slip")).toBe(slip());
+  expect(query(".page-frame > .topic-slip")).toBe(slip());
   expect(request?.getAttribute("aria-expanded")).toBe("true");
   expect(text(".topic-slip .request-slip-title")).toBe("Turn 1");
 
@@ -826,7 +826,7 @@ test("Context opens the next turn's slip; the composer's Send sends its edits", 
   expect(control("Context", ".masthead")).toBeNull();
   await click(control("Context", ".composer"));
   await until(() => slipField("System prompt") !== null, "the next slip");
-  expect(query(".composer-entry > .topic-slip")).toBe(slip());
+  expect(query(".page-frame > .topic-slip")).toBe(slip());
   expect(text(".topic-slip .request-slip-title")).toBe("Next turn");
   expect(text(".topic-slip")).toContain("Sent with your next message.");
   // Its Send is the composer's.
@@ -966,7 +966,7 @@ test("following a reference in a turn's slip opens its record, and the slip stay
   );
   await newTopic("Who is Mara?", "Tell me about Mara.");
   const topicPath = router.state.location.pathname;
-  await click(entries()[1]?.querySelector(".turn-head button") ?? null);
+  await click(entries()[1]?.querySelector(".turn-action") ?? null);
   await until(() => query(".topic-slip .slip-reference") !== null, "the slip");
 
   const reference = query(".topic-slip .slip-reference");
@@ -986,7 +986,9 @@ test("following a reference in a turn's slip opens its record, and the slip stay
   await act(() => router.navigate({ to: topicPath }));
   await until(() => query(".topic-slip .agent-slip") !== null, "the slip");
   expect(text(".topic-slip .request-slip-title")).toBe("Turn 1");
-  expect(entries()[1]?.querySelector(".topic-slip")).not.toBeNull();
+  expect(
+    entries()[1]?.querySelector(".turn-action")?.getAttribute("aria-expanded"),
+  ).toBe("true");
 });
 
 /** A profile set up, and a browser that refuses to store agent defaults while `refuse.on`. */

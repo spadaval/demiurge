@@ -188,6 +188,13 @@ const SHOTS: readonly Shot[] = [
     still: true,
   },
   { name: "scene-ai", at: "/", query: "&generate=send" },
+  {
+    // A beat's AI text shows what can be done with it at the caret.
+    name: "scene-ai-caret",
+    at: "/",
+    act: `await caret([...document.querySelectorAll(".prose > *")].findIndex((b) => b.matches(".ai-segment"))); await wait(900);`,
+    still: true,
+  },
   { name: "scene-next", at: LAST_SCENE, act: `await ideas();` },
   {
     name: "scene-next-planned",

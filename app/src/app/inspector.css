@@ -235,7 +235,8 @@
   min-width: min(320px, 100%);
   max-width: var(--prose-width);
   max-height: 40vh;
-  margin-bottom: 24px;
+  /* Where every toast stands. */
+  margin: 0 auto 56px;
   padding: 8px 8px 8px 16px;
   overflow-y: auto;
   border: 1px solid var(--rule-strong);

@@ -230,18 +230,14 @@
   color: var(--ink-2);
 }
 
-.turn-head > .button {
-  margin-left: auto;
+/* Right under what was said, its words on the text's edge. */
+.turn-action {
+  margin-top: 4px;
 }
 
-.turn-request {
-  margin-left: auto;
-  opacity: 0;
-}
-
-.turn:hover .turn-request,
-.turn-request:is(:focus-visible, [aria-expanded="true"]) {
-  opacity: 1;
+.turn-action.button-ghost {
+  margin-left: -8px;
+  color: var(--ink-3);
 }
 
 .turn-body {
@@ -352,49 +348,6 @@
   gap: 16px;
 }
 
-/* ── What was sent, beside its turn ───────────────────────────────────── */
-
-/* Only its place: the panel is the slip's own (slip.css). */
-.topic-slip {
-  margin-block: 16px;
-  animation: turn-in var(--fade) var(--ease-out);
-}
-
-.topic-slip:focus {
-  outline: none;
-}
-
-/* Under a composer that stays in sight it would cover the page. */
-@container pane (max-width: 1099px) {
-  .composer-entry:has(> .topic-slip) {
-    position: relative;
-  }
-}
-
-@container pane (min-width: 1100px) {
-  .topic-slip {
-    position: absolute;
-    top: 0;
-    left: calc(100% + var(--gutter-width));
-    width: min(340px, 100cqw - 800px);
-    margin: 0;
-  }
-
-  /* Beside the composer it grows up from the same bottom edge. */
-  .composer-entry > .topic-slip {
-    top: auto;
-    bottom: 24px;
-    display: flex;
-    max-height: calc(100dvh - 128px);
-  }
-
-  .composer-entry > .topic-slip > .agent-slip {
-    flex: 1;
-    min-width: 0;
-    overflow-y: auto;
-  }
-}
-
 /* ── Touch ────────────────────────────────────────────────────────────── */
 
 @media (pointer: coarse) {
@@ -406,8 +359,7 @@
     grid-area: auto;
   }
 
-  .topic-row-end > .icon-button,
-  .turn-request {
+  .topic-row-end > .icon-button {
     opacity: 1;
   }
 
@@ -415,8 +367,7 @@
     visibility: visible;
   }
 
-  .topic-filter,
-  .turn-request {
+  .topic-filter {
     min-height: 44px;
   }
 }

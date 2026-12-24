@@ -222,6 +222,7 @@ Demiurge is a place to write for hours, so the writer's words are the brightest 
 - **One main thing on each screen.** A page has a title, one line of facts, its content, and at most one primary button. To make something stand out, quiet what is next to it first.
 - **One way to do each thing.** A thing's actions are in one menu, reached from its row, from its page and by right-click. The writer learns it once.
 - **Colour carries meaning.** The interface is neutral, so a hue always tells the writer something.
+- **Actions stand where the thing ends.** What can be done with a text stands right under it, from its left edge: a paragraph at the caret, a selection, AI text, a story tree's page, a turn in a discussion.
 - **Say only what helps.** Leave out text that explains the interface, zero counts, and lines saying that nothing is there.
 
 ### Adding a page
@@ -326,7 +327,7 @@ One page shows at a time, and the tabs hold the others.
 
 Depth comes from the surface steps. Only what floats has a shadow.
 
-- `--shadow-popover` is for menus, popovers, toasts and the request slip, with `popover` or `raised` fill and a `rule-strong` edge.
+- `--shadow-popover` is for menus, popovers and toasts, with `popover` or `raised` fill and a `rule-strong` edge.
 - `--shadow-dialog` is for dialogs, bottom sheets and the sidebar drawer. Dialogs dim the page with `scrim`.
 
 Don't put a shadow on anything that sits in the page, because the shadow is what says "this will go away".
@@ -385,6 +386,7 @@ Prefer Undo to a question. Ask only when an action takes something the writer ma
 ### Notices and toasts
 
 - A `.notice` stands at the foot of the page, so it doesn't push the page down. Failures and storage warnings use the `warn` colours and offer the way out.
+- A toast stands in one place on every page: the middle of the foot, above the bar a document has there. That goes for a move, a removed beat, a deleted story tree page and what an edit on a World page left behind. It never covers the sidebar.
 - A toast answers a move or a removal with one Undo. Only the newest shows. A move's leaves after 8 seconds unless the pointer or focus is on it, and a removal's stays until it is dismissed or replaced.
 - An error says what happened and what to do, next to what failed. It never clears what the writer typed.
 
@@ -394,11 +396,11 @@ Layers mark what the world knows about a scene: speakers, story time, subtext, w
 
 - Every mark is always in the page. A `data-layer-*` attribute on the sheet shows it. A speaker's name stands in the gap above what they say, a time phrase has a band behind its lower half, an implied passage has dots under it, and a name has a line in the colour of its kind. A scene shown with its beats has the names' lines without the layer, and pressing a name opens its article on the right.
 - **Gloss notes** are lettered. A small letter follows the words, and the note stands level with them in the notes column, joined by a line in the gutter. They have no boxes, so they read as notes on the text.
-- **AI-made text** has a faint wash and a vermilion left edge, with a caption naming the model and offering Request, Regenerate and Accept. It reaches 16px past the prose on both sides, so its lines don't rewrap when it is accepted.
-  - Once a place has more than one result, "Version 2 of 3" stands between two arrows before Request, in neutral ink, because it says which text this is and not who wrote it. At either end the arrow is `aria-disabled`, so it keeps focus.
-  - Each version is a block of its own. After an arrow or Regenerate, focus goes to the same action on the text that took its place, unless it has moved elsewhere. While the new text is written, focus is on the caption, one Tab before Stop.
+- **AI-made text** has a faint wash and a vermilion left edge, and a foot under the words with Accept, Regenerate, Request and the model's name. The foot stays in sight while a long text runs off the page. It reaches 16px past the prose on both sides and takes no room above it, so its words stay where they are when it is accepted.
+  - Once a place has more than one result, "Version 2 of 3" stands between two arrows after Regenerate, in neutral ink, because it says which text this is and not who wrote it. At either end the arrow is `aria-disabled`, so it keeps focus.
+  - Each version is a block of its own. After an arrow or Regenerate, focus goes to the same action on the text that took its place, unless it has moved elsewhere. While the new text is written, focus is on the foot, one Tab before Stop.
   - Accept puts the caret after the accepted words, and a notice says where the other versions are: beside the beat they are drafts of, or under Earlier versions. None of them is offered as the original, since none is the writer's.
-  - Beside the beat it is for, it has the edge alone: the beat has its actions, and a scene drafted throughout would be all wash.
+  - Beside the beat it is for, it has the edge alone, because a scene drafted throughout would be all wash. Its actions stand in the gap under it while the pointer or the caret is in it.
 - **The agent's mark** (`agent-mark-view.tsx`) is a 2px `ink-3` rule in the margin beside a paragraph an agent wrote or changed. The text is the writer's manuscript, changed because they asked, so it takes no vermilion. It goes when the paragraph is edited, the change is undone or it is dismissed.
   - Pressing it opens a card with what was asked, "Open the request" and "Dismiss". Below 960px there is no margin to press, so the words "Agent’s edit" stand in the gap above the paragraph.
   - The marks are one tab stop before the prose. ↑ and ↓ move between them, and dismissing one moves focus to the next. A read-only tab shows them without Dismiss.
@@ -442,10 +444,10 @@ Under its text and its beats, a scene says where the story goes from there (`nex
 
 ### Inline Generate, Write and Prompt
 
-"Generate next", "Write…" and "Prompt" appear in the gap under the caret's paragraph after it has rested for 600ms. They hide while the writer types, selects or generates. Generation starts where the text will go, so there is no button for it in the tab strip.
+"Generate next", "Write…" and "Prompt" appear in the gap under the caret's paragraph, at its left edge or after the next speaker's cue, once it has rested for 600ms. They hide while the writer types, selects or generates. Generation starts where the text will go, so there is no button for it in the tab strip.
 
 - ⌘↵ or Ctrl+Enter generates at once. Write opens Write & revise on the right. Prompt opens the [request slip](#agent-slip) first. With no model, both lead to Settings.
-- Selecting prose shows a toolbar above it with Discuss, Rewrite, Beat and Cite. It sits below the selection on touch, where the system's own menu is above. It waits until the pointer is released.
+- Selecting prose shows a toolbar right under it with Discuss, Rewrite, Beat and Cite. It goes above only where the page ends. It waits until the pointer is released.
 - **A comparison** (`text-comparison.tsx`) shows both versions whole, one above the other. Removals are struck through and additions double-underlined, with a list in words for screen readers. A stale draft can be copied or discarded but not used.
 
 ### Sidebar
@@ -499,7 +501,7 @@ A discussion is always about one thing: the world, a scene, a chapter, a passage
 - **Turns.** The writer's words are in a raised block and the model's are plain on the page, each under its author's name. There are no avatars, alternating sides or typing dots. Tool calls fold into one line.
 - **Starting one.** The first message creates the discussion and names it, so nothing asks for a title. Before that, the draft lives in memory until it is sent or discarded.
 - **Composer** (`ComposerBox`): one box with its send button in the corner, at the foot of the page. A line says what the model will read, and Context opens it. Ctrl or ⌘+Enter sends. A resolved discussion shows Reopen in its place.
-- **While it runs,** Stop is on the turn. A failed or stopped turn keeps the question and offers Try again.
+- **While it runs,** Stop is under the turn's text, and Request takes its place once it has ended. A failed or stopped turn keeps the question and offers Try again.
 - **What a turn changed** (`run-change.tsx`) is one quiet line under it: "Changed 4 articles and 2 scenes." with Show and Undo. The agent acts without asking first, and this line is where the writer takes it back. A turn that changed nothing has no line.
   - Show puts before and after side by side, or stacked on a narrow page. Undo becomes Redo, and neither asks first.
   - What the writer has changed since stays. It is listed with the reason and its older text, with Copy and Put back. A refusal is one line saying what to do, and nothing was changed.
@@ -508,17 +510,17 @@ A discussion is always about one thing: the world, a scene, a chapter, a passage
 
 A slip shows exactly what a request to a model holds, before or after it is sent. The writer can see and change what the model is told, which is the reason to use Demiurge over a chat. The request slip belongs to a passage and the agent slip to a discussion's turn. They share one panel (`slip.css`, `context-viewer.tsx`).
 
-- It stands beside what it explains: in the notes column, or beside a turn when the page is at least 1100px wide. On narrower pages the request slip is a sheet at the bottom and the agent slip opens in the page.
+- It opens in the side column (`.side-panel`), where a document's Links and Write open too. Opening it moves nothing on the page, and it isn't a card. Under 1060px it is a sheet at the bottom.
 - Every part folds to one line with its size. A section of the story bible has a switch that leaves it out, and says why it was included.
 - Send stays at the foot however long the request is. A discussion's next turn has no Send of its own, because the composer sends it with the edits.
 - What was sent is read-only. Changing the system prompt asks whether it is for this session or every new one.
-- Escape closes a slip, except from inside a field.
+- Escape closes a slip, except from inside a field. Closing gives focus back to the text, or to the button that opened it.
 
 ### Settings
 
-Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+, opens it. Escape closes one layer at a time.
+Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+, opens it. Escape goes back one step at a time.
 
-- **Models** lists the providers, then the roles Writing, Agent & Discussion and Brainstorm. Adding or editing a provider is a form with Save, and can be tested first.
+- **Models** lists the providers, then the roles Writing, Agent & Discussion and Brainstorm. Adding or editing a provider is a page of its own inside Settings, with a way back, Save and a test. One dialog never opens another here. Closing Settings with unsaved changes in it says so and stays.
 - **Roles save as they are changed.** A value that can't be used stays in its field with the reason, the row says "Not saved", and the last good value stays in force. An empty sampling field leaves the choice to the server.
 - **World file** downloads the manuscript, exports a backup and imports one. A checkbox, on by default, includes the history of every version, and the line under it says that this can hold deleted text. Provider connections and keys are never in the file. The import page says how much history a file has before anything is made. An import always makes a separate world ([contract](docs/rebuild/world-registry.md)).
 - **Sync** turns sync on for this world, says how it is going, and lists what two devices wrote in one place, with both texts. It is there only for somebody signed in, or for a world that has synced ([sync](docs/rebuild/sync.md)).
@@ -570,7 +572,8 @@ A story tree is for trying ideas that are not canon. It is an outline of every p
 - **What happens next** is the one place to type: the pages that follow, the ideas not written yet, and a field for another. Enter saves an idea and stays for the next, and Ctrl or ⌘+Enter saves and writes it. On touch, Enter starts a line.
 - **Suggest** asks the Brainstorm model for ideas, each with Keep and Write. They are never saved unless the writer takes one, and nothing is suggested unasked.
 - **Regenerate** writes another version of the same idea and keeps the old one. Pressing the idea above the text changes it, and writes it as a page of its own.
-- **While a page is written,** Stop joins the toolbar and Escape presses it. A screen reader hears the start and the end, not each word.
+- **A page's tools** (Regenerate, its versions, Edit, Copy, Delete and "⋯") stand under its text, and stay in sight while a long one runs off the page. An idea has no Edit, because the place to type is on its page.
+- **While a page is written,** Stop joins them and Escape presses it. A screen reader hears the start and the end, not each word.
 - **An empty tree** is the same list with no page above it, called Ways to start.
 - **Below 760px** the outline and the page take turns.
 - **Read-only** keeps the outline, the text, the list, the versions, Copy and What was sent.

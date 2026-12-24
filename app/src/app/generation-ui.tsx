@@ -7,7 +7,6 @@ import {
   useEditorVersion,
 } from "platejs/react";
 import {
-  type CSSProperties,
   type FocusEvent as ReactFocusEvent,
   type Ref,
   useEffect,
@@ -22,9 +21,11 @@ import { ContextViewer } from "~/generate/context-viewer";
 import { labelOf } from "~/generate/profile";
 import { SegmentControls } from "~/generate/segment-controls";
 import { ARIA_SHORTCUTS, shortcutLabel } from "~/generate/shortcuts";
+import type { DocumentSession } from "~/workspace/document-session";
 import { READ_ONLY } from "./environment";
 import type { Slip } from "./generation";
 import { useServices, useStore } from "./hooks";
+import { OnPageFrame } from "./page-frame";
 import { getPassagesController } from "./passages-controller";
 import { branchOfSegment } from "./passages-model";
 import { backToProse } from "./prose-focus";
@@ -84,13 +85,16 @@ export function useGenerateActions(documentId: string | null) {
   };
 }
 
+/** Between a speaker's cue and the actions beside it. */
+const CUE_GAP = 12;
+
 /** How long the caret rests before the inline actions show. */
 export const CARET_REST_MS = 600;
 
 /**
  * Generate next and Prompt, at the caret (DESIGN.md, Inline Generate and
- * Prompt): right-aligned in the paragraph gap below the block holding the
- * caret, out of flow, so showing or moving them never moves the prose. They
+ * Prompt): in the paragraph gap right under the block holding the caret, at
+ * the text's own edge or after the next speaker's cue, out of flow, so showing or moving them never moves the prose. They
  * show once the caret has rested in the focused editor, and not while the
  * writer types or selects, while a generation runs, while the request slip
  * is open here, or in a read-only tab.
@@ -121,6 +125,8 @@ export function InlineGenerate({
       : undefined;
   const anchorRef = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState<number | null>(null);
+  /** Clear of the cue that shares the gap. */
+  const [left, setLeft] = useState(0);
   const [rested, setRested] = useState(false);
   const [within, setWithin] = useState(false);
 
@@ -144,6 +150,10 @@ export function InlineGenerate({
       // Not rendered (yet).
     }
     if (!block) return setTop(null);
+    const cue = block.nextElementSibling?.querySelector<HTMLElement>(".cue");
+    setLeft(
+      cue?.closest("[data-layer-speakers]") ? cue.offsetWidth + CUE_GAP : 0,
+    );
     setTop(
       Math.round(
         block.getBoundingClientRect().bottom -
@@ -200,7 +210,11 @@ export function InlineGenerate({
   return (
     <div className="inline-generate-anchor" ref={anchorRef}>
       {top !== null && (
-        <div className="inline-generate" data-visible={shown} style={{ top }}>
+        <div
+          className="inline-generate"
+          data-visible={shown}
+          style={{ top, left }}
+        >
           <button
             type="button"
             className="inline-generate-next"
@@ -253,7 +267,7 @@ export function InlineGenerate({
   );
 }
 
-/** An AI segment's actions, in its caption. */
+/** An AI segment's actions, in its foot. */
 export function SegmentActions({
   documentId,
   id,
@@ -388,25 +402,64 @@ async function keepFocus(
 }
 
 /**
- * The request slip, in the gloss column beside the place its output goes:
- * the exact request, how it was assembled, and Send. It is the context
- * viewer attached to the text, not a panel; Escape or Close puts it away.
+ * The request put together for a document, in the side column. Opening it
+ * goes to Send, and closing it back to the text.
  */
-export function RequestSlip({
+export function DocumentRequest({ session }: { session: DocumentSession }) {
+  const { generation } = useServices();
+  const open = useStore(generation.slip);
+  const slip = open?.documentId === session.documentId ? open : null;
+  const ref = useRef<HTMLElement>(null);
+  // When it goes (its output placed, say) with focus in it, focus would
+  // fall to the page: give it back to the text.
+  const had = useRef(false);
+  useEffect(() => {
+    if (had.current && !slip && document.activeElement === document.body)
+      backToProse(session.editor);
+    had.current = slip !== null;
+  }, [slip, session]);
+  // Rebuilding a section creates a new record in the same open request.
+  // Focusing Send again could redirect Enter from the next section action.
+  const shown = slip !== null;
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!shown || !element) return;
+    const opener = document.activeElement;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement !== opener || element.contains(opener)) return;
+      // Ready to send with Enter, but only if Send can be seen.
+      const send = element.querySelector<HTMLElement>(".context-viewer-send");
+      const box = send?.getBoundingClientRect();
+      const seen = box && box.top >= 0 && box.bottom <= window.innerHeight;
+      (seen && send ? send : element).focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [shown]);
+  if (!slip) return null;
+  return (
+    <OnPageFrame>
+      <RequestSlip
+        ref={ref}
+        slip={slip}
+        onClose={() => {
+          generation.closeSlip();
+          backToProse(session.editor);
+        }}
+      />
+    </OnPageFrame>
+  );
+}
+
+/**
+ * The exact request, how it was assembled, and Send. Escape or Close puts
+ * it away.
+ */
+function RequestSlip({
   slip,
-  top = null,
-  room = null,
-  docked = false,
   ref,
   onClose,
 }: {
   slip: Slip;
-  /** Where it sits in the notes' column, once that is known. */
-  top?: number | null;
-  /** The tallest it can be there. */
-  room?: number | null;
-  /** On a page with no notes' column: docked where the tools are. */
-  docked?: boolean;
   ref: Ref<HTMLElement>;
   onClose: () => void;
 }) {
@@ -438,17 +491,7 @@ export function RequestSlip({
     <section
       ref={ref}
       tabIndex={-1}
-      className="request-slip"
-      data-docked={docked ? "" : undefined}
-      // A property, not `top`: a narrow pane shows it as a sheet instead.
-      style={
-        top === null
-          ? undefined
-          : ({
-              "--slip-top": `${top}px`,
-              ...(room === null ? {} : { "--slip-room": `${room}px` }),
-            } as CSSProperties)
-      }
+      className="side-panel request-slip"
       aria-labelledby="request-slip-title"
       onKeyDown={(event) => {
         // Not from a field: Escape there mustn't throw away an edit.

@@ -12,6 +12,7 @@ import { DocumentTools } from "./document-tools";
 import { documentDraftKey } from "./draft-key";
 import { DraftTitle } from "./draft-title";
 import { describeCommandError } from "./environment";
+import { DocumentRequest } from "./generation-ui";
 import { Sheet } from "./gloss";
 import { useServices, useStore, useWorkspace } from "./hooks";
 import { formatStoryTime } from "./manuscript";
@@ -116,11 +117,14 @@ function DocumentView({ session }: { session: DocumentSession }) {
         }
         scene={article === undefined}
         tools={
-          <DocumentTools
-            session={session}
-            scene={article === undefined}
-            readOnly={readOnly}
-          />
+          <>
+            <DocumentTools
+              session={session}
+              scene={article === undefined}
+              readOnly={readOnly}
+            />
+            <DocumentRequest session={session} />
+          </>
         }
       />
     </Plate>

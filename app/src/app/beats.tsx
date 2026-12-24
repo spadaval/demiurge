@@ -18,6 +18,7 @@ import {
   ChevronRight,
   FileText,
   Trash2,
+  X,
 } from "lucide-react";
 import { ElementApi } from "platejs";
 import { useEditorSelector } from "platejs/react";
@@ -57,6 +58,7 @@ import { settleTold, tellingSlot } from "./beat-telling";
 import { beatChanged, beatDraft, beatPatch, beatSlot } from "./beat-work";
 import { useServices, useStore } from "./hooks";
 import { MenuButton, type MenuItem, menuItems, SEPARATOR } from "./menu";
+import { OnPageFrame } from "./page-frame";
 import {
   beatAnchoredBlocks,
   getPassagesController,
@@ -902,16 +904,16 @@ export function Beats({
     );
   };
 
-  // Room is kept by the paragraphs themselves, so the caret can't land in it.
-  const captions = state.liveBlocks.flatMap((block) =>
+  // A beat's AI text has the edge alone. What can be done with it stands in
+  // the gap under it while the pointer or the caret is there.
+  const held = state.liveBlocks.flatMap((block) =>
     block.type === "ai_segment" &&
     block.status === "ready" &&
     (state.anchors[block.id] ?? null) !== null
-      ? [
-          `.sheet > .prose > [data-block-id="${CSS.escape(block.id)}"] { padding-block: 0; background: none; > .ai-segment-label { display: none } }`,
-        ]
+      ? [`[data-block-id="${CSS.escape(block.id)}"]`]
       : [],
   );
+  // Room is kept by the paragraphs themselves, so the caret can't land in it.
   const rules = [...placed.room].map(([id, height]) =>
     id === ""
       ? `.sheet > .prose { padding-top: ${height}px }`
@@ -930,7 +932,7 @@ export function Beats({
       {view === "both" && (
         <style>
           {`${rules.join("\n")}
-@container pane (min-width: 1080px) { ${captions.join("\n")} }`}
+${held.length > 0 ? heldText(`:is(${held.join()})`) : ""}`}
         </style>
       )}
       <div className="beats-head">
@@ -1056,33 +1058,40 @@ export function Beats({
         />
       )}
       {(problem || undo) && (
-        <output className="beats-notice">
-          {problem ?? `Removed “${undo?.beat.name}”.`}{" "}
-          {undo && !problem && (
+        <OnPageFrame>
+          <div
+            className="toast page-toast beats-notice"
+            role={problem ? "alert" : "status"}
+          >
+            <p>{problem ?? `Removed “${undo?.beat.name}”.`}</p>
+            {undo && !problem && (
+              <button
+                type="button"
+                className="button button-small button-ghost"
+                onClick={() => {
+                  setUndo(null);
+                  void run(() =>
+                    controller.restoreBeat(undo.beat, undo.index, undo.blocks),
+                  );
+                }}
+              >
+                Undo
+              </button>
+            )}
             <button
               type="button"
-              className="text-action"
+              className="icon-button"
+              aria-label="Dismiss"
+              title="Dismiss"
               onClick={() => {
+                setProblem(null);
                 setUndo(null);
-                void run(() =>
-                  controller.restoreBeat(undo.beat, undo.index, undo.blocks),
-                );
               }}
             >
-              Undo
+              <X size={16} aria-hidden="true" />
             </button>
-          )}{" "}
-          <button
-            type="button"
-            className="text-action"
-            onClick={() => {
-              setProblem(null);
-              setUndo(null);
-            }}
-          >
-            Dismiss
-          </button>
-        </output>
+          </div>
+        </OnPageFrame>
       )}
       {!readOnly &&
         loaded &&
@@ -1100,6 +1109,25 @@ export function Beats({
     </section>
   );
 }
+
+/** How a beat's AI text looks where its beat stands beside it. */
+const heldText = (segment: string) => `@container pane (min-width: 1080px) {
+  .sheet > .prose > ${segment} {
+    margin-top: 0;
+    padding-block: 0;
+    background: none;
+    > .ai-segment-foot {
+      position: absolute;
+      top: 100%;
+      height: 20px;
+      background: none;
+      visibility: hidden;
+      > .ai-segment-source { display: none }
+    }
+    &:is(:hover, [data-selected], :focus-within) > .ai-segment-foot { visibility: visible }
+  }
+  .sheet:has(> .prose > ${segment}[data-selected]) .inline-generate { visibility: hidden }
+}`;
 
 const countWords = (text: string) => text.split(/\s+/).filter(Boolean).length;
 

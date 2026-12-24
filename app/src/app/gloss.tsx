@@ -1,5 +1,4 @@
 import { Link } from "@tanstack/react-router";
-import { ElementApi } from "platejs";
 import {
   PlateContent,
   useEditorRef,
@@ -20,7 +19,6 @@ import {
   useState,
 } from "react";
 import type { AiSegmentStatus } from "~/content/schema";
-import type { DocumentEditor } from "~/editor/document-editor";
 import { SegmentActionsContext, SegmentModelsContext } from "~/editor/elements";
 import {
   assignKeys,
@@ -49,25 +47,16 @@ import { AgentMarks } from "./agent-mark-view";
 import { SelectionToolbar, useShowTopic } from "./anchored-talk";
 import { BeatTelling } from "./beat-telling";
 import { Beats } from "./beats";
-import type { Slip } from "./generation";
-import { InlineGenerate, RequestSlip, SegmentActions } from "./generation-ui";
+import { InlineGenerate, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
 import type { NoteResolution } from "./layers";
 import { WhatNext } from "./next-scene";
-import { backToProse } from "./prose-focus";
 import { entryNames } from "./world";
 
 const NO_BIBLE_NOTES: readonly BibleNote[] = [];
 
 /** Space between stacked notes in the gloss column. */
 const NOTE_GAP = 14;
-
-/** Kept above the request slip, for the tools on the title's line, and below it. */
-const SLIP_ABOVE = 100;
-const SLIP_BELOW = 16;
-
-/** One line of prose (18px at 1.7), to align the slip with a block's last line. */
-const PROSE_LINE = 31;
 
 const sameKeys = (
   a: ReadonlyMap<string, NoteKey>,
@@ -210,17 +199,6 @@ export function Sheet({
     redecorate();
   }, [editor, redecorate, sceneLayers, names, keys, dismissed]);
 
-  const openSlip = useStore(generation.slip);
-  const slip = openSlip?.documentId === documentId ? openSlip : null;
-  // When the slip goes (its output placed, say) with focus in it, focus
-  // would fall to the page: give it back to the text.
-  const hadSlip = useRef(false);
-  useEffect(() => {
-    if (hadSlip.current && !slip && document.activeElement === document.body) {
-      backToProse(session.editor);
-    }
-    hadSlip.current = slip !== null;
-  }, [slip, session]);
   const idle = useStore(generation.active(documentId)) === null;
   const segmentActions = useCallback(
     (segment: { id: string; status: AiSegmentStatus }) => (
@@ -291,12 +269,6 @@ export function Sheet({
           />
           <Gloss
             sheetRef={sheetRef}
-            editor={session.editor}
-            slip={slip}
-            onCloseSlip={() => {
-              generation.closeSlip();
-              backToProse(session.editor);
-            }}
             notes={sceneLayers.notes}
             keys={keys}
             on={on}
@@ -323,46 +295,12 @@ const Prose = memo(function Prose({ readOnly }: { readOnly: boolean }) {
 interface Layout {
   readonly tops: ReadonlyMap<string, number>;
   readonly height: number;
-  /** Where the request slip sits, when it is open. */
-  readonly slip: number | null;
-  /** The tallest it can be and still be seen whole; past that it scrolls. */
-  readonly slipRoom: number | null;
 }
 
 const EMPTY_LAYOUT: Layout = {
   tops: new Map(),
   height: 0,
-  slip: null,
-  slipRoom: null,
 };
-
-/**
- * The block a slip is beside: the segment it regenerates, else the block
- * its output follows, else the last block. With where to line up: a
- * segment's top, or a block's last line.
- */
-function slipAnchor(
-  editor: DocumentEditor,
-  slip: Slip,
-): { element: HTMLElement; edge: "top" | "last-line" } | undefined {
-  const id = slip.replaces ?? slip.record.after;
-  const node =
-    id === null
-      ? editor.children.at(-1)
-      : editor.children.find(
-          (block) => ElementApi.isElement(block) && block.id === id,
-        );
-  if (!node) return undefined;
-  try {
-    const element = editor.api.toDOMNode(node);
-    return element
-      ? { element, edge: slip.replaces ? "top" : "last-line" }
-      : undefined;
-  } catch {
-    // Not rendered (yet).
-    return undefined;
-  }
-}
 
 /**
  * Lettered notes beside the words they are about, each on a leader line from
@@ -372,9 +310,6 @@ function slipAnchor(
  */
 function Gloss({
   sheetRef,
-  editor,
-  slip,
-  onCloseSlip,
   notes,
   keys,
   on,
@@ -382,9 +317,6 @@ function Gloss({
   onResolve,
 }: {
   sheetRef: React.RefObject<HTMLDivElement | null>;
-  editor: DocumentEditor;
-  slip: Slip | null;
-  onCloseSlip: () => void;
   notes: readonly GlossNote[];
   keys: ReadonlyMap<string, NoteKey>;
   on: ReadonlySet<LayerId>;
@@ -393,7 +325,6 @@ function Gloss({
 }) {
   const glossRef = useRef<HTMLDivElement>(null);
   const noteRefs = useRef(new Map<string, HTMLElement>());
-  const slipRef = useRef<HTMLElement>(null);
   const [layout, setLayout] = useState<Layout>(EMPTY_LAYOUT);
   const version = useEditorVersion();
 
@@ -405,11 +336,8 @@ function Gloss({
       (note) => keys.has(note.id) && resolutions.get(note.id) !== "dismissed",
     )
     .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
-  // The slip has the column to itself while it is open.
   const visible = new Set(
-    slip
-      ? []
-      : keyed.filter((note) => on.has(note.layer)).map((note) => note.id),
+    keyed.filter((note) => on.has(note.layer)).map((note) => note.id),
   );
   const visibleKey = [...visible].join(" ");
   const keyedKey = keyed.map((note) => note.id).join(" ");
@@ -460,67 +388,15 @@ function Gloss({
         top + (noteRefs.current.get(id)?.offsetHeight ?? 0),
       );
     }
-    let slipTop: number | null = null;
-    let slipRoom: number | null = null;
-    if (slip && slipRef.current) {
-      const anchor = slipAnchor(editor, slip);
-      const rect = anchor?.element.getBoundingClientRect();
-      slipTop =
-        anchor && rect
-          ? Math.max(
-              0,
-              Math.round(
-                (anchor.edge === "top" ? rect.top : rect.bottom - PROSE_LINE) -
-                  base,
-              ),
-            )
-          : 0;
-      // Kept where it can be seen: opening it never scrolls the page.
-      const page = sheet.closest(".page")?.getBoundingClientRect();
-      if (page && page.height > 0) {
-        slipRoom = Math.round(page.height - SLIP_ABOVE - SLIP_BELOW);
-        const from = Math.round(page.top - base) + SLIP_ABOVE;
-        const tall = Math.min(slipRoom, slipRef.current.scrollHeight + 2);
-        slipTop = Math.max(from, Math.min(slipTop, from + slipRoom - tall));
-      }
-      height = Math.max(height, slipTop + slipRef.current.offsetHeight);
-    }
-    const next = { tops, height, slip: slipTop, slipRoom };
+    const next = { tops, height };
     setLayout((previous) => (sameLayout(previous, next) ? previous : next));
   };
 
   // Layer toggles and note changes (a bible note's text changes with the
   // bible): place before paint, so a note appears where it belongs in the
   // same frame as its marks.
-  const slipKey = slip ? `${slip.record.id} ${slip.sending}` : "";
   // biome-ignore lint/correctness/useExhaustiveDependencies: these keys are what changes the layout
-  useLayoutEffect(
-    () => measure.current(),
-    [visibleKey, keyedKey, slipKey, notes],
-  );
-
-  // Rebuilding a section creates a new record in the same open slip.
-  // Focusing Send again could redirect Enter from the next section action.
-  const slipOpen = slip !== null;
-  useLayoutEffect(() => {
-    const element = slipRef.current;
-    if (!slipOpen || !element) return;
-    const opener = document.activeElement;
-    const frame = requestAnimationFrame(() => {
-      if (document.activeElement !== opener || element.contains(opener)) return;
-      // Ready to send with Enter, but only if Send can be seen.
-      const send = element.querySelector<HTMLElement>(".context-viewer-send");
-      const box = send?.getBoundingClientRect();
-      const seen = box && box.top >= 0 && box.bottom <= window.innerHeight;
-      (seen && send ? send : element).focus({ preventScroll: true });
-    });
-    const observer = new ResizeObserver(() => measure.current());
-    observer.observe(element);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
-  }, [slipOpen]);
+  useLayoutEffect(() => measure.current(), [visibleKey, keyedKey, notes]);
 
   // Edits move words; measure once they've laid out.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the editor version is the trigger
@@ -567,27 +443,7 @@ function Gloss({
             />
           );
         })}
-        {slip && layout.slip !== null && (
-          <line
-            className="leader"
-            data-visible="true"
-            pathLength={1}
-            x1={8}
-            x2={34}
-            y1={layout.slip + 9.5}
-            y2={layout.slip + 9.5}
-          />
-        )}
       </svg>
-      {slip && (
-        <RequestSlip
-          ref={slipRef}
-          slip={slip}
-          top={layout.slip}
-          room={layout.slipRoom}
-          onClose={onCloseSlip}
-        />
-      )}
       {keyed.map((note) => {
         const key = keys.get(note.id);
         const isVisible = visible.has(note.id);
@@ -616,12 +472,7 @@ function sameLayout(a: Layout, b: Layout) {
     x: ReadonlyMap<string, number>,
     y: ReadonlyMap<string, number>,
   ) => x.size === y.size && [...x].every(([id, value]) => y.get(id) === value);
-  return (
-    a.height === b.height &&
-    a.slip === b.slip &&
-    a.slipRoom === b.slipRoom &&
-    same(a.tops, b.tops)
-  );
+  return a.height === b.height && same(a.tops, b.tops);
 }
 
 function Note({

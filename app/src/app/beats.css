@@ -312,21 +312,6 @@ button.beat-ghost:hover:not(:disabled) {
   color: var(--ai);
 }
 
-/* Pinned over the page's foot, so it is seen wherever the beat was. */
-.beats-notice {
-  position: fixed;
-  bottom: 56px;
-  left: 50%;
-  z-index: 8;
-  padding: 8px 16px;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius-lg);
-  background: var(--popover);
-  box-shadow: var(--shadow-popover);
-  color: var(--ink);
-  translate: -50% 0;
-}
-
 /* With a beat on the page, its own line says what goes there. */
 .sheet:has(.beat) > .prose [data-slate-placeholder] {
   visibility: hidden;

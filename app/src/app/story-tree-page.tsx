@@ -219,14 +219,16 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
         disabled: text === "",
         run: () => void navigator.clipboard.writeText(text),
       },
-      {
-        label: "What was sent",
-        icon: FileSearch,
-        run: () => {
-          go(id);
-          setSent(true);
+      // Only a page a model was asked for has a request to show.
+      piece.direction !== "" &&
+        (!blank || runs.has(id)) && {
+          label: "What was sent",
+          icon: FileSearch,
+          run: () => {
+            go(id);
+            setSent(true);
+          },
         },
-      },
       SEPARATOR,
       writable && {
         label: all > 1 ? `Delete ${nodeCount(all)}` : "Delete",
@@ -310,17 +312,12 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
           {outlined && (
             <Toolbar
               tree={tree}
-              node={node}
-              run={run}
               writable={writable}
               outline={view === "outline"}
               onOutline={() =>
                 setView(view === "outline" ? "piece" : "outline")
               }
-              onGo={go}
-              onDelete={(id) => void remove(id)}
               onUndo={() => void undo()}
-              itemsOf={itemsOf}
             />
           )}
           <div className="tree-page" ref={scroller} tabIndex={-1}>
@@ -348,6 +345,19 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
                   </p>
                 </header>
               )
+            )}
+            {/* Not in the page, so that it keeps its focus from one version to
+                the next. */}
+            {node && (
+              <PieceTools
+                tree={tree}
+                node={node}
+                run={run}
+                writable={writable}
+                onGo={go}
+                onDelete={(id) => void remove(id)}
+                itemsOf={itemsOf}
+              />
             )}
             {!writing && !unwritten && (
               <StoryTreeNext
@@ -391,45 +401,24 @@ function WritingStatus({ writing }: { writing: string | null }) {
 
 // ------------------------------------------------------------------ toolbar
 
+/** Where the outline and the page take turns: the way between them. */
 function Toolbar({
   tree,
-  node,
-  run,
   writable,
   outline,
   onOutline,
-  onGo,
-  onDelete,
   onUndo,
-  itemsOf,
 }: {
   tree: StoryTree;
-  node: TreeNode | undefined;
-  run: NodeRun | undefined;
   writable: boolean;
   outline: boolean;
   onOutline: () => void;
-  onGo: (node: string) => void;
-  onDelete: (node: string) => void;
   onUndo: () => void;
-  itemsOf: (node: string) => readonly MenuItem[];
 }) {
   const { trees } = useServices();
-  const editing = useStore(trees.edits).has(node?.id ?? "");
   const undo = useStore(trees.undoable).get(tree.id);
-  const [copied, setCopied] = useState<string | null>(null);
-  useEffect(() => {
-    if (copied === null) return;
-    const timer = setTimeout(() => setCopied(null), 1600);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  const after = useMemo(
-    () => (node ? (branchSizes(tree).get(node.id) ?? 1) - 1 : 0),
-    [tree, node],
-  );
-  const writing = run?.state === "writing";
   return (
-    <div className="tree-toolbar" role="toolbar" aria-label="This page">
+    <div className="tree-toolbar">
       <button
         type="button"
         className="button button-ghost button-small tree-outline-toggle"
@@ -441,7 +430,7 @@ function Toolbar({
         <ListTree size={16} aria-hidden="true" />
         <span>Pages</span>
       </button>
-      {/* Where the outline, which has its own, is out of sight. */}
+      {/* The outline has its own. */}
       {writable && undo && !outline && (
         <button
           type="button"
@@ -453,110 +442,142 @@ function Toolbar({
           <Undo2 size={16} aria-hidden="true" />
         </button>
       )}
-      {node && (
-        <div className="tree-piece-tools">
-          <VersionSwitch tree={tree} node={node} onGo={onGo} />
-          {writable &&
-            node.direction !== "" &&
-            (node.text !== "" || writing) && (
-              <button
-                type="button"
-                className="button button-ghost button-small"
-                aria-label="Regenerate"
-                title="Regenerate: write another version of this now. This one is kept."
-                // Not `disabled`, which would drop the focus it has.
-                aria-disabled={writing || undefined}
-                onClick={() => {
-                  if (!writing) void trees.regenerate(tree.id, node.id);
-                }}
-              >
-                <RefreshCw size={16} aria-hidden="true" />
-                <span>Regenerate</span>
-              </button>
-            )}
-          {/* A page being written can be stopped, and not yet edited. */}
-          {writable && writing && (
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              aria-label="Stop"
-              title="Stop writing (Esc)"
-              aria-keyshortcuts="Escape"
-              onClick={() => void trees.stop(node.id)}
-            >
-              <Square size={16} fill="currentColor" aria-hidden="true" />
-              <span>Stop</span>
-            </button>
-          )}
-          {writable && !writing && (
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              data-tool="edit"
-              aria-label={editing ? "Done" : "Edit"}
-              title={
-                editing
-                  ? "Save and close (Esc)"
-                  : "Edit (or double-click the text)"
-              }
-              // Taking the focus from the text would close and save it first,
-              // and the press would then open it again.
-              onMouseDown={(event) => editing && event.preventDefault()}
-              onClick={() =>
-                editing
-                  ? void trees.saveEdit(node.id)
-                  : trees.edit(tree.id, node.id)
-              }
-            >
-              {editing ? (
-                <Check size={16} aria-hidden="true" />
-              ) : (
-                <SquarePen size={16} aria-hidden="true" />
-              )}
-              <span>{editing ? "Done" : "Edit"}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="icon-button"
-            data-tool="copy"
-            aria-label={copied === node.id ? "Copied" : "Copy"}
-            title="Copy the text"
-            disabled={node.text === "" && !run?.text}
-            onClick={() =>
-              void navigator.clipboard
-                .writeText(run?.text || node.text)
-                .then(() => setCopied(node.id))
-            }
-          >
-            {copied === node.id ? (
-              <Check size={16} aria-hidden="true" />
-            ) : (
-              <Copy size={16} aria-hidden="true" />
-            )}
-          </button>
-          {writable && (
-            <button
-              type="button"
-              className="icon-button"
-              data-tool="delete"
-              aria-label="Delete"
-              title={
-                after > 0
-                  ? `Delete this and ${nodeCount(after)} after it. You can undo it.`
-                  : "Delete. You can undo it."
-              }
-              onClick={() => onDelete(node.id)}
-            >
-              <Trash2 size={16} aria-hidden="true" />
-            </button>
-          )}
-          <MenuButton
-            label="Actions for this page"
-            items={() => itemsOf(node.id)}
-          />
-        </div>
+    </div>
+  );
+}
+
+/** What can be done with the open page, right under its text. */
+function PieceTools({
+  tree,
+  node,
+  run,
+  writable,
+  onGo,
+  onDelete,
+  itemsOf,
+}: {
+  tree: StoryTree;
+  node: TreeNode;
+  run: NodeRun | undefined;
+  writable: boolean;
+  onGo: (node: string) => void;
+  onDelete: (node: string) => void;
+  itemsOf: (node: string) => readonly MenuItem[];
+}) {
+  const { trees } = useServices();
+  const editing = useStore(trees.edits).has(node.id);
+  const [copiedNode, setCopied] = useState<string | null>(null);
+  useEffect(() => {
+    if (copiedNode === null) return;
+    const timer = setTimeout(() => setCopied(null), 1600);
+    return () => clearTimeout(timer);
+  }, [copiedNode]);
+  const copied = copiedNode === node.id;
+  const after = useMemo(
+    () => (branchSizes(tree).get(node.id) ?? 1) - 1,
+    [tree, node],
+  );
+  const writing = run?.state === "writing";
+  const text = run?.text || node.text;
+  return (
+    <div className="tree-piece-tools" role="toolbar" aria-label="This page">
+      {writable && node.direction !== "" && (node.text !== "" || writing) && (
+        <button
+          type="button"
+          className="button button-ghost button-small"
+          aria-label="Regenerate"
+          title="Regenerate: write another version of this now. This one is kept."
+          // Not `disabled`, which would drop the focus it has.
+          aria-disabled={writing || undefined}
+          onClick={() => {
+            if (!writing) void trees.regenerate(tree.id, node.id);
+          }}
+        >
+          <RefreshCw size={16} aria-hidden="true" />
+          <span>Regenerate</span>
+        </button>
       )}
+      <VersionSwitch tree={tree} node={node} onGo={onGo} />
+      {/* A page being written can be stopped, and not yet edited. */}
+      {writable && writing && (
+        <button
+          type="button"
+          className="button button-ghost button-small"
+          aria-label="Stop"
+          title="Stop writing (Esc)"
+          aria-keyshortcuts="Escape"
+          onClick={() => void trees.stop(node.id)}
+        >
+          <Square size={16} fill="currentColor" aria-hidden="true" />
+          <span>Stop</span>
+        </button>
+      )}
+      {writable && !writing && (text !== "" || editing) && (
+        <button
+          type="button"
+          className="button button-ghost button-small"
+          data-tool="edit"
+          aria-label={editing ? "Done" : "Edit"}
+          title={
+            editing ? "Save and close (Esc)" : "Edit (or double-click the text)"
+          }
+          // Taking the focus from the text would close and save it first,
+          // and the press would then open it again.
+          onMouseDown={(event) => editing && event.preventDefault()}
+          onClick={() =>
+            editing
+              ? void trees.saveEdit(node.id)
+              : trees.edit(tree.id, node.id)
+          }
+        >
+          {editing ? (
+            <Check size={16} aria-hidden="true" />
+          ) : (
+            <SquarePen size={16} aria-hidden="true" />
+          )}
+          <span>{editing ? "Done" : "Edit"}</span>
+        </button>
+      )}
+      {text !== "" && (
+        <button
+          type="button"
+          className="icon-button"
+          data-tool="copy"
+          aria-label={copied ? "Copied" : "Copy"}
+          title="Copy the text"
+          onClick={() =>
+            void navigator.clipboard
+              .writeText(text)
+              .then(() => setCopied(node.id))
+          }
+        >
+          {copied ? (
+            <Check size={16} aria-hidden="true" />
+          ) : (
+            <Copy size={16} aria-hidden="true" />
+          )}
+        </button>
+      )}
+      {writable && (
+        <button
+          type="button"
+          className="icon-button"
+          data-tool="delete"
+          aria-label="Delete"
+          title={
+            after > 0
+              ? `Delete this and ${nodeCount(after)} after it. You can undo it.`
+              : "Delete. You can undo it."
+          }
+          onClick={() => onDelete(node.id)}
+        >
+          <Trash2 size={16} aria-hidden="true" />
+        </button>
+      )}
+      <MenuButton
+        label="Actions for this page"
+        items={() => itemsOf(node.id)}
+      />
     </div>
   );
 }
@@ -1057,7 +1078,7 @@ function Toast({
   if (!notice) return null;
   return (
     <div
-      className="toast tree-toast"
+      className="toast page-toast tree-toast"
       data-kind={notice.kind}
       role={notice.kind === "error" ? "alert" : "status"}
     >
