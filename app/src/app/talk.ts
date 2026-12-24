@@ -725,8 +725,8 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     },
     async send(id, message) {
       if (running.get().has(id)) return false;
-      const sent = () => views.get().get(id)?.topic.messages ?? 0;
-      const before = sent();
+      // Not told by the message count: another device's reply can raise it.
+      let stored = false;
       let submitted: NextTurn | undefined;
       const done = await turn(
         id,
@@ -734,13 +734,19 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
           const prepared = await prepareMessage(id);
           if (prepared.isErr()) return err(prepared.error);
           submitted = prepared.value.submitted;
-          return talk.send(id, message, { ...run, ...prepared.value.options });
+          return talk.send(id, message, {
+            ...run,
+            ...prepared.value.options,
+            onStored: () => {
+              stored = true;
+            },
+          });
         },
         message,
       );
       // Not stored: the writer's text and edits stay theirs to send.
-      if (sent() <= before) restoreQuestion(id, message);
-      else nextAfter(id, submitted);
+      if (stored) nextAfter(id, submitted);
+      else restoreQuestion(id, message);
       return done;
     },
     async resume(id) {

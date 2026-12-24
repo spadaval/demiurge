@@ -1,9 +1,10 @@
 /**
- * A discussion that two devices both replied in while apart goes on in a
- * session of its own (decision 10 of mission worldcrafter-ezlm).
+ * A discussion on two devices. An agent session never leaves the device that
+ * started it, so a reply on the other, or after both replied while apart,
+ * goes on in a session of its own (decision 10 of mission worldcrafter-ezlm).
  */
 import { expect, test } from "bun:test";
-import { okAsync, ResultAsync } from "neverthrow";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { readSession, sessionRecordId } from "../agent/records";
 import type { Complete } from "../agent/runner";
 import type { Completion } from "../llm/types";
@@ -26,6 +27,7 @@ import {
   saveTalk,
   TALK_RECORD_VERSION,
   type TalkMessage,
+  type TopicScope,
 } from "./records";
 import { createTalk, type TalkModel, topicSessionId } from "./talk";
 
@@ -56,7 +58,7 @@ const bodies = async (storage: StorageAdapter) =>
   (await value(loadTopic(storage, id))).messages.map(({ body }) => body);
 
 /** A discussion with one turn, on the device it began on and on another. */
-async function together() {
+async function together(scope: TopicScope = { kind: "world" }) {
   const worker = inProcessWorker();
   const transport = createFetchTransport({ fetch: worker.fetch });
   const here = { storage: createMemoryStorage(), transport };
@@ -65,26 +67,25 @@ async function together() {
   /** What the model was sent, and what it says next. */
   const sent: string[][] = [];
   let next: Complete = () => okAsync(answer("answer"));
-  const talk = createTalk({
-    storage: here.storage,
-    model: () => model,
-    complete: (profile, request, options) => {
-      const { messages } = request.body as unknown as {
-        messages: { role: string; content: string }[];
-      };
-      sent.push(
-        messages.flatMap(({ role, content }) =>
-          role === "system" ? [] : [content],
-        ),
-      );
-      return next(profile, request, options);
-    },
-  });
+  const complete: Complete = (profile, request, options) => {
+    const { messages } = request.body as unknown as {
+      messages: { role: string; content: string }[];
+    };
+    sent.push(
+      messages.flatMap(({ role, content }) =>
+        role === "system" ? [] : [content],
+      ),
+    );
+    return next(profile, request, options);
+  };
+  const talkOn = (storage: StorageAdapter) =>
+    createTalk({ storage, model: () => model, complete });
+  const talk = talkOn(here.storage);
   await value(
     talk.start({
       id,
       title: "The lamp",
-      scope: { kind: "world" },
+      scope,
       message: "Why leave?",
     }),
   );
@@ -130,6 +131,7 @@ async function together() {
     here,
     there,
     talk,
+    talkThere: talkOn(there.storage),
     sent,
     replyThere,
     answers: (complete: Complete) => {
@@ -224,4 +226,102 @@ test("an answer on its way while the discussion is combined isn't written; askin
   expect(
     sent.at(-1)?.filter((content) => /\bhere question/.test(content)),
   ).toHaveLength(1);
+});
+
+test("a reply on the device that didn't start it goes on with what was said", async () => {
+  const { here, there, talk, talkThere, sent, session } = await together();
+  const old = await session();
+  const said = ["Why leave?", "answer"];
+  // The preview says what sending does.
+  const shown = await value(talkThere.nextTurn(id));
+  expect(shown.history.map(({ content }) => content)).toEqual(said);
+
+  const turn = await value(talkThere.send(id, "there question"));
+  expect(turn).toMatchObject({ status: "done", stop: null });
+  expect(turn.log.topic).toMatchObject({ messages: 4, answered: 1 });
+  const theirs = turn.log.topic.session;
+  expect(theirs).toStartWith(`${topicSessionId(id)}-`);
+  expect(sent.at(-1)?.slice(0, 2)).toEqual(said);
+  expect(sent.at(-1)?.at(-1)).toContain("there question");
+  // The next one goes on in the same session.
+  const more = await value(talkThere.send(id, "there more"));
+  expect(more.log.topic.session).toBe(theirs);
+
+  // Back on the first device it is that one's turn to start a session.
+  await value(syncWorld(there));
+  await value(syncWorld(here));
+  const back = await value(talk.send(id, "here again"));
+  expect(back.status).toBe("done");
+  expect(back.log.topic.session).not.toBe(theirs);
+  const all = [...said, "there question", "answer", "there more", "answer"];
+  expect(sent.at(-1)?.slice(0, 6)).toEqual(all);
+  expect(await session()).toEqual(old);
+  await value(syncWorld(here));
+  await value(syncWorld(there));
+  expect(await bodies(there.storage)).toEqual([...all, "here again", "answer"]);
+  expect(await bodies(here.storage)).toEqual(await bodies(there.storage));
+});
+
+test("both devices reply while apart, each in its own session, and nothing said is lost", async () => {
+  const { here, there, talk, talkThere, sent } = await together();
+  await value(talk.send(id, "here question"));
+  await value(talkThere.send(id, "there question"));
+  await value(syncWorld(there));
+  await value(syncWorld(here));
+  await value(syncWorld(there));
+  const said = [
+    "Why leave?",
+    "answer",
+    "there question",
+    "answer",
+    "here question",
+    "answer",
+  ];
+  expect(await bodies(here.storage)).toEqual(said);
+  expect(await bodies(there.storage)).toEqual(said);
+  // Either can go on, having read all of it.
+  expect((await value(talkThere.send(id, "and now?"))).status).toBe("done");
+  expect(sent.at(-1)?.slice(0, 6)).toEqual(said);
+});
+
+test("a question left unanswered on one device is answered on the other", async () => {
+  const { here, there, talk, talkThere, sent, answers } = await together();
+  answers(() =>
+    errAsync({ kind: "http", url: "", status: 500, message: "down" }),
+  );
+  expect((await value(talk.send(id, "here question"))).status).toBe("stopped");
+  await value(syncWorld(here));
+  await value(syncWorld(there));
+  const view = await value(talkThere.load(id));
+  expect(view.stop).toMatchObject({ reason: "unanswered" });
+
+  answers(() => okAsync(answer("answered there")));
+  const turn = await value(talkThere.resume(id));
+  expect(turn).toMatchObject({ status: "done", stop: null });
+  expect(
+    sent.at(-1)?.filter((content) => /\bhere question/.test(content)),
+  ).toHaveLength(1);
+  await value(syncWorld(there));
+  await value(syncWorld(here));
+  expect(await bodies(here.storage)).toEqual([
+    "Why leave?",
+    "answer",
+    "here question",
+    "answered there",
+  ]);
+  expect((await value(talk.load(id))).stop).toBeNull();
+});
+
+test("a Scratchpad discussion shows on the other device what a reply sends along", async () => {
+  const { talkThere } = await together({
+    kind: "scratchpad",
+    choice: "selection",
+    excerpt: "The lamp.",
+  });
+  const view = await value(talkThere.load(id));
+  expect(view.scratchpad?.history.map(({ content }) => content)).toEqual([
+    "Why leave?",
+    "answer",
+  ]);
+  expect((await value(talkThere.send(id, "And then?"))).status).toBe("done");
 });
