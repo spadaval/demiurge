@@ -41,6 +41,7 @@ The leftover exclusive copy does not stop the Goal. Approve, with Finding 1 defe
 ## Finding 1: Useful: exclusive refusal still tells the writer to open a saved story review after that list is gone
 
 Recommendation: defer
+Taken: worldcrafter-oe4n by 7725d981-f691-4ec7-a9df-7cb4af0d8dbc
 
 **Case:** A writer starts Process while another exclusive run is pending or invalid, or a second Process in the same tab loses the exclusive race (`scratchpad-process.test.ts` asserts the details contain `"saved story review"`).
 
