@@ -381,6 +381,8 @@ export function createAppSync(input: AppSyncInput): AppSync {
         ...connection,
         name: input.name().trim() || "Untitled world",
       });
+      // Turned off meanwhile.
+      if (!on) return;
       const now = await storage.sync.state();
       const world = now.isOk() ? now.value?.world : undefined;
       if (world) await link({ world, on: true });

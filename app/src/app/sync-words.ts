@@ -44,7 +44,7 @@ export const SYNC_WORDS = {
     "Now and then something you have settled is listed again. Settle it again: nothing is lost.",
   noConflicts: "Nothing to settle.",
   inPlace: "In place now",
-  other: "From the other device",
+  other: "The other text",
   keep: "Keep this one",
   take: "Use this one",
   dismiss: "Dismiss",

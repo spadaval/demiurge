@@ -459,7 +459,7 @@ The sidebar shows one half of the world at a time, so a name has the width and t
 - **Rows** are 32px high and 44px with a coarse pointer. What a heading holds stands flush under it: nothing indents except a folder inside a folder, so names aren't cut off. A row that comes after a chapter but isn't in it has a gap before it. A scene shows its number, an article its kind's icon in the kind's hue, and a folded heading its count. A scene not written yet is quieter.
 - **The last row** of each half adds to it. In World, dropping a row there takes it out of its folder.
 - **Lenses** are the half's planning pages, in sight under the scroll: Scene order, Open questions and Scratchpad, or Timeline, Cast and Contradictions. Only the questions and contradictions that wait for an answer are counted.
-- **Foot:** one row of icons for Home, Discussions, Versions, Trash and Settings. Discussions counts only what a model raised. A line above them says that a demo isn't saved, or which version is being written when it isn't Main.
+- **Foot:** one row of icons for Home, Discussions, Versions, Trash and Settings, and how sync is going for a world that syncs. Discussions counts only what a model raised, and sync only what waits to be settled. A line above them says that a demo isn't saved, or which version is being written when it isn't Main.
 - **Creating** a book, chapter or folder starts with its name open for typing. No forms open in the sidebar.
 - **Moving** works by dragging, by the menu, and with Alt+↑ or Alt+↓, which crosses into the next chapter at an edge.
 - **Undo** has one stack for moves, filing and removals. Ctrl or ⌘+Z in the sidebar reaches the older ones.
@@ -521,6 +521,7 @@ Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+,
 - **Models** lists the providers, then the roles Writing, Agent & Discussion and Brainstorm. Adding or editing a provider is a form with Save, and can be tested first.
 - **Roles save as they are changed.** A value that can't be used stays in its field with the reason, the row says "Not saved", and the last good value stays in force. An empty sampling field leaves the choice to the server.
 - **World file** downloads the manuscript, exports a backup and imports one. A checkbox, on by default, includes the history of every version, and the line under it says that this can hold deleted text. Provider connections and keys are never in the file. The import page says how much history a file has before anything is made. An import always makes a separate world ([contract](docs/rebuild/world-registry.md)).
+- **Sync** turns sync on for this world, says how it is going, and lists what two devices wrote in one place, with both texts. It is there only on a site that has accounts ([sync](docs/rebuild/sync.md)).
 - **Account** says who is signed in, with Sign in or Sign out. It is there only on a site that has accounts, and it never asks: everything but what is stored on the server works without one.
 
 ### Find
@@ -547,7 +548,7 @@ The Scratchpad is one private page for each world, kept out of the book and out 
   - Only what changes the whole world asks first: switching, restoring, and using a version as Main. The question says what happens to later work. The last two are changes like any other afterwards, with Undo.
   - Every save is recorded, so there is nothing to remember to do. Switching reloads the app, and waits for unsaved work as leaving the world does.
 - **Trash** lists names, kinds and places, with Restore. It never shows the hidden writing, and nothing in the app deletes it for good.
-- **Worlds** opens from the world's name. Removing a world can be undone and says so.
+- **Worlds** opens from the world's name. Removing a world can be undone and says so. Worlds on the server that aren't here are listed under these.
 
 ### History
 
