@@ -11,7 +11,7 @@ import {
   type RecordChange,
 } from "../../storage/change-log";
 import type {
-  OutlivedRecord,
+  AgreedRecord,
   ReceivedEntries,
   RecordKey,
   RecordWrite,
@@ -24,16 +24,20 @@ import type {
 } from "../../storage/types";
 import { checkStoredRecord } from "../../storage/world-file";
 import { combinedProblem, storyIn, storyProblem } from "./loads";
-import { stillHeld } from "./merge";
 import { conflictChanges, rebase } from "./rebase";
 import {
   applyChange,
   changesBetween,
   type Held,
+  type Kept,
+  type KeptWorld,
+  liveOf,
+  liveWorld,
   nameOf,
   put,
   type RecordName,
   recordOf,
+  remember,
   replay,
   stateFrom,
   type World,
@@ -64,26 +68,35 @@ const stored = <T>(
 
 // ------------------------------------------------------------------ Reading
 
-const heldAsWorld = (
-  records: readonly OutlivedRecord[],
-): Map<RecordName, Held> =>
-  new Map(
-    records.map(({ parts, ...held }) => [
-      nameOf(held.collection, held.key),
-      { ...held, parts: new Map(parts) },
-    ]),
+const agreedWorld = (
+  storage: StorageAdapter,
+  keys?: readonly RecordKey[],
+): ResultAsync<KeptWorld, CombineError> =>
+  stored(storage.sync.agreed(keys)).map(
+    (records) =>
+      new Map(
+        records.flatMap(({ collection, record, deleted, lost }) => {
+          const [held] = worldOf(stateFrom([{ collection, record }])).values();
+          if (held === undefined) return [];
+          const { deleted: _, ...said } = held;
+          const kept: Kept = {
+            ...said,
+            ...(deleted ? { deleted } : {}),
+            ...(lost ? { lost: new Map(lost) } : {}),
+          };
+          return [[nameOf(collection, held.key), kept]];
+        }),
+      ),
   );
 
-const outlivedOf = (world: World): OutlivedRecord[] =>
-  [...world.values()].map(({ parts, ...held }) => ({
-    ...held,
-    parts: [...parts],
-  }));
+const agreedRecord = (kept: Kept): AgreedRecord => ({
+  collection: kept.collection,
+  record: recordOf(kept),
+  ...(kept.deleted ? { deleted: true } : {}),
+  ...(kept.lost ? { lost: [...kept.lost] } : {}),
+});
 
-const agreedWorld = (storage: StorageAdapter) =>
-  stored(storage.sync.agreed()).map((records) => worldOf(stateFrom(records)));
-
-const liveWorld = (storage: StorageAdapter, version: string) =>
+const openWorld = (storage: StorageAdapter, version: string) =>
   stored(storage.versions.state(version)).map((state) =>
     worldOf(state ?? EMPTY_STATE),
   );
@@ -151,27 +164,86 @@ function asDifferences(
 
 const jsonIn = (held: Held) => recordOf(held) as Record<string, JsonValue>;
 
+/** When each record that `entries` delete was deleted last. */
+const deletionsIn = (entries: readonly HistoryEntry[]) =>
+  new Map<RecordName, number>(
+    entries.flatMap(({ at, records }) =>
+      records
+        .filter(({ after }) => after === null)
+        .map(({ collection, key }) => [nameOf(collection, key), at] as const),
+    ),
+  );
+
+const writeOf = (
+  { collection, key }: RecordKey,
+  held: Held | undefined,
+  deletedAt: ReadonlyMap<RecordName, number>,
+): RecordWrite => ({
+  collection,
+  key,
+  record: held ? jsonIn(held) : null,
+  deletedAt: deletedAt.get(nameOf(collection, key)) ?? 0,
+});
+
 /** The records that differ between two worlds, as the second has them. */
 const writesTo = (
   from: World,
   to: World,
   deletedAt: ReadonlyMap<RecordName, number>,
 ): RecordWrite[] =>
-  changesBetween(from, to).map(({ collection, key }) => {
-    const name = nameOf(collection, key);
-    const held = to.get(name);
+  changesBetween(from, to).map((change) =>
+    writeOf(change, to.get(nameOf(change.collection, change.key)), deletedAt),
+  );
+
+/** What `parts`, in the server's order, make of the records they touched. */
+export interface Advanced {
+  /** For the agreed records, the deleted ones among them marked. */
+  readonly agreed: readonly AgreedRecord[];
+  /** The same for a world that had nothing unsent. */
+  readonly records: readonly RecordWrite[];
+}
+
+/**
+ * Moves the agreed records past `parts`. The log is the only source, for what
+ * is sent as much as for what arrives, so the records and the log can't come
+ * to say different things.
+ */
+export function advance(
+  storage: StorageAdapter,
+  version: string,
+  parts: readonly Part[],
+): ResultAsync<Advanced, CombineError> {
+  const entries = parts
+    .flatMap((part) => part.entries)
+    .filter((entry) => entry.version === version);
+  // A start replaces the whole version, so every record may have changed.
+  const keys = entries.some(({ kind }) => kind === "start")
+    ? undefined
+    : entries.flatMap(({ records }) => records);
+  return agreedWorld(storage, keys).map((stood) => {
+    const made = asDifferences(liveWorld(stood), version, parts);
+    const { world } = remember(stood, made);
+    const deletedAt = deletionsIn(made);
+    const touched = new Map(
+      made.flatMap(({ records }) =>
+        records.map((record) => [
+          nameOf(record.collection, record.key),
+          record,
+        ]),
+      ),
+    );
+    const now = [...touched.keys()].flatMap((name) => world.get(name) ?? []);
     return {
-      collection,
-      key,
-      record: held ? jsonIn(held) : null,
-      deletedAt: deletedAt.get(name) ?? 0,
+      agreed: now.map(agreedRecord),
+      records: now.map((kept) => writeOf(kept, liveOf(kept), deletedAt)),
     };
   });
+}
 
 /** The documents of the annotations `entries` touch, as any of `worlds` say. */
 function documentsAbout(
   entries: readonly HistoryEntry[],
-  worlds: readonly World[],
+  worlds: readonly KeptWorld[],
 ): Record<string, string> {
   const about: Record<string, string> = {};
   for (const { records } of entries)
@@ -188,7 +260,7 @@ function documentsAbout(
 }
 
 /** What `SyncWrite` needs of a combination. */
-export type Combined = Required<Pick<SyncWrite, "agreed" | "outlived">> & {
+export type Combined = Required<Pick<SyncWrite, "agreed">> & {
   readonly live: NonNullable<SyncWrite["live"]>;
 };
 
@@ -216,9 +288,10 @@ export function combineStored(
     const stood = yield* agreedWorld(storage);
     const log = yield* entriesAfter(storage, agreedSent);
     const { starts } = yield* stored(storage.sync.details(log));
-    const live = yield* liveWorld(storage, version);
-    const written = asDifferences(stood, version, [{ entries: log, starts }]);
-    const local = replay(stood, written);
+    const live = yield* openWorld(storage, version);
+    const before = liveWorld(stood);
+    const written = asDifferences(before, version, [{ entries: log, starts }]);
+    const local = replay(before, written);
     // Read in more than one step, or what is here isn't what the log says.
     // Either way nothing may be worked out from it.
     if ((yield* stored(storage.sync.place())).last !== last)
@@ -232,39 +305,33 @@ export function combineStored(
     // Entries of this device's can arrive with another's when a copy of its
     // browser profile sent them. Both had made them, so they are agreed on.
     const landed = written.filter(({ seq }) => seq <= sent);
-    const agreed = replay(stood, landed);
-    const kept = heldAsWorld(yield* stored(storage.sync.outlived()));
-    const known = landed.length
-      ? stillHeld(agreed, live, new Map(), kept)
-      : kept;
+    const agreed = remember(stood, landed).world;
     const entries = written.filter(({ seq }) => seq > sent);
-    const arrived = asDifferences(stood, version, parts).filter(
+    const arrived = asDifferences(before, version, parts).filter(
       (entry) => !isOwn(entry),
     );
-    const server = replay(agreed, arrived);
+    const kept = remember(agreed, arrived);
+    const server = liveWorld(kept.world);
     if (storyProblem(storyIn(server)) !== null)
       return err<never, CombineError>({ kind: "newer_app" });
     const {
       entries: rebased,
       world,
       conflicts,
-      outlived,
-    } = rebase(agreed, arrived, entries, known);
+    } = rebase(agreed, kept, entries);
 
     const added = conflictChanges(world, conflicts, Date.now());
     const combined = replay(world, [{ records: added }]);
-    const deletedAt = new Map<RecordName, number>();
-    for (const { at, records } of [...arrived, ...rebased])
-      for (const { collection, key, after } of records)
-        if (after === null) deletedAt.set(nameOf(collection, key), at);
+    const deletedAt = deletionsIn([...arrived, ...rebased]);
     const records = writesTo(live, combined, deletedAt);
     yield* check(combined, server, live, entries, records);
 
     const was = new Map(log.map((entry) => [entry.seq, entry]));
     const changed = rebased.filter((entry) => was.get(entry.seq) !== entry);
     return ok({
-      agreed: writesTo(stood, server, deletedAt),
-      outlived: outlivedOf(outlived),
+      agreed: [...kept.world]
+        .filter(([name, held]) => stood.get(name) !== held)
+        .map(([, held]) => agreedRecord(held)),
       live: {
         last,
         records,
@@ -272,7 +339,7 @@ export function combineStored(
           ? {
               rebased: {
                 entries: changed,
-                about: documentsAbout(changed, [agreed, server, live, world]),
+                about: documentsAbout(changed, [kept.world, live, world]),
               },
             }
           : {}),
@@ -331,30 +398,4 @@ function check(
       );
   }
   return ok(undefined);
-}
-
-/**
- * What to remember once this device's own entries have landed, and `agreed`
- * are the records they changed on the server.
- */
-export function outlivedAfter(
-  storage: StorageAdapter,
-  version: string,
-  agreed: readonly RecordWrite[],
-): ResultAsync<OutlivedRecord[], CombineError> {
-  return safeTry(async function* () {
-    const kept = yield* stored(storage.sync.outlived());
-    // Only taking in what others wrote adds to it.
-    if (kept.length === 0) return ok([]);
-    const world = new Map(yield* agreedWorld(storage));
-    for (const { collection, key, record } of agreed) {
-      const name = nameOf(collection, key);
-      const [held] = record
-        ? worldOf({ ...EMPTY_STATE, [collection]: [record] }).values()
-        : [];
-      put(world, name, held);
-    }
-    const live = yield* liveWorld(storage, version);
-    return ok(outlivedOf(stillHeld(world, live, new Map(), heldAsWorld(kept))));
-  });
 }

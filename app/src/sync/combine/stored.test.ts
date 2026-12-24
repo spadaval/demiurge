@@ -1237,33 +1237,6 @@ describe.each([
       expect(await a.listed()).toContainEqual([B1, "A"]);
     });
 
-    test.each([
-      ["once its push is heard of", null],
-      ["once a lost push is found", "after"],
-    ] as const)("a document both have deleted is forgotten %s", async (_, answer) => {
-      const { a, b, agree } = await setUp(open);
-      const first = await a.save(withoutDocument);
-      await a.sync();
-      await b.save(title("title"));
-      await b.loses("before");
-      expect(await value(b.storage.sync.outlived())).not.toEqual([]);
-      const second = await b.save(withoutDocument);
-      if (answer) await b.loses(answer);
-      await b.sync();
-      expect(await value(b.storage.sync.outlived())).toEqual([]);
-      // Two documents put back apart have no text in common any more.
-      await a.undo(first);
-      await a.save(block("b1", "A"));
-      await a.sync();
-      await b.undo(second);
-      await b.sync();
-      await agree(a, b);
-      has(await a.says(), "b1");
-      expect(await a.listed()).toContainEqual([B1, "A"]);
-    });
-  });
-
-  describe("a sync another device gets ahead of", () => {
     test("the same paragraph edited before each try: only the newest is offered", async () => {
       const { a, b, agree } = await setUp(open);
       await b.save(block("b1", "B1"));
@@ -1661,7 +1634,6 @@ describe("a write of sync's own that is cut off", () => {
       await value(storage.dump()),
       await value(storage.sync.state()),
       await value(storage.sync.agreed()),
-      await value(storage.sync.outlived()),
       await value(storage.sync.revisions()),
       await value(storage.history.log()),
     ]);

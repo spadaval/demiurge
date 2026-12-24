@@ -29,7 +29,6 @@ const TURNS = [
 ];
 
 const MESSAGE = /^(.*)\/message\/(\d+)$/;
-export const isMessage = (name: RecordName): boolean => MESSAGE.test(name);
 const indexOf = (name: RecordName) => Number(MESSAGE.exec(name)?.[2] ?? 0);
 const topicOf = (cluster: string) => cluster.slice("talk:".length);
 
@@ -55,8 +54,11 @@ export function mergeDiscussion(
   ) => Held | undefined,
 ): {
   readonly records: ReadonlyMap<RecordName, Held | undefined>;
-  /** The topic's key, when one device deleted what the other went on with. */
-  readonly outlived: string | null;
+  /** When one device deleted what the other went on with. */
+  readonly outlived: {
+    readonly key: string;
+    readonly deletedBy: "server" | "local";
+  } | null;
 } {
   const topic = names.find((name) => !MESSAGE.test(name)) as RecordName;
   const messages = names
@@ -79,7 +81,13 @@ export function mergeDiscussion(
     const held = left.get(topic);
     return {
       records: all(left),
-      outlived: held !== undefined && was !== undefined ? held.key : null,
+      outlived:
+        held !== undefined && was !== undefined
+          ? {
+              key: held.key,
+              deletedBy: theirs === undefined ? "server" : "local",
+            }
+          : null,
     };
   }
 

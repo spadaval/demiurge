@@ -44,7 +44,8 @@ CREATE TABLE bundles (
 );
 
 -- The world as the newest push left it: each record's plain JSON, split in the
--- same way when it is too long for one row. A deleted record has no rows.
+-- same way when it is too long for one row. A deleted record keeps what it last
+-- said, so whoever reads the world has to leave out the rows marked `deleted`.
 CREATE TABLE records (
   world TEXT NOT NULL,
   version TEXT NOT NULL,
@@ -53,6 +54,8 @@ CREATE TABLE records (
   part INTEGER NOT NULL,
   -- The push that last wrote the record.
   rev INTEGER NOT NULL,
+  -- 1 when the record is deleted, on each of its rows.
+  deleted INTEGER NOT NULL,
   size INTEGER NOT NULL,
   body TEXT NOT NULL,
   PRIMARY KEY (world, version, collection, key, part)

@@ -15,7 +15,7 @@ import type {
   WorldState,
 } from "./change-log";
 import { subjectsOf } from "./change-log";
-import type { JsonValue, StorageError } from "./types";
+import { type JsonValue, type StorageError, SYNC_FIELDS } from "./types";
 
 export interface SyncState {
   /**
@@ -69,14 +69,25 @@ export interface RecordWrite extends RecordKey {
 }
 
 /**
- * What this device last had in common with the server of a record the server
- * deleted and this device kept, or of some alternatives of one. It is no whole
- * record, so it is kept as its parts (`splitRecord`).
+ * A record as this device and the server last agreed on it. A deleted one is
+ * kept with what it last said, so that a deletion here and an edit elsewhere
+ * can be combined. Nothing outside sync ever sees one.
  */
-export interface OutlivedRecord extends RecordKey {
-  readonly at: number;
-  readonly parts: readonly (readonly [part: string, value: JsonValue])[];
+export interface AgreedRecord {
+  readonly collection: LoggedCollectionName;
+  readonly record: JsonValue;
+  readonly deleted?: true;
+  /**
+   * What was deleted from the record by itself, as it last stood: parts of
+   * `splitRecord` that `record` doesn't have.
+   */
+  readonly lost?: readonly (readonly [part: string, value: JsonValue])[];
 }
+
+/** The key of an agreed record. */
+export const agreedKey = ({ collection, record }: AgreedRecord): string =>
+  // Every logged record has the fields of its collection.
+  String(Reflect.get(record as object, SYNC_FIELDS[collection].key));
 
 /** This device's unsent entries as combining leaves them. */
 export interface RebasedEntries {
@@ -130,14 +141,8 @@ export interface SyncWrite {
   readonly from: SyncState;
   readonly to: SyncState;
   readonly revisions?: readonly StoredRevision[];
-  /** Moves the agreed records. */
-  readonly agreed?: readonly RecordWrite[];
-  /**
-   * All that combining has to remember besides, in place of what was kept.
-   * Every write that moves the agreed records has to give it: one that moved
-   * without the other would later put an old text over a newer one.
-   */
-  readonly outlived?: readonly OutlivedRecord[];
+  /** Moves the agreed records. None is ever taken away. */
+  readonly agreed?: readonly AgreedRecord[];
   readonly received?: readonly ReceivedEntries[];
   /**
    * Changes the world's own records, without recording it as a change of this
@@ -190,6 +195,8 @@ export interface SyncStore {
   open(options: {
     readonly state: SyncState;
     readonly records: WorldState;
+    /** The ones the server keeps as deleted: agreed on, and not in the world. */
+    readonly deleted?: readonly AgreedRecord[];
     readonly device?: string;
   }): ResultAsync<void, StorageError | SyncMovedError>;
   /** Everything in `write` in one step, or nothing. */
@@ -204,15 +211,13 @@ export interface SyncStore {
     readonly device: string;
     readonly after: number;
   }): ResultAsync<void, StorageError | SyncMovedError>;
-  /** The agreed records: the ones `keys` names that exist, or all of them. */
+  /**
+   * The agreed records, deleted ones too: the ones `keys` names that there
+   * are, or all of them.
+   */
   agreed(
     keys?: readonly RecordKey[],
-  ): ResultAsync<
-    { collection: LoggedCollectionName; record: JsonValue }[],
-    StorageError
-  >;
-  /** What `SyncWrite.outlived` last left. */
-  outlived(): ResultAsync<OutlivedRecord[], StorageError>;
+  ): ResultAsync<AgreedRecord[], StorageError>;
   /** What goes with `entries`, which this store must hold. */
   details(
     entries: readonly HistoryEntry[],

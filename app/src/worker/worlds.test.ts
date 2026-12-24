@@ -35,6 +35,12 @@ function server(db: D1Database = sqliteD1()) {
   return { user, call: user("writer@example.com") };
 }
 
+const sent = (
+  collection: string,
+  key: string,
+  json: string,
+  deleted = false,
+) => ({ collection, key, json, deleted });
 const pushOf = (
   world: string,
   base: number,
@@ -49,9 +55,7 @@ const pushOf = (
   last: first,
   bundle: `bundle ${first}`,
   version: "main",
-  records: [
-    { collection: "storyRecords", key: "k", json: JSON.stringify({ first }) },
-  ],
+  records: [sent("storyRecords", "k", JSON.stringify({ first }))],
   ...more,
 });
 
@@ -102,8 +106,8 @@ describe("worlds on the server", () => {
           "push",
           pushOf(world, 1, 2, {
             records: [
-              { collection: "storyRecords", key: "k", json: long },
-              { collection: "storyRecords", key: "new", json: "2" },
+              sent("storyRecords", "k", long),
+              sent("storyRecords", "new", "2"),
             ],
           }),
         );
@@ -210,8 +214,8 @@ describe("worlds on the server", () => {
       "push",
       pushOf(world, 1, 2, {
         records: [
-          { collection: "storyRecords", key: "k", json: null },
-          { collection: "storyRecords", key: "late", json: "{}" },
+          sent("storyRecords", "k", "{}", true),
+          sent("storyRecords", "late", "{}"),
         ],
       }),
     );
@@ -287,7 +291,7 @@ describe("worlds on the server", () => {
     const { body } = await call("create", { token: "t", name: "World" });
     const { world } = body;
     await call("push", pushOf(world, 0, 1, { records: [] }));
-    const records = [{ collection: "documents", key: "d", json: "{}" }];
+    const records = [sent("documents", "d", "{}")];
     const finish = { world, device: "laptop", last: 2, records: 1 };
     const pull = { world, after: { rev: 0, part: 0 }, through: null };
     const hidden = async () => {
@@ -328,12 +332,12 @@ describe("worlds on the server", () => {
     const world = await worldOf(call);
     // A pair of units astride the first cut, and three-byte letters after.
     const long = `${"a".repeat(ROW_LENGTH - 1)}🏮${"語".repeat(ROW_LENGTH * 2)}`;
-    const send = (base: number, json: string | null) =>
+    const send = (base: number, json: string, deleted = false) =>
       call(
         "push",
         pushOf(world, base, base + 1, {
           bundle: long,
-          records: [{ collection: "documents", key: "d", json }],
+          records: [sent("documents", "d", json, deleted)],
         }),
       );
     expect((await send(1, long)).status).toBe(200);
@@ -365,8 +369,11 @@ describe("worlds on the server", () => {
     const rows = () =>
       db.sqlite.query("SELECT part FROM records WHERE key = 'd'").all().length;
     expect(rows()).toBe(1);
-    expect((await send(3, null)).status).toBe(200);
-    expect(rows()).toBe(0);
+    // Deleted, it says so and keeps what it said.
+    expect((await send(3, '"short"', true)).status).toBe(200);
+    expect(await read()).toEqual([
+      expect.objectContaining({ key: "d", body: '"short"', deleted: true }),
+    ]);
   });
 });
 

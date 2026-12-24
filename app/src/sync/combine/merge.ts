@@ -3,8 +3,19 @@
  * worldcrafter-ezlm, on plain records.
  *
  * `agreed` is the state both started from, `server` what the server holds now
- * and `local` this device's. This device's text stays in place where both
- * changed the same thing. A record only one side changed is taken as it is.
+ * and `local` this device's. A deleted record or item is in them with a mark
+ * and what it last said, so one rule covers it: what a thing says merges three
+ * ways, and so does whether it is there.
+ *
+ * - **What it says.** What one side changed stands, and where both did, this
+ *   device's text stays and the other is listed.
+ * - **Whether it is there.** An edit keeps what the other side deleted, and
+ *   the deletion is listed.
+ *
+ * `local` can be any state on the way to this device's last one, `end`. Who
+ * wins a clash is settled by `end` alone, for every state. What this device
+ * left as it was agreed on, or deleted, is the server's to say all along, so
+ * undoing or redoing a step can't put an old text over the other device's.
  */
 import {
   type LoggedCollectionName,
@@ -17,27 +28,36 @@ import {
   conflictName,
   conflictRecord,
   GONE,
+  joinTexts,
+  type ListedText,
+  openPart,
   readConflict,
-  type Settled,
+  type Side,
   sameText,
   type Text,
-  type Texts,
   THERE,
   type Unit,
   unitOfConflict,
 } from "./conflicts";
 import { mergedMembers, mergeList } from "./lists";
-import { isDiscussion, isMessage, mergeDiscussion } from "./talk";
+import { isDiscussion, mergeDiscussion } from "./talk";
 import {
   type Held,
+  isItem,
   isTime,
+  type Kept,
+  type KeptWorld,
+  liveOf,
   nameOf,
   namesIn,
   type Parts,
   type RecordName,
   recordOf,
+  type remember,
+  type Sources,
   same,
   sameParts,
+  sourceKey,
   type World,
 } from "./world";
 
@@ -68,7 +88,7 @@ function partsOfUnit(
 const WHOLE: ReadonlySet<string> = new Set(["content", "data"]);
 
 /** What a unit of several parts, or of one, says in a record. */
-function textIn(held: Held, unit: readonly string[]): Text {
+function textIn(held: Kept, unit: readonly string[]): Text {
   const { parts } = held;
   const [only] = unit;
   if (unit.length === 1 && only !== undefined) {
@@ -85,22 +105,15 @@ function textIn(held: Held, unit: readonly string[]): Text {
   };
 }
 
-/** The list an item of a list holds itself, or the item a part belongs to. */
+/** The passage an alternative belongs to. */
 const branchOfVersion = (part: string) =>
   part.startsWith("version:")
     ? `branch:${part.slice("version:".length, part.indexOf("/"))}`
     : null;
 
-/** One state's records, or a cluster of them as combined. */
-type Side = Pick<ReadonlyMap<RecordName, Held | undefined>, "get">;
-
 /** What a unit says on one device; null when it went with something larger. */
-export function placeOf(
-  { key, collection, unit }: Unit,
-  side: Side,
-): Text | null {
-  const name = nameOf(collection, key);
-  const held = side.get(name);
+export function placeOf({ key, collection, unit }: Unit, world: World) {
+  const held = world.get(nameOf(collection, key));
   if (unit === null) return held === undefined ? GONE : THERE;
   if (held === undefined) return null;
   const owner = branchOfVersion(unit);
@@ -108,56 +121,153 @@ export function placeOf(
   return textIn(held, unit.split("+"));
 }
 
+/** What is still to settle of the conflict `held` is, if it is one. */
+export function openConflict(held: Held, world: World): Conflict | null {
+  const conflict = readConflict(held);
+  return conflict && openPart(conflict, placeOf(conflict, world) === null);
+}
+
+/** What a unit says or last said, with `GONE` if that is deleted. */
+function saysOf(unit: Unit, world: KeptWorld): Text[] {
+  const kept = world.get(nameOf(unit.collection, unit.key));
+  if (unit.unit === null) return [kept && !kept.deleted ? THERE : GONE];
+  if (kept === undefined) return [];
+  const parts = saidIn(kept);
+  const says = textIn({ ...kept, parts }, unit.unit.split("+"));
+  return isItem(unit.unit) && !("gone" in says) && !kept.parts.has(unit.unit)
+    ? [says, GONE]
+    : [says];
+}
+
+/** Everything a record says and last said. */
+const saidIn = ({ parts, lost }: Kept): Parts =>
+  lost === undefined ? parts : new Map([...lost, ...parts]);
+
 /** Records with no writing in them. Two devices' marks are as good as each other. */
 const isMark = ({ collection }: { collection: LoggedCollectionName }) =>
   collection === "agentRecords";
 
 // ------------------------------------------------------------------ Values
 
-type Clash = (unit: string) => void;
+/** `text` of `unit`, which `side` said, is not what stands. */
+type Clash = (
+  unit: string | null,
+  side: "server" | "local",
+  text: Text,
+) => void;
 
-/** One value both sides may have changed. This device's wins a clash. */
-function mergeUnit(
-  agreed: Parts,
-  server: Parts,
-  local: Parts,
-  unit: readonly string[],
-  into: Map<string, JsonValue>,
-  clash: Clash,
-): void {
-  const equal = (a: Parts, b: Parts) =>
-    unit.every((part) => same(a.get(part), b.get(part)));
-  let from = local;
-  if (equal(local, agreed) || equal(local, server)) from = server;
-  else if (!equal(server, agreed)) {
-    clash(unit.join("+"));
-    // An edit stays when the other device deleted what it edited.
-    if (unit.every((part) => !local.has(part))) from = server;
+/**
+ * Whether this device had written `part` of the record by the state that is
+ * merged, or the record at all for null. What it says is then its own, even where
+ * it is what was agreed on again: an undo doesn't put the other's text there.
+ */
+type Wrote = (part: string | null) => boolean;
+
+/** One state of a record while it is merged. */
+interface View {
+  /** The parts that are there. */
+  readonly parts: Parts;
+  /** With what the items deleted from it last said. */
+  readonly said: Parts;
+}
+interface Views {
+  readonly agreed: View;
+  readonly server: View;
+  readonly local: View;
+  /** This device's last state; `parts` is empty when that has no record. */
+  readonly end: View;
+  readonly wrote: Wrote;
+  readonly into: Map<string, JsonValue>;
+  readonly clash: Clash;
+}
+
+const sameIn = (a: Parts, b: Parts, unit: readonly string[]) =>
+  unit.every((part) => same(a.get(part), b.get(part)));
+
+/** What a unit says. */
+function mergeText(views: Views, unit: readonly string[]): void {
+  const { agreed, server, local, end, wrote, into, clash } = views;
+  const equal = (a: View, b: View) => sameIn(a.said, b.said, unit);
+  const textOf = ({ said }: View) => {
+    const held = unit.filter((part) => said.has(part));
+    const [only] = held;
+    if (only === undefined) return GONE;
+    const value = Object.fromEntries(
+      held.map((part) => [part, said.get(part) as JsonValue]),
+    );
+    return { value: unit.length === 1 ? (said.get(only) as JsonValue) : value };
+  };
+  let from = server;
+  if (equal(server, agreed)) from = local;
+  else if (!equal(end, agreed) && !equal(end, server)) {
+    // Not where this device deleted what the other one edited.
+    const stays = unit.some((part) => end.parts.has(part));
+    const name = unit.join("+");
+    if (stays) clash(name, "server", textOf(server));
+    else clash(name, "local", textOf(end));
+    if (stays && unit.some(wrote)) from = local;
   }
   for (const part of unit) {
-    const value = from.get(part);
+    let value = from.said.get(part);
+    // An item that is there says something, whoever last said it.
+    if (value === undefined && isItem(part))
+      value = server.said.get(part) ?? local.said.get(part);
     if (value !== undefined) into.set(part, value);
   }
 }
 
-/** Whether an item is in the result, when a list's items are parts. */
+/** Whether something both sides may have deleted or edited is there. */
 function survives(
-  item: string,
-  agreed: Parts,
-  server: Parts,
-  local: Parts,
-  clash: Clash,
+  is: Record<"agreed" | "server" | "local" | "end", boolean>,
+  /** Whether that state of it says what was agreed on. */
+  isAgreed: (state: "server" | "local" | "end") => boolean,
+  deletedBy: (side: "server" | "local") => void,
 ): boolean {
-  if (server.has(item) && local.has(item)) return true;
-  const left = server.get(item) ?? local.get(item);
-  if (left === undefined) return false;
-  if (!agreed.has(item)) return true;
-  if (same(left, agreed.get(item))) return false;
-  clash(item);
+  if (is.server === is.local) return is.server;
+  if (!is.agreed) return true;
+  if (isAgreed(is.server ? "server" : "local")) return false;
+  if (is.local && is.end && isAgreed("end")) return false;
+  deletedBy(is.server ? "local" : "server");
   return true;
 }
 
+const STATES = ["agreed", "server", "local", "end"] as const;
+const each = <T>(of: (state: (typeof STATES)[number]) => T) =>
+  ({
+    agreed: of("agreed"),
+    server: of("server"),
+    local: of("local"),
+    end: of("end"),
+  }) as const;
+
+/** Whether an item of a list is there. */
+function itemSurvives(
+  views: Views,
+  item: string,
+  /** The item with all that is part of it. */
+  whole: (parts: Parts) => Parts = (parts) =>
+    new Map([...parts].filter(([part]) => part === item)),
+): boolean {
+  return survives(
+    each((state) => views[state].parts.has(item)),
+    (state) => sameParts(whole(views[state].parts), whole(views.agreed.parts)),
+    (side) => views.clash(item, side, GONE),
+  );
+}
+
 const listIn = (parts: Parts, list: string) => namesIn(parts.get(list)) ?? [];
+
+/** The list as both sides changed it, with these items in it. */
+function putList(
+  { agreed, server, local, into }: Views,
+  list: string,
+  members: ReadonlySet<string>,
+): void {
+  const [was, theirs, ours] = [agreed, server, local].map(({ parts }) =>
+    listIn(parts, list),
+  ) as [string[], string[], string[]];
+  into.set(list, mergeList(was, theirs, ours, members));
+}
 
 // ------------------------------------------------------------------ Documents
 
@@ -177,13 +287,11 @@ function homesIn(parts: Parts): Map<string, string> {
  * segment takes the frame away, and a block the other device added to it
  * meanwhile, which nobody has accepted, keeps it.
  */
-function mergeBlocks(
-  agreed: Parts,
-  server: Parts,
-  local: Parts,
-  into: Map<string, JsonValue>,
-  clash: Clash,
-): void {
+function mergeBlocks(views: Views): void {
+  const { into } = views;
+  const [agreed, server, local] = [views.agreed, views.server, views.local].map(
+    ({ parts }) => parts,
+  ) as [Parts, Parts, Parts];
   const was = homesIn(agreed);
   const theirs = homesIn(server);
   const ours = homesIn(local);
@@ -197,10 +305,8 @@ function mergeBlocks(
   const ids = new Set([...theirs.keys(), ...ours.keys()]);
   for (const id of ids) {
     const part = `block:${id}`;
-    if (isFrame(id) || !survives(part, agreed, server, local, clash)) continue;
-    if (server.has(part) && local.has(part))
-      mergeUnit(agreed, server, local, [part], into, clash);
-    else into.set(part, (server.get(part) ?? local.get(part)) as JsonValue);
+    if (isFrame(id) || !itemSurvives(views, part)) continue;
+    mergeText(views, [part]);
     const here = ours.get(id);
     const there = theirs.get(id);
     const moved = here !== undefined && here !== was.get(id);
@@ -223,16 +329,7 @@ function mergeBlocks(
         : (server.get(part) ?? mine);
     if (frame !== undefined) into.set(part, frame);
   }
-  for (const [list, held] of members)
-    into.set(
-      list,
-      mergeList(
-        listIn(agreed, list),
-        listIn(server, list),
-        listIn(local, list),
-        held,
-      ),
-    );
+  for (const [list, held] of members) putList(views, list, held);
 }
 
 const isBlockPart = (part: string) => /^(order$|block:|children:)/.test(part);
@@ -243,32 +340,15 @@ const isPassagePart = (part: string) =>
   /^(beats$|beat:|branches$|branch:|versions:|version:)/.test(part);
 
 /** A list whose items are parts: the list and every item in it. */
-function mergeItems(
-  agreed: Parts,
-  server: Parts,
-  local: Parts,
-  list: string,
-  item: string,
-  into: Map<string, JsonValue>,
-  clash: Clash,
-): void {
-  const theirs = listIn(server, list);
-  const ours = listIn(local, list);
+function mergeItems(views: Views, list: string, item: string): void {
+  const { server, local } = views;
   const members = new Set(
-    [...theirs, ...ours].filter((id) =>
-      survives(item + id, agreed, server, local, clash),
+    [...listIn(server.parts, list), ...listIn(local.parts, list)].filter((id) =>
+      itemSurvives(views, item + id),
     ),
   );
-  for (const id of members)
-    mergeUnit(
-      server.has(item + id) && local.has(item + id) ? agreed : new Map(),
-      server.has(item + id) ? server : local,
-      local.has(item + id) ? local : server,
-      [item + id],
-      into,
-      clash,
-    );
-  into.set(list, mergeList(listIn(agreed, list), theirs, ours, members));
+  for (const id of members) mergeText(views, [item + id]);
+  putList(views, list, members);
 }
 
 /** The parts of one passage and of its alternatives. */
@@ -282,103 +362,65 @@ const branchParts = (parts: Parts, id: string): Parts =>
     ),
   );
 
-/** A passage both sides hold: its choice of alternative, and each of them. */
-function mergeBranch(
-  agreed: Parts,
-  server: Parts,
-  local: Parts,
-  id: string,
-  into: Map<string, JsonValue>,
-  clash: Clash,
-): void {
-  const part = `branch:${id}`;
-  mergeUnit(agreed, server, local, [part], into, clash);
-  mergeItems(
-    agreed,
-    server,
-    local,
-    `versions:${id}`,
-    `version:${id}/`,
-    into,
-    clash,
+/** `view` with a passage that was deleted from it, as it last stood there. */
+function withBranch(view: View, id: string): View {
+  const { parts, said } = view;
+  if (parts.has(`branch:${id}`) || !said.has(`branch:${id}`)) return view;
+  const versions = new Set(listIn(said, `versions:${id}`));
+  const last = [...branchParts(said, id)].filter(
+    ([part]) =>
+      !part.startsWith("version:") ||
+      versions.has(part.slice(`version:${id}/`.length)),
   );
+  return { parts: new Map([...parts, ...last]), said };
+}
+
+/** A passage: its choice of alternative, and each of them. */
+function mergeBranch(from: Views, id: string): void {
+  // Deleting the passage said nothing of its alternatives.
+  const views: Views = {
+    ...from,
+    agreed: withBranch(from.agreed, id),
+    server: withBranch(from.server, id),
+    local: withBranch(from.local, id),
+  };
+  const { server, local, into, clash } = views;
+  const part = `branch:${id}`;
+  mergeText(views, [part]);
+  mergeItems(views, `versions:${id}`, `version:${id}/`);
   // An alternative one device deleted while the other chose it is in use.
-  const chosen = into.get(part);
+  const chosen = into.get(part) as Record<string, unknown> | undefined;
   for (const field of ["originalVersionId", "activeVersionId"]) {
-    const version = (chosen as Record<string, unknown> | undefined)?.[field];
+    const version = chosen?.[field];
     const name = `version:${id}/${String(version)}`;
     if (typeof version !== "string" || into.has(name)) continue;
-    const value = local.get(name) ?? server.get(name);
-    if (value === undefined) continue;
-    into.set(name, value);
-    clash(name);
+    const holds = [server, local].some(({ parts }) => parts.has(name));
+    if (!holds) continue;
+    mergeText(views, [name]);
+    clash(name, server.parts.has(name) ? "local" : "server", GONE);
     const list = `versions:${id}`;
-    into.set(
-      list,
-      mergeList(
-        listIn(agreed, list),
-        listIn(server, list),
-        listIn(local, list),
-        new Set([...listIn(into, list), version]),
-      ),
-    );
+    putList(views, list, new Set([...listIn(into, list), version]));
   }
 }
 
-function mergeBranches(
-  agreed: Parts,
-  server: Parts,
-  local: Parts,
-  into: Map<string, JsonValue>,
-  clash: Clash,
-  /** The passages each side has deleted, as they last stood there. */
-  last: {
-    readonly [Side in "server" | "local" | "outlived"]: Parts | undefined;
-  },
-  /** Whether this device keeps a passage in the end (`Last.inTheEnd`). */
-  stays: (part: string) => boolean,
-): void {
-  const theirs = listIn(server, "branches");
-  const ours = listIn(local, "branches");
-  const members = new Set<string>();
-  for (const id of new Set([...theirs, ...ours])) {
-    const part = `branch:${id}`;
-    if (!server.has(part) || !local.has(part)) {
-      // Deleted on one side: the passage and its alternatives go or stay as one.
-      const kept = server.has(part);
-      const left = branchParts(kept ? server : local, id);
-      members.add(id);
-      const known = agreed.has(part) ? agreed : (last.outlived ?? new Map());
-      const was = branchParts(known, id);
-      if (agreed.has(part)) {
-        if (sameParts(left, was)) {
-          members.delete(id);
-          continue;
-        }
-        clash(part);
-      }
-      const deleted = kept ? last.local : last.server;
-      if (deleted?.has(part)) {
-        mergeBranch(was, branchParts(deleted, id), left, id, into, clash);
-        continue;
-      }
-      for (const [name, value] of left) into.set(name, value);
-      continue;
-    }
-    members.add(id);
-    const [first, stands] = stays(part) ? [server, local] : [local, server];
-    mergeBranch(agreed, first, stands, id, into, clash);
-  }
-  into.set(
-    "branches",
-    mergeList(listIn(agreed, "branches"), theirs, ours, members),
+function mergeBranches(views: Views): void {
+  const { server, local } = views;
+  const members = new Set(
+    [
+      ...listIn(server.parts, "branches"),
+      ...listIn(local.parts, "branches"),
+    ].filter((id) =>
+      itemSurvives(views, `branch:${id}`, (parts) => branchParts(parts, id)),
+    ),
   );
+  for (const id of members) mergeBranch(views, id);
+  putList(views, "branches", members);
 }
 
 // ------------------------------------------------------------------ Records
 
 /** How a record's content was taken apart: into which kind of parts. */
-function shapeOf({ parts }: Held): string {
+function shapeOf({ parts }: Kept): string {
   for (const shape of ["content", "order", "beats", "branches", "data"])
     if (parts.has(shape)) return shape;
   return "fields";
@@ -389,7 +431,7 @@ const isRecordField = (part: string) =>
   part === "title" || part.startsWith("field:");
 
 /** The record with its content or data as one part. */
-function wholeParts(held: Held): Parts {
+function wholeParts(held: Kept): Parts {
   const field = held.collection === "documents" ? "content" : "data";
   if (held.parts.has(field)) return held.parts;
   const value = recordOf(held)[field];
@@ -404,7 +446,7 @@ function wholeParts(held: Held): Parts {
  * Whether the three states can't be compared part by part: one of them is
  * kept whole, or an ID names an AI segment in one and a paragraph in another.
  */
-function differInShape(sides: readonly Held[]): boolean {
+function differInShape(sides: readonly Kept[]): boolean {
   if (new Set(sides.map(shapeOf)).size > 1) return true;
   return sides.some(({ parts }) =>
     [...parts.keys()].some(
@@ -423,41 +465,44 @@ function differInShape(sides: readonly Held[]): boolean {
 const isMarkerList = (kind: JsonValue | undefined, part: string) =>
   part === "data:nodes" && (kind === "removed" || kind === "pruned");
 
-/** A record both sides hold and both changed. */
-function mergeHeld(
-  agreed: Held | undefined,
-  server: Held,
-  local: Held,
-  clash: Clash,
-  last: Last = {},
-): Held {
-  const sides = [server, local, ...(agreed ? [agreed] : [])];
-  const whole = differInShape(sides);
-  const partsOf = (held: Held) => (whole ? wholeParts(held) : held.parts);
-  const old: Parts = agreed ? partsOf(agreed) : new Map();
-  const theirs = partsOf(server);
-  const ours = partsOf(local);
-  const kind = theirs.get("field:kind");
-  const report: Clash = isMark(server) ? () => {} : clash;
-  const parts = new Map<string, JsonValue>();
+/** The four states of one record; undefined where it never was. */
+type States = Readonly<
+  Record<"agreed" | "server" | "local" | "end", Kept | undefined>
+>;
 
-  if (theirs.has("order")) mergeBlocks(old, theirs, ours, parts, report);
-  if (theirs.has("beats"))
-    mergeItems(old, theirs, ours, "beats", "beat:", parts, report);
-  if (theirs.has("branches"))
-    mergeBranches(
-      old,
-      theirs,
-      ours,
-      parts,
-      report,
-      {
-        server: last.server?.parts,
-        local: last.local?.parts,
-        outlived: last.outlived?.parts,
-      },
-      (part) => !last.inTheEnd || last.inTheEnd.parts.has(part),
-    );
+/** What two states of a record say together, whether or not it is there. */
+function mergeParts(
+  states: States,
+  server: Kept,
+  wrote: Wrote,
+  clash: Clash,
+): Parts {
+  const held = STATES.flatMap((state) => states[state] ?? []);
+  const whole = differInShape(held);
+  const nothing: Parts = new Map();
+  const views: Views = {
+    ...each((state): View => {
+      const kept = states[state];
+      if (kept === undefined) return { parts: nothing, said: nothing };
+      const parts = whole ? wholeParts(kept) : kept.parts;
+      return {
+        parts: state === "end" && kept.deleted ? nothing : parts,
+        said: whole ? parts : saidIn(kept),
+      };
+    }),
+    wrote,
+    into: new Map(),
+    clash: isMark(server) ? () => {} : clash,
+  };
+  const [old, theirs, ours] = [views.agreed, views.server, views.local].map(
+    ({ parts }) => parts,
+  ) as [Parts, Parts, Parts];
+  const { into } = views;
+  const kind = theirs.get("field:kind");
+
+  if (theirs.has("order")) mergeBlocks(views);
+  if (theirs.has("beats")) mergeItems(views, "beats", "beat:");
+  if (theirs.has("branches")) mergeBranches(views);
   const done = new Set<string>();
   for (const part of [...theirs.keys(), ...ours.keys()]) {
     if (done.has(part)) continue;
@@ -465,96 +510,64 @@ function mergeHeld(
     if (server.collection === "annotations" && isPassagePart(part)) continue;
     if (isTime(part)) {
       const times = [theirs.get(part), ours.get(part)].map(Number);
-      parts.set(part, Math.max(...times.filter(Number.isFinite)));
+      into.set(part, Math.max(...times.filter(Number.isFinite)));
       continue;
     }
     if (isMarkerList(kind, part)) {
-      const lists = [old, theirs, ours].map((side) => listIn(side, part));
-      const [a = [], s = [], l = []] = lists;
-      parts.set(part, mergeList(a, s, l, mergedMembers(a, s, l)));
+      const [a = [], s = [], l = []] = [old, theirs, ours].map((side) =>
+        listIn(side, part),
+      );
+      into.set(part, mergeList(a, s, l, mergedMembers(a, s, l)));
       continue;
     }
     const unit = partsOfUnit(server.collection, kind, part);
     for (const name of unit) done.add(name);
-    mergeUnit(old, theirs, ours, unit, parts, report);
+    mergeText(views, unit);
   }
-  // Nothing of this device's is left in it, so it is the server's.
-  if (sameParts(parts, server.parts)) return server;
-  const merged = { ...server, at: Math.max(server.at, local.at), parts };
   // Storage takes every record apart again when it next reads one.
   return whole
-    ? { ...merged, parts: splitRecord(server.collection, recordOf(merged)) }
-    : merged;
+    ? splitRecord(server.collection, recordOf({ ...server, parts: into }))
+    : into;
 }
 
-/** A record on each side as it last stood there, when it is deleted. */
-interface Last {
-  readonly server?: Held | undefined;
-  readonly local?: Held | undefined;
-  /** What was agreed on before the record was deleted (`stillHeld`). */
-  readonly outlived?: Held | undefined;
-  /**
-   * The record after the last of this device's entries, null when that has
-   * deleted it. The other device's texts stand then, in every step up to it.
-   * If this one's did until the deletion, undoing that would put them back
-   * over the other's.
-   */
-  readonly inTheEnd?: Held | null | undefined;
-}
-
-const sameHeld = (a: Held | undefined, b: Held | undefined) =>
+const sameKept = (a: Kept | undefined, b: Kept | undefined) =>
   a === b ||
   (a !== undefined &&
     b !== undefined &&
     a.at === b.at &&
+    a.deleted === b.deleted &&
     a.parts.size === b.parts.size &&
     sameParts(a.parts, b.parts) &&
-    a.parts.get("data:updatedAt") === b.parts.get("data:updatedAt"));
+    a.parts.get("data:updatedAt") === b.parts.get("data:updatedAt") &&
+    sameParts(a.lost ?? new Map(), b.lost ?? new Map()));
 
-/**
- * A deletion says that the record goes, and nothing about the texts in it. So
- * when the other device's edit keeps the record, what it said when it was
- * deleted combines with that edit like any other text: it stays where only it
- * had changed, and is listed where both had. Whoever deleted it can undo that,
- * and would otherwise look for a text that is nowhere.
- */
 function mergeRecord(
-  agreed: Held | undefined,
-  server: Held | undefined,
-  local: Held | undefined,
-  clash: (unit: string | null) => void,
-  last: Last = {},
+  states: States,
+  wrote: Wrote,
+  clash: Clash,
 ): Held | undefined {
-  if (server && local) {
-    if (sameHeld(server, agreed)) return local;
-    if (sameHeld(local, agreed)) return server;
-    if (last.inTheEnd === null)
-      return mergeHeld(agreed, local, server, clash, {
-        ...last,
-        server: last.local,
-        local: last.server,
-      });
-    return mergeHeld(agreed, server, local, clash, last);
-  }
-  const left = server ?? local;
-  const was = agreed ?? last.outlived;
-  const said = (deleted: Held | undefined): deleted is Held =>
-    deleted !== undefined && !(was && sameParts(deleted.parts, was.parts));
-  if (left === undefined) {
-    // Both deleted it. A third device can still keep it, and the log only has
-    // what this one said last.
-    if (said(last.server) && said(last.local))
-      mergeHeld(was, last.server, last.local, clash);
-    return undefined;
-  }
-  if (agreed !== undefined) {
-    if (sameParts(left.parts, agreed.parts)) return undefined;
-    if (!isMark(left)) clash(null);
-  }
-  const deleted = server ? last.local : last.server;
-  if (!said(deleted)) return left;
-  // The edit is what stands, whichever side it is on.
-  return { ...mergeHeld(was, deleted, left, clash), at: left.at };
+  const { agreed, server, local, end } = states;
+  if (sameKept(server, agreed)) return liveOf(local);
+  if (local === undefined || (sameKept(local, agreed) && !wrote(null)))
+    return liveOf(server);
+  if (server === undefined) return liveOf(local);
+  const there = survives(
+    each((state) => liveOf(states[state]) !== undefined),
+    (state) =>
+      sameParts(states[state]?.parts ?? new Map(), agreed?.parts ?? new Map()),
+    (side) => {
+      if (!isMark(server)) clash(null, side, GONE);
+    },
+  );
+  // A third device may still keep what both deleted, so it is merged then too.
+  if (!there && !end?.deleted) return undefined;
+  const parts = mergeParts(states, server, wrote, clash);
+  if (!there) return undefined;
+  const [theirs, ours] = [liveOf(server), liveOf(local)];
+  if (theirs && sameParts(parts, theirs.parts)) return theirs;
+  const { collection, key } = server;
+  const at = Math.max(theirs?.at ?? 0, ours?.at ?? 0);
+  return { collection, key, at, parts };
 }
 
 // ------------------------------------------------------------------ Clusters
@@ -592,7 +605,12 @@ function mergeSceneOrder(
   const [was, theirs, ours] = [agreed, server, local].map((side) =>
     side.get(name),
   );
-  const plain = () => mergeRecord(was, theirs, ours, () => {});
+  const plain = () =>
+    mergeRecord(
+      { agreed: was, server: theirs, local: ours, end: ours },
+      () => true,
+      () => {},
+    );
   if (theirs === undefined || ours === undefined) return plain();
   const old = was === undefined ? [] : namesIn(was.parts.get("data"));
   const there = namesIn(theirs.parts.get("data"));
@@ -607,7 +625,7 @@ function mergeSceneOrder(
   };
   const members = mergedMembers(old, there, here, outlived);
   const order = mergeList(old, there, here, members);
-  if (same(order, here) && sameHeld(theirs, was)) return ours;
+  if (same(order, here) && sameKept(theirs, was)) return ours;
   if (same(order, there)) return theirs;
   return {
     ...theirs,
@@ -616,202 +634,57 @@ function mergeSceneOrder(
   };
 }
 
-// ------------------------------------------------------------------ Outlived
+// ------------------------------------------------------------------ Merging
 
-/** What a device must know of the past, besides the state last agreed on. */
-export interface Memory {
-  /** See `stillHeld`. */
-  readonly outlived: World;
-  /** This device's records after the last of its entries. */
-  readonly inTheEnd?: World;
-  /** What each side has deleted since they agreed, as it last stood. */
-  readonly server: World;
-  readonly local: World;
-  /** What each side did to the texts of a conflict, by the conflict's name. */
-  readonly settled: Readonly<
-    Record<"server" | "local", ReadonlyMap<RecordName, Settled>>
-  >;
+/** What a merge starts from. */
+export interface Merging {
+  readonly agreed: KeptWorld;
+  readonly server: KeptWorld;
+  /** This device's last state. */
+  readonly end: KeptWorld;
+  /** Which changes led from `agreed` to `server`, and to `end`. */
+  readonly sources: Readonly<Record<"server" | "local", Sources>>;
 }
 
-/** Notes in `last` what a change deletes, before it is gone. */
-export function noteDeleted(
-  last: Map<RecordName, Held>,
-  name: RecordName,
-  before: Held | undefined,
-  after: Held | undefined,
-): void {
-  if (before === undefined || before === after) return;
-  if (after === undefined) {
-    last.set(name, before);
-    return;
-  }
-  const gone = branchesIn(before.parts).filter(
-    (id) => !after.parts.has(`branch:${id}`),
-  );
-  if (gone.length === 0) return;
-  const parts = withBranches(last.get(name)?.parts, before.parts, gone);
-  last.set(name, { ...before, parts });
-}
-
-/** `parts` with these passages as `from` has them, and nothing older of them. */
-function withBranches(
-  parts: Parts | undefined,
-  from: Parts,
-  ids: readonly string[],
-): Map<string, JsonValue> {
-  const next = new Map(parts);
-  for (const id of ids) {
-    for (const part of branchParts(next, id).keys()) next.delete(part);
-    for (const [part, value] of branchParts(from, id)) next.set(part, value);
-  }
-  return next;
-}
-
-/**
- * What this device and the server have in common once they are combined. Of a
- * record or passage the server deleted, that is what it said last: this device
- * has all of it in view then, in place or listed. Not so for one alternative.
- * Deleting that replaces its text, so a last text from another device is one
- * this device never saw, and what was agreed on before still holds.
- */
-export function inCommon(agreed: World, server: World, deleted: World): World {
-  const common = new Map(agreed);
-  for (const [name, last] of deleted) {
-    const was = agreed.get(name);
-    // The record is still there, and only passages of it went.
-    const parts =
-      was && server.has(name)
-        ? withBranches(was.parts, last.parts, branchesIn(last.parts))
-        : last.parts;
-    common.set(name, { ...last, parts });
-  }
-  return common;
-}
-
-const branchesIn = (parts: Parts): string[] =>
-  [...parts.keys()]
-    .filter((part) => part.startsWith("branch:"))
-    .map((part) => part.slice("branch:".length));
-
-/**
- * The passages and alternatives of a record that `held` had and `now` hasn't.
- * They can be kept by a device that wrote nothing in them: an alternative
- * for being in use, a passage for an edit to another of its alternatives.
- */
-function lostParts(held: Held, now: Held): Parts {
-  const lost = new Map<string, JsonValue>();
-  for (const id of branchesIn(held.parts))
-    if (!now.parts.has(`branch:${id}`))
-      for (const [part, value] of branchParts(held.parts, id))
-        lost.set(part, value);
-  for (const [part, value] of held.parts)
-    if (part.startsWith("version:") && !now.parts.has(part))
-      lost.set(part, value);
-  return lost;
-}
-
-/** Those of `lost` whose passage or alternative every one of `holders` has. */
-const heldBy = (lost: Parts, ...holders: readonly Held[]): Parts =>
-  new Map(
-    [...lost].filter(([part]) => {
-      const owner = part.replace(/^versions:/, "branch:");
-      return holders.every(({ parts }) => parts.has(owner));
-    }),
-  );
-
-/**
- * What the server no longer holds and this device still does, as it was last
- * agreed on. Two devices can each keep a deleted document for an edit of their
- * own. The agreed state has forgotten the document by then, and without its
- * old text the second would take every paragraph it never touched for its own
- * writing, and put it over the other's.
- *
- * Messages are left out. They are never edited, and a number used again is
- * another message, which the old one would pass for one already agreed on.
- */
-export function stillHeld(
-  /** The new agreed state. */
-  agreed: World,
-  world: World,
-  /** The agreed state before it, and what outlived deletions until then. */
-  before: World,
-  outlived: World,
-): World {
-  const kept = new Map<RecordName, Held>();
-  for (const [name, held] of [...outlived, ...before]) {
-    const here = world.get(name);
-    const now = agreed.get(name);
-    if (
-      here === undefined ||
-      isMessage(name) ||
-      unitOfConflict(held.collection, held.key)
+/** A text that `side` said, with the change that said it. */
+function sign(
+  sources: Sources,
+  { collection, key, unit }: Unit,
+  text: Text,
+): ListedText {
+  const { from: _, ended: __, ...plain } = text as ListedText;
+  const is = "gone" in text ? "gone" : "said";
+  const names =
+    unit === null ? [null] : WHOLE.has(unit) ? ["*"] : unit.split("+");
+  const found = names
+    .flatMap(
+      (part) => sources.get(sourceKey(nameOf(collection, key), part, is)) ?? [],
     )
-      continue;
-    if (now === undefined) {
-      kept.set(name, held);
-      continue;
-    }
-    const lost = heldBy(lostParts(held, now), here);
-    if (lost.size === 0) continue;
-    const parts = new Map([...(kept.get(name)?.parts ?? []), ...lost]);
-    kept.set(name, { ...held, parts });
-  }
-  return kept;
+    .sort((a, b) => b.nth - a.nth);
+  const [last] = found;
+  return { ...(plain as Text), ...(last ? { from: last.source } : {}) };
 }
 
-/** The agreed state, with what outlived a deletion on both devices put back. */
-function remembering(
-  agreed: World,
-  outlived: World,
-  server: World,
-  local: World,
-  names: Iterable<RecordName>,
-): World {
-  let next: Map<RecordName, Held> | null = null;
-  for (const name of names) {
-    const old = outlived.get(name);
-    const [there, here] = [server.get(name), local.get(name)];
-    if (!old || !there || !here) continue;
-    const was = agreed.get(name);
-    let held: Held = old;
-    if (was !== undefined) {
-      const lost = heldBy(lostParts(old, was), there, here);
-      held = { ...was, parts: new Map([...was.parts, ...lost]) };
-    }
-    next ??= new Map(agreed);
-    next.set(name, held);
-  }
-  return next ?? agreed;
-}
-
-/** One cluster combined. `names` are all its records in the three states. */
+/**
+ * One cluster combined, for this device's state `local` on the way to `end`.
+ * `names` are all its records in any of the states.
+ */
 export function mergeCluster(
   cluster: string,
-  agreedOn: World,
-  server: World,
-  local: World,
+  merging: Merging,
+  /** That state, and what this device wrote on the way to it. */
+  { world: local, sources: wrote }: ReturnType<typeof remember>,
   names: Iterable<RecordName>,
-  memory: Memory,
 ): {
   readonly records: ReadonlyMap<RecordName, Held | undefined>;
-  readonly conflicts: readonly Conflict[];
+  /** The conflicts to write once `local` is `end`: what this merge found. */
+  conflicts(): Conflict[];
 } {
-  const agreed =
-    memory.outlived.size === 0
-      ? agreedOn
-      : remembering(agreedOn, memory.outlived, server, local, names);
+  const { agreed, server, end, sources } = merging;
   const records = new Map<RecordName, Held | undefined>();
   const units = new Map<RecordName, Unit>();
-  const clashed = new Set<RecordName>();
-  const clashOn =
-    (collection: LoggedCollectionName, key: string) =>
-    (unit: string | null) => {
-      const found = { collection, key, unit };
-      units.set(conflictName(found), found);
-      clashed.add(conflictName(found));
-    };
-  // One that both devices made and deleted again is in none of the three.
-  const known = [agreed, server, local, memory.server, memory.local];
+  const found = new Map<RecordName, ListedText[]>();
+  const known = [agreed, server, local];
   const plain: RecordName[] = [];
   for (const name of names) {
     const held = known.find((world) => world.has(name))?.get(name);
@@ -820,122 +693,132 @@ export function mergeCluster(
     if (about === null) plain.push(name);
     else units.set(name, about);
   }
+  const live = (world: KeptWorld): World =>
+    new Map(
+      plain.flatMap((name) => {
+        const held = liveOf(world.get(name));
+        return held ? [[name, held] as const] : [];
+      }),
+    );
+  const clashOn =
+    (collection: LoggedCollectionName, key: string): Clash =>
+    (part, side, text) => {
+      const unit = { collection, key, unit: part };
+      const name = conflictName(unit);
+      units.set(name, unit);
+      found.set(name, [
+        ...(found.get(name) ?? []),
+        sign(sources[side], unit, text),
+      ]);
+    };
   const merge = (
     name: RecordName,
     was = agreed.get(name),
     theirs = server.get(name),
     ours = local.get(name),
   ) => {
-    const held = was ?? theirs ?? ours ?? memory.server.get(name);
-    return held === undefined
-      ? undefined
-      : mergeRecord(was, theirs, ours, clashOn(held.collection, held.key), {
-          server: memory.server.get(name),
-          local: memory.local.get(name),
-          outlived: memory.outlived.get(name),
-          inTheEnd: memory.inTheEnd && (memory.inTheEnd.get(name) ?? null),
-        });
+    const held = was ?? theirs ?? ours;
+    return (
+      held &&
+      mergeRecord(
+        { agreed: was, server: theirs, local: ours, end: end.get(name) },
+        (part) => {
+          const wroteIt = (one: string | null, is: "said" | "gone") =>
+            wrote.has(sourceKey(name, one, is));
+          return part === null
+            ? wroteIt(null, "said") || wroteIt(null, "gone")
+            : wroteIt(WHOLE.has(part) ? "*" : part, "said");
+        },
+        clashOn(held.collection, held.key),
+      )
+    );
   };
   if (isDiscussion(cluster, plain)) {
-    const talk = mergeDiscussion(agreed, server, local, plain, merge);
-    if (talk.outlived !== null) clashOn("talkRecords", talk.outlived)(null);
+    const talk = mergeDiscussion(
+      live(agreed),
+      live(server),
+      live(local),
+      plain,
+      merge,
+    );
+    if (talk.outlived !== null)
+      clashOn("talkRecords", talk.outlived.key)(
+        null,
+        talk.outlived.deletedBy,
+        GONE,
+      );
     for (const [name, held] of talk.records) records.set(name, held);
   } else {
     const order = nameOf("storyRecords", SCENE_ORDER);
     for (const name of plain)
       if (name !== order) records.set(name, merge(name));
     if (cluster === "scenes")
-      records.set(order, mergeSceneOrder(agreed, server, local, records));
+      records.set(
+        order,
+        mergeSceneOrder(live(agreed), live(server), live(local), records),
+      );
   }
 
-  const conflicts: Conflict[] = [];
+  const listedIn = (world: KeptWorld, name: RecordName) =>
+    readConflict(world.get(name))?.texts ?? [];
   for (const [name, unit] of units) {
-    const place = placeOf(unit, records);
-    const gone = place === null;
-    const { settled, outlived } = memory;
-    const listedIn = (world: World) =>
-      readConflict(world.get(name))?.texts ?? [];
-    // A side that deleted the record says what it said last: deleting it is not
-    // taking a listed text off the list, for the record may yet be kept. What
-    // it dismissed after that is settled only as long as the record is gone.
-    const sideOf = (side: "server" | "local", world: World): Texts => {
-      const last = placeOf(unit, memory[side]) ?? placeOf(unit, outlived);
-      const dismissed = settled[side].get(name)?.dismissed ?? new Map();
-      const later = [...dismissed.values()].filter(({ whenGone }) => whenGone);
-      const listed = listedIn(world);
-      return {
-        place:
-          placeOf(unit, world) ??
-          (gone && last && later.some(({ text }) => sameText(text, last))
-            ? null
-            : last),
-        listed: gone ? listed : [...listed, ...later.map(({ text }) => text)],
-      };
-    };
-    const theirs = sideOf("server", server);
-    const ours = sideOf("local", local);
-    // That there was nothing there was agreed on too, whatever had been before.
-    const stood = placeOf(unit, agreedOn);
-    const was = placeOf(unit, agreed);
-    const combined = combineTexts(
-      {
-        place: was ?? placeOf(unit, outlived),
-        listed: [
-          ...listedIn(agreedOn),
-          ...(stood && "gone" in stood ? [stood] : []),
-        ],
-      },
-      theirs,
-      ours,
-      place,
-      // One device may delete the record because a text is listed, and another
-      // take it off the list because it stands in the record.
-      gone ||
-        (clashed.has(name) &&
-          [theirs, ours].some((side) => side.place && "gone" in side.place)),
-      {
-        server: settled.server.get(name),
-        local: settled.local.get(name),
-      },
+    const texts = joinTexts(
+      listedIn(agreed, name),
+      listedIn(server, name),
+      listedIn(local, name),
     );
-    const isOpen = (text: Text) =>
-      [...listedIn(server), ...listedIn(local)].some((other) =>
-        sameText(other, text),
+    const sides = [liveOf(server.get(name)), liveOf(local.get(name))];
+    const says = JSON.stringify(texts);
+    const as = sides.find(
+      (held) => JSON.stringify(readConflict(held)?.texts) === says,
+    );
+    if (as) records.set(name, as);
+    else if (texts.length > 0) {
+      const kept = sides.flatMap((held) => readConflict(held)?.kept ?? [])[0];
+      records.set(
+        name,
+        conflictRecord(
+          { ...unit, texts, ...(kept ? { kept } : {}) },
+          Math.max(...sides.map((held) => held?.at ?? 0)),
+        ),
       );
-    const isOurs = (text: Text) => ours.place && sameText(ours.place, text);
-    // Where the record is gone, what it said last went with it. Only a clash
-    // between two of those is news: the log has just one of them to go by.
-    const texts =
-      place !== null
-        ? combined
-        : combined.filter(
-            (text) => isOpen(text) || (clashed.has(name) && !isOurs(text)),
-          );
-    // What this merge found is written after the rebased entries.
-    const open = texts.filter(isOpen);
-    const at = Math.max(server.get(name)?.at ?? 0, local.get(name)?.at ?? 0);
-    const kept = [server, local].flatMap(
-      (world) => readConflict(world.get(name))?.kept ?? [],
-    )[0];
-    records.set(
-      name,
-      open.length === 0
-        ? undefined
-        : conflictRecord(
-            { ...unit, texts: open, ...(kept ? { kept } : {}) },
-            at,
-          ),
-    );
-    if (texts.length > open.length) conflicts.push({ ...unit, texts });
+    }
   }
+  const conflicts = () =>
+    [...units].flatMap(([name, unit]): Conflict[] => {
+      const side = (world: KeptWorld): Side => ({
+        listed: listedIn(world, name),
+        says: saysOf(unit, world),
+      });
+      const place = placeOf(unit, records as World);
+      const texts = combineTexts(
+        side(agreed),
+        side(server),
+        side(local),
+        place,
+        found.get(name) ?? [],
+        (text, by) => sign(sources[by], unit, text),
+      );
+      const before = readConflict(records.get(name))?.texts ?? [];
+      if (JSON.stringify(texts) === JSON.stringify(before)) return [];
+      if (place === null) return [{ ...unit, texts }];
+      const [ours, theirs] = [sources.local, sources.server].map((by) =>
+        sign(by, unit, place),
+      ) as [ListedText, ListedText];
+      const own = saysOf(unit, local).some((text) => sameText(text, place));
+      return [{ ...unit, texts, kept: own && ours.from ? ours : theirs }];
+    });
   return { records, conflicts };
 }
 
 /** The clusters whose records differ between `agreed` and any of `others`. */
-export function clustersChanged(agreed: World, other: World): Set<string> {
+export function clustersChanged(
+  agreed: KeptWorld,
+  other: KeptWorld,
+): Set<string> {
   const changed = new Set<string>();
   for (const [name, held] of other)
-    if (!sameHeld(held, agreed.get(name)))
+    if (!sameKept(held, agreed.get(name)))
       changed.add(clusterOf(held.collection, held.key));
   for (const [name, held] of agreed)
     if (!other.has(name)) changed.add(clusterOf(held.collection, held.key));
@@ -945,7 +828,7 @@ export function clustersChanged(agreed: World, other: World): Set<string> {
 /** The records of `clusters` in any of `worlds`. */
 export function namesByCluster(
   clusters: ReadonlySet<string>,
-  worlds: readonly World[],
+  worlds: readonly KeptWorld[],
 ): Map<string, Set<RecordName>> {
   const found = new Map<string, Set<RecordName>>();
   for (const world of worlds)

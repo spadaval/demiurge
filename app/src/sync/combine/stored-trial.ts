@@ -36,7 +36,7 @@ import {
 } from "../client";
 import { settleConflict } from "../conflicts";
 import { createFetchTransport, type SyncTransport } from "../transport";
-import { readConflict } from "./conflicts";
+import { openConflict } from "./merge";
 import {
   checkDevice,
   type DeviceView,
@@ -170,7 +170,7 @@ function createServer(read: Reader, witness: () => Witness) {
     const joined = new Map<string, { collection: string; json: string }>();
     for (const { collection, key, body } of db.sqlite
       .query<{ collection: string; key: string; body: string }, []>(
-        "SELECT collection, key, body FROM records ORDER BY collection, key, part",
+        "SELECT collection, key, body FROM records WHERE deleted = 0 ORDER BY collection, key, part",
       )
       .all()) {
       const name = `${collection}/${key}`;
@@ -315,7 +315,9 @@ class TrialDevice {
     const { raw, shared, landed } = this;
     const state = await value(raw.sync.state());
     const world = stateOf(await value(raw.dump()));
-    const agreed = shared.read(await value(raw.sync.agreed()));
+    const agreed = shared.read(
+      (await value(raw.sync.agreed())).filter(({ deleted }) => !deleted),
+    );
     const unsent: HistoryEntry[] = [];
     const after = state?.sent ?? 0;
     for (;;) {
@@ -345,7 +347,7 @@ class TrialDevice {
         state,
         unsent,
         revisions.length,
-        await value(raw.sync.outlived()),
+        await value(raw.sync.agreed()),
         await value(raw.sync.place()),
       ]),
     };
@@ -409,7 +411,7 @@ class TrialDevice {
     }
     if (step.act === "settle") {
       const open = [...world.values()].flatMap(
-        (held) => readConflict(held) ?? [],
+        (held) => openConflict(held, world) ?? [],
       );
       const conflict = choose(open, step.pick[0]);
       if (!conflict) return null;

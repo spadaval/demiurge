@@ -13,8 +13,9 @@
 import { canonicalJson } from "../../storage/canonical";
 import type { HistoryEntry, RecordChange } from "../../storage/change-log";
 import type { JsonValue } from "../../storage/types";
-import { conflictName, readConflict, type Text } from "./conflicts";
-import { takeText } from "./settle";
+import { readConflict, type Text } from "./conflicts";
+import { openConflict } from "./merge";
+import { settle } from "./settle";
 import { type DeviceView, withoutConflicts } from "./trial-checks";
 import {
   beat,
@@ -432,16 +433,15 @@ export const WRITES = {
   },
   settle: (world, step, at) => {
     const open = [...world.values()].flatMap(
-      (held) => readConflict(held) ?? [],
+      (held) => openConflict(held, world) ?? [],
     );
     const conflict = choose(open, step.pick[0]);
     if (!conflict) return world;
     const text = choose(conflict.texts, step.pick[2]) as Text;
-    const next = new Map(
-      step.pick[1] % 3 === 0 ? world : takeText(world, conflict, text, at),
+    // A text that can't be taken leaves everything as it is, as in the app.
+    return (
+      settle(world, conflict, step.pick[1] % 3 === 0 ? null : text, at) ?? world
     );
-    next.delete(conflictName(conflict));
-    return next;
   },
 } satisfies Record<string, Write>;
 

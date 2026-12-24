@@ -34,8 +34,10 @@ export const PAGE_ROWS = 1000;
 export interface SentRecord {
   readonly collection: string;
   readonly key: string;
-  /** Its JSON, which the server stores without reading; null deletes it. */
-  readonly json: string | null;
+  /** Its JSON, which the server stores without reading. */
+  readonly json: string;
+  /** Whether it is deleted; `json` is then what it last said. */
+  readonly deleted: boolean;
 }
 
 /** One push: a device's entries `first` to `last`, as revision `rev`. */
@@ -74,6 +76,7 @@ export interface RecordCursor {
 
 export interface RecordRow extends RecordCursor {
   readonly body: string;
+  readonly deleted: boolean;
 }
 
 export interface SyncApi {
@@ -157,7 +160,10 @@ export interface SyncApi {
     };
     response: { readonly rows: readonly BundleRow[]; readonly more: boolean };
   };
-  /** A version's current records after `after`, and the revision they are at. */
+  /**
+   * A version's records after `after`, the deleted ones too, and the revision
+   * they are at.
+   */
   records: {
     request: {
       readonly world: string;
@@ -316,7 +322,12 @@ const revision = {
 };
 const recordCursor = { collection: name, key: filled, part: count };
 const sentRecords = listOf(
-  object<SentRecord>({ collection: name, key: filled, json: orNull(filled) }),
+  object<SentRecord>({
+    collection: name,
+    key: filled,
+    json: filled,
+    deleted: boolean,
+  }),
 );
 
 const REQUESTS: { [Op in SyncOperation]: Check<SyncRequest<Op>> } = {
@@ -381,7 +392,7 @@ const RESPONSES: { [Op in SyncOperation]: Check<SyncResponse<Op>> } = {
   }),
   records: object({
     rev: count,
-    rows: listOf(object({ ...recordCursor, body: string })),
+    rows: listOf(object({ ...recordCursor, body: string, deleted: boolean })),
     more: boolean,
   }),
 };
