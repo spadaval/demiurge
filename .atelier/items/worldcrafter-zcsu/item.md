@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-zcsu
 title: Put sync live with Sumeet
-status: open
+status: building
 mission: worldcrafter-ezlm
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-avfl
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A40368d1d-bfaf-4510-a961-c0472c6b3a45%3Adelegate-task%3A309b8857-b292-4389-8fae-922a310b6fa8
 ready: null
 trivial: null
 caused_by: null
