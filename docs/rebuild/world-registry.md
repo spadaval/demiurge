@@ -50,8 +50,8 @@ is available, a create/restore chooser opens without initializing a replacement.
 handoffs remain bound to default. Startup pins the resolved ID in the URL so
 another tab's selection cannot retarget a reload. Browser history keeps the
 outer query when building links. Only the fragment after the first hash is
-a tab route. For example, `?world=default#/settings?section=file` opens
-World File settings in the original world.
+a tab route. For example, `?world=default#/settings?section=worlds` opens
+Worlds in the original world's Settings.
 
 The database name remains `worldcrafter-<id>`, and the tab-lifetime lock remains
 `worldcrafter:<id>:writer`. Main tabs, draft tabs, provider settings and other

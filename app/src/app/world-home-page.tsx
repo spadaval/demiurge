@@ -20,8 +20,8 @@ import { folderTab, OVERVIEW_TAB, tabRoute, worldTab } from "./tab-routes";
 import { TabIcon } from "./view-icons";
 import { when } from "./when";
 import { ARTICLE_KINDS } from "./wiki-model";
-import { describeWorldError } from "./world-chooser";
 import { HOME_FIELDS, type HomeField, homeValue } from "./world-home";
+import { describeWorldError } from "./world-management";
 
 /** The world's front page: where the writing was left, and what it is about. */
 export function HomePage() {

@@ -522,9 +522,11 @@ Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+,
 
 - **Models** lists the providers, then the roles Writing, Agent & Discussion and Brainstorm. Adding or editing a provider is a page of its own inside Settings, with a way back, Save and a test. One dialog never opens another here. Closing Settings with unsaved changes in it says so and stays.
 - **Roles save as they are changed.** A value that can't be used stays in its field with the reason, the row says "Not saved", and the last good value stays in force. An empty sampling field leaves the choice to the server.
-- **World file** downloads the manuscript, exports a backup and imports one. A checkbox, on by default, includes the history of every version, and the line under it says that this can hold deleted text. Provider connections and keys are never in the file. The import page says how much history a file has before anything is made. An import always makes a separate world ([contract](docs/rebuild/world-registry.md)).
-- **Sync** turns sync on for this world, says how it is going, and lists what two devices wrote in one place, with both texts. It is there only for somebody signed in, or for a world that has synced ([sync](docs/rebuild/sync.md)).
-- **Account** says who is signed in, with Sign in or Sign out. It is there only on a site that has accounts, and it never asks: everything but what is stored on the server works without one.
+- **Worlds** answers where the writer's worlds live and how to get them out. From the top:
+  - One line says who is signed in, with Sign in or Sign out. It is there only on a site that has accounts, and it never asks: everything but what is stored on the server works without one.
+  - One list has every world, the open one first, each with where it lives and its controls. Sync is turned on and off in the row, whether the world is open or not. A world that is only on the server opens like any other. What a row can't do now is said in that row.
+  - What two devices wrote in one place comes under the list, with both texts ([sync](docs/rebuild/sync.md)).
+  - Files downloads the manuscript, exports a backup and imports one. A checkbox, on by default, includes the history of every version, and the line under it says that this can hold deleted text. Provider connections and keys are never in the file. The import page says how much history a file has before anything is made. An import always makes a separate world ([contract](docs/rebuild/world-registry.md)).
 
 ### Find
 
@@ -550,7 +552,7 @@ The Scratchpad is one private page for each world, kept out of the book and out 
   - Only what changes the whole world asks first: switching, restoring, and using a version as Main. The question says what happens to later work. The last two are changes like any other afterwards, with Undo.
   - Every save is recorded, so there is nothing to remember to do. Switching reloads the app, and waits for unsaved work as leaving the world does.
 - **Trash** lists names, kinds and places, with Restore. It never shows the hidden writing, and nothing in the app deletes it for good.
-- **Worlds** opens from the world's name. Removing a world can be undone and says so. Worlds on the server that aren't here are listed under these.
+- **Worlds** opens from the world's name. Removing a world can be undone and says so. A world that is only on the server is a row of the same list with a quiet mark, and choosing it downloads and opens it.
 
 ### History
 

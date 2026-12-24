@@ -219,7 +219,7 @@ test("the save status follows edits, and storage problems are shown", async () =
   expect(notices).toContain("refused persistent storage");
   expect(
     view.querySelector(".storage-notice a")?.getAttribute("href"),
-  ).toContain("settings?section=file");
+  ).toContain("settings?section=worlds");
 });
 
 test("a close behind a failed close finishes, clears the stale error and keeps the edit", async () => {
@@ -288,7 +288,7 @@ test("a close behind a failed close finishes, clears the stale error and keeps t
 });
 
 for (const modifier of ["ctrlKey", "metaKey"]) {
-  test(`Back up world with ${modifier} opens World File`, async () => {
+  test(`Back up world with ${modifier} opens Worlds`, async () => {
     const view = await render(await setup(), "/doc/doc1", {
       ...WRITER,
       persistence: "refused",
@@ -306,7 +306,7 @@ for (const modifier of ["ctrlKey", "metaKey"]) {
     });
     expect(
       view.querySelector<HTMLElement>(
-        '.settings-dialog[open] [data-section="file"]',
+        '.settings-dialog[open] [data-section="worlds"]',
       )?.hidden,
     ).toBe(false);
   });

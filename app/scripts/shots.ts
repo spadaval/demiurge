@@ -572,7 +572,7 @@ const SHOTS: readonly Shot[] = [
     name: "topics-scene",
     at: "/talk?about=scene%3Ascene-4-2",
   },
-  { name: "settings-file", at: "/settings?section=file" },
+  { name: "settings-worlds", at: "/settings?section=worlds" },
   { name: "settings-role", at: "/settings?section=writing" },
   {
     // A llama.cpp server, with XTC and DRY open because one is in use.

@@ -1193,6 +1193,9 @@ function Notices() {
   const workspace = useWorkspace();
   const { role, persistence, storage } = useEnvironment();
   const connection = useStore(workspace.connection.status);
+  const { sync } = useServices();
+  // The server's copy outlasts what this browser removes.
+  const { onServer } = useStore(sync.state);
   return (
     <>
       {role === "reader" && (
@@ -1209,26 +1212,28 @@ function Notices() {
           in one tab only, or one tab's changes will overwrite the other's.
         </p>
       )}
-      {storage === "indexeddb" && persistence !== "granted" && (
-        <div className="notice storage-notice">
-          <TriangleAlert size={18} aria-hidden="true" />
-          <span>
-            <strong>Storage isn’t guaranteed.</strong>{" "}
-            <span className="visually-hidden">
-              {persistence === "refused"
-                ? "The browser refused persistent storage."
-                : "This browser doesn't offer persistent storage."}{" "}
+      {storage === "indexeddb" &&
+        persistence !== "granted" &&
+        onServer === false && (
+          <div className="notice storage-notice">
+            <TriangleAlert size={18} aria-hidden="true" />
+            <span>
+              <strong>Storage isn’t guaranteed.</strong>{" "}
+              <span className="visually-hidden">
+                {persistence === "refused"
+                  ? "The browser refused persistent storage."
+                  : "This browser doesn't offer persistent storage."}{" "}
+              </span>
+              <span className="storage-why">
+                Your browser may remove this world if disk space runs low.
+              </span>
             </span>
-            <span className="storage-why">
-              Your browser may remove this world if disk space runs low.
-            </span>
-          </span>
-          <Link to="/settings" search={{ section: "file" }}>
-            <Download size={15} aria-hidden="true" />
-            Back up world
-          </Link>
-        </div>
-      )}
+            <Link to="/settings" search={{ section: "worlds" }}>
+              <Download size={15} aria-hidden="true" />
+              Back up world
+            </Link>
+          </div>
+        )}
       {connection.kind === "lost" && (
         <p className="notice notice-error" role="alert">
           Storage is unavailable ({connection.error.message}). Your changes are

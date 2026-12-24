@@ -466,9 +466,9 @@ test("Settings opens over the page without moving its tabs", async () => {
   const { view, router } = await render(workspace, "/doc/doc1");
   const before = workspace.tabs.get();
   await act(() =>
-    router.navigate({ to: "/settings", search: { section: "file" } }),
+    router.navigate({ to: "/settings", search: { section: "worlds" } }),
   );
-  const file = () => view.querySelector<HTMLElement>('[data-section="file"]');
+  const file = () => view.querySelector<HTMLElement>('[data-section="worlds"]');
   await until(() => file()?.hidden === false);
   expect(workspace.tabs.get()).toBe(before);
   await act(async () => router.history.back());

@@ -4,21 +4,18 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
+import { Globe, SlidersHorizontal, X } from "lucide-react";
 import {
-  Database,
-  Download,
-  RefreshCw,
-  SlidersHorizontal,
-  Upload,
-  UserRound,
-  X,
-} from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { activeTab } from "~/workspace/tabs";
-import { AccountSettings } from "./account-settings";
 import { findReturnFocus } from "./find-focus";
 import { useServices, useStore } from "./hooks";
-import { ManuscriptDownload } from "./manuscript-download";
 import { closeModal, modalEscape } from "./modal";
 import {
   LeaveSettings,
@@ -30,16 +27,14 @@ import {
   ROLE_SECTIONS,
   SETTINGS_SECTIONS,
   type SettingsSection,
+  shownSection,
 } from "./settings-sections";
-import { SyncSettings } from "./sync-settings";
 import { tabRoute } from "./tab-routes";
-import { describeExportError } from "./world-file";
+import { WorldsSettings } from "./worlds-settings";
 
 const icons = {
   models: SlidersHorizontal,
-  file: Database,
-  sync: RefreshCw,
-  account: UserRound,
+  worlds: Globe,
 };
 
 /**
@@ -70,12 +65,32 @@ export function SettingsControl() {
     return () =>
       document.removeEventListener("keydown", onKeyDown, { capture: true });
   }, [navigate]);
+  // Leaving for another world takes the dialog away, and a world that can't
+  // be opened brings it back, to say why.
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (inView === null) setProblem(null);
+  }, [inView]);
   return inView === null || departing ? null : (
-    <SettingsDialog inView={inView} />
+    <SettingsDialog
+      inView={inView}
+      worlds={
+        <WorldsSettings
+          visible={shownSection(inView) === "worlds"}
+          problem={problem}
+          onProblem={setProblem}
+        />
+      }
+    />
   );
 }
 
-function SettingsDialog({ inView }: { inView: SettingsSection }) {
+interface SectionsProps {
+  readonly inView: SettingsSection;
+  readonly worlds: ReactNode;
+}
+
+function SettingsDialog({ inView, worlds }: SectionsProps) {
   const { appUpdate, workspace } = useServices();
   const router = useRouter();
   const canGoBack = useCanGoBack();
@@ -126,7 +141,7 @@ function SettingsDialog({ inView }: { inView: SettingsSection }) {
       onMouseDown={(event) => event.target === event.currentTarget && close()}
     >
       <LeaveSettings value={guard}>
-        <SettingsPage inView={inView} />
+        <SettingsPage inView={inView} worlds={worlds} />
       </LeaveSettings>
       <button
         type="button"
@@ -141,22 +156,11 @@ function SettingsDialog({ inView }: { inView: SettingsSection }) {
   );
 }
 
-function SettingsPage({ inView }: { inView: SettingsSection }) {
+function SettingsPage({ inView, worlds }: SectionsProps) {
   const id = useId();
-  const { account, sync } = useServices();
-  const { kind } = useStore(account.state);
-  const { mode } = useStore(sync.state);
+  const { account } = useServices();
   useEffect(() => void account.check(), [account]);
-  // Still being asked for counts only for someone who came to see it.
-  const shown: Partial<Record<SettingsSection, boolean>> = {
-    account: kind === "unknown" ? inView === "account" : kind !== "unavailable",
-    // Offered only once the API itself has answered: a site without one can
-    // still send everybody to sign in. A world that syncs always has it.
-    sync: sync.possible && (mode !== "none" || kind === "signed_in"),
-  };
-  const sections = SETTINGS_SECTIONS.filter(({ id }) => shown[id] !== false);
-  const active =
-    sections.find((section) => section.id === inView)?.id ?? "models";
+  const active = shownSection(inView);
   const navigate = useNavigate();
   const show = (section: SettingsSection) => {
     // Back closes Settings, whatever was looked at in it.
@@ -167,7 +171,7 @@ function SettingsPage({ inView }: { inView: SettingsSection }) {
       <header className="settings-head">
         <h1 className="settings-title">Settings</h1>
         <nav className="settings-index" aria-label="Settings sections">
-          {sections.map(({ id: which, label }) => {
+          {SETTINGS_SECTIONS.map(({ id: which, label }) => {
             const Icon = icons[which];
             return (
               <button
@@ -184,7 +188,7 @@ function SettingsPage({ inView }: { inView: SettingsSection }) {
           })}
         </nav>
       </header>
-      {sections.map(({ id: which, label }) => (
+      {SETTINGS_SECTIONS.map(({ id: which, label }) => (
         <section
           key={which}
           className="settings-section"
@@ -222,140 +226,11 @@ function SettingsPage({ inView }: { inView: SettingsSection }) {
                 ))}
               </div>
             </>
-          ) : which === "file" ? (
-            <WorldFileSettings />
-          ) : which === "sync" ? (
-            <SyncSettings signIn={() => show("account")} />
           ) : (
-            <AccountSettings />
+            worlds
           )}
         </section>
       ))}
     </div>
-  );
-}
-
-/** Starts a download of `text` as the file `name`. */
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(
-    new Blob([text], { type: "application/json" }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  // After the click has handed the file to the browser.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
-/** Every way out of this world, and the way in for a backup. */
-function WorldFileSettings() {
-  const { worldFile, appUpdate } = useServices();
-  const navigation = useStore(appUpdate.state);
-  const [busy, setBusy] = useState(false);
-  const [history, setHistory] = useState(true);
-  const historyLabel = useId();
-  const historyNote = useId();
-  const [outcome, setOutcome] = useState<
-    { kind: "done"; text: string } | { kind: "problem"; text: string } | null
-  >(null);
-
-  const exportWorld = async () => {
-    setBusy(true);
-    setOutcome(null);
-    const exported = await worldFile.export({ history });
-    setBusy(false);
-    if (exported.isErr()) {
-      setOutcome({
-        kind: "problem",
-        text: describeExportError(exported.error),
-      });
-      return;
-    }
-    download(exported.value.name, exported.value.text);
-    setOutcome({ kind: "done", text: `Exported as ${exported.value.name}.` });
-  };
-
-  return (
-    <>
-      <h3 className="section-title">Manuscript</h3>
-      <div className="settings-card settings-download">
-        <ManuscriptDownload inSettings />
-      </div>
-      <h3 className="section-title">Backup</h3>
-      <div className="settings-card">
-        <div className="settings-line">
-          <div>
-            <strong>Full backup</strong>
-            <p className="field-hint">
-              One JSON file with everything in this world. Provider connections
-              and keys are never in it.
-            </p>
-          </div>
-          <button
-            type="button"
-            className="button"
-            disabled={busy}
-            onClick={() => void exportWorld()}
-          >
-            <Download size={16} aria-hidden="true" />
-            Export as JSON
-          </button>
-        </div>
-        {/* The whole line is its target. */}
-        <label className="settings-line settings-check">
-          <span>
-            <strong id={historyLabel}>Include the history</strong>
-            <span className="field-hint" id={historyNote}>
-              {history
-                ? "Every version, and every change to them. It can hold text you have deleted, so leave it out of a file you mean to share."
-                : "The file holds only the version that is open. A world made from it starts a history of its own."}
-            </span>
-          </span>
-          <input
-            type="checkbox"
-            checked={history}
-            disabled={busy}
-            onChange={(event) => setHistory(event.target.checked)}
-            aria-labelledby={historyLabel}
-            aria-describedby={historyNote}
-          />
-        </label>
-        <div className="settings-line">
-          <div>
-            <strong>Import a backup</strong>
-            <p className="field-hint">
-              {worldFile.importBlocked === "demo"
-                ? "Import is available in your saved worlds."
-                : "Opens as a new world. This one stays as it is."}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="button"
-            disabled={busy || worldFile.importBlocked !== null}
-            onClick={() => worldFile.openImport()}
-          >
-            <Upload size={16} aria-hidden="true" />
-            Import JSON…
-          </button>
-        </div>
-      </div>
-      {navigation.blockedReason && (
-        <p className="settings-outcome settings-problem" role="alert">
-          {navigation.blockedReason}
-        </p>
-      )}
-      {outcome?.kind === "done" && (
-        <output className="settings-outcome">{outcome.text}</output>
-      )}
-      {outcome?.kind === "problem" && (
-        <p className="settings-outcome settings-problem" role="alert">
-          {outcome.text}
-        </p>
-      )}
-    </>
   );
 }
