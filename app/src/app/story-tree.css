@@ -68,16 +68,6 @@
   margin-left: -8px;
 }
 
-.tree-toast {
-  position: absolute;
-  z-index: 2;
-  bottom: 24px;
-  left: 50%;
-  width: max-content;
-  max-width: min(480px, calc(100% - 24px));
-  translate: -50% 0;
-}
-
 .tree-toolbar {
   display: none;
 }
@@ -583,13 +573,11 @@ button.tree-way,
 
 /* ── Notes ────────────────────────────────────────────────────────────── */
 
+/* Said in the page, in its own words' column: no box around it. */
 .story-tree-note {
   display: grid;
   gap: 8px;
   margin: 0 0 24px;
-  padding: 12px 16px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-lg);
   font-size: var(--text-sm);
   color: var(--ink-2);
   overflow-wrap: anywhere;
@@ -604,21 +592,7 @@ button.tree-way,
 }
 
 .story-tree-note.story-tree-problem {
-  border-color: var(--warn-rule);
-  background: var(--warn-fill);
   color: var(--warn);
-}
-
-.story-tree-problem :is(.button, .text-action) {
-  color: inherit;
-}
-
-.story-tree-problem .button {
-  background: rgb(245 207 151 / 0.1);
-}
-
-.story-tree-problem .button:hover:not(:disabled) {
-  background: rgb(245 207 151 / 0.18);
 }
 
 /* ── A new start ──────────────────────────────────────────────────────── */

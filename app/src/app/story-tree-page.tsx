@@ -219,14 +219,16 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
         disabled: text === "",
         run: () => void navigator.clipboard.writeText(text),
       },
-      {
-        label: "What was sent",
-        icon: FileSearch,
-        run: () => {
-          go(id);
-          setSent(true);
+      // Only a page a model was asked for has a request to show.
+      piece.direction !== "" &&
+        (!blank || runs.has(id)) && {
+          label: "What was sent",
+          icon: FileSearch,
+          run: () => {
+            go(id);
+            setSent(true);
+          },
         },
-      },
       SEPARATOR,
       writable && {
         label: all > 1 ? `Delete ${nodeCount(all)}` : "Delete",
@@ -1076,7 +1078,7 @@ function Toast({
   if (!notice) return null;
   return (
     <div
-      className="toast tree-toast"
+      className="toast page-toast tree-toast"
       data-kind={notice.kind}
       role={notice.kind === "error" ? "alert" : "status"}
     >

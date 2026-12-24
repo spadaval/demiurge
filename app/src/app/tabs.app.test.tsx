@@ -404,7 +404,7 @@ test("a provider's unsaved key belongs to the server it was typed for", async ()
   expect(field("API key")?.value).toBe("");
   await act(async () =>
     view
-      .querySelector<HTMLButtonElement>(".provider-dialog button[type=submit]")
+      .querySelector<HTMLButtonElement>(".provider-page button[type=submit]")
       ?.click(),
   );
   expect(services.generation.profile.get()?.apiKey).toBeUndefined();

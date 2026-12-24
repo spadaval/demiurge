@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   Cable,
   ChevronDown,
   ChevronRight,
@@ -6,10 +7,17 @@ import {
   Lightbulb,
   MessagesSquare,
   Plus,
-  X,
 } from "lucide-react";
 import type { Result } from "neverthrow";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type RefObject,
+  use,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { isMaxSteps } from "~/agent/defaults";
 import { DEFAULT_MAX_STEPS } from "~/agent/runner";
 import {
@@ -36,7 +44,6 @@ import type { BackendProfile } from "~/llm/types";
 import { useReloadGuard } from "~/workspace/reload-guard";
 import { FieldProblem, type FieldProblems, refused } from "./field-problem";
 import { useServices, useStore } from "./hooks";
-import { closeModal, modalEscape } from "./modal";
 import { ModelPicker } from "./model-picker";
 import { type ModelRow, ProviderFields } from "./provider-fields";
 import { type SamplerDraft, Samplers, samplerText } from "./sampler-fields";
@@ -51,6 +58,14 @@ const descriptions = {
   agent: "Discuss the story. Needs a model that can use tools.",
   ideas: "Suggest names, variations and ideas for the world.",
 };
+
+/**
+ * Set while closing Settings would lose something typed: it is called in
+ * place of closing, and says so.
+ */
+export const LeaveSettings = createContext<RefObject<
+  (() => void) | null
+> | null>(null);
 
 type Feedback = { problem?: boolean; text: string };
 function useFeedback() {
@@ -148,8 +163,12 @@ export function ProviderSettings({ visible }: { visible: boolean }) {
   const [editing, edit] = useState<string | null>(null);
   const [notice, report] = useState("");
   const current = catalog.providers.find((p) => p.name === editing);
-  const open = (id: string) => {
+  /** What opened the provider's page. */
+  const opener = useRef<HTMLElement | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const open = (id: string, from: HTMLElement) => {
     report("");
+    opener.current = from;
     edit(id);
   };
   return (
@@ -160,13 +179,13 @@ export function ProviderSettings({ visible }: { visible: boolean }) {
           type="button"
           className="button button-small"
           disabled={workspace.readOnly}
-          onClick={() => open("")}
+          onClick={(event) => open("", event.currentTarget)}
         >
           <Plus size={16} aria-hidden="true" />
           Add provider
         </button>
       </div>
-      <div className="settings-card provider-list">
+      <div className="settings-card provider-list" ref={list}>
         {catalog.providers.length === 0 && (
           <p>Add a provider to use it for all three roles.</p>
         )}
@@ -174,7 +193,7 @@ export function ProviderSettings({ visible }: { visible: boolean }) {
           <button
             type="button"
             key={p.name}
-            onClick={() => open(p.name)}
+            onClick={(event) => open(p.name, event.currentTarget)}
             aria-label={`Edit ${labelOf(p)}`}
           >
             <Cable size={16} aria-hidden="true" />
@@ -199,6 +218,14 @@ export function ProviderSettings({ visible }: { visible: boolean }) {
           close={(message) => {
             edit(null);
             report(message ?? "");
+            // What opened it is back on the page once this has gone.
+            const from = opener.current;
+            requestAnimationFrame(() => {
+              const row = from?.isConnected
+                ? from
+                : list.current?.querySelector("button");
+              row?.focus();
+            });
           }}
         />
       )}
@@ -219,13 +246,9 @@ function ProviderEditor({
   const catalog = useStore(models.providers);
   const feedback = useFeedback();
   const id = useId();
-  const modal = useRef<HTMLDialogElement>(null);
+  const page = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => {
-    const dialog = modal.current;
-    if (visible) dialog?.showModal();
-    // Its first field, rather than its ✕.
-    if (visible) dialog?.querySelector<HTMLElement>("select")?.focus();
-    return () => closeModal(dialog);
+    if (visible) page.current?.querySelector<HTMLElement>("select")?.focus();
   }, [visible]);
   const [draft, setDraft] = useState<
     Partial<ProfileForm> & { keyFor?: string }
@@ -277,7 +300,7 @@ function ProviderEditor({
   } | null>(null);
   useLayoutEffect(() => {
     if (refusal)
-      modal.current
+      page.current
         ?.querySelector<HTMLElement>('[aria-invalid="true"]')
         ?.focus();
   }, [refusal]);
@@ -334,6 +357,19 @@ function ProviderEditor({
     if (stored.isErr()) return feedback.report(stored.error, true);
     close("Saved for this world.");
   }
+  /** Goes back to the list, unless that would lose what was typed. */
+  const leave = () => {
+    if (!hasUnsaved) return close();
+    feedback.report("Save what you changed, or press Cancel to drop it.", true);
+  };
+  const guard = use(LeaveSettings);
+  useLayoutEffect(() => {
+    if (!guard || !hasUnsaved) return;
+    guard.current = leave;
+    return () => {
+      guard.current = null;
+    };
+  });
   const usedBy = ROLES.filter(
     (r) =>
       provider && activeModel(catalog.roles[r])?.provider === provider.name,
@@ -349,90 +385,88 @@ function ProviderEditor({
     close("Provider removed.");
   }
   return (
-    <dialog
-      className="dialog provider-dialog"
-      ref={modal}
+    <form
+      className="provider-page"
+      ref={page}
       aria-labelledby={id}
-      {...modalEscape(() => {
-        if (hasUnsaved)
-          return feedback.report(
-            "Save what you changed, or press Cancel to drop it.",
-            true,
-          );
-        close();
-      })}
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+      // Escape goes back one step. What is open in here answers first.
+      onKeyDown={(event) => {
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing
+        )
+          return;
+        event.preventDefault();
+        leave();
+      }}
     >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          save();
-        }}
-      >
-        <header className="dialog-head">
-          <h2 className="dialog-title" id={id}>
-            {provider ? "Edit provider" : "Add provider"}
-          </h2>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Close"
-            title="Close"
-            onClick={() => close()}
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        </header>
-        <fieldset disabled={workspace.readOnly} className="settings-fields">
-          <ProviderFields
-            key={String(visible)}
-            form={form}
-            change={change}
-            refusal={refusal}
-            extraModels={extraModels}
-            setModels={(ids) => {
-              setListDraft(ids);
-              reset();
-            }}
-          />
-        </fieldset>
-        {usedBy.length > 0 && (
-          <p className="field-hint provider-used">
-            To remove this provider, switch or turn off{" "}
-            {usedBy.map((role) => labels[role]).join(", ")}.
-          </p>
-        )}
-        <Actions
-          save
-          feedback={feedback}
-          test={() => {
+      <header className="provider-page-head">
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Back to Models"
+          title="Back to Models (Esc)"
+          onClick={leave}
+        >
+          <ArrowLeft size={16} aria-hidden="true" />
+        </button>
+        <h2 id={id}>{provider ? labelOf(provider) : "Add provider"}</h2>
+      </header>
+      <fieldset disabled={workspace.readOnly} className="settings-fields">
+        <ProviderFields
+          key={String(visible)}
+          form={form}
+          change={change}
+          refusal={refusal}
+          extraModels={extraModels}
+          setModels={(ids) => {
+            setListDraft(ids);
             reset();
-            const result = typed();
-            if (result.isOk()) void feedback.test(result);
           }}
-          extra={
-            <>
+        />
+      </fieldset>
+      {usedBy.length > 0 && (
+        <p className="field-hint provider-used">
+          To remove this provider, switch or turn off{" "}
+          {usedBy.map((role) => labels[role]).join(", ")}.
+        </p>
+      )}
+      <Actions
+        save
+        feedback={feedback}
+        test={() => {
+          reset();
+          const result = typed();
+          if (result.isOk()) void feedback.test(result);
+        }}
+        extra={
+          <>
+            <button
+              type="button"
+              className="button button-ghost"
+              onClick={() => close()}
+            >
+              Cancel
+            </button>
+            {provider && !usedBy.length && (
               <button
                 type="button"
-                className="button button-ghost"
-                onClick={() => close()}
+                className="button button-danger"
+                disabled={workspace.readOnly}
+                onClick={remove}
               >
-                Cancel
+                {confirm ? "Confirm removal" : "Remove provider"}
               </button>
-              {provider && !usedBy.length && (
-                <button
-                  type="button"
-                  className="button button-danger"
-                  disabled={workspace.readOnly}
-                  onClick={remove}
-                >
-                  {confirm ? "Confirm removal" : "Remove provider"}
-                </button>
-              )}
-            </>
-          }
-        />
-      </form>
-    </dialog>
+            )}
+          </>
+        }
+      />
+    </form>
   );
 }
 

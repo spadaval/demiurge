@@ -18,6 +18,7 @@ import {
   ChevronRight,
   FileText,
   Trash2,
+  X,
 } from "lucide-react";
 import { ElementApi } from "platejs";
 import { useEditorSelector } from "platejs/react";
@@ -57,6 +58,7 @@ import { settleTold, tellingSlot } from "./beat-telling";
 import { beatChanged, beatDraft, beatPatch, beatSlot } from "./beat-work";
 import { useServices, useStore } from "./hooks";
 import { MenuButton, type MenuItem, menuItems, SEPARATOR } from "./menu";
+import { OnPageFrame } from "./page-frame";
 import {
   beatAnchoredBlocks,
   getPassagesController,
@@ -1056,33 +1058,40 @@ ${held.length > 0 ? heldText(`:is(${held.join()})`) : ""}`}
         />
       )}
       {(problem || undo) && (
-        <output className="beats-notice">
-          {problem ?? `Removed “${undo?.beat.name}”.`}{" "}
-          {undo && !problem && (
+        <OnPageFrame>
+          <div
+            className="toast page-toast beats-notice"
+            role={problem ? "alert" : "status"}
+          >
+            <p>{problem ?? `Removed “${undo?.beat.name}”.`}</p>
+            {undo && !problem && (
+              <button
+                type="button"
+                className="button button-small button-ghost"
+                onClick={() => {
+                  setUndo(null);
+                  void run(() =>
+                    controller.restoreBeat(undo.beat, undo.index, undo.blocks),
+                  );
+                }}
+              >
+                Undo
+              </button>
+            )}
             <button
               type="button"
-              className="text-action"
+              className="icon-button"
+              aria-label="Dismiss"
+              title="Dismiss"
               onClick={() => {
+                setProblem(null);
                 setUndo(null);
-                void run(() =>
-                  controller.restoreBeat(undo.beat, undo.index, undo.blocks),
-                );
               }}
             >
-              Undo
+              <X size={16} aria-hidden="true" />
             </button>
-          )}{" "}
-          <button
-            type="button"
-            className="text-action"
-            onClick={() => {
-              setProblem(null);
-              setUndo(null);
-            }}
-          >
-            Dismiss
-          </button>
-        </output>
+          </div>
+        </OnPageFrame>
       )}
       {!readOnly &&
         loaded &&

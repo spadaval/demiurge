@@ -5,6 +5,7 @@
  */
 
 import { Link, useNavigate } from "@tanstack/react-router";
+import { X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { AgentTurn, Reference } from "~/agent/inspect";
 import { nextTurnEdits } from "~/generate/agent-slip";
@@ -43,6 +44,7 @@ import { useRowRename } from "./inline-rename";
 import { recordName } from "./inspector-parts";
 import { keys, MenuButton, useMenu } from "./menu";
 import { useObjectMenu } from "./object-menus";
+import { OnPageFrame } from "./page-frame";
 import { useRow } from "./row";
 import { RunChange, useTopicRuns } from "./run-change";
 import { ScratchpadInputPreview } from "./scratchpad-input-preview";
@@ -929,22 +931,25 @@ function Turn({
 // ------------------------------------------------------------- agent slip
 
 /**
- * The gloss column's one note on a topic sheet: the agent slip, beside the
- * turn it explains on a leader, or beside the composer for the next turn.
- * In a narrower pane it follows its turn, or comes before the composer.
+ * What a turn sends or sent, in the side column. Closing it goes back to
+ * what opened it.
  */
 function SlipHost({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    element.scrollIntoView?.({ block: "nearest" });
-    element.focus({ preventScroll: true });
+    const opener = document.activeElement;
+    ref.current?.focus({ preventScroll: true });
+    return () => {
+      if (document.activeElement === document.body && opener?.isConnected)
+        (opener as HTMLElement).focus({ preventScroll: true });
+    };
   }, []);
   return (
-    <div ref={ref} className="topic-slip" tabIndex={-1}>
-      {children}
-    </div>
+    <OnPageFrame>
+      <div ref={ref} className="side-panel topic-slip" tabIndex={-1}>
+        {children}
+      </div>
+    </OnPageFrame>
   );
 }
 
@@ -1075,10 +1080,12 @@ function SlipProblem({
           <h2 className="request-slip-title">{title}</h2>
           <button
             type="button"
-            className="request-slip-close"
+            className="icon-button request-slip-close"
+            title="Close (Esc)"
             onClick={onClose}
           >
-            Close
+            <X size={16} aria-hidden="true" />
+            <span className="visually-hidden">Close</span>
           </button>
         </div>
       </header>

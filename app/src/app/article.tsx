@@ -38,10 +38,9 @@ import { DocumentTools } from "./document-tools";
 import { documentDraftKey } from "./draft-key";
 import { DraftTitle } from "./draft-title";
 import { describeCommandError } from "./environment";
-import { RequestSlip, SegmentActions } from "./generation-ui";
+import { DocumentRequest, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
 import { PageFieldEditor } from "./page-field-editor";
-import { OnPageFrame } from "./page-frame";
 import { SaveProblem } from "./save-status";
 import { useSuspended } from "./trash-page";
 
@@ -328,7 +327,7 @@ function ProseEditor({
   return (
     <Plate editor={editor} readOnly={readOnly}>
       <DocumentTools session={session ?? null} readOnly={readOnly} />
-      {session && <ArticleRequest session={session} />}
+      {session && <DocumentRequest session={session} />}
       {session && <AgentMarks documentId={session.documentId} />}
       <SegmentActionsContext
         value={(segment) =>
@@ -346,24 +345,4 @@ function ProseEditor({
       </SegmentActionsContext>
     </Plate>
   );
-}
-
-function ArticleRequest({ session }: { session: DocumentSession }) {
-  const { generation } = useServices();
-  const slip = useStore(generation.slip);
-  const ref = useRef<HTMLElement>(null);
-  const visible = slip?.documentId === session.documentId;
-  useEffect(() => {
-    if (visible) ref.current?.focus();
-  }, [visible]);
-  return visible ? (
-    <OnPageFrame>
-      <RequestSlip
-        slip={slip}
-        docked
-        ref={ref}
-        onClose={generation.closeSlip}
-      />
-    </OnPageFrame>
-  ) : null;
 }

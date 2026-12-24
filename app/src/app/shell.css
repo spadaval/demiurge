@@ -560,14 +560,34 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
 
 /* ── What an action says back (objects-host.tsx) ──────────────────────── */
 
+/* What just happened, said in one place: at the middle of the page's foot,
+   above the bar a document has there. */
+:is(.toasts, .page-toast) {
+  bottom: 56px;
+  left: 50%;
+  width: max-content;
+  max-width: min(480px, calc(100% - 24px));
+  translate: -50% 0;
+}
+
 .toasts {
   position: fixed;
+  z-index: 50;
   display: grid;
   gap: 8px;
-  bottom: 48px;
-  left: 8px;
-  z-index: 50;
-  max-width: min(400px, calc(100vw - 16px));
+}
+
+.page-toast {
+  position: absolute;
+  z-index: 8;
+}
+
+/* The middle of the page, not of the window. */
+@media (min-width: 1181px) {
+  body:has(.workspace:not([data-rail-collapsed])) .toasts {
+    left: calc(50% + var(--rail-width) / 2);
+    max-width: min(480px, calc(100% - var(--rail-width) - 24px));
+  }
 }
 
 .toast {
@@ -606,21 +626,6 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
 
 /* ── Drawn elsewhere, kept here until their pages take them ───────────── */
 
-/* The request's column beside the prose (generation-ui.tsx, slip.css). */
-.request-slip {
-  position: absolute;
-  left: var(--gutter-width);
-  right: 0;
-  padding-bottom: 24px;
-  font-size: var(--text-sm);
-  line-height: 1.45;
-  color: var(--ink-2);
-}
-
-.request-slip:focus {
-  outline: none;
-}
-
 /* Scene order (inspector.tsx). */
 .reader-order {
   display: grid;
@@ -629,10 +634,6 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
 }
 
 @container pane (max-width: 959px) {
-  .request-slip {
-    position: static;
-  }
-
   .reader-order {
     display: block;
   }

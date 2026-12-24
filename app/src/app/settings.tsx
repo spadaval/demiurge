@@ -20,7 +20,11 @@ import { findReturnFocus } from "./find-focus";
 import { useServices, useStore } from "./hooks";
 import { ManuscriptDownload } from "./manuscript-download";
 import { closeModal, modalEscape } from "./modal";
-import { ProviderSettings, RoleSettings } from "./model-settings";
+import {
+  LeaveSettings,
+  ProviderSettings,
+  RoleSettings,
+} from "./model-settings";
 import {
   isSettingsSection,
   ROLE_SECTIONS,
@@ -77,6 +81,7 @@ function SettingsDialog({ inView }: { inView: SettingsSection }) {
   const canGoBack = useCanGoBack();
   const dialog = useRef<HTMLDialogElement>(null);
   const closing = useRef(false);
+  const guard = useRef<(() => void) | null>(null);
   // Closed before it leaves the page, so the focus can go back to its opener.
   // The browser alone would lose the caret of a prose editor.
   useLayoutEffect(() => {
@@ -94,6 +99,15 @@ function SettingsDialog({ inView }: { inView: SettingsSection }) {
   /** Back to the page underneath, leaving nothing of Settings in Back. */
   const close = () => {
     if (closing.current) return;
+    if (guard.current) {
+      // It may be in a section that isn't shown.
+      void router.navigate({
+        to: "/settings",
+        search: { section: "models" },
+        replace: true,
+      });
+      return guard.current();
+    }
     closing.current = true;
     if (canGoBack) return router.history.back();
     const tab = activeTab(workspace.tabs.get());
@@ -111,7 +125,9 @@ function SettingsDialog({ inView }: { inView: SettingsSection }) {
       // A press on the backdrop lands on the dialog itself.
       onMouseDown={(event) => event.target === event.currentTarget && close()}
     >
-      <SettingsPage inView={inView} />
+      <LeaveSettings value={guard}>
+        <SettingsPage inView={inView} />
+      </LeaveSettings>
       <button
         type="button"
         className="icon-button settings-close"
