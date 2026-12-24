@@ -41,6 +41,7 @@ import {
   placeDraft,
   placeOfBeat,
   planOf,
+  seeText,
   setPlan,
   unwrittenBeats,
   wronglyMarked,
@@ -52,6 +53,7 @@ import {
   suggestBeats,
   suggestionsSlot,
 } from "./beat-suggestions";
+import { settleTold, tellingSlot } from "./beat-telling";
 import { beatChanged, beatDraft, beatSlot } from "./beat-work";
 import { useServices, useStore } from "./hooks";
 import { MenuButton, type MenuItem, menuItems, SEPARATOR } from "./menu";
@@ -110,6 +112,9 @@ export function Beats({
   const { adding, editing, note } = useStore(slot.state);
   const drafting = draftingSlot(documentWork, documentId);
   const work = useStore(drafting.state);
+  const { told: tellings } = useStore(
+    tellingSlot(documentWork, documentId).state,
+  );
   const suggesting = suggestionsSlot(documentWork, documentId);
   const suggested = useStore(suggesting.state);
   const running = useStore(generation.active(documentId));
@@ -353,7 +358,7 @@ export function Beats({
         drafting,
         controller.state.get(),
         now.id,
-        planOf(drafting.state.get(), controller.state.get(), beat),
+        planOf(drafting.state.get(), controller.state.get(), beat) ?? null,
       );
     const saved = await controller.updateBeat(now.id, {
       ...patch,
@@ -628,6 +633,10 @@ export function Beats({
     const writing = mine && work.pending !== null;
     const match = () =>
       void matchText(drafting, generation, session, item.id, true);
+    const telling = saved && tellings[item.id];
+    // Changed again since, it is the writer's own.
+    const told =
+      telling && saved && telling.to === beatBrief(saved) ? telling : null;
     const replaced = branch && work.matched[branch.activeVersionId];
     const seen = () => {
       if (!branch) return;
@@ -723,6 +732,7 @@ export function Beats({
                   className="text-action"
                   onClick={() => {
                     setPlan(drafting, state, item.id, beatBrief(saved));
+                    seeText(drafting, state, [item.id]);
                     void run(() =>
                       controller
                         .updateBeat(item.id, { outdated: false })
@@ -759,7 +769,28 @@ export function Beats({
         )}
         {saved && !readOnly && (
           <div className="beat-controls">
-            {branch && branch.versions.length > 1 && !writing && (
+            {told && !writing && (
+              <span className="beat-told">
+                <span>Updated</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const { id: _, ...from } = told.from;
+                    settleTold(documentWork, documentId, item.id);
+                    void controller.updateBeat(item.id, from);
+                  }}
+                >
+                  Put it back
+                </button>
+                <button
+                  type="button"
+                  onClick={() => settleTold(documentWork, documentId, item.id)}
+                >
+                  Keep
+                </button>
+              </span>
+            )}
+            {branch && branch.versions.length > 1 && !writing && !told && (
               <span className="beat-drafts">
                 <button
                   type="button"
@@ -797,7 +828,7 @@ export function Beats({
                   Stop
                 </button>
               </>
-            ) : (
+            ) : told ? null : (
               <button
                 type="button"
                 className={written ? undefined : "beat-draft"}
