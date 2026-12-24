@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { createContext, use } from "react";
 import { containersInOrder } from "~/story/containers";
+import { step } from "~/story/manuscript-moves";
 import { formatRef } from "~/story/refs";
 import type { Ref, Story } from "~/story/story";
 import { activeStory } from "~/story/trash";
@@ -26,7 +27,6 @@ import { targetText } from "~/talk/scope";
 import { activeTab } from "~/workspace/tabs";
 import { articleRecord } from "./articles";
 import { useServices } from "./hooks";
-import { step } from "./manuscript-moves";
 import { keys, type MenuItem, menuItems, SEPARATOR } from "./menu";
 import { type ObjectTarget, untitled } from "./objects";
 import {

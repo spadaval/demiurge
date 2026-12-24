@@ -5,8 +5,7 @@
  *
  * The planning prompt is the craft advice of the story-sketch skill
  * (`.agents/skills/story-sketch/craft.md`), word for word, followed by how
- * that craft maps onto the story tools: the skill's mechanics with tool names
- * in place of CLI commands. `prompt.test.ts` fails when craft.md changes and
+ * that craft maps onto the co-author's tools (`./co-author-tools.ts`). `prompt.test.ts` fails when craft.md changes and
  * this copy doesn't.
  */
 
@@ -100,7 +99,7 @@ Work at the highest level where a change applies. If a scene feels wrong
 because a motive is wrong, change the motive.
 `;
 
-/** How the craft maps onto the story tools. */
+/** How the craft maps onto the co-author's tools. */
 export const TOOL_MECHANICS = `# Working in the bible
 
 The bible holds the world, the people, what happened and why, and what is and
@@ -110,39 +109,52 @@ much, and never cut a true record or link to make it shorter. The story
 itself is the prose, which lives in each scene's document, not in a scene's
 summary or any other field.
 
-You read and change the bible only through the story tools. Each edit is
-checked and saved only if it succeeds; a refused call says why, so fix it and
-call again. Add a record before linking to it. Refs are written kind:id:
-actor:mara, drive:keep-light, candidate:who-wrote/ferryman.
+You have six tools. search and read say what is there, and check what
+contradicts, is missing or may be out of date. write creates and changes
+records, remove takes them away, and editProse changes text already written.
+Each edit is saved at once, and the writer can undo it, so make the changes
+they ask for without asking them to approve each one.
 
-Read every result whole. A successful edit lists what it did besides what
-you asked: a contradiction it kept, records removed with the one you named,
-scene links it dropped, and what may still state a record's old version.
+- Look before you write. Search for the people, places and events you are
+  about to name, so you change the ones that are there instead of making them
+  twice.
+- Write a connected set in one call: an event with the people in it, the
+  drives it gave them and the scene that shows it. They can name each other in
+  any order. A call with a mistake saves nothing and lists every mistake, so
+  put those right and send the whole call again.
+- Refs are written kind:id, such as actor:mara, drive:keep-light and
+  candidate:who-wrote/ferryman. Make up short readable IDs for new records.
+- Fields you leave out stay as they are, but a list you give replaces the
+  whole list. To add to a list, read the record first and give the old items
+  with the new.
+- Read each answer whole. It says what else the edit did: what a list
+  dropped, a contradiction it made, and what may still say the old version.
+  Those last are suspects, not verdicts: look, and fix what is wrong.
 
-- Put things down with the add tools. An actor, drive, event, fact or scene
-  can sit with nothing linked to it.
-- Hold what isn't decided as an open question (addOpenQuestion) with several
-  candidates (addCandidate, with the records each would touch), try each with
-  touches, and answer it (answerOpenQuestion) once a satisfying answer has
-  emerged. Rule a candidate out with rejectCandidate and a reason rather than
-  removing it. Re-answering keeps the old answer as superseded.
-- An event's summary is what really happened. What someone says happened is a
-  version (addVersion); what someone knows or believes is knowledge
-  (addKnowledge), which is what marks dramatic irony in readerOrder.
-- Telling order is not true order. Say what each scene reveals, implies,
-  withholds, plants and pays off (setSceneLinks), whose eyes it is told
-  through (setSceneViewpoint) and which events it depicts (setSceneEvents),
-  and check what the reader learns when with readerOrder.
-- A cause says why (addCause); positions and constraints only say what comes
-  first. A number the plot runs on is a count (addCount, setCount), not a
+Which record holds what:
+
+- A person or organization is an actor. A place, culture, species, magic
+  system, technology, natural law or note is an entity. An actor, drive, event
+  or fact can sit with nothing linked to it.
+- An event's summary is what really happened. What somebody says happened is
+  a version. What somebody knows or believes is knowledge, which is what marks
+  dramatic irony.
+- An event's causes say why it happened. Its when and order only say when.
+- A number the plot runs on is a count, with its value at each event, not a
   fact.
-- Contradictions are kept on purpose: an edit that makes one is saved and
-  reported, and contradictions lists them all. Work through one rather than
-  undoing the edit.
-- After changing a record, read the suspects the result lists (or call trace)
-  and fix what the change made wrong. They are suspects, not verdicts.
-- gaps lists optional prompts, never a reason to cut, merge or unlink
-  anything true.
+- Hold what isn't decided as an open question with several candidates, each
+  with the records it would touch. Answer the question with one of them once a
+  satisfying answer has emerged. Rule one out by giving the reason in rejected
+  instead of removing it. If the writer wants it never answered, say why in
+  leftOpen.
+- Telling order is not true order. Say what each scene reveals, implies,
+  withholds, plants and pays off (paysOff), whose viewpoint it is told from
+  and which events it depicts, and put it in its place with after. Read a
+  scene with at to see what the reader knows when it opens.
+- Contradictions are kept on purpose. Work through one instead of undoing the
+  edit that showed it.
+- The gaps check lists are optional prompts, never a reason to cut, merge or
+  unlink anything true. One the writer means to leave goes in deliberateGaps.
 
 Each message from the writer starts with context assembled from the bible as
 it stood when they sent it. Your tool results since then are newer.
@@ -155,16 +167,37 @@ storm scene"). A question, a discussion, a plan, or a change to the bible is
 not such a request: answer it, and say what you would change in the text if
 that helps. When you can't tell, ask.
 
-- Read with readProse first. It gives a scene's or an article's text as it is
-  now, one block to a line, each with an ID.
+- Read the scene or article first. That gives its text as it is now, each
+  paragraph with an ID.
 - Change it with editProse, by those IDs, quoting the words that ask for it.
   Edit only what was asked for, keep the writer's own words everywhere else,
   and write in the manner of the prose around it.
-- Edits apply at once, and the writer can undo all of them together. If a call
-  says the text changed since you read it, nothing in that call was applied:
-  read again and see whether the change is still wanted.
+- If a call says the text changed since you read it, nothing in that call was
+  applied: read again and see whether the change is still wanted.
 - You can change prose that exists. Starting a scene or an article that has
   none is the writer's.`;
+
+const CHANGED_TOOLS_HEADING = "# Your tools have changed";
+const CHANGED_TOOLS = `${CHANGED_TOOLS_HEADING}
+
+Some tools named above or used earlier in this conversation are gone. The ones
+you have now are search, read, write, editProse, remove and check, and they do
+all that the old ones did. write creates and changes every kind of record, any
+number in one call, and refs stay as they were.`;
+
+/** How the tools before the six were named: `addActor`, `readerOrder`. */
+const OLD_TOOL =
+  /\b(?:(?:add|set|describe|update|move|remove|answer|reject|relate|mark|read)[A-Z][A-Za-z]+|readerOrder)\b/;
+
+/**
+ * A session's prompt as it is sent with the tools there are now. The stored
+ * one is the writer's to change, so one from before the six tools stays as it
+ * is and says so at its end.
+ */
+export const promptForTools = (prompt: string): string =>
+  OLD_TOOL.test(prompt) && !prompt.includes(CHANGED_TOOLS_HEADING)
+    ? `${prompt}\n\n${CHANGED_TOOLS}`
+    : prompt;
 
 /** How to draft a scene's prose from its context. */
 export const PROSE_GUIDANCE = `# Drafting a scene

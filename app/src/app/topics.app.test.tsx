@@ -293,7 +293,7 @@ test("new topic: write first, send, and the model's turn runs with tool calls, s
 
   expect(send()?.disabled).toBe(false);
   stub.script(
-    streamedToolCalls({ name: "show", args: { ref: "scene:storm-night" } }),
+    streamedToolCalls({ name: "read", args: { refs: ["scene:storm-night"] } }),
     streamed(["Mara lit it, ", "by the log."]),
   );
   await click(send());
@@ -310,7 +310,7 @@ test("new topic: write first, send, and the model's turn runs with tool calls, s
       author: "Planner",
       body: "Mara lit it, by the log.",
       model: true,
-      calls: "1 tool call · show",
+      calls: "1 tool call · read",
     },
   ]);
   // The icon identifies the topic, and its full name fits in the tab.
@@ -675,8 +675,10 @@ test("an edit the model makes in a topic shows in the bible at once", async () =
   await until(() => query(".composer") !== null, "the composer");
   stub.script(
     streamedToolCalls({
-      name: "describeEvent",
-      args: { id: "storm", summary: "One night of gale." },
+      name: "write",
+      args: {
+        events: [{ ref: "event:storm", summary: "One night of gale." }],
+      },
     }),
     streamed(["Done."]),
   );
@@ -764,7 +766,7 @@ test("Talk sends no output limit, with one saved for its own agent or for Writin
 test("a model turn's Request opens its agent slip in the side column", async () => {
   await render("/inbox");
   stub.script(
-    streamedToolCalls({ name: "show", args: { ref: "scene:storm-night" } }),
+    streamedToolCalls({ name: "read", args: { refs: ["scene:storm-night"] } }),
     streamed(["Mara lit it."]),
   );
   await newTopic("Who lit the lamp?", "Who lit the lamp on the storm night?");
@@ -804,8 +806,8 @@ test("a model turn's Request opens its agent slip in the side column", async () 
   // Its tool calls, as made.
   const calls = queryAll(".topic-slip .slip-trace > li");
   expect(calls).toHaveLength(1);
-  expect(text(".topic-slip .slip-call-name")).toBe("show");
-  expect(text(".topic-slip .slip-call-args")).toBe("ref: scene:storm-night");
+  expect(text(".topic-slip .slip-call-name")).toBe("read");
+  expect(text(".topic-slip .slip-call-args")).toBe("refs: scene:storm-night");
 
   // A record: no Send, and nothing in vermilion.
   expect(control("Send", ".topic-slip")).toBeNull();
@@ -975,7 +977,7 @@ test("a profile-default prompt edit reaches the next new topic", async () => {
 test("following a reference in a turn's slip opens its record, and the slip stays open", async () => {
   const router = await render("/inbox");
   stub.script(
-    streamedToolCalls({ name: "show", args: { ref: "actor:mara" } }),
+    streamedToolCalls({ name: "read", args: { refs: ["actor:mara"] } }),
     streamed(["Mara is the keeper's daughter."]),
   );
   await newTopic("Who is Mara?", "Tell me about Mara.");
@@ -1325,15 +1327,15 @@ test("a discussion removal shows the local outcome and the calls that could not 
   await until(() => query(".composer") !== null, "composer");
   stub.script(
     streamedToolCalls(
-      { name: "removeActor", args: { id: "mara" } },
-      { name: "list", args: {} },
+      { name: "remove", args: { refs: ["actor:mara"] } },
+      { name: "search", args: {} },
     ),
   );
   await type(query<HTMLTextAreaElement>(".composer textarea"), "Remove Mara");
   await click(send());
   await until(() => turns().length === 3 && !query("[aria-busy]"), "removal");
   expect(text(".turn-model .notice")).toContain("the turn ended here");
-  expect(text(".turn-calls")).toContain("Moved actor:mara to Trash");
+  expect(text(".turn-calls")).toContain("Removed actor:mara.");
   expect(text(".turn-calls")).toContain("This call did not run");
   expect(stub.received).toHaveLength(1);
   expect(query(".turn-failure")).toBeNull();

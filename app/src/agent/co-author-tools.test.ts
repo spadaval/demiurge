@@ -1,0 +1,277 @@
+/**
+ * The six tools on their own, over the fixture world: what each says, and
+ * that an edit reports the whole set it saved. `runner.test.ts` has them in a
+ * session, and `../story/write.test.ts` what `write` can say.
+ */
+import { beforeEach, describe, expect, test } from "bun:test";
+import { createMemoryStorage } from "../storage/memory";
+import type { StorageAdapter, StoredDocument } from "../storage/types";
+import documentsFile from "../story/fixtures/lighthouse.documents.json";
+import { SEARCH_KINDS } from "../story/reading";
+import { executeStoryCommand, loadStory, saveStory } from "../story/store";
+import { parseStory } from "../story/story";
+import { runCoAuthorTool, toolTurnContent } from "./co-author-tools";
+import { type LiveCall, STORED_PROSE } from "./prose-tools";
+
+const fixture = parseStory(
+  await Bun.file(
+    new URL("../story/fixtures/lighthouse.story.json", import.meta.url),
+  ).text(),
+)._unsafeUnwrap();
+const documents: StoredDocument[] = documentsFile;
+
+let storage: StorageAdapter;
+let batches: number;
+beforeEach(async () => {
+  storage = createMemoryStorage();
+  (await saveStory(storage, fixture, 1))._unsafeUnwrap();
+  (
+    await storage.batch(
+      documents.map((record) => ({ kind: "saveDocument" as const, record })),
+    )
+  )._unsafeUnwrap();
+  batches = 0;
+  const { batch } = storage;
+  storage.batch = (writes, origin) => {
+    batches++;
+    return batch(writes, origin);
+  };
+});
+
+async function run(name: string, args: unknown) {
+  const input: LiveCall = {
+    storage,
+    host: STORED_PROSE,
+    // Only `editProse` reads the session, and `prose-tools.test.ts` has that.
+    session: { runs: [] } as unknown as LiveCall["session"],
+    call: {
+      id: "call",
+      type: "function",
+      function: { name, arguments: JSON.stringify(args) },
+    },
+    now: () => 5,
+    log: () => [],
+  };
+  const { result, changes, sources } = (
+    await runCoAuthorTool(input)
+  )._unsafeUnwrap();
+  return { result, changes, sources, said: toolTurnContent(result) };
+}
+const story = async () => (await loadStory(storage))._unsafeUnwrap();
+
+describe("search", () => {
+  test("finds words in names, fields and prose, names first", async () => {
+    const { said, result } = await run("search", { text: "LAMP" });
+    expect(result).toMatchObject({ ok: true, kind: "query" });
+    const lines = said.split("\n");
+    expect(lines[0]).toStartWith('object:lamp ("The lamp") name:');
+    expect(said).toContain("scene:storm-night");
+    expect(said).toContain('prose: "The wind took the shutters first.');
+    // Every word has to be there, wherever in the record.
+    expect((await run("search", { text: "guild oath" })).said).toStartWith(
+      'Nothing has "guild oath"',
+    );
+  });
+
+  test("lists a kind, or everything, by refs that read takes", async () => {
+    const all = (await run("search", {})).said;
+    for (const kind of SEARCH_KINDS) {
+      const { said } = await run("search", { kind });
+      if (kind !== "folder") expect(all).toContain(said.split("\n")[0] ?? "");
+      const refs = said.match(
+        new RegExp(`(?<=^\\W*(?:\\d+\\. )?)${kind}:\\S+`, "gm"),
+      );
+      expect(refs?.length).toBeGreaterThan(0);
+      const read = await run("read", {
+        refs: refs?.map((ref) => ref.replace(/[:,]$/, "")),
+      });
+      expect(read.result.ok).toBe(true);
+    }
+    expect((await run("search", { limit: 2 })).said.split("\n").at(-1)).toMatch(
+      /^…and \d+ more\. /,
+    );
+  });
+
+  test("doesn't give what is in Trash", async () => {
+    (
+      await executeStoryCommand(storage, { type: "removeScene", id: "arrival" })
+    )._unsafeUnwrap();
+    expect((await run("search", { text: "dusk" })).said).toStartWith(
+      "Nothing has",
+    );
+    expect((await run("search", {})).said).not.toContain("scene:arrival");
+  });
+});
+
+describe("read", () => {
+  test("gives a record, what names it and its prose", async () => {
+    const { said } = await run("read", {
+      refs: ["scene:arrival", "actor:mara"],
+    });
+    expect(said).toContain('viewpoint: actor:mara ("Mara")');
+    expect(said).toContain("[b_arr1] Ivo rowed in at dusk");
+    expect(said).toContain('scene:confession ("Confession"): actor');
+    expect(said).toContain("prose: actor:mara has no prose yet.");
+  });
+
+  test("names fields as write takes them, so what is read can be sent back", async () => {
+    const before = await story();
+    const { said } = await run("read", {
+      refs: ["event:wreck", "drive:keep-light", "actor:ivo", "actor:mara"],
+    });
+    for (const line of [
+      'who: actor:ivo ("Ivo") (survivor)',
+      'causes: event:storm ("The storm")',
+      "order: wreck during storm",
+      'relations: opposes drive:sell-light ("Sell the light to the crown")',
+      "turns, in order:",
+      'memberOf: actor:guild ("Kestrel Guild") since event:storm',
+      'folder: folder:keepers ("Keepers")',
+    ])
+      expect(said).toContain(line);
+    const { said: wrote } = await run("write", {
+      events: [
+        {
+          ref: "event:wreck",
+          who: [{ ref: "actor:ivo", role: "survivor" }],
+          causes: ["event:storm"],
+          order: [{ relation: "during", event: "event:storm" }],
+        },
+      ],
+      drives: [
+        {
+          ref: "drive:keep-light",
+          relations: [{ drive: "drive:sell-light", type: "opposes" }],
+        },
+      ],
+      actors: [
+        {
+          ref: "actor:ivo",
+          memberOf: [
+            {
+              group: "actor:guild",
+              since: "event:storm",
+              until: "event:wreck",
+            },
+          ],
+        },
+        { ref: "actor:mara", folder: "folder:keepers" },
+      ],
+    });
+    expect(wrote).toBe("Nothing changed: it already says that.");
+    expect(batches).toBe(0);
+    expect(await story()).toEqual(before);
+  });
+
+  test("says what the reader knows before a scene, and by the end", async () => {
+    const before = (await run("read", { at: "scene:confession" })).said;
+    expect(before).toContain("the reader has been told:");
+    expect(before).toContain("Ivo doesn't know");
+    expect((await run("read", { at: "end" })).said).toContain(
+      "In telling order, what each scene puts before the reader:",
+    );
+  });
+
+  test("names each ref that isn't there, and gives nothing else", async () => {
+    const { result, said } = await run("read", {
+      refs: ["actor:mara", "actor:nobody", "chapter:none"],
+    });
+    expect(result.ok).toBe(false);
+    expect(said).toBe(
+      "- refs[1]: actor:nobody does not exist. Find it with search.\n- refs[2]: chapter:none does not exist. Find it with search.",
+    );
+  });
+});
+
+describe("edits", () => {
+  test("one report covers the set: lists cut short, contradictions and stale text", async () => {
+    const { said, result, changes } = await run("write", {
+      actors: [
+        { ref: "actor:ivo", name: "Tom" },
+        { ref: "actor:mara", notes: "She lies." },
+      ],
+      scenes: [{ ref: "scene:arrival", actors: ["actor:mara"] }],
+      events: [
+        {
+          ref: "event:tide",
+          order: [{ relation: "before", event: "event:storm" }],
+        },
+      ],
+    });
+    expect(said).toStartWith(
+      "Changed actor:ivo (name), actor:mara (notes), event:tide (order), scene:arrival (actors).\nDropped from scene:arrival actors: actor:ivo.",
+    );
+    expect(result).toMatchObject({ ok: true, kind: "write" });
+    if (!result.ok || result.kind !== "write") throw new Error("not a write");
+    expect(result.timelineProblems.length).toBeGreaterThan(0);
+    // The prose that still says Ivo is given by paragraph, each place once.
+    expect(said).toContain("block b_arr1 (scene:arrival)");
+    const targets = result.suspects.map(({ target }) => JSON.stringify(target));
+    expect(new Set(targets).size).toBe(targets.length);
+    // What the call itself wrote isn't suspected of being out of date.
+    expect(targets).not.toContain('{"kind":"record","ref":"scene:arrival"}');
+    expect(batches).toBe(1);
+    expect(changes.map(({ id }) => id)).toEqual(
+      expect.arrayContaining(["actor/ivo", "actor/mara", "scene/arrival"]),
+    );
+  });
+
+  test("a removal says what named it, and restore brings it back", async () => {
+    const { said, sources } = await run("remove", {
+      refs: ["actor:ivo", "fact:oil-runs-out"],
+    });
+    expect(said).toStartWith("Removed actor:ivo, fact:oil-runs-out.");
+    expect(said).toContain('scene:confession ("Confession"): actor, viewpoint');
+    // The conversation that saw it can be told apart from ones that didn't.
+    expect(sources).toContain("actor:ivo");
+    expect(batches).toBe(1);
+    expect((await run("read", { refs: ["actor:ivo"] })).result.ok).toBe(false);
+    expect((await run("remove", { restore: ["actor:ivo"] })).said).toBe(
+      "Brought back actor:ivo.",
+    );
+    expect((await story()).trash ?? []).toEqual([]);
+  });
+
+  test("a field that isn't there is refused with the ones that are", async () => {
+    const { said } = await run("write", {
+      scenes: [{ ref: "scene:arrival", pov: "actor:ivo" }],
+    });
+    expect(said).toStartWith("Nothing was saved.");
+    expect(said).toContain("- scenes[0].pov: is not a field here; the fields");
+    expect(batches).toBe(0);
+  });
+});
+
+describe("check", () => {
+  test("lists contradictions and gaps, under the names deliberateGaps takes", async () => {
+    const { said } = await run("check", {});
+    expect(said).toContain("[drive-unopposed drive:leave-island]");
+    await run("write", {
+      deliberateGaps: [
+        {
+          gap: "drive-unopposed",
+          ref: "drive:leave-island",
+          reason: "She is alone in it.",
+        },
+      ],
+    });
+    expect((await run("check", {})).said).not.toContain(
+      "- Nothing opposes the drive “Leave the island” yet.",
+    );
+  });
+
+  test("for a record, says what may depend on it", async () => {
+    const { said, result } = await run("check", { refs: ["event:storm"] });
+    expect(said).toContain('What may depend on event:storm ("The storm")');
+    expect(result).toMatchObject({
+      data: {
+        refs: ["event:storm"],
+        suspects: expect.arrayContaining([
+          expect.objectContaining({
+            target: { kind: "record", ref: "count:oil" },
+          }),
+        ]),
+      },
+    });
+  });
+});

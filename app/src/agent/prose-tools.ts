@@ -1,11 +1,8 @@
 /**
- * The tools a live session reads and edits prose with
- * (docs/rebuild/story-agent.md, "Editing prose"): `readProse` gives a scene's
- * or an article's text as blocks with IDs, and `editProse` replaces, inserts
- * and deletes blocks by those IDs.
- *
- * They aren't story tools: proposals and bookkeeping, which offer
- * `STORY_TOOLS`, never have them.
+ * How a live session reads and edits prose (docs/rebuild/story-agent.md,
+ * "Editing prose"): `read` gives a scene's or an article's text with its
+ * record, as blocks with IDs, and `editProse` replaces, inserts and deletes
+ * blocks by those IDs. `./co-author-tools.ts` offers both.
  *
  * - An edit applies only to blocks as the session was last shown them. What
  *   each said is kept on the session as a hash, so a change by anybody since,
@@ -43,8 +40,7 @@ import {
 import { canonicalize } from "../content/canonicalize";
 import { addressableBlocks, withoutRanges } from "../content/projections";
 import { type ContentDocument, validateDocument } from "../content/schema";
-import { parseToolArguments } from "../llm/parse";
-import type { JsonValue, ToolCall, ToolDefinition } from "../llm/types";
+import type { ToolCall } from "../llm/types";
 import { hashRecord } from "../storage/canonical";
 import type {
   AnnotationRecord,
@@ -53,9 +49,8 @@ import type {
   StorageError,
   StoredAgentRecord,
 } from "../storage/types";
-import { formatRef } from "../story/refs";
+import { formatRef, parseRef } from "../story/refs";
 import { hasScratchpadPurpose, isScratchpadId } from "../story/scratchpad-id";
-import { linkedSources } from "../story/sources";
 import {
   articleDocument,
   inStoryQueue,
@@ -66,11 +61,10 @@ import {
 import { type Ref, refExists, resolveRef, type Story } from "../story/story";
 import {
   array,
+  convert,
   type Infer,
   nullable,
   object,
-  ref,
-  type Schema,
   string,
 } from "../story/tool-schema";
 import type { ShownProse, StoryToolResult, StoryToolRun } from "../story/tools";
@@ -112,79 +106,38 @@ const isUnheld = (error: unknown) =>
 
 // ------------------------------------------------------------------ The tools
 
-const OF =
-  "the scene, or the actor, object or entity whose article it is (scene:storm, actor:mara)";
-
-const READ = object({ of: ref(OF) });
-const EDIT = object({
-  of: ref(OF),
-  request: string(
-    "The words of the writer's latest message that ask for this change to the text, copied exactly",
-  ),
-  replace: array(
-    object({
-      block: string("The block's ID, from readProse"),
-      text: string(
-        "Its whole new text: one paragraph, without the ID or the marker before it",
-      ),
-    }),
-    "Blocks to rewrite. Give words that stay the same exactly as they are: they keep their formatting and links",
-  ),
-  insert: array(
-    object({
-      after: nullable(
-        string("The ID of the block it goes after; null for the start"),
-      ),
-      text: string("New paragraphs, one per line"),
-    }),
-    "New paragraphs",
-  ),
-  delete: array(string("A block's ID"), "Blocks to remove"),
-});
-
-interface ProseTool {
-  readonly name: "readProse" | "editProse";
-  readonly kind: "query" | "edit";
-  readonly description: string;
-  readonly parameters: Pick<Schema<unknown>, "json">;
-}
-
-export const PROSE_TOOLS: readonly ProseTool[] = [
+export const EDIT_PROSE = object(
   {
-    name: "readProse",
-    kind: "query",
-    description:
-      "Read the prose of a scene, or of an article that has some, as it is now: one block per line, each with its ID in brackets. Read before editing: editProse takes these IDs.",
-    parameters: READ,
+    ref: convert(
+      string("The scene, actor, object or entity whose text it is"),
+      parseRef,
+    ),
+    request: string(
+      "The words of the writer's latest message that ask for this change to the text, copied exactly",
+    ),
   },
   {
-    name: "editProse",
-    kind: "edit",
-    description:
-      "Change prose that is already written: replace, insert and delete blocks by ID. Use it only when the writer's latest message asks for the text itself to change, never for a question, a discussion, or a request to plan or to change the bible. It is applied at once, and the writer can undo everything the message led to together. Change only what was asked. Everything in one call applies together or not at all; if a block changed since you read it, nothing is applied: read again, then retry.",
-    parameters: EDIT,
+    replace: array(
+      object({
+        block: string("A paragraph's ID, from read"),
+        text: string(
+          "Its whole new text, without the ID or the marker before it. Words that stay the same keep their formatting and links",
+        ),
+      }),
+    ),
+    insert: array(
+      object({
+        after: nullable(string("The ID it goes after; null for the start")),
+        text: string("New paragraphs, one per line"),
+      }),
+    ),
+    delete: array(string("A paragraph's ID")),
   },
-];
-
-const BY_NAME = new Map<string, ProseTool>(
-  PROSE_TOOLS.map((tool) => [tool.name, tool]),
 );
-
-export const proseTool = (name: string): ProseTool | undefined =>
-  BY_NAME.get(name);
-
-export const proseToolDefinition = ({
-  name,
-  description,
-  parameters,
-}: ProseTool): ToolDefinition => ({
-  type: "function",
-  function: { name, description, parameters: parameters.json },
-});
 
 // ------------------------------------------------------------------ Running
 
-export interface ProseCall {
+export interface LiveCall {
   /** Storage that records what it writes as the session's run. */
   readonly storage: StorageAdapter;
   readonly host: ProseHost;
@@ -192,10 +145,13 @@ export interface ProseCall {
   readonly call: ToolCall;
   readonly now: () => number;
   /** The session and step with the answer in them, to save with the edit. */
-  readonly log: (run: StoryToolRun) => readonly StoredAgentRecord[];
+  readonly log: (
+    run: StoryToolRun,
+    after?: Story,
+  ) => readonly StoredAgentRecord[];
 }
 
-const refused = (
+export const refused = (
   tool: string,
   code: string,
   message: string,
@@ -203,36 +159,6 @@ const refused = (
   result: { ok: false, tool, error: { kind: "refused", code, message } },
   changes: [],
 });
-
-/** Runs a prose tool call. What the model can put right is a refusal. */
-export function runProseTool(
-  input: ProseCall,
-): ResultAsync<StoryToolRun, StoryStoreError> {
-  const { name } = input.call.function;
-  const invalid = (issues: { path: string; message: string }[]) =>
-    okAsync<StoryToolRun, StoryStoreError>({
-      result: {
-        ok: false,
-        tool: name,
-        error: {
-          kind: "invalid_arguments",
-          message: `The arguments for ${name} don't fit its schema: ${issues
-            .map(({ path, message }) => `${path} ${message}`.trim())
-            .join("; ")}`,
-          issues,
-        },
-      },
-      changes: [],
-    });
-  const args = parseToolArguments(input.call);
-  if (args.isErr()) return invalid([{ path: "", message: args.error.message }]);
-  if (name === "readProse") {
-    const parsed = READ.parse(args.value, "");
-    return parsed.isErr() ? invalid(parsed.error) : read(input, parsed.value);
-  }
-  const parsed = EDIT.parse(args.value, "");
-  return parsed.isErr() ? invalid(parsed.error) : edit(input, parsed.value);
-}
 
 /** The document a ref's prose is in, or why there is none to give. */
 function placeOf(
@@ -276,43 +202,40 @@ const linesOf = (document: ContentDocument, only?: ReadonlySet<string>) =>
         `[${block.id}] ${marker}${withoutRanges(text, cuts)}`,
     );
 
-function read(
-  { storage, host, call }: ProseCall,
-  { of: asked }: Infer<typeof READ>,
-): ResultAsync<StoryToolRun, StoryStoreError> {
-  const tool = call.function.name;
-  return loadStory(storage).andThen((story) => {
-    const place = placeOf(story, asked);
-    if (place.isErr())
-      return okAsync<StoryToolRun, StoryStoreError>(
-        refused(tool, "no_prose", place.error),
-      );
-    const { of, documentId } = place.value;
-    return loadDocument(storage, documentId).andThen((stored) => {
-      if (stored === null)
-        return okAsync(refused(tool, "no_prose", missing(of)));
-      const open = host.live(documentId);
-      const document = validateDocument(
-        open === undefined ? stored.content : canonicalize(open),
-      );
-      if (document.isErr())
-        return okAsync(refused(tool, "no_prose", missing(of)));
-      const lines = linesOf(document.value);
-      return ResultAsync.fromSafePromise(shownOf(document.value)).map(
-        (shown): StoryToolRun => ({
-          sources: linkedSources(story, new Set([of])),
-          prose: { documentId, shown },
-          result: {
-            ok: true,
-            tool,
-            kind: "query",
-            lines,
-            data: { ref: of, blocks: lines.length } satisfies JsonValue,
-          },
-          changes: [],
-        }),
-      );
-    });
+/** A record's prose as the model is given it. */
+export interface ProseRead {
+  readonly documentId: string;
+  /** One for each paragraph, with its ID. */
+  readonly lines: readonly string[];
+  readonly shown: ShownProse;
+}
+
+/**
+ * The prose of a record as it is now, typing not saved yet included; or why
+ * there is none to give, for a record that could have some.
+ */
+export function readProse(
+  { storage, host }: Pick<LiveCall, "storage" | "host">,
+  story: Story,
+  asked: Ref,
+): ResultAsync<ProseRead | string, StorageError> {
+  const place = placeOf(story, asked);
+  if (place.isErr()) return okAsync(place.error);
+  const { of, documentId } = place.value;
+  return loadDocument(storage, documentId).andThen((stored) => {
+    if (stored === null) return okAsync(missing(of));
+    const open = host.live(documentId);
+    const document = validateDocument(
+      open === undefined ? stored.content : canonicalize(open),
+    );
+    if (document.isErr()) return okAsync(missing(of));
+    return ResultAsync.fromSafePromise(shownOf(document.value)).map(
+      (shown): ProseRead => ({
+        documentId,
+        lines: linesOf(document.value),
+        shown,
+      }),
+    );
   });
 }
 
@@ -384,11 +307,19 @@ interface Refusal {
   readonly run: StoryToolRun;
 }
 
-function edit(
-  { storage, host, session, call, now, log }: ProseCall,
-  { of: asked, request, ...edits }: Infer<typeof EDIT>,
+/** Runs an `editProse` call. What the model can put right is a refusal. */
+export function editProse(
+  { storage, host, session, call, now, log }: LiveCall,
+  {
+    ref: asked,
+    request,
+    replace = [],
+    insert = [],
+    delete: removed = [],
+  }: Infer<typeof EDIT_PROSE>,
 ): ResultAsync<StoryToolRun, StoryStoreError> {
   const tool = call.function.name;
+  const edits: BlockEdits = { replace, insert, delete: removed };
   const refuse = (code: string, message: string): Refusal => ({
     kind: "refusal",
     run: refused(tool, code, message),
@@ -421,9 +352,7 @@ function edit(
       const before = valid.value;
       const seen = session.shownProse?.[documentId];
       if (seen === undefined)
-        throw new Stop(
-          refuse("not_read", `Read ${of} with readProse before editing it.`),
-        );
+        throw new Stop(refuse("not_read", `Read ${of} before editing it.`));
       const shown = await shownOf(before);
       const changed = staleBlocks(edits, seen, shown);
       if (changed.length > 0)
@@ -458,10 +387,9 @@ function edit(
         ...result.changed.keys(),
         ...result.inserted.map(({ id }) => id),
       ]);
-      const prose = {
-        documentId,
-        shown: await shownAfter(result, seen, touched),
-      };
+      const prose = [
+        { documentId, shown: await shownAfter(result, seen, touched) },
+      ];
       const answered = (closed: number): StoryToolRun => ({
         prose,
         result: answer(tool, of, documentId, edits, result, touched, closed),
@@ -590,7 +518,7 @@ const NOTHING: OutsideWritten = {
 };
 
 const stale = (of: string, blocks: readonly string[]) =>
-  `${of} changed since you read it${blocks.length === 0 ? "" : ` (${blocks.join(", ")})`}, so nothing was edited. Read it again with readProse, see whether the change is still wanted, and retry.`;
+  `${of} changed since you read it${blocks.length === 0 ? "" : ` (${blocks.join(", ")})`}, so nothing was edited. Read it again, see whether the change is still wanted, and retry.`;
 
 /** Ends an attempt with the error it carries. */
 class Stop extends Error {

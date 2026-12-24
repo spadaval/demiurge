@@ -458,17 +458,23 @@ describe("the next turn's context", () => {
   });
 });
 
-/** Runs one turn that shows, orders events against the story, and traces. */
+const TIDE_FIRST = {
+  events: [
+    {
+      ref: "event:tide",
+      order: [{ relation: "before", event: "event:storm" }],
+    },
+  ],
+};
+
+/** Runs one turn that reads, orders events against the story, and checks. */
 async function multiToolTurn() {
   await startSession("s");
   stub.script(
     toolCalls(
-      { name: "show", args: { ref: "actor:mara" } },
-      {
-        name: "constrain",
-        args: { id: "tide-first", a: "tide", relation: "before", b: "storm" },
-      },
-      { name: "trace", args: { ref: "event:storm" } },
+      { name: "read", args: { refs: ["actor:mara"] } },
+      { name: "write", args: TIDE_FIRST },
+      { name: "check", args: { refs: ["event:storm"] } },
     ),
     reply("The tide now comes first; the storm's scenes may need a look."),
   );
@@ -504,9 +510,9 @@ describe("a past turn", () => {
     ).toEqual(["1", "2", "3"]);
     expect(
       calls.map((c) => c.querySelector(".slip-call-name")?.textContent),
-    ).toEqual(["show", "constrain", "trace"]);
+    ).toEqual(["read", "write", "check"]);
     expect(calls[0]?.querySelector(".slip-call-args")?.textContent).toBe(
-      "ref: actor:mara",
+      "refs: actor:mara",
     );
     for (const call of calls) {
       expect(call.querySelector(".slip-call-state")?.textContent).toMatch(
@@ -515,30 +521,32 @@ describe("a past turn", () => {
     }
 
     // Opened: the arguments, what the result names, then the result.
-    const constrain = calls[1];
-    click(constrain?.querySelector("summary"));
-    expect(constrain?.querySelector("details")?.open).toBe(true);
+    const write = calls[1];
+    click(write?.querySelector("summary"));
+    expect(write?.querySelector("details")?.open).toBe(true);
     expect(
       JSON.parse(
-        constrain?.querySelector('[data-part="arguments"]')?.textContent ?? "",
+        write?.querySelector('[data-part="arguments"]')?.textContent ?? "",
       ),
-    ).toEqual({ id: "tide-first", a: "tide", relation: "before", b: "storm" });
+    ).toEqual(TIDE_FIRST);
     const result = JSON.parse(
-      constrain?.querySelector('[data-part="result"]')?.textContent ?? "",
+      write?.querySelector('[data-part="result"]')?.textContent ?? "",
     );
-    expect(result).toMatchObject({ ok: true, kind: "mutation" });
+    expect(result).toMatchObject({ ok: true, kind: "write" });
     // It wrote a constraint, which no ref names: listed, not a link.
     expect(
-      [...(constrain?.querySelectorAll(".slip-refs li") ?? [])].map(
+      [...(write?.querySelectorAll(".slip-refs li") ?? [])].map(
         (r) => r.textContent,
       ),
-    ).toEqual(["constraint/tide-first"]);
-    // The trace names what it suspects, as references.
-    const trace = calls[2];
-    click(trace?.querySelector("summary"));
-    expect(
-      trace?.querySelectorAll(".slip-refs .slip-reference").length,
-    ).toBeGreaterThan(0);
+    ).toEqual(["constraint/tide-before-storm"]);
+    // The check names what it suspects, then what it was about.
+    const check = calls[2];
+    click(check?.querySelector("summary"));
+    const links = [
+      ...(check?.querySelectorAll(".slip-refs .slip-reference") ?? []),
+    ].map((link) => link.textContent);
+    expect(links.length).toBeGreaterThan(1);
+    expect(links.at(-1)).toBe("event:storm");
 
     // The contradiction the edit kept, as story material.
     const kept = [
@@ -548,7 +556,7 @@ describe("a past turn", () => {
     expect(kept[0]?.querySelector(".slip-row-kind")?.textContent).toBe(
       "Timeline",
     );
-    expect(kept[0]?.textContent).toContain("tide-first");
+    expect(kept[0]?.textContent).toContain("tide-before-storm");
     expect(kept[0]?.querySelector(".slip-row-meta")?.textContent).toBe("kept");
 
     // Nothing in the slip is AI prose.
@@ -620,8 +628,8 @@ describe("a past turn", () => {
     stub.script(
       toolCalls({ name: "nonsense", args: {} }),
       toolCalls({
-        name: "constrain",
-        args: { id: "c", a: "tide", relation: "after", b: "storm" },
+        name: "write",
+        args: TIDE_FIRST,
       }),
     );
     await value(runner.send("s", "Try."));

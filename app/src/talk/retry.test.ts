@@ -349,10 +349,9 @@ for (const adapter of ["memory", "indexeddb"])
       quote: "The wind took the shutters first.",
     } as const;
 
-    for (const mode of ["start", "retry", "scene"] as const)
-      test(`detaching the document ends only the passage discussion (${mode})`, async () => {
+    for (const mode of ["start", "retry"] as const)
+      test(`removing the scene ends the discussion of its passage (${mode})`, async () => {
         const retry = mode === "retry";
-        const local = mode !== "scene";
         const env = await setup(adapter);
         const tool: Complete = (_, req) => {
           env.requests.push(req.body);
@@ -361,25 +360,24 @@ for (const adapter of ["memory", "indexeddb"])
             ...answer(""),
             toolCalls: [
               {
-                id: "unlink",
+                id: "remove",
                 type: "function",
                 function: {
-                  name: "setSceneDocument",
+                  name: "remove",
                   arguments: JSON.stringify({
-                    id: passage.scene,
-                    documentId: null,
+                    refs: [`scene:${passage.scene}`],
                   }),
                 },
               },
               {
                 id: "skip",
                 type: "function",
-                function: { name: "list", arguments: "{}" },
+                function: { name: "search", arguments: "{}" },
               },
             ],
           });
         };
-        const start = { ...spec, scope: local ? passage : scope };
+        const start = { ...spec, scope: passage };
         if (retry) {
           (
             await env.service(model, () => overloaded()).start(start)
@@ -391,12 +389,12 @@ for (const adapter of ["memory", "indexeddb"])
           await (retry ? service.resume(spec.id) : service.start(start))
         )._unsafeUnwrap();
         expect(result.status).toBe("done");
-        expect(env.requests).toHaveLength(local ? 1 : 2);
+        expect(env.requests).toHaveLength(1);
         expect(result.log.messages[1]?.calls.map((c) => c.ok)).toEqual([
           true,
-          !local,
+          false,
         ]);
-        expect(result.log.messages[1]?.endedByRemoval).toBe(local || undefined);
+        expect(result.log.messages[1]?.endedByRemoval).toBe(true);
         await env.reopen();
         (await env.service(null).resume(spec.id))._unsafeUnwrap();
         const log = (await loadTopic(env.storage, spec.id))._unsafeUnwrap();
@@ -405,8 +403,8 @@ for (const adapter of ["memory", "indexeddb"])
         expect(
           (await loadStory(env.storage))
             ._unsafeUnwrap()
-            .scenes.find((s) => s.id === passage.scene)?.documentId,
-        ).toBeUndefined();
+            .trash?.some(({ id }) => id === passage.scene),
+        ).toBe(true);
         env.storage.close();
       });
 
@@ -577,8 +575,8 @@ for (const adapter of ["memory", "indexeddb"])
                   id: "lookup",
                   type: "function",
                   function: {
-                    name: "show",
-                    arguments: JSON.stringify({ ref: "actor:ada" }),
+                    name: "read",
+                    arguments: JSON.stringify({ refs: ["actor:ada"] }),
                   },
                 },
               ],
@@ -640,12 +638,12 @@ for (const adapter of ["memory", "indexeddb"])
         env.storage.close();
       });
 
-    for (const [toolName, id, subject] of [
-      ["removeFact", fixture.facts[0]?.id, false],
-      ["removeFact", fixture.facts[0]?.id, true],
-      ["removeActor", "mara", false],
+    for (const [kind, id, subject] of [
+      ["fact", fixture.facts[0]?.id, false],
+      ["fact", fixture.facts[0]?.id, true],
+      ["actor", "mara", false],
     ] as const)
-      test(`a ${subject ? "record" : "world"} discussion's ${toolName} finishes without replaying removed writing`, async () => {
+      test(`a ${subject ? "record" : "world"} discussion that removes its ${kind} finishes without replaying removed writing`, async () => {
         const env = await setup(adapter);
         let calls = 0;
         const tool: Complete = () =>
@@ -658,20 +656,20 @@ for (const adapter of ["memory", "indexeddb"])
                       id: "remove",
                       type: "function",
                       function: {
-                        name: toolName,
-                        arguments: JSON.stringify({ id }),
+                        name: "remove",
+                        arguments: JSON.stringify({ refs: [`${kind}:${id}`] }),
                       },
                     },
                     {
                       id: "later",
                       type: "function",
-                      function: { name: "list", arguments: "{}" },
+                      function: { name: "search", arguments: "{}" },
                     },
                   ],
                 }
               : answer("Finished"),
           );
-        const continues = toolName === "removeFact" && !subject;
+        const continues = kind === "fact" && !subject;
         const result = (
           await env.service(model, tool).start({
             ...spec,
@@ -793,10 +791,9 @@ for (const adapter of ["memory", "indexeddb"])
               id: "rename",
               type: "function",
               function: {
-                name: "updateActor",
+                name: "write",
                 arguments: JSON.stringify({
-                  id: "mara",
-                  name: "Provider suggestion",
+                  actors: [{ ref: "actor:mara", name: "Provider suggestion" }],
                 }),
               },
             },

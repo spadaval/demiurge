@@ -72,7 +72,7 @@ const texts = (content: unknown) => (content as unknown[]).map(textOf);
 type Call = { name: string; args: unknown };
 type Turn = string | Call | ((last: StoryToolResult | null) => string | Call);
 
-const read = (of: string): Call => ({ name: "readProse", args: { of } });
+const read = (of: string): Call => ({ name: "read", args: { refs: [of] } });
 const edit = (
   of: string,
   request: string,
@@ -83,7 +83,7 @@ const edit = (
   }>,
 ): Call => ({
   name: "editProse",
-  args: { of, request, replace: [], insert: [], delete: [], ...edits },
+  args: { ref: of, request, ...edits },
 });
 
 const closing: (() => void)[] = [];
@@ -196,6 +196,12 @@ async function world(storage: StorageAdapter, prose?: ProseHost) {
   };
 }
 
+/** The paragraphs a `read` gave, without the record they are under. */
+const proseLines = (result: StoryToolResult | undefined) => {
+  if (!result?.ok) throw new Error("the read was refused");
+  const from = result.lines.indexOf("prose, each paragraph after its ID:");
+  return from === -1 ? [] : result.lines.slice(from + 1);
+};
 const code = (result: StoryToolResult | undefined) =>
   result && !result.ok && "code" in result.error ? result.error.code : null;
 
@@ -369,16 +375,21 @@ describe("what may be read and edited", () => {
       read("fact:none"),
       "Done.",
     );
-    expect(results[0]).toMatchObject({
-      ok: true,
-      lines: ["[m-a] She keeps the light."],
-    });
+    expect(proseLines(results[0])).toEqual(["[m-a] She keeps the light."]);
     expect(texts(await w.content("m"))).toEqual([
       "She kept the light. [[ask Jo]]",
       "[[only a note]]",
     ]);
-    expect(code(results[2])).toBe("no_prose");
-    expect(code(results[3])).toBe("no_prose");
+    // A record with no text is still read, and says so. One that isn't there
+    // is refused.
+    expect(results[2]).toMatchObject({ ok: true });
+    expect(JSON.stringify(results[2])).toContain(
+      "prose: actor:ivo has no prose yet. Only the writer can start it.",
+    );
+    expect(results[3]).toMatchObject({
+      ok: false,
+      error: { issues: [{ path: "refs[0]" }] },
+    });
     // No request carried a note of the writer's.
     expect(JSON.stringify(w.requests)).not.toContain("ask Jo");
     expect(JSON.stringify(w.requests)).not.toContain("only a note");
@@ -406,7 +417,12 @@ describe("what may be read and edited", () => {
       edit("scene:pad", "Change it", { delete: ["b"] }),
       "I can't.",
     );
-    expect(results.map(code)).toEqual(Array(4).fill("no_prose"));
+    expect([results[1], results[3]].map(code)).toEqual([
+      "no_prose",
+      "no_prose",
+    ]);
+    expect(results[0]).toMatchObject({ ok: false });
+    expect(proseLines(results[2])).toEqual([]);
     expect(JSON.stringify(results)).not.toContain("words.");
     expect(texts(await w.content("gone"))).toEqual(["Secret words."]);
     expect(texts(await w.content("pad"))).toEqual(["Hidden words."]);
@@ -437,7 +453,7 @@ describe("what may be read and edited", () => {
     // The rule the model is given says so as well.
     const sent = JSON.stringify(w.requests.at(-1));
     expect(sent).toContain("Leave it alone unless their latest message asks");
-    expect(sent).toContain("never for a question");
+    expect(sent).toContain("Never for a question");
   });
 
   test("a session with queries only reads and can't edit", async () => {
@@ -467,8 +483,7 @@ describe("what may be read and edited", () => {
       await runner.start({ id: "q", role: "plan", scope: { kind: "world" } })
     )._unsafeUnwrap();
     (await runner.send("q", "Hi"))._unsafeUnwrap();
-    expect(names[0]).toContain("readProse");
-    expect(names[0]).not.toContain("editProse");
+    expect(names[0]).toEqual(["search", "read", "check"]);
   });
 });
 
@@ -1044,9 +1059,7 @@ describe("under an open editor", () => {
       },
       "Done.",
     );
-    expect(results[0]).toMatchObject({
-      lines: ["[a] Rain.", "[b] Mine so far"],
-    });
+    expect(proseLines(results[0])).toEqual(["[a] Rain.", "[b] Mine so far"]);
     expect(w.session.editor).toBe(editor);
     expect(shown(w.session)).toEqual(["Snow.", "Mine so far, and on"]);
     expect(editor.selection?.focus).toEqual({ path: [1, 0], offset: 19 });

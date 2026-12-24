@@ -1,0 +1,473 @@
+/**
+ * What the co-author's `search`, `read` and `check` say about the bible, as
+ * lines (`agent/co-author-tools.ts` offers them). They are the read queries
+ * (`./queries.ts`) put together, so that one call answers what took several:
+ * a record comes with everything that names it, and `check` lists what
+ * disagrees, what is missing and what may be out of date.
+ *
+ * Refs are the same everywhere, books, chapters, folders and the world
+ * included, so whatever a line names can be read or written next.
+ */
+
+import { fold } from "../find/text";
+import { containersInOrder } from "./containers";
+import { storyContradictions } from "./contradictions";
+import { storyGaps } from "./gaps";
+import { storyTexts } from "./mentions";
+import { CRAFT_FIELDS } from "./metadata";
+import {
+  backlinksQuery,
+  contradictionReport,
+  gapsQuery,
+  listQuery,
+  type ProseSource,
+  readerOrderQuery,
+  showQuery,
+  traceQuery,
+  wikiQuery,
+} from "./queries";
+import { describe, formatRef, gapName, refKey } from "./refs";
+import { type Ref, refExists, type Story } from "./story";
+import type { Prose, Suspect } from "./trace";
+import { activeStory } from "./trash";
+import { type ContainerKind, isContainer, nameOf } from "./write-schema";
+
+/** A record, a book, a chapter, a folder, or the world itself. */
+export type Readable =
+  | Ref
+  | { kind: ContainerKind; id: string }
+  | { kind: "world" };
+
+export const isRecord = (target: Readable): target is Ref =>
+  target.kind !== "world" && !isContainer(target.kind);
+
+export const readableText = (target: Readable): string =>
+  target.kind === "world"
+    ? "world"
+    : isRecord(target)
+      ? formatRef(target)
+      : nameOf(target.kind, target.id);
+
+const containerOf = (story: Story, kind: ContainerKind, id: string) =>
+  (kind === "book"
+    ? story.books
+    : kind === "chapter"
+      ? story.chapters
+      : story.folders
+  ).find((c) => c.id === id);
+
+/** Whether what a ref names is there, and not in Trash. */
+export const isThere = (story: Story, target: Readable): boolean =>
+  target.kind === "world" ||
+  (isRecord(target)
+    ? refExists(activeStory(story), target)
+    : containerOf(activeStory(story), target.kind, target.id) !== undefined);
+
+/** `chapter:one ("The Lamp")`. */
+function describeContainer(story: Story, kind: ContainerKind, id: string) {
+  const found = containerOf(story, kind, id);
+  const name =
+    found === undefined ? "" : "title" in found ? found.title : found.name;
+  return `${nameOf(kind, id)}${found === undefined ? " (missing)" : name.trim() === "" ? "" : ` ("${name}")`}`;
+}
+
+const field = (name: string, value: string | number | undefined) =>
+  value === undefined || `${value}`.trim() === "" ? [] : [`${name}: ${value}`];
+
+// ------------------------------------------------------------------ Reading
+
+const scenesIn = (story: Story, key: "bookId" | "chapterId", id: string) =>
+  story.scenes
+    .filter((scene) => scene[key] === id)
+    .map((scene) => describe(story, { kind: "scene", id: scene.id }));
+
+function containerLines(story: Story, kind: ContainerKind, id: string) {
+  const head = nameOf(kind, id);
+  if (kind === "folder") {
+    const folder = story.folders.find((f) => f.id === id);
+    if (folder === undefined) return [head];
+    const inside = [
+      ...story.folders
+        .filter((f) => f.parentId === id)
+        .map((f) => describeContainer(story, "folder", f.id)),
+      ...(["actor", "object", "entity"] as const).flatMap((of) =>
+        (of === "actor"
+          ? story.actors
+          : of === "object"
+            ? story.objects
+            : story.entities
+        )
+          .filter((article) => article.folderId === id)
+          .map((article) => describe(story, { kind: of, id: article.id })),
+      ),
+    ];
+    return [
+      head,
+      ...field("name", folder.name),
+      ...(folder.parentId === null
+        ? []
+        : [`parent: ${describeContainer(story, "folder", folder.parentId)}`]),
+      ...field("description", folder.description),
+      ...field("defaultKind", folder.defaultKind),
+      `holds: ${inside.join(", ") || "nothing"}`,
+    ];
+  }
+  const container =
+    kind === "book"
+      ? story.books.find((b) => b.id === id)
+      : story.chapters.find((c) => c.id === id);
+  if (container === undefined) return [head];
+  const book =
+    "bookId" in container && typeof container.bookId === "string"
+      ? [`book: ${describeContainer(story, "book", container.bookId)}`]
+      : [];
+  const chapters =
+    kind === "book"
+      ? containersInOrder(story, "chapter", id).map((c) =>
+          describeContainer(story, "chapter", c.id),
+        )
+      : [];
+  const scenes = scenesIn(story, kind === "book" ? "bookId" : "chapterId", id);
+  return [
+    head,
+    ...field("title", container.title),
+    ...book,
+    ...field("synopsis", container.synopsis),
+    ...field("notes", container.notes),
+    ...field("status", container.status),
+    ...field("wordTarget", container.wordTarget),
+    ...(kind === "book" ? craftLines(container) : []),
+    ...(chapters.length === 0 ? [] : [`chapters: ${chapters.join(", ")}`]),
+    `scenes, in telling order: ${scenes.join(", ") || "none"}`,
+  ];
+}
+
+const craftLines = (record: object) =>
+  Object.keys(CRAFT_FIELDS).flatMap((name) => {
+    const value: unknown = Reflect.get(record, name);
+    return typeof value === "string" ? field(name, value) : [];
+  });
+
+/** The prose is given under the record, so its place in storage isn't. */
+const UNDER_THE_RECORD: ProseSource = {
+  prose: [],
+  proseLine: () => "",
+  locate: (scene) => `scene:${scene}`,
+};
+
+/**
+ * What `showQuery` calls the fields that `write` takes under another name.
+ * Whoever changes a field it has read should not have to translate it.
+ */
+const AS_WRITTEN: Partial<Record<Ref["kind"], readonly [RegExp, string][]>> = {
+  actor: [[/^member of: /, "memberOf: "]],
+  drive: [
+    [/^(opposes|allies|competes): /, "relations: $1 "],
+    [/^life, in order:$/, "turns, in order:"],
+    [/^life: live, no turns yet$/, "turns: none"],
+  ],
+  event: [
+    [/^position: /, "when: "],
+    [/^participant: /, "who: "],
+    [/^because of: /, "causes: "],
+  ],
+  readerQuestion: [
+    [/^opens at: /, "opensAt: "],
+    [/^answered at: /, "answeredAt: "],
+  ],
+  openQuestion: [[/^left open for the reader: /, "leftOpen: "]],
+  version: [[/^told by: /, "by: "]],
+  candidate: [[/^ruled out: /, "rejected: "]],
+};
+
+function asWritten(story: Story, ref: Ref, line: string): string {
+  const folder = /^folder: .* \(([^()]+)\)$/.exec(line)?.[1];
+  if (folder !== undefined && containerOf(story, "folder", folder))
+    return `folder: ${describeContainer(story, "folder", folder)}`;
+  const constraint =
+    ref.kind === "event"
+      ? story.timeline.constraints.find(({ id }) =>
+          line.startsWith(`constraint ${id}: `),
+        )
+      : undefined;
+  if (constraint !== undefined) {
+    const said = line.slice(`constraint ${constraint.id}: `.length);
+    // An event's `order` holds only what it says itself.
+    return constraint.a === ref.id
+      ? `order: ${said}`
+      : `in the order of ${nameOf("event", constraint.a)}: ${said}`;
+  }
+  const [from, to] =
+    AS_WRITTEN[ref.kind]?.find(([shown]) => shown.test(line)) ?? [];
+  return from === undefined || to === undefined ? line : line.replace(from, to);
+}
+
+/** One record in full, with what names it. It has to be there. */
+export function readLines(whole: Story, target: Readable): string[] {
+  const story = activeStory(whole);
+  if (target.kind === "world")
+    return ["world", ...field("premise", story.premise), ...craftLines(story)];
+  if (!isRecord(target)) return containerLines(story, target.kind, target.id);
+  const shown = showQuery(story, target, UNDER_THE_RECORD).match(
+    ({ lines }) =>
+      lines
+        .filter((line) => line !== "" && !line.startsWith("article document: "))
+        .map((line) => asWritten(story, target, line)),
+    ({ message }) => [message],
+  );
+  const scene =
+    target.kind === "scene"
+      ? story.scenes.find(({ id }) => id === target.id)
+      : undefined;
+  const homes = [
+    ...(scene?.bookId === undefined
+      ? []
+      : [`book: ${describeContainer(story, "book", scene.bookId)}`]),
+    ...(scene?.chapterId === undefined
+      ? []
+      : [`chapter: ${describeContainer(story, "chapter", scene.chapterId)}`]),
+  ];
+  const named = backlinksQuery(story, target).match(
+    ({ lines, data }) =>
+      Object.values(data).every((found) => found.length === 0) ? [] : lines,
+    () => [],
+  );
+  return [
+    ...shown,
+    ...homes,
+    ...(named.length === 0
+      ? []
+      : ["named by:", ...named.map((line) => `  ${line}`)]),
+  ];
+}
+
+/** What the reader has been told before a scene, or by the end. */
+export const toldLines = (story: Story, before: string | null): string[] =>
+  readerOrderQuery(story, before ?? undefined).match(
+    ({ lines }) => lines,
+    ({ message }) => [message],
+  );
+
+// ---------------------------------------------------------------- Searching
+
+export const SEARCH_KINDS = [
+  "actor",
+  "drive",
+  "event",
+  "book",
+  "chapter",
+  "scene",
+  "fact",
+  "reader-question",
+  "open-question",
+  "candidate",
+  "version",
+  "knowledge",
+  "object",
+  "entity",
+  "count",
+  "folder",
+] as const;
+export type SearchKind = (typeof SEARCH_KINDS)[number];
+
+const listed = (whole: Story, kind: SearchKind): string[] => {
+  const story = activeStory(whole);
+  switch (kind) {
+    case "book":
+    case "chapter":
+      return [
+        ...containersInOrder(story, kind),
+        ...(kind === "chapter"
+          ? story.books.flatMap((b) => containersInOrder(story, kind, b.id))
+          : []),
+      ].map((c) => {
+        const scenes = scenesIn(
+          story,
+          kind === "book" ? "bookId" : "chapterId",
+          c.id,
+        ).length;
+        const book = story.chapters.find((x) => x.id === c.id)?.bookId;
+        return `${describeContainer(story, kind, c.id)}${kind === "chapter" && book !== undefined ? ` in ${nameOf("book", book)}` : ""}, ${scenes} scene${scenes === 1 ? "" : "s"}`;
+      });
+    case "folder":
+      return wikiQuery(story).lines.map((line) =>
+        line
+          .replace(/^(\s*)folder /, "$1folder:")
+          .replace(/ \(has an article document\)$/, ""),
+      );
+    default:
+      return listQuery(story, kind).lines;
+  }
+};
+
+/** A line for each record of a kind, or of every kind under headings. */
+export function listAll(story: Story, kind?: SearchKind): string[] {
+  if (kind !== undefined) return listed(story, kind);
+  // The folders list the articles again, so they are listed only when asked.
+  return SEARCH_KINDS.filter((each) => each !== "folder").flatMap((each) => {
+    const lines = listed(story, each);
+    return lines.length === 0
+      ? []
+      : [`${each}:`, ...lines.map((line) => `  ${line}`)];
+  });
+}
+
+/** Prose to search: a scene's or an article's, by its record. */
+export type SearchedProse = { of: Ref; text: string };
+
+const AROUND = 60;
+
+/** The words around the first of `words` in `text`, on one line. */
+function around(text: string, words: readonly string[]) {
+  const at = Math.max(
+    0,
+    Math.min(
+      ...words.map((word) => {
+        const found = fold(text).indexOf(word);
+        return found === -1 ? text.length : found;
+      }),
+    ),
+  );
+  const from = Math.max(0, at - AROUND);
+  const to = Math.min(text.length, at + AROUND * 2);
+  return `${from > 0 ? "…" : ""}${text.slice(from, to).replace(/\s+/g, " ").trim()}${to < text.length ? "…" : ""}`;
+}
+
+/**
+ * The records and prose with every word of `text`, best first: the phrase in
+ * a name, the phrase anywhere, then the words apart.
+ */
+export function searchLines(
+  whole: Story,
+  text: string,
+  prose: readonly SearchedProse[],
+  kind?: SearchKind,
+): string[] {
+  const story = activeStory(whole);
+  const phrase = fold(text).trim().replace(/\s+/g, " ");
+  const words = [...new Set(phrase.split(" "))].filter((word) => word !== "");
+  if (words.length === 0) return [];
+  type Field = { name: string; value: string };
+  const records = new Map<string, { head: string; fields: Field[] }>();
+  const add = (key: string, head: string, name: string, value: string) => {
+    if (value.trim() === "") return;
+    const record = records.get(key) ?? { head, fields: [] };
+    record.fields.push({ name, value });
+    records.set(key, record);
+  };
+  const wanted = (each: string) => kind === undefined || kind === each;
+  const named = (ref: Ref) => formatRef(ref).split(":")[0] ?? "";
+  for (const { ref, field: name, value } of storyTexts(story))
+    if (wanted(named(ref))) add(refKey(ref), describe(story, ref), name, value);
+  for (const [of, articles] of [
+    ["actor", story.actors],
+    ["object", story.objects],
+    ["entity", story.entities],
+  ] as const)
+    for (const { id, summary, aliases, tags } of articles) {
+      if (!wanted(of)) continue;
+      const ref: Ref = { kind: of, id };
+      add(refKey(ref), describe(story, ref), "summary", summary ?? "");
+      add(
+        refKey(ref),
+        describe(story, ref),
+        "aliases",
+        aliases?.join(", ") ?? "",
+      );
+      add(refKey(ref), describe(story, ref), "tags", tags?.join(", ") ?? "");
+    }
+  for (const of of ["book", "chapter", "folder"] as const) {
+    if (!wanted(of)) continue;
+    const containers =
+      of === "book"
+        ? story.books
+        : of === "chapter"
+          ? story.chapters
+          : story.folders;
+    for (const c of containers) {
+      const key = nameOf(of, c.id);
+      const head = describeContainer(story, of, c.id);
+      add(key, head, "name", "title" in c ? c.title : c.name);
+      if ("synopsis" in c) {
+        add(key, head, "synopsis", c.synopsis);
+        add(key, head, "notes", c.notes);
+      } else add(key, head, "description", c.description ?? "");
+    }
+  }
+  for (const { of, text: written } of prose)
+    if (wanted(named(of)))
+      add(refKey(of), describe(story, of), "prose", written);
+
+  const NAMES = new Set(["name", "title", "label", "aliases"]);
+  return [...records.values()]
+    .flatMap(({ head, fields }) => {
+      const folded = fields.map((f) => ({ ...f, folded: fold(f.value) }));
+      if (!words.every((word) => folded.some((f) => f.folded.includes(word))))
+        return [];
+      const score = (f: (typeof folded)[number]) =>
+        (f.folded.includes(phrase) ? 4 : 0) +
+        (NAMES.has(f.name) ? 2 : 0) +
+        words.filter((word) => f.folded.includes(word)).length / words.length;
+      const best = folded.reduce((a, b) => (score(b) > score(a) ? b : a));
+      const from = best.folded.includes(phrase) ? [phrase] : words;
+      return [
+        {
+          score: score(best),
+          line: `${head} ${best.name}: "${around(best.value, from)}"`,
+        },
+      ];
+    })
+    .sort((a, b) => b.score - a.score)
+    .map(({ line }) => line);
+}
+
+// ----------------------------------------------------------------- Checking
+
+/**
+ * Everything that disagrees and every gap, or only what is about `refs`, with
+ * what may depend on them.
+ */
+export function checkStory(
+  whole: Story,
+  source: ProseSource & { readonly prose: readonly Prose[] },
+  refs?: readonly Ref[],
+): { lines: string[]; suspects: Suspect[] } {
+  const story = activeStory(whole);
+  const all = storyContradictions(story);
+  if (refs === undefined)
+    return {
+      lines: [
+        "Contradictions, kept until there is a good way through:",
+        ...contradictionReport(all).lines,
+        "",
+        "Gaps:",
+        ...gapsQuery(story).lines,
+      ],
+      suspects: [],
+    };
+  const suspects: Suspect[] = [];
+  const lines = refs.flatMap((ref, i) => {
+    // A contradiction holds the IDs of what it is between, wherever it does.
+    const id = JSON.stringify(ref.id);
+    const between = all.filter(({ message: _, ...found }) =>
+      JSON.stringify(found).includes(id),
+    );
+    const gaps = storyGaps(story).filter(
+      (gap) => gap.ref !== null && refKey(gap.ref) === refKey(ref),
+    );
+    return [
+      ...(i === 0 ? [] : [""]),
+      `${describe(story, ref)}:`,
+      ...contradictionReport(between).lines,
+      ...gaps.map((gap) => `- gap: ${gap.message} [${gapName(gap.kind)}]`),
+      ...traceQuery(story, ref, source).match(
+        ({ lines, data }) => {
+          suspects.push(...data);
+          return lines;
+        },
+        ({ message }) => [message],
+      ),
+    ];
+  });
+  return { lines, suspects };
+}
