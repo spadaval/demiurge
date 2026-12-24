@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-5y4f
 title: Let Process recover from a model's mistake and read the world before proposing
-status: open
+status: building
 mission: null
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Abdade9d8-51f7-480c-b541-a7186ea5fead%3Adelegate-task%3Aa8a3a769-bcd1-4914-bcce-04f63f390d31
 ready: null
 trivial: null
 caused_by: null
