@@ -20,7 +20,7 @@ import type { WriterRole } from "~/workspace/writer-lock";
 import { beatDraft, beatPatch, beatSlot, NO_BEATS } from "./beat-work";
 import { createLayerSource } from "./layers";
 import { createAppServices } from "./services";
-import { SYNC_WORDS } from "./sync-words";
+import { placeOf, SYNC_WORDS } from "./sync-words";
 import { CONFLICTS_KEY } from "./undo";
 import { createWorldManagement } from "./world-management";
 
@@ -608,7 +608,8 @@ test.each([
   };
   const failed = (await server.turnOn(id))._unsafeUnwrapErr();
   expect(failed).toMatchObject({ message: SYNC_WORDS.unreachable });
-  expect((await row())?.sync?.on).toBe(false);
+  expect((await row())?.sync).toMatchObject({ on: false, unfinished: true });
+  expect(placeOf(await row()).where).toBe(SYNC_WORDS.onlyHere);
   expect(await listed()).toEqual([]);
   laptop.net.before = async () => {};
   laptop.net.site = "up";
@@ -621,4 +622,27 @@ test.each([
   await value(server.turnOn(id));
   expect((await row())?.sync?.on).toBe(true);
   expect(await listed()).toHaveLength(1);
+});
+
+test("the open world is said to be on the server only once all of it is", async () => {
+  const { laptop, row, listed, open } = await closed();
+  const at = await open();
+  laptop.net.before = async (operation) => {
+    if (operation === "finish") laptop.net.site = "offline";
+  };
+  await at.sync.turnOn();
+  expect(at.sync.state.get()).toMatchObject({ mode: "on", onServer: false });
+  expect((await row())?.sync).toMatchObject({ on: true, unfinished: true });
+  expect(placeOf(await row())).toEqual({
+    where: SYNC_WORDS.onlyHere,
+    status: null,
+    hint: SYNC_WORDS.unfinished,
+  });
+  laptop.net.before = async () => {};
+  laptop.net.site = "up";
+  await at.sync.now();
+  expect(at.sync.state.get().onServer).toBe(true);
+  expect(await listed()).toHaveLength(1);
+  const { where, hint } = placeOf(await row());
+  expect([where, hint]).toEqual([SYNC_WORDS.onBoth, null]);
 });

@@ -51,7 +51,7 @@ Settings now has two sections, Models and Worlds. Worlds shows who is signed in,
 ### Known limits
 
 - A world syncs only while it is open, as before. Turning sync back on for a closed world sends what was written meanwhile when it is next opened.
-- If the page closes during a closed world's upload, the list says "Only on this device" until that world is opened, and then the upload goes on.
+- If the page closes during a closed world's upload, the list says "Only on this device" until that world is opened, and then the upload goes on. Where the registry already knows of the upload, the row also says it isn't finished.
 - The quick menu under the world's name still lists only this device's worlds. Manage worlds, the start page and Settings list all of them.
 - Removed worlds, and those whose creation was interrupted, are only in the chooser.
 

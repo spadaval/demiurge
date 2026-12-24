@@ -19,7 +19,7 @@ import type { OutsideError, Workspace } from "~/workspace/workspace";
 import type { Bible } from "./bible";
 import type { Environment } from "./environment";
 import { describeStorageError } from "./environment";
-import { switchOff, switchOn } from "./sync-switch";
+import { linkOf, switchOff, switchOn } from "./sync-switch";
 import { describeSyncError, SYNC_WORDS } from "./sync-words";
 import type { AppUndo } from "./undo";
 
@@ -271,7 +271,16 @@ export function createAppSync(input: AppSyncInput): AppSync {
       change({ status });
       if (status.kind === "waiting") whenFree();
       else if (status.kind === "syncing") later(delays.retry);
-    } else change({ status: { kind: "synced" }, onServer: true });
+    } else {
+      if (!state.get().onServer) {
+        // The first upload has ended, maybe long after it was asked for.
+        const kept = await storage.sync.state();
+        if (!on) return;
+        if (kept.isOk() && kept.value) await link(linkOf(kept.value, true));
+        if (!on) return;
+      }
+      change({ status: { kind: "synced" }, onServer: true });
+    }
     await loadConflicts();
     void fetchHistory();
   };
@@ -327,11 +336,15 @@ export function createAppSync(input: AppSyncInput): AppSync {
       change({ onServer: syncs && begun.upload === null });
       if (!usable) return () => {};
       if (begun) {
-        const { world } = begun;
         on = syncs;
         change({ mode: on ? "on" : "off" });
         // The page closed before this was written.
-        if (world !== null && row?.world !== world) await link({ world, on });
+        const now = linkOf(begun, on);
+        if (
+          begun.world !== null &&
+          (row?.world !== now.world || row.unfinished !== now.unfinished)
+        )
+          await link(now);
       }
       const saved = () => {
         // Not what a sync itself wrote.
@@ -392,9 +405,14 @@ export function createAppSync(input: AppSyncInput): AppSync {
     },
     async turnOff() {
       if (!on) return;
-      const problem = await switchOff(storage, link);
-      if (problem) return change({ problem });
+      // First, so that a sync under way can't write down that it is on.
       on = false;
+      const problem = await switchOff(storage, link);
+      if (problem) {
+        on = true;
+        later(0);
+        return change({ problem });
+      }
       clearTimeout(timer);
       change({
         mode: "off",

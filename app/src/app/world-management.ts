@@ -27,7 +27,7 @@ import {
 } from "~/workspace/writer-lock";
 import { describeStorageError } from "./environment";
 import { clearOldHistory } from "./old-history";
-import { switchOff, switchOn } from "./sync-switch";
+import { linkOf, switchOff, switchOn } from "./sync-switch";
 import { describeSyncError, SYNC_WORDS } from "./sync-words";
 import { describeImportError } from "./world-file";
 import type { WorldUnavailable } from "./world-startup";
@@ -292,12 +292,12 @@ export function createWorldManagement(options: {
           case "refused":
             return refused(describeSyncError(outcome.error));
           case "begun": {
-            const { error, unlinked, world } = outcome;
+            const { error, unlinked, state } = outcome;
             if (error === null)
               return unlinked === null ? ok(undefined) : refused(unlinked);
             // Said to have failed, it mustn't go on by itself when the world
             // is next opened. Turning it on again goes on from here.
-            const left = await link({ world: world ?? "", on: false });
+            const left = await link(linkOf(state, false));
             return refused(left ?? describeSyncError(error));
           }
         }

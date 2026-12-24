@@ -14,7 +14,7 @@ import { describeStorageError } from "./environment";
 import { useServices, useStore } from "./hooks";
 import { ManuscriptDownload } from "./manuscript-download";
 import { OpenWorldNotes, OpenWorldSync } from "./sync-settings";
-import { SYNC_WORDS, whereItLives } from "./sync-words";
+import { placeOf, SYNC_WORDS } from "./sync-words";
 import { worldLabel } from "./world-chooser";
 import { describeExportError } from "./world-file";
 import {
@@ -246,6 +246,7 @@ function ClosedWorldSync({
   const turning = useStore(server?.turning ?? NOTHING_TURNING).get(row.id);
   const busy = turning?.kind === "busy";
   const on = row.sync?.on === true;
+  const { where, status, hint } = placeOf(row);
   const turn = async () => {
     await (on ? server?.turnOff(row.id) : server?.turnOn(row.id));
     changed();
@@ -253,7 +254,12 @@ function ClosedWorldSync({
   return (
     <>
       <div aria-live="polite">
-        <p>{busy && !on ? SYNC_WORDS.turningOn : whereItLives(row)}</p>
+        <p>
+          {busy && !on
+            ? SYNC_WORDS.turningOn
+            : [where, status].filter(Boolean).join(" · ")}
+        </p>
+        {hint && !busy && <p className="field-hint">{hint}</p>}
         {turning?.kind === "problem" && (
           <p className="settings-problem">{turning.message}</p>
         )}

@@ -3,12 +3,24 @@
  * and one that isn't open (`world-management.ts`) share. Whoever calls these
  * is the only one writing in the world.
  */
+import type { SyncState } from "~/storage/sync-store";
 import type { StorageAdapter } from "~/storage/types";
 import type { WorldSync } from "~/storage/world-registry";
 import { prepareWiki } from "~/story/wiki";
 import { type Hold, type SyncError, turnOn } from "~/sync/client";
 import type { SyncTransport } from "~/sync/transport";
 import { SYNC_WORDS } from "./sync-words";
+
+/** What the registry is to know of a world that syncs, or did. */
+export const linkOf = (
+  state: SyncState | null | undefined,
+  on: boolean,
+): WorldSync => ({
+  // Without a world there is nothing on the server to remember.
+  world: state?.world ?? "",
+  on,
+  ...(state?.upload ? { unfinished: true } : {}),
+});
 
 /** Remembers which world on the server this is; answers why it couldn't. */
 type Link = (sync: WorldSync) => Promise<string | null>;
@@ -21,7 +33,7 @@ export type SwitchedOn =
   /** Asking again goes on from here, whatever stopped it. */
   | {
       readonly kind: "begun";
-      readonly world: string | null;
+      readonly state: SyncState | null;
       readonly error: SyncError | null;
       /** Why the registry doesn't know of it. */
       readonly unlinked: string | null;
@@ -46,7 +58,7 @@ export async function switchOn(input: {
     return { kind: "not_begun", problem: SYNC_WORDS.notReady };
   const kept = await storage.sync.state();
   if (kept.isOk() && kept.value?.world) {
-    const problem = await link({ world: kept.value.world, on: true });
+    const problem = await link(linkOf(kept.value, true));
     if (problem) return { kind: "not_begun", problem };
   }
   await starting?.();
@@ -58,12 +70,11 @@ export async function switchOn(input: {
   if (stopped?.()) return { kind: "stopped" };
   const now = await storage.sync.state();
   const state = now.isOk() ? now.value : null;
-  const world = state?.world ?? null;
-  const unlinked = world ? await link({ world, on: true }) : null;
+  const unlinked = state?.world ? await link(linkOf(state, true)) : null;
   if (begun.isErr() && !state) return { kind: "refused", error: begun.error };
   return {
     kind: "begun",
-    world,
+    state,
     error: begun.isErr() ? begun.error : null,
     unlinked,
   };
@@ -75,7 +86,5 @@ export async function switchOff(
   link: Link,
 ): Promise<string | null> {
   const kept = await storage.sync.state();
-  const world = kept.isOk() ? kept.value?.world : undefined;
-  // Without a world there is nothing on the server to remember.
-  return link({ world: world ?? "", on: false });
+  return link(linkOf(kept.unwrapOr(null), false));
 }

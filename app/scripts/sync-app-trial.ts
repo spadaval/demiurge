@@ -115,8 +115,16 @@ const network = async (offline: boolean) => {
     });
   }
 };
-const shot = (page: Page, name: string) =>
-  saveShot(page, process.argv[2], `sync-${name}`);
+/** With the pointer off the controls, which it would show as pressed on. */
+const shot = async (page: Page, name: string) => {
+  await page.send("Input.dispatchMouseEvent", {
+    type: "mouseMoved",
+    x: 1,
+    y: 1,
+  });
+  await sleep(200);
+  await saveShot(page, process.argv[2], `sync-${name}`);
+};
 
 try {
   const laptop = await device(`${origin}/?worlds`);

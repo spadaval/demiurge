@@ -12,14 +12,14 @@ export const SYNC_WORDS = {
   onlyHere: "Only on this device",
   onBoth: "On this device and the server",
   onlyThere: "Only on the server",
-  offHere: "Sync is off on this device",
+  offHere: "Sync is off",
+  unfinished: "The first upload to the server isn't finished.",
   demo: "A demo, and nothing in it is saved",
   /** Shown before sync is turned on: what leaves the device. */
   consent:
-    "Sync stores a world, its history and its discussions in your account, so that you can go on writing on another. Model connections and keys stay on this device.",
+    "Sync stores a world, its history and its discussions in your account, so that you can go on writing on another device. Model connections and keys stay on this device.",
   turnOn: "Turn on sync",
-  turnedOff:
-    "The copy on the server stays. Changes made on either side wait until you turn sync on again.",
+  turnedOff: "Changes made on either side wait until you turn sync on again.",
   turningOn: "Sending the world to the server…",
   turnOff: "Turn off sync",
   turnOffHint:
@@ -70,13 +70,28 @@ export const SYNC_WORDS = {
   alreadyHere: "That world is on this device already.",
 } as const;
 
-/** Where a world on this device lives, as far as this device knows. */
-export const whereItLives = (row: RegisteredWorld | undefined): string =>
-  !row?.sync?.world
-    ? SYNC_WORDS.onlyHere
-    : row.sync.on
-      ? SYNC_WORDS.onBoth
-      : SYNC_WORDS.offHere;
+/**
+ * What the registry says of a world on this device: where it lives, and what
+ * is to be known of its sync. How the open world's sync goes is `statusTitle`.
+ */
+export function placeOf(row: RegisteredWorld | undefined): {
+  readonly where: string;
+  readonly status: string | null;
+  readonly hint: string | null;
+} {
+  const sync = row?.sync;
+  const copied = !!sync?.world && !sync.unfinished;
+  const off = sync?.on === false;
+  return {
+    where: copied ? SYNC_WORDS.onBoth : SYNC_WORDS.onlyHere,
+    status: off ? SYNC_WORDS.offHere : null,
+    hint: sync?.unfinished
+      ? SYNC_WORDS.unfinished
+      : copied && off
+        ? SYNC_WORDS.turnedOff
+        : null,
+  };
+}
 
 /** The status as the sidebar and Settings title it. */
 export function statusTitle(status: SyncStatus): string {

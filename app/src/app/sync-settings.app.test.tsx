@@ -191,7 +191,9 @@ test("the sidebar and Settings say how it is going", async () => {
     expect(mark()?.getAttribute("aria-label")).toBe(
       `Sync: ${statusTitle(status)}`,
     );
-    expect(section()?.textContent).toContain(statusTitle(status));
+    expect(section()?.textContent).toContain(
+      `${SYNC_WORDS.onBoth} · ${statusTitle(status)}`,
+    );
   }
   expect(section()?.textContent).toContain("Reload this page.");
   await press(SYNC_WORDS.syncNow);

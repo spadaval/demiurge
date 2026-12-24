@@ -9,12 +9,7 @@ import { useEffect, useId, useState } from "react";
 import type { RegisteredWorld } from "~/storage/world-registry";
 import { useServices, useStore } from "./hooks";
 import type { ShownConflict, SyncStatus } from "./sync";
-import {
-  SYNC_WORDS,
-  statusHint,
-  statusTitle,
-  whereItLives,
-} from "./sync-words";
+import { placeOf, SYNC_WORDS, statusHint, statusTitle } from "./sync-words";
 import { CONFLICTS_KEY } from "./undo";
 import "./sync.css";
 
@@ -65,7 +60,7 @@ export function SyncIcon() {
  * controls for it. */
 export function OpenWorldSync({ here }: { here: RegisteredWorld | undefined }) {
   const { account, sync, worldFile } = useServices();
-  const { mode, status, historyArriving } = useStore(sync.state);
+  const { mode, status, onServer, historyArriving } = useStore(sync.state);
   const who = useStore(account.state).kind;
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -85,10 +80,12 @@ export function OpenWorldSync({ here }: { here: RegisteredWorld | undefined }) {
   // still send everybody to sign in.
   const usable =
     sync.possible && (who === "signed_in" || mode !== "none" || !!here?.sync);
+  const place = placeOf(here);
   const hints =
     mode === "on"
       ? [
           statusHint(status),
+          !onServer && status.kind !== "syncing" ? SYNC_WORDS.unfinished : null,
           historyArriving ? SYNC_WORDS.historyArriving : null,
         ]
       : !usable
@@ -96,10 +93,7 @@ export function OpenWorldSync({ here }: { here: RegisteredWorld | undefined }) {
         : sync.refusal !== null
           ? [sync.refusal]
           : mode === "off"
-            ? [
-                SYNC_WORDS.turnedOff,
-                who === "signed_out" ? SYNC_WORDS.signInFirst : null,
-              ]
+            ? [place.hint, who === "signed_out" ? SYNC_WORDS.signInFirst : null]
             : [];
   return (
     <>
@@ -108,10 +102,10 @@ export function OpenWorldSync({ here }: { here: RegisteredWorld | undefined }) {
           {worldFile.importBlocked === "demo"
             ? SYNC_WORDS.demo
             : mode === "on"
-              ? statusTitle(status)
-              : mode === "off"
-                ? SYNC_WORDS.offHere
-                : whereItLives(here)}
+              ? `${onServer ? SYNC_WORDS.onBoth : SYNC_WORDS.onlyHere} · ${statusTitle(status)}`
+              : [place.where, mode === "off" ? SYNC_WORDS.offHere : null]
+                  .filter(Boolean)
+                  .join(" · ")}
         </p>
         {hints.map(
           (hint) =>
@@ -137,7 +131,7 @@ export function OpenWorldSync({ here }: { here: RegisteredWorld | undefined }) {
           <button
             type="button"
             className="button button-small button-ghost"
-            title={SYNC_WORDS.turnOffHint}
+            {...(onServer ? { title: SYNC_WORDS.turnOffHint } : {})}
             onClick={() => void sync.turnOff()}
           >
             {SYNC_WORDS.turnOff}
@@ -150,7 +144,7 @@ export function OpenWorldSync({ here }: { here: RegisteredWorld | undefined }) {
           <div className="settings-world-controls">
             <button
               type="button"
-              className="button button-small button-primary"
+              className="button button-small button-ghost"
               disabled={busy}
               onClick={() => void act(sync.turnOn)}
             >
