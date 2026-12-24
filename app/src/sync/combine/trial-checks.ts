@@ -33,6 +33,7 @@ import {
   type Held,
   isObject,
   isTime,
+  type KeptWorld,
   meaning,
   nameOf,
   namesIn,
@@ -627,12 +628,21 @@ export class Witness {
       if (differs) fail(`${device.id} and the server differ in ${differs}`);
     }
     checkLog(this.first, this.states, final, log);
+    const { world: kept } = remember(
+      this.states.get(this.first) as World,
+      log.map(({ entry }) => entry),
+    );
+    // Somebody took an item out with this in it, and it was listed still.
+    const items = [...kept.values()].flatMap(
+      ({ lost }) =>
+        JSON.stringify([...(lost?.values() ?? [])]).match(TEXT) ?? [],
+    );
     const gone = new Set([
-      ...saidWhenDeleted(
-        this.states.get(this.first) as World,
-        log.map(({ entry }) => entry),
-      ),
+      ...saidWhenDeleted(kept),
       ...dismissedWithWhole(final),
+      ...items.filter((text) =>
+        this.taken.some((end) => end.text === text && end.how === "over"),
+      ),
     ]);
     checkTexts(final, gone, this.replaced, this.authors);
     const start = [...textsIn(this.states.get(this.first) as World)].map(
@@ -1066,6 +1076,13 @@ interface View {
   readonly conflicts: readonly Conflict[];
 }
 
+const listed = (view: View, unit: string, text: ListedText) =>
+  view.conflicts.some(
+    (other) =>
+      other.unit === unit &&
+      other.texts.some((one) => listedKey(one) === listedKey(text)),
+  );
+
 /** `view` without what it lists in the words of `text` from another change. */
 const listingOnly = (view: View, unit: string, text: ListedText): View => ({
   ...view,
@@ -1121,6 +1138,18 @@ function checkListed(
           );
           if (done) continue;
         }
+        // The item was deleted while it said this, so sync still has it there
+        // (decision 16), and somebody settled the listing of it.
+        const wentWithIt =
+          "gone" in textAt(now, unit) &&
+          [...writes, ...unsent].some(
+            ({ before, after }) =>
+              before &&
+              after &&
+              inView({ held: before, conflicts: [] }, unit, text) &&
+              "gone" in textAt(after, unit),
+          );
+        if (wentWithIt && !listed(other, unit, text)) continue;
         // The agreed records can lack what it is in, deleted by then. It is
         // back on the server, and somebody wrote over this text where it stood.
         const over = writes.some(
@@ -1352,11 +1381,7 @@ const dismissedWithWhole = (world: World): string[] =>
   });
 
 /** What the deleted records of a world say, which sync keeps (decision 16). */
-function saidWhenDeleted(
-  start: World,
-  log: readonly HistoryEntry[],
-): Set<string> {
-  const { world } = remember(start, log);
+function saidWhenDeleted(world: KeptWorld): Set<string> {
   return textsIn(
     withoutConflicts(
       new Map(

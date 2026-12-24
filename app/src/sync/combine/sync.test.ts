@@ -606,6 +606,22 @@ describe("rebasing", () => {
     expect(loadProblem(world)).toBeNull();
   });
 
+  test("an entry from before this device wrote a paragraph has the other's text there", () => {
+    const { server, a, b } = setUp();
+    write(a, "b1", "A");
+    sync(a, server);
+    write(b, "b3", "elsewhere");
+    write(b, "b1", "B");
+    pull(b, server);
+    const changed = b.unsent.map(({ records }) =>
+      records.flatMap(({ key, parts }) =>
+        key === "d1" ? parts.map(({ part }) => part) : [],
+      ),
+    );
+    expect(changed[0]).not.toContain("block:b1");
+    expect(changed[1]).toContain("block:b1");
+  });
+
   test("an entry left with no difference stays, empty", () => {
     const { server, a, b } = setUp();
     write(a, "b1", "same");
