@@ -67,9 +67,9 @@ The local process serves the same build and handles chat, streamed text and tool
 
 ### Cloudflare
 
-To try a branch before it merges, run `bun run build` and then `bunx wrangler preview` in `app/`. It puts the build at `https://<branch>-worldcrafter.<account>.workers.dev` with its own empty storage and leaves production alone.
+To try a branch before it merges, run `bun run build` and then `bunx wrangler preview` in `app/`. It puts the build at `https://<branch>-worldcrafter.<account>.workers.dev` and leaves production alone. Sync is off there.
 
-`bun run build` stamps `index.html` with the release digest and generates `sw.js` from the asset filenames and their contents. From `app/`, `wrangler deploy --env ink` deploys that build to the separate `demiurge` Worker and binds `demiurge.spadaval.com`. The default deployment remains the legacy `worldcrafter` Worker. The two deployments do not share a Durable Object namespace.
+`bun run build` stamps `index.html` with the release digest and generates `sw.js` from the asset filenames and their contents. From `app/`, `wrangler deploy --env ink` deploys that build to the separate `demiurge` Worker and binds `demiurge.spadaval.com`. The default deployment remains the legacy `worldcrafter` Worker. Only `demiurge` syncs. Apply new database migrations before you push `master` ([sync](docs/rebuild/sync.md), "Deploying").
 
 ## Tech Stack
 

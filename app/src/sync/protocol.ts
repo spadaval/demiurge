@@ -15,6 +15,8 @@
 import { err, ok, type Result } from "neverthrow";
 
 export const SYNC_API_PREFIX = "/api/sync/";
+/** On each answer, the database rows it took: "12 read, 7 written". */
+export const ROWS_HEADER = "x-sync-rows";
 
 /**
  * Most UTF-16 units of text in one row. D1 allows a row 2 MB of UTF-8, and a

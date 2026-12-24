@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { handleRequest, SyncWorld } from "./index";
-import { allowAll, inProcessWorker } from "./testing";
+import { ROWS_HEADER } from "../sync/protocol";
+import { type Env, handleRequest } from "./index";
+import { NEWEST_MIGRATION } from "./schema";
+import { allowAll, inProcessWorker, sqliteD1 } from "./testing";
 
 const post = (path: string, body: unknown, method = "POST") =>
   new Request(`https://app.test${path}`, {
@@ -68,7 +70,80 @@ describe("Worker routing", () => {
     });
   });
 
-  test("the old Durable Object class is still there, and answers nothing", () => {
-    expect(new SyncWorld().fetch().status).toBe(410);
+  const refusals = async (env: Env) =>
+    Promise.all(
+      ["/api/account", "/api/sync/list", "/api/sync/create"].map(
+        async (path) => {
+          const response = await handleRequest(post(path, {}), env, allowAll);
+          return [response.status, await response.json()];
+        },
+      ),
+    );
+
+  test("refuses sync and accounts while the schema is older or missing, and goes on once it is applied", async () => {
+    const error = `the sync database is older than this build: apply ${NEWEST_MIGRATION}`;
+    const none = sqliteD1(0);
+    none.sqlite.run("DROP TABLE d1_migrations");
+    for (const db of [none, sqliteD1(0), sqliteD1(1)]) {
+      const { env } = inProcessWorker(allowAll, { db });
+      const tables = db.sqlite.query("SELECT * FROM sqlite_master").all();
+      expect(await refusals(env)).toEqual(Array(3).fill([503, { error }]));
+      expect(db.sqlite.query("SELECT * FROM sqlite_master").all()).toEqual(
+        tables,
+      );
+      const page = await handleRequest(post("/", null, "GET"), env, allowAll);
+      expect(await page.text()).toBe("asset");
+    }
+    const db = sqliteD1(1);
+    const { env } = inProcessWorker(allowAll, { db });
+    await refusals(env);
+    db.sqlite.exec(
+      await Bun.file(
+        new URL(`../../migrations/${NEWEST_MIGRATION}`, import.meta.url),
+      ).text(),
+    );
+    db.sqlite.run("INSERT INTO d1_migrations (name) VALUES (?)", [
+      NEWEST_MIGRATION,
+    ]);
+    const response = await handleRequest(
+      post("/api/sync/list", {}),
+      env,
+      allowAll,
+    );
+    expect(await response.json()).toEqual({ worlds: [] });
+  });
+
+  test("SYNC_OFF refuses sync and accounts, and keeps what is stored", async () => {
+    const db = sqliteD1();
+    const off = inProcessWorker(allowAll, { db, vars: { SYNC_OFF: "1" } });
+    expect(await refusals(off.env)).toEqual(
+      Array(3).fill([503, { error: "sync is turned off for now" }]),
+    );
+    const { env } = inProcessWorker(allowAll, { db });
+    expect((await refusals(env)).map(([status]) => status)).toEqual([
+      200, 200, 400,
+    ]);
+  });
+
+  test("a sync answer says how many rows D1 read and wrote for it", async () => {
+    const db = sqliteD1();
+    const { env } = inProcessWorker(allowAll, {
+      db: {
+        prepare: db.prepare,
+        batch: async (statements) =>
+          (await db.batch(statements)).map((result) => ({
+            ...result,
+            meta: { rows_read: 2, rows_written: 1 },
+          })),
+      },
+    });
+    await handleRequest(post("/api/sync/list", {}), env, allowAll);
+    const again = await handleRequest(
+      post("/api/sync/list", {}),
+      env,
+      allowAll,
+    );
+    // Who is asking, then the list.
+    expect(again.headers.get(ROWS_HEADER)).toBe("4 read, 2 written");
   });
 });

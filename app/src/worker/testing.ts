@@ -12,11 +12,8 @@ import type { UpstreamFetch } from "./proxy";
 import type { D1Database, D1Statement } from "./worlds";
 
 const MIGRATIONS = new URL("../../migrations/", import.meta.url);
-/** The schema as Wrangler would apply it. */
-export const migrations = (): string[] =>
-  readdirSync(MIGRATIONS)
-    .sort()
-    .map((file) => readFileSync(new URL(file, MIGRATIONS), "utf8"));
+/** The names of the migrations, in the order Wrangler applies them. */
+export const migrations = (): string[] => readdirSync(MIGRATIONS).sort();
 
 const MAX_VALUES = 100;
 const MAX_ROW_BYTES = 2_000_000;
@@ -27,12 +24,24 @@ interface Bound extends D1Statement {
   readonly values: readonly Value[];
 }
 
-/** A D1 database in memory. `sqlite` is what it holds, for tests to read. */
-export function sqliteD1(): D1Database & { readonly sqlite: Database } {
+/**
+ * A D1 database in memory, with the first `applied` migrations. `sqlite` is
+ * what it holds, for tests to read.
+ */
+export function sqliteD1(
+  applied = migrations().length,
+): D1Database & { readonly sqlite: Database } {
   const sqlite = new Database(":memory:");
   // As D1 always has it.
   sqlite.exec("PRAGMA foreign_keys = ON");
-  for (const sql of migrations()) sqlite.exec(sql);
+  // As Wrangler keeps count of them.
+  sqlite.exec(
+    "CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)",
+  );
+  for (const name of migrations().slice(0, applied)) {
+    sqlite.exec(readFileSync(new URL(name, MIGRATIONS), "utf8"));
+    sqlite.run("INSERT INTO d1_migrations (name) VALUES (?)", [name]);
+  }
   const statement = (sql: string, values: readonly Value[]): Bound => ({
     sql,
     values,
