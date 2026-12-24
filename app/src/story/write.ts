@@ -16,6 +16,7 @@
 import { err, ok, type Result } from "neverthrow";
 import { type Duration, WORLD_FRAME } from "../time/timeline";
 import { applyStoryCommand, type StoryCommand } from "./commands";
+import { containersInOrder } from "./containers";
 import { placeContainer, placeScene } from "./manuscript-moves";
 import { describe, formatRef } from "./refs";
 import {
@@ -52,6 +53,8 @@ export type StoryPlan = {
   removed: string[];
   restored: string[];
   dropped: Dropped[];
+  /** What else it did that the call didn't say. */
+  notes: string[];
 };
 
 const same = (a: unknown, b: unknown) =>
@@ -164,6 +167,7 @@ class Draft {
   readonly created = new Set<string>();
   readonly changed = new Map<string, Set<string>>();
   readonly dropped: Dropped[] = [];
+  readonly notes: string[] = [];
   /** Records this call couldn't make, so links to them aren't news. */
   readonly failed = new Set<string>();
   private seen: { story: Story; active: Story } | undefined;
@@ -278,6 +282,7 @@ class Draft {
       removed: [],
       restored: [],
       dropped: this.dropped,
+      notes: this.notes,
     });
   }
 }
@@ -1188,12 +1193,20 @@ function placeHeading(
   if (sibling !== undefined) {
     const beside = draft.one(`${at}.after`, kind, sibling);
     if (beside === undefined) return;
-    commands = placeContainer(
-      draft.story,
-      { kind, id },
-      { kind, id: beside },
-      "after",
-    );
+    const theirs = find(draft.story.chapters, beside)?.bookId;
+    // After the last chapter of another book is the start of this one.
+    const first =
+      into !== null &&
+      theirs !== into.id &&
+      containersInOrder(draft.story, "chapter", theirs).at(-1)?.id === beside;
+    commands = first
+      ? placeContainer(draft.story, { kind, id }, into, "start")
+      : placeContainer(
+          draft.story,
+          { kind, id },
+          { kind, id: beside },
+          "after",
+        );
   } else
     commands = placeContainer(
       draft.story,
@@ -1290,7 +1303,16 @@ function placeWritten(draft: Draft, entry: Entry<Written<"scenes">>) {
   if (sibling !== undefined) {
     const beside = draft.one(`${at}.after`, "scene", sibling);
     if (beside === undefined) return;
-    commands = placeScene(draft.story, id, { beside, drop: "after" });
+    const other = find(draft.active.scenes, beside);
+    // "In chapter two, after the last scene of chapter one" is its start.
+    commands =
+      home !== undefined &&
+      !same(home, {
+        bookId: other?.bookId ?? null,
+        chapterId: other?.chapterId ?? null,
+      })
+        ? placeScene(draft.story, id, { home, drop: "start" })
+        : placeScene(draft.story, id, { beside, drop: "after" });
   } else if (given.after !== undefined) {
     const first = draft.active.scenes.find((s) => s.id !== id);
     commands =
@@ -1307,18 +1329,26 @@ function placeWritten(draft: Draft, entry: Entry<Written<"scenes">>) {
   }
   for (const command of commands)
     draft.change(`${at}.after`, ref, "place", command);
+  if (sibling !== undefined) {
+    const order = draft.active.scenes.map((each) => each.id);
+    if (order[order.indexOf(id) - 1] !== draft.current("scene", sibling)) {
+      draft.fail(
+        `${at}.after`,
+        `${nameOf("scene", sibling)} is not in the chapter or book given, nor the last before it, so ${ref} can't be both there and after it. Give one of the two.`,
+      );
+      return;
+    }
+  }
+  // It went where the scene it follows is, which the call didn't say.
   const landed = now();
-  if (
-    home !== undefined &&
-    landed !== undefined &&
-    !same(home, {
-      bookId: landed.bookId ?? null,
-      chapterId: landed.chapterId ?? null,
-    })
-  )
-    draft.fail(
-      `${at}.after`,
-      `${given.after} is not in the chapter or book given, so ${ref} can't be both there and after it. Give one of the two.`,
+  if (home !== undefined || landed === undefined) return;
+  if (landed.chapterId !== undefined && landed.chapterId !== scene.chapterId)
+    draft.notes.push(
+      `${ref} is now in ${nameOf("chapter", landed.chapterId)}, with the scene it follows.`,
+    );
+  else if (landed.chapterId === undefined && scene.chapterId !== undefined)
+    draft.notes.push(
+      `${ref} is no longer in a chapter, like the scene it follows.`,
     );
 }
 

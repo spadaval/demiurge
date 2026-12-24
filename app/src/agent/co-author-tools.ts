@@ -171,7 +171,7 @@ export const CO_AUTHOR_TOOLS: readonly CoAuthorTool[] = [
     "write",
     "edit",
     `Create or change any number of records in one call, saved together or not at all. Send a whole set of connected records at once: they can name each other in any order.
-Every ref is kind:id. A ref that exists is changed; a new one, with an ID you make up, is created. Fields you leave out stay as they are. A list you give replaces the whole list. "" clears a field.
+Every ref is kind:id. A ref that exists is changed; a new one, with an ID you make up, is created. Fields that link to other records take refs, never words: write the fact, event or question as a record of its own. Fields you leave out stay as they are. A list you give replaces the whole list. "" clears a field.
 The answer says what changed, what the lists dropped, contradictions it added and text that may now be wrong.`,
     WRITE,
     (input, args) => edit(input, [], (story) => planWrite(story, args)),
@@ -645,6 +645,7 @@ function editAnswer(
           ({ ref, field, items }) =>
             `Dropped from ${ref} ${field}: ${items.join(", ")}.`,
         ),
+        ...plan.notes,
         ...namedRemoved(before, plan.removed),
         ...editReportLines(
           after,

@@ -402,6 +402,84 @@ describe("write", () => {
     );
   });
 
+  test("after the last scene of one chapter, in the next, is that one's start", () => {
+    const { after, plan } = write(newStory(""), {
+      chapters: [
+        { ref: "chapter:one", title: "One" },
+        { ref: "chapter:two", title: "Two", after: "chapter:one" },
+      ],
+      scenes: [
+        { ref: "scene:a", title: "A", chapter: "chapter:one" },
+        { ref: "scene:c", title: "C", chapter: "chapter:two" },
+        {
+          ref: "scene:b",
+          title: "B",
+          chapter: "chapter:two",
+          after: "scene:a",
+        },
+      ],
+    });
+    expect(after.scenes.map((s) => [s.id, s.chapterId])).toEqual([
+      ["a", "one"],
+      ["b", "two"],
+      ["c", "two"],
+    ]);
+    expect(plan.notes).toEqual([]);
+    // Nothing is both in chapter one and after chapter two's last scene.
+    expect(
+      refused(after, {
+        scenes: [{ ref: "scene:a", chapter: "chapter:one", after: "scene:c" }],
+      })[0],
+    ).toContain("scene:c is not in the chapter or book given");
+    // Following a scene into another chapter is said, since nobody asked.
+    expect(
+      write(after, { scenes: [{ ref: "scene:a", after: "scene:b" }] }).plan
+        .notes,
+    ).toEqual(["scene:a is now in chapter:two, with the scene it follows."]);
+    const { after: books } = write(after, {
+      books: [
+        { ref: "book:x", title: "X" },
+        { ref: "book:y", title: "Y", after: "book:x" },
+      ],
+      chapters: [
+        { ref: "chapter:one", book: "book:x" },
+        { ref: "chapter:two", book: "book:y", after: "chapter:one" },
+      ],
+    });
+    expect(books.chapters.map((c) => [c.id, c.bookId]).sort()).toEqual([
+      ["one", "x"],
+      ["two", "y"],
+    ]);
+  });
+
+  test("a mistake inside a field says whose it is, and words aren't refs", () => {
+    expect(
+      refused(lighthouse, {
+        events: [
+          {
+            ref: "event:tide",
+            order: [
+              { relation: "after", event: "event:storm", tolerance: "1d" },
+            ],
+            when: { start: "soon" },
+          },
+        ],
+        scenes: [{ ref: "scene:arrival", reveals: ["The lamp is out"] }],
+        candidates: [{ ref: "candidate:debt", answer: "He owes them." }],
+      }).map((issue) => issue.split(": ")[0]),
+    ).toEqual([
+      "events[0].when.start",
+      "events[0].order[0].tolerance",
+      "candidates[0].ref",
+      "scenes[0].reveals[0]",
+    ]);
+    expect(
+      refused(lighthouse, {
+        scenes: [{ ref: "scene:arrival", reveals: ["The lamp is out"] }],
+      })[0],
+    ).toContain("Write it as a record in this call, such as a fact");
+  });
+
   test("a relation is said once, whichever of its drives says it", () => {
     const { plan, after } = write(lighthouse, {
       drives: [

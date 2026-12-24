@@ -67,14 +67,26 @@ export const idOf = (kind: WriteKind): Schema<string> =>
     return id.trim() === "" ? err(`must be ${wanted}:id`) : ok(id);
   });
 
-/** Any record's ref. */
-const anyRef: Schema<Ref> = convert(string(), parseRef);
+/** Any record's ref. Words in its place are the likeliest mistake. */
+const anyRef: Schema<Ref> = convert(string(), (text) =>
+  parseRef(text).mapErr((message) =>
+    /^[a-z-]+:\S/.test(text)
+      ? message
+      : `"${text}" is not a ref. Write it as a record in this call, such as a fact, and give that one's ref here.`,
+  ),
+);
 
 export type CandidateRef = Extract<Ref, { kind: "candidate" }>;
-const candidateRef: Schema<CandidateRef> = convert(anyRef, (ref) =>
-  ref.kind === "candidate"
-    ? ok(ref)
-    : err("must be candidate:question-id/candidate-id"),
+const candidateRef: Schema<CandidateRef> = convert(
+  string("candidate:question-id/its-id"),
+  (text) =>
+    parseRef(text)
+      .mapErr(() => undefined)
+      .andThen((ref) => (ref.kind === "candidate" ? ok(ref) : err(undefined)))
+      .mapErr(
+        () =>
+          `must be candidate:question-id/its-id, under the open question it answers, not "${text}"`,
+      ),
 );
 
 /** The value, or null for an empty string or null, which clear the field. */
@@ -120,7 +132,8 @@ const container = {
 };
 
 /** A place in the telling: right after a sibling, or first. */
-const after = (kind: WriteKind) => string(`A ${kind}, or "start"`);
+const after = (kind: WriteKind, joins: string) =>
+  string(`A ${kind}, or "start". Alone, it also joins that one's ${joins}`);
 
 const when = convert(
   object(
@@ -277,7 +290,7 @@ export const WRITE_FIELDS = {
   books: array(
     object(
       { ref: idOf("book") },
-      { ...container, ...craft, after: after("book") },
+      { ...container, ...craft, after: string('A book, or "start"') },
     ),
   ),
   chapters: array(
@@ -286,7 +299,7 @@ export const WRITE_FIELDS = {
       {
         ...container,
         book: clearable(idOf("book")),
-        after: after("chapter"),
+        after: after("chapter", "book"),
       },
     ),
   ),
@@ -298,7 +311,7 @@ export const WRITE_FIELDS = {
         summary: text,
         book: clearable(idOf("book")),
         chapter: clearable(idOf("chapter")),
-        after: after("scene"),
+        after: after("scene", "chapter"),
         actors,
         viewpoint: clearable(idOf("actor")),
         depicts: events,
