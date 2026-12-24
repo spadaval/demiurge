@@ -320,7 +320,9 @@ const SHOTS: readonly Shot[] = [
     name: "scratchpad-written",
     at: "/scratchpad",
     write: WRITE_IDEAS,
-    act: press("Discuss"),
+    act: `${press("Discuss")}
+      const word = [...document.querySelectorAll(".scratchpad .page-head .button span")].find((e) => e.textContent === "History");
+      if (!word || word.getBoundingClientRect().width < 20) throw new Error("the Scratchpad's History button doesn't show its name");`,
     still: true,
   },
   // Everything Process shows, and none of it moves the writing.

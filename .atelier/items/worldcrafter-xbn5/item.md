@@ -40,6 +40,8 @@ Labels, sizes, places and defaults on existing pages. No feature is added or rem
 
 Each page now names what can be done on it. Discussions, History and "New scene" used to be an icon, two icons and a bare "+", and are now words where the writer is looking.
 
+Three smaller changes show as well. Timeline, Cast, Open questions and Contradictions are a narrower column (640px, was 960px), a beat's text is a step brighter, and the arrow that opens a role in Settings is on the left of its row.
+
 Three things stay confusing, because putting them right would change what the feature is, not how it looks. None of them is touched here:
 
 - A scene has a page of its own, Scene details, that shows much of what its Links panel shows.

@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import type { Inline } from "~/content/schema";
+import { closeOnEscape } from "~/generate/agent-slip";
 import { ContextViewer } from "~/generate/context-viewer";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import { trashedDocuments } from "~/story/trash";
@@ -289,7 +290,12 @@ function BehindRequest({ behind }: { behind: Behind }) {
         {open ? "Hide the request" : "Request"}
       </button>
       {open && (
-        <div className="history-request" id={id}>
+        // biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the request from anywhere in it
+        <div
+          className="history-request"
+          id={id}
+          onKeyDown={closeOnEscape(close)}
+        >
           {found === null ? (
             <output>Reading the request…</output>
           ) : !found.ok ? (

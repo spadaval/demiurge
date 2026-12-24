@@ -31,6 +31,7 @@ export function HistoryMenu({
   return (
     <MenuButton
       label="History"
+      title="History"
       icon={History}
       {...(className === undefined ? {} : { className })}
       items={() => {
