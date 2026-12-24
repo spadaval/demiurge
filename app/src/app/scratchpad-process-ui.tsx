@@ -183,10 +183,12 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
           </h2>
           <ScratchpadInputPreview text={preview.source.text} />
           <p>
-            This text alone goes to{" "}
-            {preview.profile.model ?? "the default model"} (
-            {labelOf(preview.profile)}). You review every change it proposes,
-            and your page stays as it is.
+            This text goes to {preview.profile.model ?? "the default model"} (
+            {labelOf(preview.profile)}), which can also read this world’s
+            records, such as its people, places, facts and events. The rest of
+            your Scratchpad and the text of your scenes and articles are not
+            sent. You review every change it proposes, and your page stays as it
+            is.
           </p>
           <details>
             <summary>What is sent</summary>
@@ -194,7 +196,8 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
               <p>Destination: {preview.request.url}</p>
               <p>
                 No earlier conversation goes with it. Later steps add this
-                attempt’s own replies and tool results.
+                attempt’s own replies and tool results, which hold the world
+                records it reads.
               </p>
               <p>{preview.prompt}</p>
               <p>Tools: {preview.offered.join(", ")}</p>

@@ -12,7 +12,7 @@ agent `binding`, and optionally `complete` and `now` for simulation. It exposes:
   `spec.systemPrompt` is per attempt. Neither changes profile defaults.
   `spec.offered` can narrow the supported tools; the binding's tool policy
   still applies. The default limit is 12 model calls, with a maximum of 32
-  and 256 tool calls across the attempt.
+  and 256 tool calls across the attempt. Process allows 20 model calls.
 - `accept(runId, reviewed?)` accepts the complete pending set. Repeated acceptance returns
   the recorded applied outcome without running commands again.
 - `decline(runId, reviewed?)` declines a pending or collecting attempt. A late model answer
@@ -113,7 +113,9 @@ isolated replay without saving copies of the manuscript.
 
 Each request is saved before sending. Every proposal write fits the sync
 protocol's 1,900,000-byte UTF-8 JSON limit, with 1,024 bytes reserved for a
-terminal reason. Repeated requests count toward this budget. Collection also
+terminal reason. Each request repeats the conversation, so only the first is
+saved whole. Later steps save the request without `messages` and `tools`, which
+the reader rebuilds from the earlier steps and `offered`. Collection also
 reserves the applied outcome before offering a pending review. An oversized
 initial attempt writes nothing; later overflow marks the last bounded recording
 failed and returns a clear size error without persisting the oversized packet.
@@ -126,6 +128,17 @@ see proposed creates. Mixed responses receive query answers and mutation
 acknowledgements with `kind: "queued"` and `applied: false`. Commands accumulate
 across responses. They do not run on the canonical story during collection.
 
+A model's mistake doesn't end the run. Each mutation is planned at once, as the
+last of the commands queued so far (`planProposal`). If the plan refuses it, the
+model gets `{ ok: false, tool, error: { kind, message } }` as that call's result
+and the run goes on. That covers arguments that don't parse, a ref to a record
+that neither exists nor was created by an earlier call, a record or ID in Trash,
+a taken ID and a tool that isn't offered. A refused query is answered the same
+way. A refused call stays in the saved steps but never enters `calls`, so it is
+no part of the review. The IDs and arguments in the conversation follow the live
+runner's `conversationCalls`: a repeated call ID is renamed, and arguments that
+aren't JSON go back as `{}`, while the saved response keeps what the model wrote.
+
 The reviewable mutation vocabulary is deliberately explicit:
 `addActor`, `updateActor`, `addMembership`, `updateMembership`, `addDrive`,
 `updateDrive`, `addFact`, `updateFact`, `addObject`, `updateObject`, `addEntity`,
@@ -137,11 +150,13 @@ review effects before offering it.
 
 Only a final tool-free response with finish reason `stop` completes collection.
 The whole command graph is resolved and simulated through `applyStoryCommands`
-before `state: "pending"` is saved. Creators precede references to them,
-including references across model steps. Successive edits on one target keep
-their order. Collisions with existing or trashed records and other creates,
-missing endpoints, cycles, malformed or unoffered calls, a provider error,
-pause, Stop, truncation or the step limit leave no acceptable subset.
+before `state: "pending"` is saved. A record is created before anything links to
+it, and successive edits on one target keep their order.
+
+An attempt ends without an acceptable set when the provider fails or cuts its
+response short, on Stop or pause, at the step limit or 256 tool calls, or when
+the record would pass the size limit. A model that keeps repeating a mistake
+reaches the step limit, and the saved reason says so in words for the writer.
 
 The saved `review` contains ordered command indices, dependency indices,
 field/identity guards and full canonical before/after record effects, including
@@ -317,17 +332,27 @@ need their own evidence.
 
 The only staged agent record is `agentRecords`, kind `proposal`, at
 `<dedicated-run-id>/proposal`, with the run ID as `sessionId`. The payload's own
-version is 1 and its mode is `stage`. It keeps source, prompt, snapshot,
+version is 2 and its mode is `stage`. It keeps source, prompt, snapshot,
 generations, requests, raw responses, queued calls, tool answers, review state,
 derived plan and applied outcome. Requests exclude profile credentials.
 
+Version 1 is what builds before `worldcrafter-5y4f` saved. Its calls may link to
+records a later call creates, no call in it was refused, and every step holds
+its whole request. Those records still load, replay and can be accepted, by
+their own rules. The version also picks the staging instructions in the system
+message (`STAGE_RULES`), which loading compares with the saved request. Changing
+those instructions, or a story tool's schema, makes saved reviews unreadable, so
+different instructions need a new version. A build from before version 2 shows a
+version 2 review as unsupported.
+
 Every proposal load validates kind, version, mode, shape, identity, bounds,
 offered tools, commands and snapshot. A completed review must equal a fresh
-simulation of its recorded mutation calls. Every intermediate response must
-contain valid offered calls with a complete finish reason and exactly one
-matching answer per call. Total query and mutation calls cannot exceed 256.
-Requests must offer the actual supported schemas and contain the exact source,
-prompt, previous responses and answers. A single final tool-free `stop`
+simulation of its queued mutation calls. Every intermediate response must have a
+complete finish reason and exactly one matching answer per call. A call answered
+as queued or as a query must be valid and offered. A refusal is taken as
+recorded, since it can put nothing in the set. Total query and mutation calls cannot exceed 256.
+The first request must offer the actual supported schemas and contain the exact
+source and prompt. A single final tool-free `stop`
 response completes the recording; early final responses and partial runs are
 refused. Replay consumes recorded query answers, rebuilds requests against the
 chosen binding, and cannot reach the live adapter. Unknown versions or extra
@@ -367,13 +392,14 @@ DocumentSession. Only the live writable Scratchpad mounts the producer.
 copies to the preview. It uses the configured Agent profile, with its model
 and sampler, and a fresh stage-mode ID for every confirmed run. It does not
 read Talk defaults, previous attempts, the rest of a selected pad, or ordinary
-context assembly. Its explicit offer is `addActor`, `addMembership`, `addDrive`,
-`addFact`, `addObject`, `addEntity`, `addFolder`, `fileArticle` and `addEvent`.
-No queries or source/prose replacement commands are offered. The preview can
-therefore show that additional context is absent and show the complete first
-request without reading other writing. Later steps carry only this attempt's
-model messages and queued acknowledgements. Mixed commands can link forward
-to later creates; the shared staged contract validates the complete graph.
+context assembly. It offers every command in `PROPOSAL_MUTATIONS`, and `list`,
+`show`, `backlinks` and `wiki` to read the world's records, so the model can use
+the records that exist, change them, and avoid making a second one. None of the
+four sends a scene's or an article's text: `show` counts a scene's words. The
+Scratchpad is never in the snapshot they read.
+The preview says that the model can read the world's records and shows the
+complete first request, which holds none of them. Later steps carry only this
+attempt's model messages, queued acknowledgements, refusals and query answers.
 
 Choosing a scope immediately revokes any open preview, even when the new
 choice fails. A changed source needs another explicit choice. The editor

@@ -1,6 +1,11 @@
 import { err, ok, type Result } from "neverthrow";
 import type { ModelBinding } from "~/agent/profiles";
-import { proposalInitialMessages, type StageSpec } from "~/agent/proposals";
+import { PROPOSAL_MUTATIONS } from "~/agent/proposal-plan";
+import {
+  PROPOSAL_VERSION,
+  proposalInitialMessages,
+  type StageSpec,
+} from "~/agent/proposals";
 import { buildRequest, send } from "~/llm/client";
 import type { BackendProfile, Fetch, LlmRequest } from "~/llm/types";
 import { storyToolDefinitions } from "~/story/tools";
@@ -8,19 +13,20 @@ import { createStore, type Store } from "~/workspace/store";
 import type { ScratchpadChoice } from "./scratchpad-selection";
 import { reviewProblem, type StoryReviews } from "./story-reviews";
 
-export const PROCESS_TOOLS = [
-  "addActor",
-  "addMembership",
-  "addDrive",
-  "addFact",
-  "addObject",
-  "addEntity",
-  "addFolder",
-  "fileArticle",
-  "addEvent",
+/** The world's records, to look before creating. None of these sends the text
+ * of a scene or an article: `show` only counts a scene's words. */
+const PROCESS_QUERIES = ["list", "show", "backlinks", "wiki"];
+export const PROCESS_TOOLS: string[] = [
+  ...PROCESS_QUERIES,
+  ...PROPOSAL_MUTATIONS,
 ];
-export const PROCESS_PROMPT =
-  "Turn the chosen Scratchpad ideas into a connected set of new story records and links for review. Preserve the source. Use only the offered creation and linking tools. Do not invent information from outside the chosen text. Supply your own canonical IDs for new records. No changes will be applied until the writer accepts the entire set.";
+/** Looking first and correcting a refused call both take steps. */
+const PROCESS_STEPS = 20;
+export const PROCESS_PROMPT = `Turn the chosen Scratchpad ideas into a connected set of story changes for review: new records, links between them, and changes to records that exist. Preserve the source. Take every idea from the chosen text, and use the world's records only to find what the text is about. No changes will be applied until the writer accepts the entire set.
+
+Look before you create. List the kinds of record the text mentions (actor for people and groups, entity for places and ideas, object for things, fact, event), and show a record before you change it. When the text is about a record that exists, use that record: link to it, or update it, and never make a second one. An update replaces the whole field, so keep the writer's words that are still true.
+
+Write a ref as kind:id, with a colon: actor:helios, not actor-helios. A field that asks for an ID takes the ID alone: helios. Give each new record a short ID of your own that no record has.`;
 
 /** One producer per workspace, which outlives the Scratchpad page.
  * Durable exclusivity is also checked inside the shared story queue. */
@@ -63,6 +69,7 @@ export function createScratchpadProcess(input: {
       source: { kind: choice.kind, text: choice.text },
       systemPrompt: PROCESS_PROMPT,
       offered: [...PROCESS_TOOLS],
+      maxSteps: PROCESS_STEPS,
       exclusive: true,
     };
     let used = false;
@@ -77,6 +84,7 @@ export function createScratchpadProcess(input: {
           {
             kind: "chat",
             messages: proposalInitialMessages({
+              version: PROPOSAL_VERSION,
               source: spec.source,
               systemPrompt: PROCESS_PROMPT,
             }),

@@ -399,7 +399,7 @@ test("an unavailable imported review does not hide valid siblings", async () => 
           string,
           import("~/storage/types").JsonValue
         >),
-        version: 2,
+        version: 3,
         id: "bad",
       },
     })
