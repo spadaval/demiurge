@@ -329,6 +329,7 @@ function parseBreakdown(value: JsonValue | undefined): Check<ContextBreakdown> {
   if (
     !isRecord(window) ||
     !isString(window.text) ||
+    !(window.earlier === undefined || isString(window.earlier)) ||
     !isBoolean(window.truncated) ||
     !isStringList(window.excludedSegments) ||
     !isNumber(window.minimum) ||
@@ -371,6 +372,7 @@ function parseBreakdown(value: JsonValue | undefined): Check<ContextBreakdown> {
     position: parsedPosition,
     window: {
       text: window.text,
+      ...(window.earlier === undefined ? {} : { earlier: window.earlier }),
       truncated: window.truncated,
       excludedSegments: window.excludedSegments,
       minimum: window.minimum,
@@ -455,7 +457,14 @@ function parseCard(value: JsonValue): CardChoice | null {
     ) {
       return null;
     }
-    mention = { name: stored.name, offset: stored.offset };
+    const { within } = stored;
+    if (within !== undefined && within !== "about" && within !== "earlier")
+      return null;
+    mention = {
+      name: stored.name,
+      offset: stored.offset,
+      ...(within === undefined ? {} : { within }),
+    };
   }
   return {
     entry: value.entry,

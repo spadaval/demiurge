@@ -60,6 +60,7 @@ import { scenesTouching } from "./scenes";
 import {
   type Article,
   type Candidate,
+  type Drive,
   type GapKind,
   type Knowledge,
   type Membership,
@@ -170,7 +171,12 @@ function articleLines(story: Story, article: Article): string[] {
   ];
 }
 
-function showRecord(story: Story, ref: Ref, source: ProseSource): string[] {
+function showRecord(
+  story: Story,
+  ref: Ref,
+  source: ProseSource,
+  drives: readonly Drive[],
+): string[] {
   const field = (name: string, value: string) =>
     value.trim() === "" ? [] : [`${name}: ${value}`];
   const ids = (name: string, kind: RefKind, values: readonly string[]) =>
@@ -197,7 +203,7 @@ function showRecord(story: Story, ref: Ref, source: ProseSource): string[] {
         ...ids(
           "drives",
           "drive",
-          story.drives.filter((d) => d.actorId === actor.id).map((d) => d.id),
+          drives.filter((d) => d.actorId === actor.id).map((d) => d.id),
         ),
         ...participations(story, ref),
         ...membershipLines(story, actor.id),
@@ -1062,11 +1068,16 @@ export function showQuery(
   story: Story,
   ref: Ref,
   source: ProseSource = NO_PROSE,
+  /** The wants an actor is said to have, when not all of them. */
+  drives?: readonly Drive[],
 ): Result<QueryResult<{ ref: string; record: unknown }>, QueryError> {
   story = activeStory(story);
   if (!refExists(story, ref)) return err(missing(ref));
   return ok({
-    lines: [...showRecord(story, ref, source), ...markLines(story, ref)],
+    lines: [
+      ...showRecord(story, ref, source, drives ?? story.drives),
+      ...markLines(story, ref),
+    ],
     data: { ref: formatRef(ref), record: storyRecord(story, ref) },
   });
 }

@@ -25,6 +25,7 @@ import {
   type Contradiction,
   storyContradictions,
 } from "../story/contradictions";
+import { drivesAt } from "../story/learning";
 import {
   contradictionReport,
   listQuery,
@@ -75,6 +76,12 @@ export type PacketOptions = {
    * writing the next lines.
    */
   touches?: boolean;
+  /**
+   * Whether the people in a scene packet have the wants that ended before it.
+   * Prose generation leaves them out: told of one, a model writes a character
+   * who still has it. Planning may need to know that it was there.
+   */
+  endedDrives?: boolean;
 };
 
 /** The title of a scene packet's prose section. */
@@ -120,7 +127,7 @@ export function buildContextPacket(
             scope,
             sources: contextSources(story, scope, findings),
             sections: [
-              ...sections(story, prose, scope, findings),
+              ...sections(story, prose, scope, findings, options),
               ...article,
             ].filter(
               (section) =>
@@ -208,6 +215,7 @@ function sections(
   prose: StoredProse,
   scope: AgentScope,
   findings: readonly Contradiction[],
+  options: PacketOptions,
 ): ContextSection[] {
   switch (scope.kind) {
     case "scratchpad":
@@ -235,7 +243,7 @@ function sections(
     case "world":
       return worldSections(story, findings);
     case "scene":
-      return sceneSections(story, prose, scope.scene);
+      return sceneSections(story, prose, scope.scene, options);
     case "record":
       return recordSections(story, prose, scope.ref);
   }
@@ -265,10 +273,14 @@ function sceneSections(
   story: Story,
   prose: StoredProse,
   id: string,
+  { endedDrives = true }: PacketOptions,
 ): ContextSection[] {
   const scene = story.scenes.find((s) => s.id === id);
   if (scene === undefined) return [];
-  const show = (ref: Ref) => linesOf(showQuery(story, ref, prose));
+  const drives = endedDrives
+    ? undefined
+    : drivesAt(story, story.scenes.indexOf(scene));
+  const show = (ref: Ref) => linesOf(showQuery(story, ref, prose, drives));
   const people = [
     ...scene.actors,
     ...(scene.viewpoint === undefined || scene.actors.includes(scene.viewpoint)

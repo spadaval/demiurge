@@ -51,7 +51,7 @@ export { type ArticleSubject, articleDraftKey, isArticleSubject };
 export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
   const { articleDrafts, articles, bible, manuscript, titleDrafts, workspace } =
     useServices();
-  const title = useRef<HTMLInputElement>(null);
+  const title = useRef<HTMLTextAreaElement>(null);
   const focus = useStore(articles.titleFocus);
   useEffect(() => {
     if (focus !== worldTab(formatRef(subject)) || !title.current) return;

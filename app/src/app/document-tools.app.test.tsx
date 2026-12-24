@@ -239,13 +239,13 @@ test("Escape closes the tools from the prose or from nowhere, and leaves the car
 
 test("Escape puts a typed title back before it closes the tools", async () => {
   await click("Check scene", ".document-toolbar");
-  const title = query<HTMLInputElement>(".title-field");
+  const title = query<HTMLTextAreaElement>(".title-field");
   if (!title) throw new Error("no title");
   const stored = title.value;
   await act(async () => title.focus());
   await act(async () => {
     Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
+      HTMLTextAreaElement.prototype,
       "value",
     )?.set?.call(title, "Another name");
     title.dispatchEvent(new Event("input", { bubbles: true }));

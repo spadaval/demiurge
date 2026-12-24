@@ -339,6 +339,14 @@ function Breakdown({ breakdown }: { breakdown: ContextBreakdown }) {
         value={window.text}
         state="at assembly"
       />
+      {window.earlier ? (
+        <SentPart
+          label="The scenes before"
+          kind="window"
+          value={window.earlier}
+          state="at assembly"
+        />
+      ) : null}
       {instruction.writer ? (
         <p className="context-viewer-instruction">
           Your instruction: {instruction.writer}
@@ -560,7 +568,7 @@ function cardReasons(card: CardChoice): string {
   if (card.reasons.includes("mentioned")) {
     reasons.push(
       card.mention
-        ? `matched “${card.mention.name}” in the story window`
+        ? `matched “${card.mention.name}” in ${card.mention.within === "about" ? "the scene’s title or synopsis" : card.mention.within === "earlier" ? "the scenes before" : "the story window"}`
         : "mentioned (matched name not recorded)",
     );
   }
