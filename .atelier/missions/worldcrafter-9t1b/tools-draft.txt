@@ -1,4 +1,4 @@
-The first draft, kept for the reasons. What was built differs: see decision 1, and app/src/story/write-schema.ts for the shape.
+The first draft, kept for the reasons. What was built differs: see decision 1. The shape is in app/src/story/write-schema.ts on the branch draft/six-tools, and on master once worldcrafter-ref9 lands.
 
 search({ text?, kind?, limit? })
 Find records and prose by words or kind. With neither, list what the world holds. Returns refs with one line each.

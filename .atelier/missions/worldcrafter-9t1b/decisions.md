@@ -9,7 +9,7 @@ In the five story trials the model had a shell instead, and wrote its own helper
 Options:
 
 - **Load tools on demand** (`pi-durable` has a tool search). Rejected: it hides the bloat and adds a step where the model guesses what to look for. Sumeet: "it's okay if our tool schema is bloated, tool search will fix it? Really?"
-- **One tool for each kind of record.** Kept as the fallback if models handle one large `write` badly.
+- **One tool for each kind of record.** Kept as the fallback if models handle one large `write` badly. The bar: after the tools have been revised once for what a model got wrong, it still needs more than three refused `write` calls on two of its three pages.
 - **Six tools, chosen.** `write` takes what records should say, and code works out the commands. The first draft is [tools-draft.txt](tools-draft.txt); worldcrafter-ref9 owns the final shape.
 
 `write` is compiled to the existing commands and saved by one transaction. So the story's rules, the history, undo and the report of what an edit made stale all go on working.
@@ -31,9 +31,18 @@ It is marked experimental and changes without notice. So its version is pinned e
 
 If the skeleton shows it can't keep conversations in the world's own storage, the fallback is `pi-agent-core` with our storage and `pi`'s compaction approach.
 
-## 3. Conversations are kept in the world
+## 3. What was said syncs, what the agent needs to go on stays
 
-`pi-durable` comes with an IndexedDB store of its own. Left there, conversations would miss backups, sync and the link from a change to the turn that made it. worldcrafter-2tw1 settles how they are kept in the world's records. worldcrafter-qzzq, in mission worldcrafter-ezlm, is building sync for today's sessions, so the shape is agreed with that mission's lead before it is built.
+`pi-durable` comes with an IndexedDB store of its own. Left there, conversations would miss backups, sync and the link from a change to the turn that made it.
+
+Sync of discussions is live (worldcrafter-qzzq and worldcrafter-p3ud, merged 2026-12-24). It keeps two things apart, and the new agent keeps to that:
+
+- **What was said** is topics and messages, in talk records. They sync through the log, one record for each message. `app/src/sync/combine/talk.ts` relies on a message never being edited. So compaction never touches them, and what the writer reads is always whole.
+- **What the agent needs to go on** (tool calls, results and the compacted history) is agent records, which is where `pi-durable`'s store goes. They are too big for the log: a heavy year is about 422 MB, against 4 MB for the world. They go to the server's bucket, and only the device that wrote one goes on with it.
+
+So a conversation begun on the desktop is there on the Fold, whole, and can be gone on with. The agent there starts from what was said and reads the world again, without the earlier tool results. That is how it works today, and it is enough, because the world is the co-author's memory.
+
+Two things have to change. Today a session is one body, sent again whole at every step, which is too much for a conversation that goes on for weeks, so the new store is kept in pieces that are sent once. And bodies written by today's build are already on the server, so they have to go on opening.
 
 ## 4. One co-author, and a subject for each message
 
@@ -51,8 +60,12 @@ This replaces the rules in `docs/rebuild/talk-pages.md` that every discussion ha
 
 Process stages its changes for review, and the bookkeeping review asks. Both go. What the co-author does lands, is shown under the turn, and can be taken back whole with Undo. A turn stopped halfway leaves what it had done, with the same Undo.
 
+`approveMutations` in `runner.ts` stops a discussion before any edit. It is off by default, and goes too, with worldcrafter-2tw1.
+
+Check scene has "Auto on idle", which the writer turns on. It stays opt-in. What it does then lands like any other turn: it is in a conversation the writer can open, with the same Undo.
+
 Undo takes back one turn and keeps later work. Restore, in the history, takes the page or the world to a moment.
 
 ## 6. Two screens
 
-Pages were designed and checked at 1440 by 900 and at phone widths, and a check failed any panel that moved the prose. New things were squeezed into margins and popups. That rule and its check go. `bun run shots` takes 4K and the Fold's inner display by default. Public figures for the Fold disagree, at 984 by 1092 and 750 by 832 CSS pixels, so its size has to be measured on the phone before worldcrafter-f31n settles the layout.
+Pages were designed and checked at 1440 by 900 and at phone widths, and a check failed any panel that moved the prose. New things were squeezed into margins and popups. That rule and its check go. `bun run shots` takes 4K and the Fold's inner display by default. Public figures for the Fold disagree, at 984 by 1092 and 750 by 832 CSS pixels, so Sumeet is asked for its size, read on the phone itself, before worldcrafter-f31n starts.

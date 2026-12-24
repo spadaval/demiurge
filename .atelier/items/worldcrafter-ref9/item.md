@@ -19,6 +19,8 @@ created_at: 2026-12-24T18:34:01.538Z
 
 The story agent can put a whole set of connected records into the world in one call, and is no longer handed 111 tool definitions to do it. Decision 1 of the mission has the reasons and the first draft.
 
+The planner has built it on the branch `draft/six-tools`, which nobody has reviewed. The item starts from that code, and its review covers all of it.
+
 ## Ready for review
 
 - [ ] The story agent behind Discussions is offered exactly `search`, `read`, `write`, `editProse`, `remove` and `check`. Their definitions together are under 6,000 tokens by the app's own estimate, by which the old ones were 26,279, and the report says how many.
@@ -30,7 +32,7 @@ The story agent can put a whole set of connected records into the world in one c
 - [ ] Every command the old tools gave is reachable, or listed with a reason in `docs/rebuild/story-agent.md`. A test keeps that list complete.
 - [ ] The agent's prompt teaches the new tools and no old name is left in it.
 - [ ] A saved session with calls to the old tools still opens, and can carry on.
-- [ ] Real models that Sumeet uses each turn at least three Scratchpad pages into records. The report gives rounds, refused calls and mistakes, and what changed in the tools because of them. If one large `write` proves too hard for them, it is split by kind of record.
+- [ ] Real models that Sumeet uses each turn at least three Scratchpad pages into records. The report gives rounds, refused calls and mistakes, and what changed in the tools because of them. The models are the ones his Agent role is set to, or that he names. If one large `write` proves too hard by the bar in decision 1, it is split by kind of record.
 - [ ] `cd app && bun run check` passes.
 
 ## Scope

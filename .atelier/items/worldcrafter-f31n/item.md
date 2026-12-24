@@ -24,8 +24,8 @@ Discuss stays on every page, passage and record that has it now, and opens a pin
 
 ## Ready for review
 
-The lead writes this list once worldcrafter-2tw1 has landed. The Fold's inner viewport is measured on the phone first.
+The lead writes this list once worldcrafter-2tw1 has landed. It has the test of criterion 7 that takes back a turn after later writing. Sumeet gives the Fold's inner size first, and tries the sidebar on both screens before the next items start.
 
 ## Scope
 
-In: the sidebar, the layout around it on the two screens, removing the rule and check that prose never moves, `DESIGN.md` and `docs/rebuild/talk-pages.md`. Out: Process, page history and the world's history.
+In: the sidebar, the layout around it on the two screens, removing the rule and check that prose never moves, `DESIGN.md`, `docs/rebuild/talk-pages.md`, what `PRODUCT.md` says of Discussions, and what `AGENTS.md` says of `bun run shots`. Also where discussions a model raised, and their count, are found. Out: Process, page history and the world's history.

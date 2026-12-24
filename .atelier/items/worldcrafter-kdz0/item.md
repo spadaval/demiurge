@@ -32,6 +32,8 @@ A writer can see what happened to a page or the whole world, look at any moment 
 
 ## Scope
 
+It brings `docs/rebuild/history.md` and what `PRODUCT.md` says of history up to date.
+
 The lead completes this list once worldcrafter-f31n has landed. The shape of the change log stays as `docs/rebuild/history.md` has it. worldcrafter-m2op adds other devices' changes to these screens and waits for them; Sumeet agreed to that on 2026-12-24.
 
 A trial on the demo world opened the whole app on a rebuilt moment, in memory and read-only, beside the live one. A real world's size is untried.

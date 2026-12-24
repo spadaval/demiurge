@@ -1,6 +1,6 @@
 # What the code allows
 
-Read on 2026-12-24 at master `c837dae0`.
+Read on 2026-12-24 at master `c837dae0`. "Conversations and sync" was read at `0afd5f56`, after session sync merged.
 
 ## Tools
 
@@ -21,6 +21,14 @@ Read on 2026-12-24 at master `c837dae0`.
 - `pi-durable` 1.11.0 takes a custom storage backend, and has a conformance suite for one. The app has `pi-agent-core` and `pi-ai` at 1.10.0.
 - `pi-durable` commits a tool call's intent before running it. If the page dies during the call, it runs again only if the tool is declared safe to repeat. Assumption: a `write` can be made safe to repeat by naming its change after the call; verified by worldcrafter-2tw1.
 
+## Conversations and sync
+
+- Topics and messages are talk records and sync through the log. Sessions and steps are agent records. The log only names them, and their bodies go to an R2 bucket (`app/src/sync/bodies.ts`, `docs/rebuild/sync.md`, "Requests and sessions").
+- A session is one body, sent again whole each time it gains a step, and at most 10 MB compressed.
+- Only the device that wrote a session goes on with it. A reply elsewhere starts a new session from the topic's messages (`docs/rebuild/talk-pages.md`).
+- `app/src/sync/combine/talk.ts` keeps both devices' messages, because a message is never edited. Changing that rule needs the trial sweeps `AGENTS.md` names.
+- What a conversation is about is checked in four places: topic and session versions, world JSON, IndexedDB's version, and the Worker. A subject for each message (decision 4) changes all four, and every syncing device needs the new build first. A new file in `app/migrations/` has to be applied before `master` is pushed.
+
 ## The past
 
 - `storage.history.worldAt` rebuilds a version after any entry. The app runs whole on in-memory storage (`?demo`) and read-only (a second tab).
@@ -29,4 +37,4 @@ Read on 2026-12-24 at master `c837dae0`.
 
 ## Shared files
 
-`DESIGN.md`, `app/src/app/shell.tsx`, `app/src/app/services.ts` and `app/scripts/shots.ts` are touched by worldcrafter-f31n, worldcrafter-kdz0 and worldcrafter-swgq. Those three run one after another.
+`DESIGN.md`, `app/src/app/shell.tsx`, `app/src/app/services.ts` and `app/scripts/shots.ts` are touched by worldcrafter-f31n, worldcrafter-kdz0 and worldcrafter-swgq. Those three run one after another. worldcrafter-qltf also touches `services.ts` and `shell.tsx`, and can run beside worldcrafter-kdz0. Whichever lands second merges `master` first and has that merge reviewed.

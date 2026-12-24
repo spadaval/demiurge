@@ -26,4 +26,4 @@ The lead writes this list once worldcrafter-kdz0 has landed.
 
 ## Scope
 
-In: the selector and what is left of the dialog's work. Out: the history itself, and syncing versions (worldcrafter-9xrl).
+In: the selector, what is left of the dialog's work, and what `PRODUCT.md` says of versions. Out: the history itself, and syncing versions (worldcrafter-9xrl).

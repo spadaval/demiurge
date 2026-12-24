@@ -39,7 +39,7 @@ All of it looks designed on Sumeet's two screens: a full 4K desktop window, and 
 3. **Models can use them.** Real models that Sumeet uses each turn at least three Scratchpad pages into records through the new tools. The report gives rounds, refused calls and mistakes for each, and what was changed in the tools because of them.
 4. **One loop.** Discuss, Process and the bookkeeping review run on the same agent, built on `pi`. The other loops are deleted, and a search for their entry points finds nothing.
 5. **Long conversations go on.** A scripted conversation several times longer than the model's window continues after compaction, and what the writer sees of it is still whole.
-6. **Conversations belong to the world.** They survive a reload in the middle of a turn, travel in a backup with history, and sync as mission worldcrafter-ezlm has them sync. Discussions from before can be read and carried on.
+6. **Conversations belong to the world.** They survive a reload in the middle of a turn. What was said travels in a backup with history. `bun run check:sync` starts a conversation in one profile, reads it whole in the other, and goes on with it there. Discussions from before can be read and carried on, those another device wrote with today's build included, and a device on today's build and one on the new one don't damage each other's.
 7. **Nothing waits for approval.** No accept or decline step is left on what the co-author does. A test takes back a turn that wrote many records, after later writing, and keeps the later writing.
 8. **The past is the real app.** Any change in the history opens the app's own pages at that moment, read-only, with differences marked. Restore goes to the moment shown.
 9. **Two screens.** `bun run shots` takes every main page and the sidebar at the 4K window's and the Fold inner display's sizes, and an independent design review of those pictures finds nothing that looks broken or cramped.
@@ -47,7 +47,7 @@ All of it looks designed on Sumeet's two screens: a full 4K desktop window, and 
 
 **For Sumeet to judge:** whether the co-author is good to work with, whether he can tell what happened and go back, and whether it looks right on his desktop and his Fold.
 
-**Not proven when this closes:** that the co-author's ideas are good, models Sumeet doesn't use, and screens between his two.
+**Not proven when this closes:** that the co-author does as well on a second device, where it has what was said but not its earlier tool results; that its ideas are good; models Sumeet doesn't use, and screens between his two.
 
 ## Scope
 
@@ -56,6 +56,8 @@ In order:
 1. **Enabler: the tools.** worldcrafter-ref9. The story agent that runs Discussions today gets them first, so they are used and tested before anything else changes.
 2. **Walking skeleton: the agent.** worldcrafter-2tw1. One conversation on `pi-durable`, with the new tools, kept in the world.
 3. **The sidebar.** worldcrafter-f31n. Following, pinned, Discuss, live progress, taking a turn back, and the layout for the two screens.
+
+   **Stop here for Sumeet.** He uses the sidebar on both screens and says to go on before worldcrafter-qltf deletes anything and before worldcrafter-kdz0 is built in its frame.
 4. **Process.** worldcrafter-qltf. Process and the bookkeeping review become messages to the co-author, and the old loops go.
 5. **History.** worldcrafter-kdz0. It needs only the sidebar's frame from worldcrafter-f31n.
 6. **Versions.** worldcrafter-swgq. The dialog goes once history has its new places.
@@ -79,6 +81,6 @@ Sumeet decided on 2026-12-24:
 - Discussions and Process are replaced underneath, "but we still want the affordances".
 - `pi` runs the agent.
 
-The lead decides reversible engineering and layout. Ask Sumeet before deleting a world's saved conversations or history, spending on models or using credentials beyond what he gave for the test in criterion 3, and widening the scope. Pushing `master` deploys the live site, so every item leaves the app usable. No dev servers, watches or skipped checks.
+The lead decides reversible engineering and layout. Ask Sumeet for the Fold's inner size before worldcrafter-f31n starts, and to try the sidebar once it lands (Scope, 3). Ask him before deleting a world's saved conversations or history, spending on models or using credentials beyond what he gave for the test in criterion 3, and widening the scope. Pushing `master` deploys the live site, so every item leaves the app usable. No dev servers, watches or skipped checks.
 
 ## Plan responses
