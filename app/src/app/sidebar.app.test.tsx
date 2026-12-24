@@ -771,7 +771,7 @@ test("create a character and a motivation from planning, then file the Wiki entr
     const field = findElement(view, selector);
     await act(async () => {
       Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
+        Object.getPrototypeOf(field),
         "value",
       )?.set?.call(field, text);
       field.dispatchEvent(new Event("input", { bubbles: true }));

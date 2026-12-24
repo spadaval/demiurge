@@ -1138,6 +1138,32 @@ export function createObjects(input: ObjectsInput) {
       if (made.isErr() && sidebar.drawer.get()) sidebar.drawer.set(false);
     },
 
+    /**
+     * A scene written from the end of `after` can be taken back, even while
+     * its text is still arriving, and the writer is back where they were.
+     */
+    sceneAdded(
+      id: string,
+      title: string,
+      after: string,
+      stop: () => Promise<void>,
+    ) {
+      canUndo({
+        target: { kind: "scene", id },
+        text: `Added ${quoted(title)}.`,
+        brief: true,
+        undo: () =>
+          inTurn(async () => {
+            await stop();
+            const shown = workspace.tabs.get().active === id;
+            const gone = await trash.remove({ kind: "scene", id }, title);
+            if (!gone.ok) return passing(gone.problem.message);
+            if (shown) workspace.commands.showTab(after);
+            return null;
+          }),
+      });
+    },
+
     async addTree() {
       const id = await trees.create();
       if (id === null) {

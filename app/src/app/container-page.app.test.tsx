@@ -982,7 +982,8 @@ for (const width of [320, 860]) {
       await openMenu(view, "New scene or chapter");
       await chooseMenuItem("New scene");
       await until(
-        () => !!view.querySelector('.document-head input[aria-label="Title"]'),
+        () =>
+          !!view.querySelector('.document-head textarea[aria-label="Title"]'),
       );
       expect(
         view.querySelector(".workspace")?.hasAttribute("data-rail-open"),

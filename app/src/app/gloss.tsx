@@ -52,6 +52,7 @@ import type { Slip } from "./generation";
 import { InlineGenerate, RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
 import type { NoteResolution } from "./layers";
+import { WhatNext } from "./next-scene";
 import { backToProse } from "./prose-focus";
 import { entryNames } from "./world";
 
@@ -277,6 +278,7 @@ export function Sheet({
           {scene && view !== "text" && (
             <Beats session={session} readOnly={readOnly} view={view} />
           )}
+          {scene && <WhatNext session={session} readOnly={readOnly} />}
           <InlineGenerate documentId={documentId} readOnly={readOnly} />
           <SelectionToolbar
             session={session}

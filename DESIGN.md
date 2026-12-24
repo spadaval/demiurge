@@ -420,6 +420,16 @@ A beat is one sentence saying what happens. Its text is a draft of it, so the pl
 - The bar's **Beats, Both and Text** choose what the page shows. Text is the prose alone, without the names' lines.
 - Only scenes have beats. An article is one text.
 
+### The end of a scene
+
+Under its text and its beats, a scene says where the story goes from there (`next-scene.tsx`). It is one place, on the text's own edges, and it shows one of two things.
+
+- **A scene with another after it** ends with one row: "Next" and that scene's title.
+- **The last scene** ends with **What happens next**, the list a [story tree's](#story-trees) page has: a field, "Suggest" for five ideas, and each idea as one row. Pressing a row, or Enter in the field, adds the scene and writes it at once, with Undo in the corner.
+- An idea is never saved, and never said to be a problem the story has. What is left hanging is material the model gets, not a list the writer sees.
+- Nothing is shown while the text is still arriving, or on a last scene with no text.
+- A title that says what happens is a sentence, so the page's title wraps and is never cut off. The tab and the sidebar cut it.
+
 ### The bar and the right column
 
 - At the left are whether the writing is saved, as one mark, and its word count. A failed save is said in words. At the right are Check scene, Links and the ways into [History](#history). Earlier versions is there while some passage has any that no beat's arrows on the page can reach, and Write while it holds unfinished work.

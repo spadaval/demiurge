@@ -1,0 +1,356 @@
+/** The end of a scene: the scene after it, or what could come next. */
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { errAsync } from "neverthrow";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import type { BackendProfile, Fetch } from "~/llm/types";
+import { createMemoryStorage } from "~/storage/memory";
+import type { StorageAdapter } from "~/storage/types";
+import type { StoryCommand } from "~/story/commands";
+import {
+  addSceneWithDocument,
+  executeStoryCommand,
+  loadStory,
+} from "~/story/store";
+import { activeStory } from "~/story/trash";
+import { createStorageConnection } from "~/workspace/connection";
+import { createWorkspace, type Workspace } from "~/workspace/workspace";
+import { AppProviders, type AppServices } from "./hooks";
+import { createAppRouter } from "./router";
+import { createAppServices } from "./services";
+import { sceneNamed } from "./what-next";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const PROFILE: BackendProfile = {
+  name: "Stub",
+  kind: "generic",
+  baseUrl: "https://stub.invalid/v1",
+  model: "stub-model",
+  sampler: { temperature: 0.8 },
+};
+const PROSE = "Mara crossed the flats before the tide turned.";
+
+let sent: string[];
+/** What the model says next; null keeps the answer open until it is stopped. */
+let replies: (string | null)[];
+const stub: Fetch = async (_url, init) => {
+  sent.push(String(init.body));
+  const reply = replies.shift();
+  const line = (data: unknown) =>
+    new TextEncoder().encode(`data: ${JSON.stringify(data)}\n\n`);
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        const say = (content: string) =>
+          controller.enqueue(
+            line({ choices: [{ index: 0, delta: { content } }] }),
+          );
+        if (reply == null) {
+          say("Half a sentence");
+          init.signal?.addEventListener("abort", () => controller.close());
+          return;
+        }
+        say(reply);
+        controller.enqueue(
+          line({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }),
+        );
+        controller.enqueue(new TextEncoder().encode("data: [DONE]\n\n"));
+        controller.close();
+      },
+    }),
+    { headers: { "Content-Type": "text/event-stream" } },
+  );
+};
+
+let root: Root | undefined;
+let view: HTMLElement;
+let storage: StorageAdapter;
+let workspace: Workspace;
+let services: AppServices;
+
+beforeEach(async () => {
+  sent = [];
+  replies = [];
+  storage = createMemoryStorage();
+  for (const [id, title, text] of [
+    ["one", "The bell", "The bell had not rung for a year."],
+    ["two", "The flats", PROSE],
+  ] as const)
+    (
+      await addSceneWithDocument(
+        storage,
+        {
+          id,
+          title,
+          content: [{ type: "p", id: `${id}-p`, children: [{ text }] }],
+          updatedAt: 1,
+        },
+        1,
+      )
+    )._unsafeUnwrap();
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  view?.remove();
+});
+
+async function render(
+  path: string,
+  { readOnly = false, model = true } = {},
+): Promise<void> {
+  const data = new Map<string, string>(
+    model ? [["worldcrafter:w1:backend-profile", JSON.stringify(PROFILE)]] : [],
+  );
+  const keyValue = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+  };
+  workspace = createWorkspace({
+    worldId: "w1",
+    connection: createStorageConnection(storage, () =>
+      errAsync({
+        kind: "failure",
+        operation: "open",
+        message: "no reopen",
+        cause: null,
+      }),
+    ),
+    tabStore: keyValue,
+    readOnly,
+    saveDelayMs: 60_000,
+  });
+  (await workspace.refreshDocuments())._unsafeUnwrap();
+  services = await createAppServices({
+    workspace,
+    keyValue,
+    fetch: stub,
+    layerSource: (await import("./layers")).createLayerSource(),
+    environment: {
+      role: readOnly ? "reader" : "writer",
+      persistence: "granted",
+      storage: "indexeddb",
+      worldName: null,
+    },
+  });
+  const router = createAppRouter(
+    workspace,
+    createMemoryHistory({ initialEntries: [path] }),
+  );
+  view = document.createElement("div");
+  document.body.append(view);
+  root = createRoot(view);
+  await act(async () =>
+    root?.render(
+      <AppProviders services={services}>
+        <RouterProvider router={router} />
+      </AppProviders>,
+    ),
+  );
+  await until(() => view.querySelector(".prose") !== null, "the page");
+}
+
+async function until(condition: () => boolean, what: string) {
+  for (let i = 0; i < 400 && !condition(); i++)
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+  if (!condition()) throw new Error(`timed out waiting for ${what}`);
+}
+
+const foot = () => view.querySelector<HTMLElement>(".what-next");
+const ideas = () =>
+  [...(foot()?.querySelectorAll("li") ?? [])].map((li) => li.textContent);
+const press = async (label: string, within: HTMLElement | null = foot()) => {
+  const found = [...(within?.querySelectorAll("button") ?? [])].find(
+    (b) => b.textContent?.trim() === label,
+  );
+  if (!found) throw new Error(`no button ${label}`);
+  await act(async () => found.click());
+};
+const titles = async () =>
+  activeStory((await loadStory(storage))._unsafeUnwrap()).scenes.map(
+    (s) => s.title,
+  );
+const heading = () =>
+  view.querySelector<HTMLTextAreaElement>(".title-field")?.value;
+
+test("a scene with one after it ends with a way on to it", async () => {
+  await render("/doc/one");
+  expect(foot()?.textContent).toBe("NextThe flats");
+  expect(foot()?.querySelector("input")).toBeNull();
+  await act(async () => foot()?.querySelector("button")?.click());
+  await until(() => heading() === "The flats", "the next scene");
+});
+
+test("the last scene offers ideas, and pressing one adds and writes it", async () => {
+  await render("/doc/two");
+  replies.push(
+    "1. The tide brings back a boat\n2. Mara lies to the warden\n",
+    "The tide keeps the boat\nThe bell rings under the water\n",
+    "The boat came in with nobody at the oars.",
+  );
+  await press("Suggest");
+  await until(() => ideas().length === 2, "the ideas");
+  expect(ideas()).toEqual([
+    "The tide brings back a boat",
+    "Mara lies to the warden",
+  ]);
+  expect(sent[0]).toContain("- The bell\\n- The flats");
+  expect(sent[0]).toContain(PROSE);
+
+  await press("Suggest others");
+  await until(
+    () => ideas().includes("The bell rings under the water"),
+    "other ideas",
+  );
+  expect(sent[1]).toContain("passed over");
+  expect(sent[1]).toContain("- Mara lies to the warden");
+
+  await press("The bell rings under the water");
+  await until(
+    () =>
+      view.querySelector("[data-ai-segment]")?.textContent?.includes("oars") ===
+      true,
+    "the text",
+  );
+  expect(heading()).toBe("The bell rings under the water");
+  expect(await titles()).toEqual([
+    "The bell",
+    "The flats",
+    "The bell rings under the water",
+  ]);
+  // It is written from the scenes before it, and from its name.
+  expect(sent[2]).toContain("The bell had not rung for a year.");
+  expect(sent[2]).toContain(PROSE);
+  expect(sent[2]).toContain("“The bell rings under the water”");
+  // The text starts the page, with no empty line above it.
+  const added = workspace.tabs.get().active;
+  const first = workspace.session(added ?? "")?.editor.children[0];
+  expect(first?.type).toBe("ai_segment");
+  // This is the last scene now, so it goes on from here.
+  await until(() => foot()?.querySelector("input") !== null, "its own end");
+  expect(ideas()).toEqual([]);
+});
+
+test("Undo stops the writing, takes the scene out and goes back", async () => {
+  await render("/doc/two");
+  replies.push("The tide brings back a boat\n", null);
+  await press("Suggest");
+  await until(() => ideas().length === 1, "an idea");
+  const field = foot()?.querySelector("input");
+  if (!field) throw new Error("no field");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(field, "Mara lies to the warden.");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press("Write");
+  await until(
+    () => view.querySelector("[data-ai-segment]") !== null,
+    "the writing",
+  );
+  expect(heading()).toBe("Mara lies to the warden");
+  // Nothing comes after text that is still arriving.
+  expect(foot()).toBeNull();
+  await press("Undo", document.body);
+  await until(() => heading() === "The flats", "the scene before");
+  expect(await titles()).toEqual(["The bell", "The flats"]);
+  // Another way on is still there to choose.
+  expect(ideas()).toEqual(["The tide brings back a boat"]);
+  expect(services.generation.isBusy()).toBe(false);
+  expect(services.generation.notice.get()).toBeNull();
+});
+
+test("a scene added while the writer looks elsewhere is still written", async () => {
+  await render("/doc/two");
+  replies.push("The boat came in with nobody at the oars.");
+  const { creation } = services.manuscript;
+  const adding = creation.subscribe(() => {
+    if (!creation.get().pending) return;
+    adding();
+    queueMicrotask(() =>
+      document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })),
+    );
+  });
+  await act(() => services.whatNext.write("two", "The boat comes in"));
+  expect(heading()).toBe("The flats");
+  const story = (await loadStory(storage))._unsafeUnwrap();
+  const id = story.scenes.at(-1)?.documentId ?? "";
+  expect(JSON.stringify(workspace.session(id)?.editor.children)).toContain(
+    "nobody at the oars",
+  );
+});
+
+test("a want met by then is nowhere in the request that writes a scene", async () => {
+  const run = async (command: StoryCommand) =>
+    (await executeStoryCommand(storage, command, 2))._unsafeUnwrap();
+  await run({
+    type: "addActor",
+    id: "mara",
+    name: "Mara",
+    kind: "person",
+    notes: "",
+  });
+  await run({ type: "addEvent", id: "told", label: "Told", summary: "" });
+  await run({ type: "setSceneEvents", id: "one", depicts: ["told"] });
+  for (const [id, want] of [
+    ["met", "Learn who rang the bell"],
+    ["live", "Leave the island"],
+  ] as const)
+    await run({
+      type: "addDrive",
+      id,
+      actorId: "mara",
+      want,
+      stakes: "",
+      method: "",
+    });
+  await run({
+    type: "addDriveTurn",
+    drive: "met",
+    how: "satisfied",
+    at: "told",
+    note: "",
+  });
+  await run({ type: "setSceneActors", id: "two", actors: ["mara"] });
+  await render("/doc/two");
+  replies.push("She went on.");
+  await act(() => services.generation.generateNext("two"));
+  expect(sent[0]).toContain("## People in it");
+  expect(sent[0]).toContain("Leave the island");
+  expect(sent[0]).not.toContain("Learn who rang the bell");
+});
+
+test("without a model, nothing is added and the page says why", async () => {
+  await render("/doc/two", { model: false });
+  await act(() => services.whatNext.write("two", "The bell rings"));
+  expect(foot()?.querySelector("[role=alert]")?.textContent).toContain(
+    "Settings",
+  );
+  expect(await titles()).toEqual(["The bell", "The flats"]);
+});
+
+test("a tab that only reads has no field", async () => {
+  await render("/doc/two", { readOnly: true });
+  expect(foot()).toBeNull();
+});
+
+test("a long idea is the synopsis, and its start the title", () => {
+  expect(sceneNamed(" Mara lies. ")).toEqual({
+    title: "Mara lies",
+    summary: "",
+  });
+  const long =
+    "Mara tells the warden she never saw the boat, and he writes it down, because he is the one who burned it.";
+  const { title, summary } = sceneNamed(long);
+  expect(summary).toBe(long);
+  expect(title.length).toBeLessThanOrEqual(81);
+  expect(title).toEndWith("…");
+  expect(long).toStartWith(title.slice(0, -1));
+});

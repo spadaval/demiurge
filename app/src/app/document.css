@@ -75,22 +75,24 @@
   min-width: 0;
   min-height: 0;
   /* Its padding and its border both hang outside the text's edge. */
-  margin: -1px -9px;
-  padding: 0 8px;
+  margin: -5px -9px;
+  padding: 4px 8px;
   border: 1px solid transparent;
   border-radius: var(--radius);
   background: none;
   font: 500 var(--text-title) / 1.25 var(--font-prose);
   letter-spacing: -0.01em;
-  text-overflow: ellipsis;
+  overflow: hidden;
+  max-height: none;
+  overflow-wrap: anywhere;
   color: var(--ink);
 }
 
-input.title-field:hover:where(:not(:read-only)) {
+.title-field:hover:where(:not(:read-only)) {
   background: var(--raised);
 }
 
-input.title-field:focus-visible {
+textarea.title-field:focus-visible {
   border-color: transparent;
   background: var(--field);
 }

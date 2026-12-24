@@ -42,6 +42,7 @@ import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
 import type { Trash } from "./trash";
 import type { AppUndo } from "./undo";
+import type { WhatNext } from "./what-next";
 import type { createReviewWork } from "./work-guards";
 import type { LegacyAliases } from "./world";
 import type { WorldFile } from "./world-file";
@@ -81,6 +82,8 @@ export interface AppServices {
   readonly generation: Generation;
   /** Who is signed in, for what is stored on the server. */
   readonly account: Account;
+  /** The next scene, from the end of the last one. */
+  readonly whatNext: WhatNext;
   readonly models: {
     fetch?: Fetch;
     agent: ProfileStore;

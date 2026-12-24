@@ -933,6 +933,7 @@ export function addSceneWithDocument(
   document: StoredDocument,
   now: number = Date.now(),
   destination?: SceneDestination,
+  summary = "",
 ) {
   return serialised(
     storage,
@@ -995,7 +996,7 @@ export function addSceneWithDocument(
             .filter((s) => visible.has(s.id)).length;
         }
         const commands: StoryCommand[] = [
-          { type: "addScene", id, title: document.title, summary: "" },
+          { type: "addScene", id, title: document.title, summary },
           { type: "setSceneDocument", id, documentId: id },
           ...(!destination && bookId === null && chapterId === null
             ? []
