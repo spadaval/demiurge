@@ -1,6 +1,7 @@
 /**
- * Reaches the sync Worker over HTTP. The app and the Worker share an origin
- * behind Cloudflare Access, so the browser sends the Access cookie itself.
+ * Reaches the sync Worker over HTTP. The app and the Worker share an origin,
+ * and Cloudflare Access is in front of `/api/`, so the browser sends the Access
+ * cookie itself.
  * When the Access session has ended, Access answers with a redirect to its
  * sign-in page; that reads as `signed_out` rather than as a protocol error.
  */
@@ -18,7 +19,7 @@ import {
 export type TransportError =
   /** The Worker could not be reached, or its answer was lost. */
   | { readonly kind: "network"; readonly message: string }
-  /** The Access session has ended; signing in again (a reload) fixes it. */
+  /** The Access session has ended; signing in again (`signInUrl`) fixes it. */
   | { readonly kind: "signed_out" }
   /** The write doesn't fit what the server holds. Nothing changed there. */
   | { readonly kind: "refused"; readonly message: string }

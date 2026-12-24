@@ -2,6 +2,8 @@
 export const SETTINGS_SECTIONS = [
   { id: "models", label: "Models" },
   { id: "file", label: "World file" },
+  /** Only where the site has accounts. */
+  { id: "account", label: "Account" },
 ] as const;
 
 export const ROLE_SECTIONS = {

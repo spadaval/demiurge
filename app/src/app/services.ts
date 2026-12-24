@@ -1,4 +1,5 @@
 import { err, ok } from "neverthrow";
+import { type Account, noAccount } from "~/account/account";
 import { createAgentDefaultsStore } from "~/agent/defaults";
 import { createProviderStore } from "~/generate/providers";
 import { createLayerStore } from "~/layers/state";
@@ -63,6 +64,8 @@ export interface AppServicesInput {
   /** Per-tab update controller. Defaults to an idle controller in tests. */
   readonly appUpdate?: AppUpdate;
   readonly worlds?: WorldManagement;
+  /** Who is signed in. Defaults to a site without accounts. */
+  readonly account?: Account;
 }
 
 /** Creates the app's services around a workspace and loads what they show. */
@@ -319,6 +322,7 @@ export async function createAppServices(
     objects,
   });
   const services: AppServices = {
+    account: input.account ?? noAccount,
     whatNext,
     documentWork,
     writing,

@@ -21,8 +21,8 @@ export interface AccessConfig {
 export type AccessResult =
   | {
       readonly ok: true;
-      /** Whose request it is: the token's email, in lower case. */
-      readonly owner: string;
+      /** Who signed in: the token's email, in lower case. */
+      readonly email: string;
     }
   | { readonly ok: false; readonly reason: string };
 
@@ -181,10 +181,10 @@ export function createAccessVerifier(
     if (typeof payload.nbf === "number" && payload.nbf > nowSeconds + 60) {
       return deny("Access token not valid yet");
     }
-    // Without one, every such token would be the same owner of worlds.
+    // Without one, every such token would be the same person.
     if (typeof payload.email !== "string" || payload.email.trim() === "") {
       return deny("Access token without an email");
     }
-    return { ok: true, owner: payload.email.trim().toLowerCase() };
+    return { ok: true, email: payload.email.trim().toLowerCase() };
   };
 }

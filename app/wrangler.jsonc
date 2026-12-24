@@ -39,8 +39,8 @@
       "LLM_UPSTREAMS": []
     }
   },
-  // The Cloudflare Access application in front of the whole hostname. The
-  // sync API refuses every request until both are set: the team domain
+  // The Cloudflare Access application in front of /api/, and not of the app.
+  // The API refuses every request until both are set: the team domain
   // (`<team>.cloudflareaccess.com`) and the application's AUD tag.
   //
   // LLM_UPSTREAMS lists the model servers the inference proxy under

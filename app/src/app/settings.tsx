@@ -4,9 +4,17 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import { Database, Download, SlidersHorizontal, Upload, X } from "lucide-react";
+import {
+  Database,
+  Download,
+  SlidersHorizontal,
+  Upload,
+  UserRound,
+  X,
+} from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { activeTab } from "~/workspace/tabs";
+import { AccountSettings } from "./account-settings";
 import { findReturnFocus } from "./find-focus";
 import { useServices, useStore } from "./hooks";
 import { ManuscriptDownload } from "./manuscript-download";
@@ -21,7 +29,7 @@ import {
 import { tabRoute } from "./tab-routes";
 import { describeExportError } from "./world-file";
 
-const icons = { models: SlidersHorizontal, file: Database };
+const icons = { models: SlidersHorizontal, file: Database, account: UserRound };
 
 /**
  * Settings, over whatever page is open while the URL is `/settings`
@@ -112,7 +120,19 @@ function SettingsDialog({ inView }: { inView: SettingsSection }) {
 
 function SettingsPage({ inView }: { inView: SettingsSection }) {
   const id = useId();
-  const active = inView === "file" ? "file" : "models";
+  const { account } = useServices();
+  const { kind } = useStore(account.state);
+  useEffect(() => void account.check(), [account]);
+  // Still being asked for counts only for someone who came to see it.
+  const hasAccounts =
+    kind === "unknown" ? inView === "account" : kind !== "unavailable";
+  const sections = SETTINGS_SECTIONS.filter(
+    (section) => section.id !== "account" || hasAccounts,
+  );
+  const active =
+    inView === "file" || (inView === "account" && hasAccounts)
+      ? inView
+      : "models";
   const navigate = useNavigate();
   const show = (section: SettingsSection) => {
     // Back closes Settings, whatever was looked at in it.
@@ -123,7 +143,7 @@ function SettingsPage({ inView }: { inView: SettingsSection }) {
       <header className="settings-head">
         <h1 className="settings-title">Settings</h1>
         <nav className="settings-index" aria-label="Settings sections">
-          {SETTINGS_SECTIONS.map(({ id: which, label }) => {
+          {sections.map(({ id: which, label }) => {
             const Icon = icons[which];
             return (
               <button
@@ -140,7 +160,7 @@ function SettingsPage({ inView }: { inView: SettingsSection }) {
           })}
         </nav>
       </header>
-      {SETTINGS_SECTIONS.map(({ id: which, label }) => (
+      {sections.map(({ id: which, label }) => (
         <section
           key={which}
           className="settings-section"
@@ -178,8 +198,10 @@ function SettingsPage({ inView }: { inView: SettingsSection }) {
                 ))}
               </div>
             </>
-          ) : (
+          ) : which === "file" ? (
             <WorldFileSettings />
+          ) : (
+            <AccountSettings />
           )}
         </section>
       ))}
