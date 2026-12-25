@@ -325,6 +325,19 @@ const CO_AUTHOR: readonly Shot[] = [
       if (!document.querySelector(".conversations h3")?.textContent.startsWith("Unfinished"))
         throw new Error("a message not sent isn't first in the list");`,
   ),
+  // What was typed before the model went keeps its box.
+  beside(
+    "model-off",
+    BEATS,
+    `${conversation("What Ardelia misses")} ${typeIn(
+      ".composer textarea",
+      "Then she should do it to Aldric too.",
+    )} location.hash = "#/settings";
+      ${until(`document.querySelectorAll(".model-picker").length > 1`, "Settings")}
+      document.querySelectorAll(".model-picker")[1].click(); await wait(200);
+      ${press("Off")} ${press("Close Settings")}
+      ${until(`document.querySelector(".needs-model")`, "the way to set one up")}`,
+  ),
   beside("raised", BEATS, conversation("Where the Undertow sleeps")),
   beside(
     "resolved",

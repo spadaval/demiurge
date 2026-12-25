@@ -2345,7 +2345,7 @@ test("a conversation another device closed says it is unfinished, and gives the 
   // It would be in the fold of closed ones, where nobody would look.
   expect(unfinished()).toHaveLength(1);
   expect(unfinished()[0]?.[0]).toBe(topic.title);
-  expect(unfinished()[0]?.[1]).toContain("message not sent");
+  expect(unfinished()[0]?.[1]).toContain("Message not sent");
   expect(query(".closed-conversations")).toBeNull();
   await click(query(".conversation-open"));
   await click(control("Reopen"));
@@ -2394,7 +2394,7 @@ test("a refused name is in the list until it is saved or let go", async () => {
   storage.batch = batch;
   await click(control("Back to all conversations"));
   expect(held()).not.toBeNull();
-  expect(unfinished()[0]?.[1]).toContain("new name not saved");
+  expect(unfinished()[0]?.[1]).toContain("New name not saved");
   await click(query(".conversation-open"));
   await act(() => title()?.focus());
   await act(() => title()?.blur());

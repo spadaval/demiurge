@@ -455,8 +455,8 @@ function Listed({
 /** What a conversation waits for, in the words of its row. */
 function waitingFor(what: Unfinished | undefined): string | undefined {
   if (!what) return undefined;
-  if (what.message !== "") return "message not sent";
-  return what.isEdited ? "what is sent was edited" : "new name not saved";
+  if (what.message !== "") return "Message not sent";
+  return what.isEdited ? "What is sent was edited" : "New name not saved";
 }
 
 /** A conversation begun and not stored yet, by what is typed in it. */
