@@ -318,7 +318,6 @@ try {
   await ctrl("j");
   await page.until(`document.activeElement === ${BOX}`, "the caret again");
   const SHIFT = 8;
-  await tabTo("Undo", SHIFT);
   await tabTo("Mara", SHIFT);
   await enter();
   await page.until(`location.hash.includes("actor")`, "the record");
@@ -328,7 +327,7 @@ try {
       true,
   );
   await shot("record");
-  await tabTo("Undo");
+  await tabTo("Undo", SHIFT);
   await enter();
   await page.until(
     `[...document.querySelectorAll(".turn-reply")].at(-1).textContent.includes("Redo")`,
