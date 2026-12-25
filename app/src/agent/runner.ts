@@ -195,8 +195,9 @@ export type MessageOptions = RunOptions & {
   /**
    * The context to send instead of a fresh packet of the session's scope:
    * `packet`, assembled for what the message is about and shown to the writer,
-   * and `text`, the packet as the writer left it. When `text` differs from `packetText(packet)` it is
-   * sent in the packet's place and kept on the run as `editedContext`.
+   * and `text`, the packet as the writer left it. When `text` differs from
+   * `packetText(packet)` it is sent in the packet's place and kept on the run
+   * as `editedContext`.
    */
   context?: { packet: ContextPacket; text: string };
   /** What the writer has added to the message since. */
