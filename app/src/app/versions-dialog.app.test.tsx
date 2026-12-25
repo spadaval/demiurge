@@ -555,23 +555,13 @@ test("one change of a version that isn't open comes into the open one, with who 
   // Nothing to bring from the version that is open.
   await press(rowsOf(dialog)[0]);
   await idle();
-  expect(dialog.textContent).not.toContain("Bring this change in");
+  expect(dialog.textContent).not.toContain("Bring into");
 
   await click(dialog, "Wetter");
   await idle();
   await press(rowsOf(dialog)[1]);
   await idle();
-  await click(dialog, "Bring this change in…");
-  // Asked under the change itself, and gone with it.
-  const asked = () =>
-    dialog.querySelector(".versions-chosen .versions-question");
-  expect(asked()?.textContent).toContain("Bring this change into “Main”?");
-  expect(dialog.querySelectorAll(".versions-question")).toHaveLength(1);
-  await press(rowsOf(dialog)[1]);
-  expect(dialog.querySelector(".versions-question")).toBeNull();
-  await press(rowsOf(dialog)[1]);
-  await click(dialog, "Bring this change in…");
-  await click(dialog, "Bring in");
+  await click(dialog, "Bring into “Main”");
   await idle();
   expect(dialog.querySelector(".versions-alert")).toBeNull();
   expect(dialog.querySelector(".versions-output")?.textContent).toBe(
@@ -638,8 +628,7 @@ test("a change that can't be brought says why, and changes nothing", async () =>
   const before = await seqOf(storage);
   await press(rowsOf(dialog)[0]);
   await idle();
-  await click(dialog, "Bring this change in…");
-  await click(dialog, "Bring in");
+  await click(dialog, "Bring into “Main”");
   await idle();
   expect(dialog.querySelector(".versions-alert")?.textContent).toContain(
     "That change builds on something this version doesn't have",
