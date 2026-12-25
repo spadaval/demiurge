@@ -185,6 +185,11 @@ p.run-change-older,
   container-type: inline-size;
 }
 
+/* All there was to say of it is its name. */
+.run-change-part:empty {
+  display: none;
+}
+
 .run-change-label {
   font-weight: 500;
   color: var(--ink-2);
@@ -256,7 +261,8 @@ p.run-change-older,
     justify-content: flex-end;
   }
 
+  /* What the focus on See changes needs over it (FOCUS_ROOM). */
   .said + .run-change {
-    padding-top: 0;
+    padding-top: 4px;
   }
 }

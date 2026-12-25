@@ -236,6 +236,9 @@ const CHANGES_SHOW = `
     const first = document.querySelector(".run-change-records > li").getBoundingClientRect();
     if (head.top < view.top || first.top + 60 > view.bottom)
       throw new Error("See changes opened them out of sight");
+    const ring = document.activeElement.getBoundingClientRect().top - 4;
+    if (ring < view.top)
+      throw new Error("the outline of Hide changes is cut off, by " + (view.top - ring) + "px");
     if (document.activeElement.matches("textarea"))
       throw new Error("the caret stayed in the message box");
   }`;

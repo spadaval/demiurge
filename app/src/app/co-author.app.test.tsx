@@ -499,6 +499,14 @@ test("without a model there is a way to set one up, and no box to write in", asy
   expect(control("Set up a model", ".needs-model")).not.toBeNull();
 });
 
+test("with no model and no conversation the head has only its name and Close", async () => {
+  await render("/overview", keyValueStore());
+  await click(query(".co-author-show"));
+  expect(
+    queryAll(".co-author-head button").map((b) => b.getAttribute("aria-label")),
+  ).toEqual(["Close the co-author"]);
+});
+
 test("setting up a model is one press away, and keeps the unsent message", async () => {
   const { topic } = await raise("The log and the storm disagree");
   const router = await render(`/topic/${topic.id}`, keyValueStore());
@@ -807,7 +815,6 @@ test("what is sent next opens from the message box, whose Send sends its edits",
   await click(control("What is sent", ".composer"));
   await until(() => slipField("System prompt") !== null, "the next slip");
   expect(text(".co-author-slip .request-slip-title")).toBe("Next turn");
-  expect(text(".co-author-slip")).toContain("Sent with your next message.");
   // Its Send is the composer's.
   expect(control("Send", ".co-author-slip")).toBeNull();
   // The same button puts it away and brings it back.

@@ -353,10 +353,6 @@
   color: var(--ink-3);
 }
 
-.context-viewer-actions > .slip-reach {
-  margin-right: auto;
-}
-
 .slip-scope {
   margin: 0 0 8px;
 }

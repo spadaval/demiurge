@@ -101,8 +101,13 @@ export function focusThePage() {
 function Sidebar() {
   const { coAuthor, talk } = useServices();
   const { showing, fresh } = useStore(coAuthor.state);
-  const raised = useStore(talk.topics).filter(isRaised).length;
+  const topics = useStore(talk.topics);
+  const raised = topics.filter(isRaised).length;
   const isList = showing === null;
+  // Neither has anything to show or to start until there is a model.
+  const needsModel = useNeedsModel();
+  const isBegun = [...useStore(talk.drafts).keys()].some((id) => id !== fresh);
+  const isBare = needsModel && isList && topics.length === 0 && !isBegun;
   const aside = useRef<HTMLElement>(null);
   const was = useRef(showing);
   // What had the focus went with the conversation or the list it was in. It
@@ -146,31 +151,35 @@ function Sidebar() {
     >
       <header className="co-author-head">
         <h2>Co-author</h2>
-        <button
-          type="button"
-          className="icon-button co-author-all"
-          aria-label={
-            raised > 0
-              ? `All conversations, ${raised} raised by the co-author`
-              : "All conversations"
-          }
-          title="All conversations"
-          aria-pressed={isList}
-          onClick={() => coAuthor.show(null)}
-        >
-          <MessagesSquare size={16} aria-hidden="true" />
-          {raised > 0 && !isList && <span className="co-author-dot" />}
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="New conversation"
-          title="New conversation"
-          disabled={talk.readOnly}
-          onClick={() => coAuthor.begin()}
-        >
-          <MessageSquarePlus size={16} aria-hidden="true" />
-        </button>
+        {!isBare && (
+          <>
+            <button
+              type="button"
+              className="icon-button co-author-all"
+              aria-label={
+                raised > 0
+                  ? `All conversations, ${raised} raised by the co-author`
+                  : "All conversations"
+              }
+              title="All conversations"
+              aria-pressed={isList}
+              onClick={() => coAuthor.show(null)}
+            >
+              <MessagesSquare size={16} aria-hidden="true" />
+              {raised > 0 && !isList && <span className="co-author-dot" />}
+            </button>
+            <button
+              type="button"
+              className="icon-button co-author-new"
+              aria-label="New conversation"
+              title="New conversation"
+              disabled={talk.readOnly}
+              onClick={() => coAuthor.begin()}
+            >
+              <MessageSquarePlus size={16} aria-hidden="true" />
+            </button>
+          </>
+        )}
         <button
           type="button"
           className="icon-button co-author-hide"
@@ -671,7 +680,9 @@ function ThreadHead({ topic, running }: { topic: Topic; running: boolean }) {
   const { talk, coAuthor } = useServices();
   const itemsFor = useObjectMenu();
   const unsent = useStore(talk.unsent).get(topic.id);
+  const raised = useStore(talk.topics).some(isRaised);
   const isOpen = topic.status === "open";
+  const typed = unsent?.renaming ? unsent.title : null;
   return (
     <div className="thread-head">
       <button
@@ -682,19 +693,20 @@ function ThreadHead({ topic, running }: { topic: Topic; running: boolean }) {
         onClick={() => coAuthor.show(null)}
       >
         <ArrowLeft size={16} aria-hidden="true" />
+        {/* Where the button that has it is out of the way. */}
+        {raised && <span className="co-author-dot" />}
       </button>
-      <div className="thread-name">
+      {/* A field can't end in an ellipsis, so a head of one line writes it. */}
+      <div className="thread-name" data-title={typed ?? topic.title}>
         {isOpen ? (
-          <TitleField
-            topic={topic}
-            typed={unsent?.renaming ? unsent.title : null}
-          />
+          <TitleField topic={topic} typed={typed} />
         ) : (
           <h3 className="thread-title">{topic.title}</h3>
         )}
         {topic.startedBy.kind === "model" && (
           <p className="thread-meta">
-            Raised by {topic.startedBy.profile} · {DATE.format(topic.createdAt)}
+            Raised by {topic.startedBy.profile}
+            <span> · {DATE.format(topic.createdAt)}</span>
           </p>
         )}
       </div>

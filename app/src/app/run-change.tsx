@@ -212,6 +212,8 @@ function scrollerOf(element: Element): HTMLElement | null {
 
 /** Room for the first record under the head, or it counts as out of sight. */
 const FIRST_RECORD = 160;
+/** Room over the head, so the focus on Hide changes is drawn whole. */
+const FOCUS_ROOM = 4;
 
 /**
  * Puts the head of what was opened, with its Hide and Undo, at the top of
@@ -224,9 +226,9 @@ function bringUp(head: HTMLElement | null) {
     head.getBoundingClientRect(),
     box.getBoundingClientRect(),
   ];
-  if (at.top < view.top || at.bottom + FIRST_RECORD > view.bottom)
-    // Short of its edge, so the focus on Hide changes is drawn whole.
-    box.scrollTop += at.top - view.top - 6;
+  const top = view.top + FOCUS_ROOM;
+  if (at.top < top || at.bottom + FIRST_RECORD > view.bottom)
+    box.scrollTop += at.top - top;
 }
 
 /** A thing as the page calls it: a scene with its number. */

@@ -1100,7 +1100,8 @@ function Text({ records }: { records: readonly ShownRecord[] }) {
       after ? [{ key: `${key}/${part}`, label, text: after }] : [],
     ),
   );
-  if (parts.length === 0) return <p className="empty">It had no text yet.</p>;
+  if (parts.length === 0)
+    return <p className="empty">Nothing more was written about it.</p>;
   return parts.map(({ key, label, text }) => (
     <div key={key} className="versions-text">
       {label && <h5>{label}</h5>}

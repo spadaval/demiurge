@@ -406,12 +406,16 @@ function describePart(
   return null;
 }
 
-/** Every field of a record at once, for one that came or went whole. */
+/**
+ * Every field of a record at once, for one that came or went whole. `named`
+ * is what the heading over it says already.
+ */
 function sayWhole(
   collection: LoggedCollectionName,
   kind: string,
   parts: Iterable<readonly [string, JsonValue]>,
   names: Naming,
+  named?: string,
 ): string {
   const all = [...parts];
   const order = all.find(([part]) => part === "order")?.[1];
@@ -426,7 +430,7 @@ function sayWhole(
       const described = describePart(collection, kind, part, names);
       if (described === null || value === null) return [];
       const said = described.say(value);
-      if (said === "" || said === "None") return [];
+      if (said === "" || said === "None" || said.trim() === named) return [];
       return [part === "data" ? said : `${described.label}: ${said}`];
     })
     .join("\n");
@@ -753,6 +757,7 @@ export function describeChange(
           return value === undefined ? [] : [[part, value] as const];
         }),
         subjects.naming,
+        subject.name,
       );
       shown.push({
         key: "whole",
@@ -794,9 +799,20 @@ export function describeChange(
       parts: shown,
     });
   }
-  return records.length === 0
-    ? null
-    : { summary: summarise(counted), records, things: thingsOf(touched) };
+  if (records.length === 0) return null;
+  const things = thingsOf(touched);
+  // In the order the things are listed in, each with all that is of it.
+  const order = new Map(things.map(({ key }, i) => [key, i]));
+  const at = (i: number) =>
+    order.get(touched[i]?.subject.id ?? "") ?? things.length;
+  return {
+    summary: summarise(counted),
+    records: records
+      .map((record, i) => ({ record, at: at(i) }))
+      .sort((a, b) => a.at - b.at)
+      .map(({ record }) => record),
+    things,
+  };
 }
 
 const WHY: Readonly<Record<Stayed["reason"], string>> = {

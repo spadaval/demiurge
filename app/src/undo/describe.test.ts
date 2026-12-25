@@ -71,6 +71,30 @@ test("counts a scene once, whatever of it changed, and names it", async () => {
   ]);
 });
 
+test("shows before and after in the order the things are listed in", async () => {
+  const w = await world();
+  await w.command({ type: "addFact", id: "f", text: "It floods.", about: [] });
+  await w.command({
+    type: "addActor",
+    id: "x",
+    name: "Mara",
+    kind: "person",
+    notes: "",
+  });
+  await w.scene("s", "Arrival", w.agent);
+  const shown = await w.describe();
+  expect(shown?.things.map(({ name }) => name)).toEqual([
+    "Arrival",
+    "Mara",
+    "It floods.",
+  ]);
+  expect([...new Set(shown?.records.map(({ name }) => name))]).toEqual([
+    "Arrival",
+    "Mara",
+    "It floods.",
+  ]);
+});
+
 test("a new scene doesn't count the order of the scenes with it", async () => {
   const w = await world();
   await w.scene("s", "Arrival", w.agent);
@@ -128,9 +152,9 @@ test("gives people and events their names, not their IDs", async () => {
   const shown = await w.describe();
   expect(shown?.summary).toBe("1 article and 1 fact");
   const fact = shown?.records.find(({ kind }) => kind === "Fact");
-  expect(fact?.parts[0]?.after).toBe(
-    "Text: They are siblings.\nAbout: Mara, Ivo",
-  );
+  // Its text is its name, which the heading over this says.
+  expect(fact?.name).toBe("They are siblings.");
+  expect(fact?.parts[0]?.after).toBe("About: Mara, Ivo");
   expect(shown?.records.find(({ kind }) => kind === "Trash")).toMatchObject({
     name: "Ivo",
     did: "added",

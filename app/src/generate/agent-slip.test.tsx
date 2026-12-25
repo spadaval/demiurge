@@ -256,7 +256,6 @@ describe("the next turn's prompt and model", () => {
     const session = await startSession("s");
     const next = await composeNext(session, "Hello.");
     const { view } = next;
-    expect(view.textContent).toContain("Sent with your next message.");
     // No scope choice until there is an edit.
     expect(view.querySelector("input[type=radio]")).toBeNull();
 

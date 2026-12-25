@@ -76,7 +76,7 @@
   color: var(--ink);
 }
 
-.co-author-head > .icon-button {
+:is(.co-author-head, .thread-head) > .icon-button {
   position: relative;
 }
 
@@ -122,6 +122,12 @@
 .co-author-foot {
   flex: none;
   padding: 8px var(--co-author-inset) 16px;
+}
+
+/* The conversation goes on behind it, and ends at a line. */
+.co-author-body + .co-author-foot {
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
 }
 
 .co-author-problem,
@@ -340,8 +346,15 @@
 }
 
 .thread-meta {
+  overflow: hidden;
   font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ink-3);
+}
+
+.thread-head > .icon-button > .co-author-dot {
+  display: none;
 }
 
 /* It begins under its name, and grows down towards the message box. A flex
@@ -494,13 +507,7 @@
   color: var(--ink-3);
 }
 
-.turn-foot > .text-action {
-  text-decoration: none;
-  color: var(--ink-3);
-}
-
-.turn-foot > .text-action:is(:hover, [aria-expanded="true"]) {
-  text-decoration: underline;
+.turn-foot > .text-action[aria-expanded="true"] {
   color: var(--ink);
 }
 
@@ -771,7 +778,6 @@ button.subject-link:hover {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  border-top: 1px solid var(--rule);
   font-size: var(--text-sm);
   color: var(--ink-3);
 }
@@ -784,7 +790,8 @@ button.subject-link:hover {
   flex: none;
 }
 
-@media (max-width: 899px) {
+/* Where the page's own controls fold away (masthead.css), so does its word. */
+@container pane (max-width: 720px) {
   .co-author-show-name {
     display: none;
   }
@@ -797,14 +804,19 @@ button.subject-link:hover {
     visibility: hidden;
   }
 
-  .co-author > .co-author-head:has(+ .thread-head) > .co-author-all {
+  /* The way back leads to both. */
+  .co-author-head:has(+ .thread-head) > :is(.co-author-all, .co-author-new) {
     display: none;
+  }
+
+  .thread-head > .icon-button > .co-author-dot {
+    display: block;
   }
 
   .co-author > .thread-head {
     position: absolute;
     top: 0;
-    right: calc(2 * var(--control-sm) + 16px);
+    right: calc(var(--control-sm) + 12px);
     left: 0;
     height: var(--header-height);
     padding-bottom: 0;
@@ -815,16 +827,58 @@ button.subject-link:hover {
     border-bottom: 1px solid var(--rule);
   }
 
-  .thread-name > .thread-title {
-    max-height: calc(2lh + 8px);
+  .thread-name {
+    position: relative;
   }
 
-  .thread-meta {
+  .thread-name > .thread-title {
+    max-height: calc(1lh + 8px);
+    overflow: hidden;
+  }
+
+  .thread-title:has(+ .thread-meta) {
+    margin-bottom: -4px;
+  }
+
+  .thread-meta > span {
     display: none;
   }
 
+  .thread-name > h3.thread-title {
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* All of it is there to type in, and a line of it to read. */
+  .thread-name:has(> textarea:not(:focus))::before {
+    content: attr(data-title) / "";
+    position: absolute;
+    inset: 4px 0 auto;
+    overflow: hidden;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    line-height: 1.4;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink);
+    pointer-events: none;
+  }
+
+  .thread-name > textarea:not(:focus) {
+    color: transparent;
+  }
+
   .co-author-foot .composer-text {
-    min-height: calc(1lh + 16px);
+    min-height: calc(1lh + 10px);
+    padding: 8px 12px 2px;
+  }
+
+  .co-author-foot .composer-foot {
+    padding: 0 4px 4px;
+  }
+
+  .co-author-body + .co-author-foot {
+    padding-top: 8px;
   }
 
   .co-author-foot {
@@ -878,6 +932,6 @@ button.subject-link:hover {
 
 @media (max-height: 600px) and (pointer: coarse) {
   .co-author > .thread-head {
-    right: 104px;
+    right: 56px;
   }
 }

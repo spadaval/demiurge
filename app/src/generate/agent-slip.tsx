@@ -664,7 +664,6 @@ export function NextTurnSlip({
         </p>
       ) : null}
       <div className="context-viewer-actions">
-        <p className="slip-reach">Sent with your next message.</p>
         <button
           type="button"
           className="button button-ghost button-small context-viewer-discard"
