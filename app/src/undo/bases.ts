@@ -8,8 +8,15 @@
  */
 import type { LoggedCollectionName } from "../storage/change-log";
 import { splitRecord } from "../storage/change-log";
+import type { ReceivedEntries } from "../storage/sync-store";
 import type { BatchWrite, StorageAdapter } from "../storage/types";
-import { doubted, type VersionList } from "../storage/versions";
+import {
+  doubted,
+  goesBack,
+  REACHING,
+  rootOf,
+  type VersionList,
+} from "../storage/versions";
 import { undoable } from "./plan";
 
 /**
@@ -22,15 +29,6 @@ import { undoable } from "./plan";
  */
 export type Reach = "edit" | "unknown" | number;
 
-/** The labels of changes that aren't ordinary edits. */
-const REACHING = [
-  "mergeVersion",
-  "restoreWorld",
-  "useAsMain",
-  "restoreText",
-  "restoreParagraph",
-  "putBack",
-] as const;
 /** A new kind of change made like these has to be one of them. */
 export type ReachingLabel = (typeof REACHING)[number];
 
@@ -72,6 +70,30 @@ export function doubtBases(
   return pairs.length === 0
     ? []
     : [{ kind: "doubtBases", versions: pairs.map(({ id }) => id), after }];
+}
+
+/**
+ * How far what other devices sent takes the open version back: not at all when
+ * all of it is ordinary edits. Where theirs reach to can't be compared with
+ * this device's log, so anything else reaches all the way.
+ */
+export async function reachOfReceived(
+  { history }: Pick<StorageAdapter, "history">,
+  received: readonly ReceivedEntries[],
+  version: string,
+): Promise<Reach> {
+  const changes = received
+    .flatMap((part) => part.changes)
+    .filter((change) => change.version === version);
+  const labels = new Map(changes.map(({ id, label }) => [id, label]));
+  for (const { id } of changes) {
+    const root = rootOf(id);
+    if (labels.has(root)) continue;
+    // Undone there, and made earlier or here.
+    if ((await reachOfUndo({ history }, root)) !== "edit") return "unknown";
+    labels.set(root, null);
+  }
+  return goesBack(changes, (root) => labels.get(root)) ? "unknown" : "edit";
 }
 
 /** A record that a change writes. */

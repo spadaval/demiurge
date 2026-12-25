@@ -12,6 +12,7 @@ import {
   listedKey,
   readConflict,
 } from "../sync/combine/conflicts";
+import { partsOfUnit } from "../sync/combine/merge";
 import {
   type Held,
   isTime,
@@ -96,7 +97,7 @@ function agreeOn(a: World, b: World): World {
     const parts =
       name === SCENE_ORDER
         ? agreedOrder(held.parts, other.parts)
-        : agreedParts(held.parts, other.parts);
+        : agreedParts(held, other);
     if (parts)
       agreed.set(name, parts === held.parts ? held : { ...held, parts });
   }
@@ -144,7 +145,10 @@ const shapeOf = (parts: Parts) =>
   );
 
 /** Null when they can't be compared part by part, and don't say the same. */
-function agreedParts(a: Parts, b: Parts): Parts | null {
+function agreedParts(
+  { collection, parts: a }: Held,
+  { parts: b }: Held,
+): Parts | null {
   if (a === b) return a;
   const shape = shapeOf(a);
   if (shape !== shapeOf(b)) return null;
@@ -160,10 +164,18 @@ function agreedParts(a: Parts, b: Parts): Parts | null {
     const list = part.replace("block:", "children:");
     return a.has(list) !== b.has(list);
   };
+  const kind = a.get("field:kind");
+  /** Of fields that mean nothing apart, all are alike or none counts. */
+  const isSplit = (part: string) => {
+    const unit = partsOfUnit(collection, kind, part);
+    return (
+      unit.length > 1 && !unit.every((one) => same(a.get(one), b.get(one)))
+    );
+  };
   for (const [part, value] of a) {
     if (itemsOf(part) !== null) continue;
     const other = b.get(part);
-    if (other === undefined || isMixed(part)) continue;
+    if (other === undefined || isMixed(part) || isSplit(part)) continue;
     // Never compared, and `joinRecord` wants one.
     if (isTime(part) || same(value, other)) parts.set(part, value);
     else if (isMarkers(a, part)) {
@@ -172,12 +184,19 @@ function agreedParts(a: Parts, b: Parts): Parts | null {
       if (one && two) parts.set(part, both(one, two));
     }
   }
+  // The alternatives of a passage they differ on have nothing to belong to: the
+  // merge would take each for one that was deleted.
+  const isOrphan = (part: string) => {
+    const [, passage] = part.match(/^versions?:([^/]+)/) ?? [];
+    return passage !== undefined && !parts.has(`branch:${passage}`);
+  };
+  for (const part of [...parts.keys()]) if (isOrphan(part)) parts.delete(part);
   // A list has the items that all of the bases have and say alike, in the
   // order of the oldest.
   for (const [part, value] of a) {
     const item = itemsOf(part);
     const [one, other] = [namesIn(value), namesIn(b.get(part))];
-    if (item === null || !one || !other) continue;
+    if (item === null || !one || !other || isOrphan(part)) continue;
     parts.set(
       part,
       both(one, other).filter((id) => parts.has(item + id)),

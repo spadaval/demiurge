@@ -57,6 +57,7 @@ import {
   defaultId,
   Halt,
   inQueues,
+  listedAgain,
   permit,
   readable,
   run,
@@ -153,7 +154,8 @@ export const makeMain = (
       talk: (now, then) =>
         gainedTalk(now.talkRecords, then.talkRecords, then.from),
       // The two agree, as after a merge. Nothing else had a part in what Main
-      // says now.
+      // says now. The bases they had before stay as they are: they count only
+      // once this one is in doubt, and Main is then back to where they stood.
       bases(list, { records, change, then: { agreed } }) {
         const versions = list.versions.filter((version) => version.id !== id);
         const writes = doubtBases({ ...list, versions }, "unknown");
@@ -299,6 +301,8 @@ function becomes<Target extends WorldState>(
       const said = talk(live, then);
       for (const record of said)
         writes.push({ kind: "saveTalkRecord", record });
+      for (const record of listedAgain(live.annotations, plan, now))
+        writes.push({ kind: "saveAnnotation", record });
       const wrote = writes.length > 0;
       writes.push(...bases(list, { change, records: plan.records, then }));
       if (wrote) permit(written, hooks);

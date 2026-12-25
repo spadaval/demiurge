@@ -52,6 +52,7 @@ import type {
 import { checkStoredRecord, type WorldFileError } from "~/storage/world-file";
 import { storyFromRecords } from "~/story/store";
 import { trashedDocuments } from "~/story/trash";
+import { doubtBases, reachOfReceived } from "~/undo/bases";
 import { inQueues, NOTHING_WRITTEN, type Written } from "~/undo/undo";
 import type { Unheld } from "~/workspace/workspace";
 import { type BundleError, decodeBundle, encodeBundle } from "./bundle";
@@ -785,6 +786,15 @@ function takeIn(
         part.entries.some((entry) => entry.seq === seq && !isOwn(entry)),
       ),
     }));
+    // Another device may have taken the version back past a merge made here.
+    const reach = yield* stored(
+      ResultAsync.fromSafePromise(
+        reachOfReceived(storage, received, now.version),
+      ),
+    );
+    const [doubts] = doubtBases(yield* stored(storage.versions.list()), reach);
+    if (combined.live && doubts?.kind === "doubtBases")
+      combined = { ...combined, live: { ...combined.live, doubts } };
     const to = {
       ...now,
       agreed: rest.at(-1)?.rev ?? now.agreed,

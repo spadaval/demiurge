@@ -19,6 +19,7 @@ import type { StorageAdapter } from "../storage/types";
 import {
   basesOf,
   doubted,
+  goesBack,
   MAIN,
   type MergeBase,
   type VersionList,
@@ -53,7 +54,9 @@ import {
 import { baseWorld, loadProblem } from "../sync/combine/trial-world";
 import {
   changesBetween,
+  type Held,
   nameOf,
+  type RecordName,
   recordOf,
   same,
   stateOfWorld,
@@ -66,9 +69,7 @@ import { combineVersions, mergeProblem, mergeVersion } from "./merge";
 import { readingsBack } from "./passages";
 import {
   isContentPart,
-  isUndoing,
   listAgain,
-  listedBy,
   relist,
   restoreMoment,
   rootOf,
@@ -92,8 +93,11 @@ const each = <T>(make: (side: Side) => T): [T, T, T] => [
 
 /** The versions, however they are kept. */
 interface Kept {
-  /** Starts `child` from what its source says now. */
-  start(child: Child): Promise<void>;
+  /**
+   * Starts `child` from what its source says now, or said right after change
+   * `at`. One that wrote nothing is no moment, so that is as now.
+   */
+  start(child: Child, at?: string): Promise<void>;
   /** What each says now. */
   worlds(): Promise<[World, World, World]>;
   /** What the next merge between `child` and its source starts from. */
@@ -168,10 +172,10 @@ function modelled(start: World): Kept {
     after[side].set(change, worlds[side]);
   };
   /** Which bases are in doubt is the app's own rule. */
-  const doubt = (side: Side, reach: Reach) => {
+  const doubt = (side: Side, reach: Reach, but?: Child) => {
     const list: VersionList = {
       active: SIDES[side],
-      versions,
+      versions: versions.filter((_, index) => index !== but),
       moments: [],
       dropped: null,
       sources: { [SIDES[1]]: SIDES[0], [SIDES[2]]: SIDES[1] },
@@ -185,6 +189,22 @@ function modelled(start: World): Kept {
               version)
             : version,
         );
+  };
+  /** `next` with the texts listed that going to it from `was` leaves nowhere. */
+  const relistIn = (next: Map<RecordName, Held>, was: World, at: number) => {
+    const conflicts = [...next.values()].filter(({ key }) =>
+      isConflictKey(key),
+    );
+    for (const [key, data] of listAgain(conflicts, was, next)) {
+      const name = nameOf("annotations", key);
+      const held = next.get(name) as Held;
+      next.set(name, {
+        ...held,
+        at,
+        parts: new Map(held.parts).set("data", data),
+      });
+    }
+    return next;
   };
   const setBase = (child: Child, side: Side, change: string, state: World) => {
     const base: MergeBase = { change, into: SIDES[side], seq: seq + 1 };
@@ -208,11 +228,27 @@ function modelled(start: World): Kept {
   const seqOf = (side: Side, change: string) =>
     logs[side].find((entry) => entry.change === change)?.seq ?? null;
   return {
-    async start(child) {
+    async start(child, at) {
       const id = SIDES[child] as string;
+      const source = (child - 1) as Side;
+      const from = at === undefined ? null : seqOf(source, at);
+      const since = logs[source].filter((made) => made.seq > (from ?? seq));
+      const isBack = goesBack(
+        since.map(({ change }) => ({ id: change, label: labelOf(change) })),
+        labelOf,
+      );
       starts[id] = ++seq;
-      versions = [...versions, { ...(versions[0] as WorldVersion), id }];
-      worlds[child] = worlds[child - 1] as World;
+      versions = [
+        ...versions,
+        {
+          ...(versions[0] as WorldVersion),
+          id,
+          ...(isBack ? { startInDoubt: true as const } : {}),
+        },
+      ];
+      worlds[child] =
+        (from !== null && at !== undefined && after[source].get(at)) ||
+        (worlds[source] as World);
       begun[child - 1] = worlds[child];
     },
     worlds: async () => [...worlds],
@@ -237,19 +273,7 @@ function modelled(start: World): Kept {
           });
       }
       const root = rootOf(change);
-      const merge = logs[side].find((made) => made.change === root);
-      if (isUndoing(change) && merge)
-        for (const [key, listed] of listedBy([merge])) {
-          const name = nameOf("annotations", key);
-          const held = next.get(name);
-          const data = held && listAgain(held, listed, worlds[side], next);
-          if (data)
-            next.set(name, {
-              ...held,
-              at,
-              parts: new Map(held.parts).set("data", data),
-            });
-        }
+      if (!isEdit(root)) relistIn(next, worlds[side], at);
       if (loadProblem(next, worlds[side]) !== null) return null;
       if (changesBetween(worlds[side], next).length === 0) return null;
       const first = seqOf(side, root);
@@ -265,13 +289,15 @@ function modelled(start: World): Kept {
       const [then, seq] = [after[of].get(to), seqOf(of, to)];
       if (!then || seq === null) return null;
       const next = withConflicts(then, worlds[side]);
+      relistIn(next, worlds[side], at);
       doubt(side, of === side ? seq : "unknown");
       save(side, next, at, `restore-${at}`);
       return `restore-${at}`;
     },
     async restoreDocument(side, to, document, at) {
       const [now, then] = [worlds[side], after[side].get(to)];
-      const next = then && documentBack(now, then, document, at);
+      const back = then && documentBack(now, then, document, at);
+      const next = back && relistIn(new Map(back), now, at);
       if (!next || loadProblem(next, now) !== null) return null;
       const changes = changesBetween(now, next);
       if (changes.length === 0) return null;
@@ -320,10 +346,12 @@ function modelled(start: World): Kept {
     async makeMain(from, at) {
       const change = `main-${at}`;
       const agreed = base(1);
-      doubt(0, "unknown");
+      // Of the pair itself, the base set now takes the place of the others.
+      doubt(0, "unknown", from);
       if (from === 1)
         setBase(1, 0, change, withConflicts(worlds[from], agreed));
-      save(0, withConflicts(worlds[from], worlds[0]), at, change);
+      const next = withConflicts(worlds[from], worlds[0]);
+      save(0, relistIn(next, worlds[0], at), at, change);
       return change;
     },
   };
@@ -372,12 +400,21 @@ function documentBack(
 }
 
 /** `world`, with the conflicts of `now`: only settling one changes it. */
-function withConflicts(world: World, now: World): World {
+function withConflicts(world: World, now: World): Map<RecordName, Held> {
   const next = new Map(withoutConflicts(world));
   for (const [name, held] of now)
     if (isConflictKey(held.key)) next.set(name, held);
   return next;
 }
+
+/** What the app would label a change of the model's (`REACHING`). */
+const labelOf = (change: string) =>
+  ({
+    merge: "mergeVersion",
+    restore: "restoreWorld",
+    main: "useAsMain",
+    document: "restoreText",
+  })[/^(\w+)-\d+$/.exec(change)?.[1] ?? ""] ?? null;
 
 /** Whether a change is a writer's, and not one of the whole world. */
 const isEdit = (change: string) => /^c\d+$/.test(change);
@@ -423,12 +460,14 @@ export async function stored(
     (await value(history.entries(change, SIDES[side]))).at(-1);
   let renames = 0;
   return {
-    async start(child) {
+    async start(child, at) {
+      const source = (child - 1) as Side;
+      const seq = at && (await entryOf(source, at))?.seq;
       await value(
         versions.create({
           id: SIDES[child],
           name: SIDES[child],
-          from: { version: SIDES[child - 1] as string },
+          from: { version: SIDES[source], ...(seq ? { seq } : {}) },
         }),
       );
     },
@@ -527,7 +566,18 @@ const openIn = (world: World) =>
 
 /** A text where a side has it: in place, or listed in an open conflict. */
 type Copy = `${"placed" | "listed"} ${string}`;
-const textOf = (copy: Copy) => copy.slice(copy.indexOf(" ") + 1);
+const textOf = (copy: string) => copy.slice(copy.indexOf(" ") + 1);
+
+/**
+ * What was taken out: a copy, or the `spare` listing of a text that stood in
+ * place. Who dismisses that refuses nothing, and still has the text.
+ */
+type Taken = Copy | `spare ${string}`;
+/** Whether a side that says `copies` has again what was taken out. */
+const isBack = (copies: ReadonlySet<Copy>, taken: Taken) =>
+  copies.has(
+    (taken.startsWith("spare ") ? `listed ${textOf(taken)}` : taken) as Copy,
+  );
 
 const textsOf = (said: unknown): readonly string[] =>
   JSON.stringify(said).match(/‹[^›]+›/g) ?? [];
@@ -551,8 +601,14 @@ const copiesIn = (world: World): ReadonlySet<Copy> => {
 type Through = ReadonlySet<Side>;
 const OWN: Through = new Set();
 
+/** A record deleted whole, with the texts it said then: no others went. */
+interface Deleted {
+  readonly through: Through;
+  readonly said: ReadonlySet<string>;
+}
+
 /** What was taken out of a side, as of some moment. */
-type Cut = ReadonlyMap<Copy, Through>;
+type Cut = ReadonlyMap<Taken, Through>;
 
 /**
  * Whether merging a side that lacks `what` may take it from `side`. Not where
@@ -595,17 +651,24 @@ async function run(
     open: 0,
   };
   /** The texts taken out of each side on purpose. */
-  const removed = each(() => new Map<Copy, Through>());
+  const removed = each(() => new Map<Taken, Through>());
+  const clearBack = (side: Side, is: ReadonlySet<Copy>) => {
+    for (const taken of removed[side].keys())
+      if (isBack(is, taken)) removed[side].delete(taken);
+  };
   /** The records each side's writer deleted whole, or a merge did for one. */
-  const deleted = each(() => new Map<string, Through>());
+  const deleted = each(() => new Map<string, Deleted>());
   const noteDeleted = (
     side: Side,
     before: World,
-    by: (name: string) => Through | undefined = () => OWN,
+    by: (name: RecordName) => Deleted | undefined = (name) => ({
+      through: OWN,
+      said: new Set(textsOf([...(before.get(name)?.parts ?? [])])),
+    }),
   ) => {
     for (const name of before.keys()) {
-      const through = now(side).has(name) ? undefined : by(name);
-      if (through) deleted[side].set(name, through);
+      const gone = now(side).has(name) ? undefined : by(name);
+      if (gone) deleted[side].set(name, gone);
     }
     for (const name of now(side).keys()) deleted[side].delete(name);
   };
@@ -628,13 +691,28 @@ async function run(
     side: Side,
     before: World,
     given: ReadonlySet<Copy>,
-    through: (copy: Copy) => Through = () => OWN,
+    /** Whom a merge had it from; otherwise the side's own writer did it. */
+    from?: Side,
   ) => {
     const [was, is] = [copiesIn(before), copiesIn(now(side))];
-    for (const copy of was)
-      if (!is.has(copy) && !given.has(copy))
-        removed[side].set(copy, through(copy));
-    for (const copy of is) removed[side].delete(copy);
+    for (const copy of was) {
+      if (is.has(copy) || given.has(copy)) continue;
+      const text = textOf(copy);
+      const spare: Taken = `spare ${text}`;
+      const theirs = from === undefined ? undefined : removed[from];
+      const taken =
+        copy.startsWith("listed ") &&
+        (is.has(`placed ${text}`) || (theirs?.has(spare) && !theirs.has(copy)))
+          ? spare
+          : copy;
+      removed[side].set(
+        taken,
+        from === undefined
+          ? OWN
+          : passed(theirs?.get(copy) ?? theirs?.get(spare) ?? OWN, from, side),
+      );
+    }
+    clearBack(side, is);
   };
 
   /** Notes a change that `changed`, as a merge, brought the other's texts. */
@@ -650,11 +728,11 @@ async function run(
       has.has(textOf(copy)) &&
       !(
         (copy.startsWith("listed ") || had.has(`listed ${textOf(copy)}`)) &&
-        mayTake(removed[other], copy, side)
+        (mayTake(removed[other], copy, side) ||
+          (copy.startsWith("listed ") &&
+            mayTake(removed[other], `spare ${textOf(copy)}`, side)))
       );
-    note(side, before, new Set([...had].filter(isListed)), (copy) =>
-      passed(removed[other].get(copy) ?? OWN, other, side),
-    );
+    note(side, before, new Set([...had].filter(isListed)), other);
     done[side].push({
       change,
       cut: [cut, new Map(removed[side])],
@@ -697,8 +775,8 @@ async function run(
     });
     joined(side, other, into, change);
     noteDeleted(side, into, (name) => {
-      const through = deleted[other].get(name);
-      return through && passed(through, other, side);
+      const gone = deleted[other].get(name);
+      return gone && { ...gone, through: passed(gone.through, other, side) };
     });
     if (stats.merges++ === 0) {
       stats.first = openIn(merged);
@@ -722,11 +800,11 @@ async function run(
     since: readonly Done[],
   ) => {
     const had = new Map(removed[side]);
-    for (const copy of copiesIn(now(side))) removed[side].delete(copy);
     const is = copiesIn(now(side));
+    clearBack(side, is);
     // What this side's own writer took out too stays theirs.
     for (const [copy, through] of cut)
-      if (!is.has(copy) && had.get(copy) !== OWN)
+      if (!isBack(is, copy) && had.get(copy) !== OWN)
         removed[side].set(copy, through);
     wentBack = true;
     noteDeleted(side, before, () => undefined);
@@ -745,7 +823,8 @@ async function run(
     if (change === null) return;
     await read();
     const root = rootOf(change);
-    noteDeleted(side, before, () => (isEdit(root) ? OWN : undefined));
+    if (isEdit(root)) noteDeleted(side, before);
+    else noteDeleted(side, before, () => undefined);
     if (isEdit(root)) note(side, before, new Set());
     else {
       const first = done[side].findIndex((made) => made.change === root);
@@ -761,15 +840,23 @@ async function run(
   const last = steps.at(-1)?.id ?? 0;
   /** How many of the versions have started. */
   let started = 0;
-  const startTo = async (count: number) => {
-    for (; started < count; started++) await pair.start((started + 1) as Child);
+  /** Every other one from a moment that its source may have gone back past. */
+  const startTo = async (count: number, pick?: number) => {
+    for (; started < count; started++) {
+      const past = pick !== undefined && pick % 2 === 0;
+      const to = past
+        ? choose((done[started] as Done[]).slice(-PAST), pick >> 1)
+        : undefined;
+      await pair.start((started + 1) as Child, to?.change);
+    }
     await read();
   };
   if (!late) await startTo(2);
   for (const step of steps) {
     const { id, act, device, pick } = step;
     const through = (id - 100) / (last - 100);
-    if (started < 2 && through > 0.66) await startTo(through > 0.68 ? 2 : 1);
+    if (started < 2 && through > 0.66)
+      await startTo(through > 0.68 ? 2 : 1, pick[1]);
     if (device > started) continue;
     const side = device as Side;
     const at = 1000 + id * 10;
@@ -926,9 +1013,9 @@ function checkMerge(options: {
   /** What was taken out of each. */
   readonly cutInto: Cut;
   readonly cutFrom: Cut;
-  /** The records deleted whole from each, whatever they said. */
-  readonly deletedInto: ReadonlyMap<string, Through>;
-  readonly deletedFrom: ReadonlyMap<string, Through>;
+  /** The records deleted whole from each. */
+  readonly deletedInto: ReadonlyMap<string, Deleted>;
+  readonly deletedFrom: ReadonlyMap<string, Deleted>;
   /**
    * Whether a text is in place in any version, listed in the third one, or
    * taken out by a writer.
@@ -968,9 +1055,14 @@ function checkMerge(options: {
         !mayTake(by, `placed ${textOf(copy)}`, side) &&
         !(
           copy.startsWith("placed ") &&
-          placesOf(world, textOf(copy)).every((name) =>
-            mayTake(whole, name, side),
-          )
+          placesOf(world, textOf(copy)).every((name) => {
+            const gone = whole.get(name);
+            return gone?.said.has(textOf(copy)) && !gone.through.has(side);
+          })
+        ) &&
+        !(
+          copy.startsWith("listed ") &&
+          mayTake(by, `spare ${textOf(copy)}`, side)
         ) &&
         !(
           copy.startsWith("listed ") &&
@@ -1042,6 +1134,14 @@ export const RESTORES: readonly Act[] = [
   "lose",
   "hear",
   "settle",
+];
+
+/** Mostly going back and settling: where a listing is a text's only record. */
+export const DISMISSALS: readonly Act[] = [
+  ...(["editBlock", "editBlock", "premise", "lose", "hear"] as const),
+  ...(["sync", "sync", "sync", "restore", "restore", "pull", "pull"] as const),
+  ...(["undo", "undo", "undo", "undo"] as const),
+  ...(["settle", "settle", "settle", "settle"] as const),
 ];
 
 export interface MergeTrialOptions {

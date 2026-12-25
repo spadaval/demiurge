@@ -52,6 +52,7 @@ import {
   doubted,
   editVersion,
   type GitRefs,
+  goesBack,
   type LogArchive,
   listVersions,
   MAIN,
@@ -294,6 +295,29 @@ export const readVersion =
 
 // ------------------------------------------------------------------ Writing
 
+/**
+ * The changes of a version after entry `seq` of this device's log. Another
+ * device's may have arrived before or after it, so all of them count.
+ */
+const since = (
+  log: LogRow,
+  changes: readonly HistoryChange[],
+  version: string,
+  seq = log.next,
+) => {
+  const own = new Set(lineSpans(log).map(({ device }) => device));
+  return changes.filter(
+    (change) =>
+      change.version === version &&
+      (change.lastSeq > seq || !own.has(change.device)),
+  );
+};
+
+const labelIn = (changes: readonly HistoryChange[]) => {
+  const labels = new Map(changes.map(({ id, label }) => [id, label]));
+  return (id: string) => labels.get(id);
+};
+
 export const createVersion =
   ({
     id,
@@ -304,7 +328,8 @@ export const createVersion =
     const meta = tx.objectStore(META);
     const log = meta.get("log");
     const held = meta.getAll(within(DETAILS));
-    whenAll([log, held], abort, () => {
+    const made = seq === undefined ? [] : [tx.objectStore(CHANGES).getAll()];
+    whenAll([log, held, ...made], abort, () => {
       const versions = held.result as WorldVersion[];
       const origin = versions.find((version) => version.id === source);
       if (!origin) throw new VersionProblem(NO_VERSION);
@@ -312,6 +337,7 @@ export const createVersion =
         throw new Error(`version ${id} is there already`);
       const at = Date.now();
       const row = log.result as LogRow;
+      const changes = made.flatMap(({ result }) => result as HistoryChange[]);
       const start = (state: WorldState | null) => {
         if (state === null) throw new VersionProblem(NO_MOMENT);
         meta.put(
@@ -328,6 +354,10 @@ export const createVersion =
               ...versions.map(({ createdAt }) => createdAt + 1),
             ),
             updatedAt: at,
+            // The source may have gone back since the moment this copies.
+            ...(goesBack(since(row, changes, source, seq), labelIn(changes))
+              ? { startInDoubt: true as const }
+              : {}),
           } satisfies WorldVersion,
           [DETAILS, id],
         );

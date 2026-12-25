@@ -42,6 +42,7 @@ import {
   whenAll,
   within,
 } from "./indexeddb-history";
+import { doubtBases } from "./indexeddb-versions";
 import { syncedKey } from "./internal";
 import {
   type AgreedRecord,
@@ -345,6 +346,7 @@ export const writeSync =
       for (const record of live.records) write(tx, record);
       const row = log.result as LogRow;
       if (live.rebased) rewrite(tx, abort, row, live.rebased);
+      if (live.doubts) doubtBases(tx, abort, live.doubts);
       if (live.added)
         add(tx, abort, {
           log: row,

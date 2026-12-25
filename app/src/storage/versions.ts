@@ -122,6 +122,36 @@ export function doubted(
   };
 }
 
+/** The labels of changes that aren't ordinary edits (`undo/bases.ts`). */
+export const REACHING = [
+  "mergeVersion",
+  "restoreWorld",
+  "useAsMain",
+  "restoreText",
+  "restoreParagraph",
+  "putBack",
+] as const;
+
+/** The change that `change` takes back or does again, or else itself. */
+export const rootOf = (change: string) => change.replace(/^(undo\/\d+\/)+/, "");
+
+/**
+ * Whether some of `changes` may have taken their version back past a moment
+ * that came before them. A merge only adds to a version, though undoing one
+ * goes back. `labelOf` gives the label of the change that an undo is of, and
+ * undefined when it isn't known.
+ */
+export const goesBack = (
+  changes: readonly Pick<ChangeMade, "id" | "label">[],
+  labelOf: (root: string) => string | null | undefined,
+): boolean =>
+  changes.some(({ id, label }) => {
+    const root = rootOf(id);
+    if (root === id && label === "mergeVersion") return false;
+    const made = root === id ? label : labelOf(root);
+    return made === undefined || REACHING.some((one) => one === made);
+  });
+
 /**
  * The version `start` says another was started from. Null for one that an
  * older build only switched to: Git had started it, and nobody stored what

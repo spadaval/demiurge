@@ -738,6 +738,149 @@ describe("a text a merge wrote over, whose listing ended while the merge was und
     });
 });
 
+describe("a text in place whose listing was dismissed there is listed when it goes, by", () => {
+  /** Main wrote a text, and a merge of `v` wrote over it and listed it. */
+  async function merged() {
+    const it = await Versions.start();
+    const before = await it.write(MAIN, say("b1", "mine"));
+    await it.write("v", say("b1", "other"));
+    const { change } = await it.merge("v", MAIN);
+    const { device, last } = await value(it.storage.sync.place());
+    const back = (what: string, seq: number) =>
+      value(
+        what === "the world"
+          ? restoreWorld(it.storage, { version: MAIN, seq })
+          : restoreMoment(it.storage, {
+              document: "d1",
+              ...(what === "a paragraph" ? { block: "b1" } : {}),
+              entry: { device, seq },
+            }),
+      );
+    return { it, before, after: last, change, back };
+  }
+  /** The text stands, and its listing goes. */
+  async function dismissed(it: Versions) {
+    expect((await it.says(MAIN))[0]).toBe("b1: ‹mine›");
+    await it.settle(MAIN, false);
+    expect(await it.listed(MAIN)).toEqual([]);
+  }
+  async function isListed(it: Versions) {
+    const listed = [["d1 block:b1", "‹other›", "‹mine›"]];
+    expect(await it.listed(MAIN)).toEqual(listed);
+    await it.merge(MAIN, "v");
+    expect(await it.has("v", "mine")).toBe(true);
+  }
+
+  for (const what of ["the world", "a document", "a paragraph"]) {
+    test(`undoing a restore of ${what}`, async () => {
+      const { it, before, back } = await merged();
+      const { change } = await back(what, before);
+      await dismissed(it);
+      await it.undo(MAIN, change);
+      await isListed(it);
+    });
+
+    test(`restoring ${what} to after the merge`, async () => {
+      const { it, after, change, back } = await merged();
+      await it.undo(MAIN, change);
+      await dismissed(it);
+      await back(what, after);
+      await isListed(it);
+    });
+  }
+
+  test("Use as Main", async () => {
+    const { it, change } = await merged();
+    await it.undo(MAIN, change);
+    await dismissed(it);
+    await value(makeMain(it.storage, "v"));
+    await isListed(it);
+  });
+
+  test("undoing a restore, where a third version had brought the text", async () => {
+    const it = await Versions.start();
+    await it.open("v");
+    await it.fork("w");
+    await it.write("v", say("b1", "mine"));
+    await it.merge("v", MAIN);
+    await it.write("w", say("b1", "other"));
+    const seq = await it.write("v", say("b2", "since"));
+    await it.merge("w", "v");
+    const { change } = await value(
+      restoreWorld(it.storage, { version: "v", seq }),
+    );
+    await it.settle("v", false);
+    await it.undo("v", change);
+    await it.merge("v", MAIN);
+    expect(await it.has(MAIN, "mine")).toBe(true);
+  });
+});
+
+test("a passage keeps its alternatives when only the bases in doubt differ on it", async () => {
+  const passage =
+    (active: string, ...ids: string[]): Edit =>
+    (world, at) =>
+      edited(world, "annotations", "passage-branches:d1", at, () =>
+        branchesRecord(
+          ids.length === 0
+            ? []
+            : [
+                branch(
+                  "r1",
+                  ids.map((id, n) => reading(id, `‹${id}›`, n === 0)),
+                  active,
+                ),
+              ],
+        ),
+      );
+  const alternatives = ["v0", "v1", "v2"];
+  const storage = await TRIAL_STORAGES.IndexedDB.open();
+  await value(
+    storage.batch(
+      writesBetween(new Map(), passage("v1", ...alternatives)(baseWorld(), 1)),
+    ),
+  );
+  const it = await Versions.start(storage);
+  const seq = await it.write("v", say("b2", "since"));
+  await it.write("v", passage("v0", ...alternatives));
+  await it.merge("v", MAIN);
+  await it.write(MAIN, passage("v0", ...alternatives, "v3"));
+  await it.open("v");
+  await value(restoreWorld(storage, { version: "v", seq }));
+  await it.write("v", passage("v0"));
+  await it.merge("v", MAIN);
+  const { annotations } = await it.state(MAIN);
+  const kept = JSON.stringify(
+    annotations.find(({ id }) => id === "passage-branches:d1"),
+  );
+  for (const id of [...alternatives, "v3"]) expect(kept).toContain(`‹${id}›`);
+});
+
+test("a scene's book and chapter count as one where the bases in doubt differ", async () => {
+  const place =
+    (chapterId?: string): Edit =>
+    (world, at) =>
+      edited(world, "storyRecords", "scene/s1", at, (record) => {
+        const { chapterId: _, ...data } = record.data as Json;
+        const placed = { ...data, bookId: "k" };
+        return {
+          ...record,
+          data: chapterId ? { ...placed, chapterId } : placed,
+        };
+      });
+  const it = await Versions.start(undefined, place("ch1")(baseWorld(), 1));
+  const seq = (await value(it.storage.sync.place())).last;
+  await it.write("v", place("ch2"));
+  await it.merge("v", MAIN);
+  await value(restoreWorld(it.storage, { version: MAIN, seq }));
+  await it.write(MAIN, place());
+  await it.merge("v", MAIN);
+  // The one brought in goes in place, and Main's is listed.
+  expect((await it.listed(MAIN)).map(([where]) => where)).toEqual([
+    "scene/s1 data:bookId+data:chapterId",
+  ]);
+});
+
 test("an ordinary edit and its undo keep the base", async () => {
   const it = await Versions.start();
   await it.write("v", say("b1", "version"));
@@ -884,7 +1027,8 @@ test("only a version and the one it was started from can be merged", async () =>
   });
 });
 
-test("a rebase of the merge leaves its base as it was", async () => {
+/** Two devices that sync Main, and version `v` on the first alone. */
+async function devices() {
   const worker = inProcessWorker(undefined, { db: sqliteD1() });
   const device = async () => ({
     storage: await TRIAL_STORAGES.IndexedDB.open(),
@@ -905,6 +1049,11 @@ test("a rebase of the merge leaves its base as it was", async () => {
   };
   const it = new Versions(a.storage);
   await it.fork("v");
+  return { it, a, b, write };
+}
+
+test("a rebase of the merge leaves its base as it was", async () => {
+  const { it, a, b, write } = await devices();
   await it.write("v", say("b1", "version"));
   const merged = await it.merge("v", MAIN);
   const base = await value(a.storage.versions.bases("v"));
@@ -929,6 +1078,123 @@ test("a rebase of the merge leaves its base as it was", async () => {
   await it.undo(MAIN, merged.change);
   await it.merge("v", MAIN);
   expect((await it.says(MAIN))[0]).toBe("b1: ‹version›");
+});
+
+describe("what a version brought Main isn't lost from it when another device", () => {
+  /** Both devices have what `v` brought Main, and `was` is from before. */
+  async function brought() {
+    const all = await devices();
+    const { it, a, b } = all;
+    const was = (await value(b.storage.sync.place())).last;
+    await it.write("v", say("b1", "version"), add("n", "added"));
+    await it.merge("v", MAIN);
+    await value(syncWorld(a));
+    await value(syncWorld(b));
+    return { ...all, was };
+  }
+  const arrive = async ({ it, a, b }: Awaited<ReturnType<typeof devices>>) => {
+    await value(syncWorld(b));
+    await it.open(MAIN);
+    await value(syncWorld(a));
+  };
+  const isKept = async (it: Versions) => {
+    expect(await it.has(MAIN, "version")).toBe(false);
+    await it.merge(MAIN, "v");
+    expect(await it.has("v", "version")).toBe(true);
+    expect(await it.has("v", "added")).toBe(true);
+  };
+
+  test("goes back to before it", async () => {
+    const all = await brought();
+    const { storage } = all.b;
+    await value(restoreWorld(storage, { version: MAIN, seq: all.was }));
+    await arrive(all);
+    expect((await all.it.bases()).map(({ inDoubt }) => inDoubt)).toEqual([
+      true,
+    ]);
+    await isKept(all.it);
+  });
+
+  test("undoes going forward to it", async () => {
+    const all = await brought();
+    const { storage } = all.b;
+    const { change } = await value(
+      restoreWorld(storage, { version: MAIN, seq: all.was }),
+    );
+    const back = await value(undoChange(storage, change as string));
+    await arrive(all);
+    // Only the undo that takes it back again comes after a merge here.
+    await all.it.merge("v", MAIN);
+    await value(syncWorld(all.a));
+    await value(syncWorld(all.b));
+    await value(undoChange(storage, back.change as string));
+    await arrive(all);
+    await isKept(all.it);
+  });
+
+  test("writes and undoes an edit, which leaves the base sure", async () => {
+    const all = await brought();
+    await all.write(all.b.storage, say("b2", "elsewhere"));
+    const [edit] = (await value(all.b.storage.history.changes())).changes;
+    await value(undoChange(all.b.storage, edit?.id as string));
+    await arrive(all);
+    expect((await all.it.bases()).map(({ inDoubt }) => inDoubt)).toEqual([
+      undefined,
+    ]);
+  });
+});
+
+describe("a version started from a moment that its source has gone back past", () => {
+  for (const [name, back] of [
+    [
+      "by a restore",
+      async (it: Versions, seq: number) => {
+        await value(restoreWorld(it.storage, { version: MAIN, seq }));
+      },
+    ],
+    [
+      "by undoing a merge",
+      async (it: Versions) => {
+        const [merge] = (await value(it.storage.history.changes())).changes;
+        await it.undo(MAIN, merge?.id ?? null);
+      },
+    ],
+  ] as const)
+    test(`${name}, keeps what the moment had`, async () => {
+      const it = await Versions.start();
+      const { last: before } = await value(it.storage.sync.place());
+      await it.write("v", say("b1", "newer"), add("n", "added"));
+      await it.merge("v", MAIN);
+      const { last: seq } = await value(it.storage.sync.place());
+      await back(it, before);
+      expect(await it.has(MAIN, "newer")).toBe(false);
+      await value(
+        it.storage.versions.create({
+          id: "w",
+          name: "w",
+          from: { version: MAIN, seq },
+        }),
+      );
+      await it.merge(MAIN, "w");
+      expect(await it.has("w", "newer")).toBe(true);
+      expect(await it.has("w", "added")).toBe(true);
+    });
+
+  test("only by edits, takes those in", async () => {
+    const it = await Versions.start();
+    const seq = await it.write(MAIN, say("b1", "older"));
+    await it.write(MAIN, say("b1", "newer"));
+    await value(
+      it.storage.versions.create({
+        id: "w",
+        name: "w",
+        from: { version: MAIN, seq },
+      }),
+    );
+    await it.merge(MAIN, "w");
+    expect((await it.says("w"))[0]).toBe("b1: ‹newer›");
+    expect(await it.listed("w")).toEqual([]);
+  });
 });
 
 test("a backup without a merge is read by the build before this one", async () => {
