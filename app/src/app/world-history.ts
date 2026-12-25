@@ -15,7 +15,7 @@ import {
 import type { StorageAdapter, StorageError } from "~/storage/types";
 import { storyFromRecords, storyRecordId } from "~/story/store";
 import { describeChange, type Names, type ShownRecord } from "~/undo/describe";
-import { changeTitle, WHO } from "./document-history";
+import { changeTitle, loadVersionNames, WHO } from "./document-history";
 import { day } from "./history-time";
 import { loadAnnotated, ReadProblem, unwrap } from "./undo";
 
@@ -138,6 +138,7 @@ export const loadWorldRows = (
       ),
     );
     const annotated = await loadAnnotated(storage, read.flat());
+    const versions = unwrap(await loadVersionNames(storage, found));
     const rows: { row: WorldRow; entries: readonly HistoryEntry[] }[] = [];
     found.forEach((change, i) => {
       const entries = read[i] as readonly HistoryEntry[];
@@ -161,7 +162,7 @@ export const loadWorldRows = (
           key: change.id,
           changes: [change],
           who: change.who,
-          title: changeTitle(change),
+          title: changeTitle(change, versions),
           detail: detailOf(entries, names, annotated),
           startedAt: change.startedAt,
           endedAt: change.endedAt,

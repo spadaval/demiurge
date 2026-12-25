@@ -4,8 +4,8 @@
  */
 import { ArrowLeft, Bookmark, Check, Plus, X } from "lucide-react";
 import type { Result } from "neverthrow";
-import { useEffect, useId, useRef, useState } from "react";
-import type { WorldState } from "~/storage/change-log";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import type { HistoryChange, WorldState } from "~/storage/change-log";
 import type { StorageError } from "~/storage/types";
 import {
   MAIN,
@@ -15,6 +15,7 @@ import {
   versionProblem,
   type WorldVersion,
 } from "~/storage/versions";
+import { isOffered } from "~/undo/bring";
 import type { Names, ShownRecord } from "~/undo/describe";
 import { mergePair } from "~/undo/merge";
 import { COUNTED, mainChangesSince } from "~/undo/world";
@@ -89,6 +90,8 @@ type Form =
 interface Question {
   readonly text: string;
   readonly yes: string;
+  /** The change it is about, whose row it is asked under. */
+  readonly change?: string;
   readonly work: () => Promise<void>;
 }
 
@@ -140,7 +143,7 @@ export default function VersionsDialog({
       return;
     }
     const panel = modal.current?.querySelector(".versions-main");
-    if (panel) panel.scrollTop = 0;
+    if (panel && question?.change === undefined) panel.scrollTop = 0;
     if (form) panel?.querySelector("input")?.focus();
     else if (question)
       panel
@@ -377,6 +380,24 @@ export default function VersionsDialog({
     });
   };
 
+  const askBring = ({ id }: HistoryChange) => {
+    if (!view) return;
+    const { name, id: version } = view.selected;
+    const { active, versions } = view.list;
+    const into = versions.find((version) => version.id === active)?.name;
+    ask({
+      text: `Bring this change into “${into}”? “${name}” stays as it is. Where “${into}” has changed the same text, this one goes in place and the other is listed under Settings, Worlds, for you to choose. It is one change, which you can undo.`,
+      yes: "Bring in",
+      change: id,
+      work: () =>
+        command(async () => {
+          const change = await undo.bring({ version, change: id });
+          await sync.look();
+          return change;
+        }, active),
+    });
+  };
+
   const askRestore = (at: At) => {
     if (!view) return;
     const { id } = view.selected;
@@ -450,7 +471,7 @@ export default function VersionsDialog({
   // One filled button at a time: a form's or a question's comes first.
   const main = form || question ? "button" : ("button button-primary" as const);
 
-  /** Asked right under what asked it: a moment's actions, or the version. */
+  /** Asked right under what asked it: a change, a moment, or the version. */
   const asking = (
     <>
       {form && (
@@ -654,7 +675,9 @@ export default function VersionsDialog({
                 </p>
               )}
               {selected.note && <blockquote>{selected.note}</blockquote>}
-              {page.kind !== "moment" && asking}
+              {page.kind !== "moment" &&
+                question?.change === undefined &&
+                asking}
             </div>
             {page.kind !== "changes" && (
               <button
@@ -700,6 +723,14 @@ export default function VersionsDialog({
                   key={String(view.agentOnly)}
                   view={view}
                   onOpen={(at) => void open(at)}
+                  onBring={askBring}
+                  asked={question?.change ?? null}
+                  asking={asking}
+                  onTurn={() => {
+                    if (question?.change === undefined) return;
+                    opener.current = null;
+                    setQuestion(null);
+                  }}
                 />
                 {view.next !== null ? (
                   <button
@@ -941,7 +972,24 @@ function Moment({
   );
 }
 
-function Changes({ view, onOpen }: { view: View; onOpen: (at: At) => void }) {
+interface RowActions {
+  readonly view: View;
+  readonly onOpen: (at: At) => void;
+  /** Asks to bring a change of a version that isn't open into the open one. */
+  readonly onBring: (change: HistoryChange) => void;
+  /** The change that is asked about, and the question. */
+  readonly asked: string | null;
+  readonly asking: ReactNode;
+}
+
+function Changes({
+  onTurn,
+  ...actions
+}: RowActions & {
+  /** Another row is opened, or this one closed. */
+  onTurn: () => void;
+}) {
+  const { view } = actions;
   const [chosen, setChosen] = useState<string | null>(null);
   const named = new Map(
     view.list.moments.map((moment) => [
@@ -967,9 +1015,10 @@ function Changes({ view, onOpen }: { view: View; onOpen: (at: At) => void }) {
                     type="button"
                     className="versions-row"
                     aria-expanded={chosen === row.key}
-                    onClick={() =>
-                      setChosen(chosen === row.key ? null : row.key)
-                    }
+                    onClick={() => {
+                      onTurn();
+                      setChosen(chosen === row.key ? null : row.key);
+                    }}
                   >
                     <span className="versions-row-title">{row.title}</span>
                     {row.detail && <span>{row.detail}</span>}
@@ -982,9 +1031,7 @@ function Changes({ view, onOpen }: { view: View; onOpen: (at: At) => void }) {
                       {span(row.startedAt, row.endedAt)}
                     </span>
                   </button>
-                  {chosen === row.key && (
-                    <Chosen view={view} row={row} onOpen={onOpen} />
-                  )}
+                  {chosen === row.key && <Chosen {...actions} row={row} />}
                 </li>
               );
             })}
@@ -995,16 +1042,18 @@ function Changes({ view, onOpen }: { view: View; onOpen: (at: At) => void }) {
   ));
 }
 
-/** What one row did, taking it back, and the world right after it. */
+/**
+ * What one row did, taking it back or bringing it into the open version, and
+ * the world right after it.
+ */
 function Chosen({
   view,
   row,
   onOpen,
-}: {
-  view: View;
-  row: WorldRow;
-  onOpen: (at: At) => void;
-}) {
+  onBring,
+  asked,
+  asking,
+}: RowActions & { row: WorldRow }) {
   const { bible, undo } = useServices();
   const live = view.selected.id === view.list.active;
   const [records, setRecords] = useState<readonly ShownRecord[] | null>(null);
@@ -1035,7 +1084,21 @@ function Chosen({
         >
           See the world then
         </button>
+        {!live &&
+          row.changes.filter(isOffered).map((change) => (
+            <button
+              key={change.id}
+              type="button"
+              className="text-action"
+              onClick={() => onBring(change)}
+            >
+              {row.changes.length === 1
+                ? "Bring this change in…"
+                : `Bring in ${span(change.startedAt, change.endedAt)}…`}
+            </button>
+          ))}
       </div>
+      {row.changes.some(({ id }) => id === asked) && asking}
       {live &&
         row.changes.map(({ id, startedAt, endedAt }) => (
           <RunChange

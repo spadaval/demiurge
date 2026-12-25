@@ -7,6 +7,7 @@ import type { ResultAsync } from "neverthrow";
 import type { StorageAdapter } from "../storage/types";
 import { type Conflict, settleConflict, type Text } from "../sync/conflicts";
 import type { OutsideError, Workspace } from "../workspace/workspace";
+import { bringChange, type ChangeOf } from "./bring";
 import { type Merged, mergeVersion } from "./merge";
 import type { StayedPart } from "./plan";
 import {
@@ -107,6 +108,18 @@ export function mergeInWorkspace(
 ): ResultAsync<Merged, OpenUndoError> {
   return write(workspace, workspace.loaded.get(), options, (hooks) =>
     mergeVersion(storage, id, hooks),
+  );
+}
+
+/** `bringChange`, the same way. */
+export function bringInWorkspace(
+  workspace: Workspace,
+  storage: StorageAdapter,
+  from: ChangeOf,
+  options: OpenUndoOptions = {},
+): ResultAsync<Merged, OpenUndoError> {
+  return write(workspace, workspace.loaded.get(), options, (hooks) =>
+    bringChange(storage, from, hooks),
   );
 }
 

@@ -25,6 +25,7 @@ import {
 } from "~/storage/change-log";
 import { describeStorageError } from "~/storage/describe";
 import type { JsonValue, StorageAdapter, StorageError } from "~/storage/types";
+import { madeAs } from "~/storage/versions";
 import { restoreList, samePart } from "~/undo/plan";
 import { isContentPart, type Moment, undoState } from "~/undo/undo";
 import { type ComparedText, compareText } from "./compare-text";
@@ -125,11 +126,40 @@ const COMMANDS: Readonly<Record<string, string>> = {
   mergeVersion: "Brought in another version's changes",
 };
 
+/** Versions by ID, for what says it came from one. */
+export type VersionNames = ReadonlyMap<string, string>;
+
+/** The names those changes need. Most lists need none, and read nothing. */
+export async function loadVersionNames(
+  { versions }: Pick<StorageAdapter, "versions">,
+  changes: readonly Pick<HistoryChange, "why">[],
+): Promise<Result<VersionNames, StorageError>> {
+  if (changes.every(({ why }) => why.fromVersion === undefined))
+    return ok(new Map());
+  return versions
+    .list()
+    .map(
+      (list) =>
+        new Map(list.versions.map(({ id, name }) => [id, name] as const)),
+    );
+}
+
+/** What a change is called, and the version it was brought from. */
+export function changeTitle(
+  change: Pick<HistoryChange, "who" | "label" | "burst" | "why">,
+  versions: VersionNames = new Map(),
+): string {
+  const { fromVersion } = change.why;
+  if (fromVersion === undefined) return madeTitle(change);
+  const name = versions.get(fromVersion);
+  return `${madeTitle(change)}, from ${name === undefined ? "another version" : `“${name}”`}`;
+}
+
 /**
  * What a change is called. A label nobody has worded says only who made it:
  * the text below it says what it did, and a wrong name would mislead.
  */
-export function changeTitle({
+function madeTitle({
   who,
   label,
   burst,
@@ -361,8 +391,14 @@ const regenerates = (
 };
 
 /** What a change is called, by what it wrote as well. */
-const titleOf = (change: HistoryChange, entries: readonly HistoryEntry[]) =>
-  regenerates(change, entries) ? "Regenerated AI text" : changeTitle(change);
+const titleOf = (
+  change: HistoryChange,
+  entries: readonly HistoryEntry[],
+  versions: VersionNames,
+) =>
+  regenerates(change, entries)
+    ? "Regenerated AI text"
+    : changeTitle(change, versions);
 
 /** The name of the record whose prose a document was, if both went at once. */
 const ownerDeletedIn = (
@@ -406,6 +442,7 @@ async function rowOf(
   document: string,
   change: HistoryChange,
   titled: boolean,
+  versions: VersionNames,
 ): Promise<{ row: HistoryRow; entries: HistoryEntry[] } | null> {
   const entries = await entriesOf(storage, document, change);
   const last = entries.at(-1);
@@ -422,7 +459,7 @@ async function rowOf(
     row: {
       key: change.id,
       changes: [change.id],
-      title: deleted ? "Deleted" : titleOf(change, entries),
+      title: deleted ? "Deleted" : titleOf(change, entries, versions),
       who: change.who,
       why: change.why,
       startedAt: first.at,
@@ -456,8 +493,11 @@ export const loadRows = (
       }),
     );
     const titled = await isTitled(storage, document, loose);
+    const versions = await take(loadVersionNames(storage, page.changes));
     const found = await Promise.all(
-      page.changes.map((change) => rowOf(storage, document, change, titled)),
+      page.changes.map((change) =>
+        rowOf(storage, document, change, titled, versions),
+      ),
     );
     const rows: HistoryRow[] = [];
     let entries: HistoryEntry[] = [];
@@ -945,7 +985,7 @@ export function behindChange({
   if (why.request !== undefined)
     return { kind: "request", request: why.request };
   return who === "agent" && why.session !== undefined
-    ? { kind: "agent", session: why.session, change: id }
+    ? { kind: "agent", session: why.session, change: madeAs(id) }
     : null;
 }
 
@@ -1141,6 +1181,12 @@ export const loadParagraph = (
       current !== null &&
       value !== undefined &&
       !samePart(now ?? undefined, value);
+    const versions = await take(
+      loadVersionNames(
+        storage,
+        runs.map(({ change }) => change),
+      ),
+    );
     const wordings: Wording[] = [];
     // Oldest first, so words that come back know what wrote them.
     const wrote = new Map(await writtenElsewhere(storage, document, block));
@@ -1166,8 +1212,8 @@ export const loadParagraph = (
           before === undefined && change.burst !== null
             ? "First written"
             : text === null
-              ? `${titleOf(change, entries)}: taken out`
-              : titleOf(change, entries),
+              ? `${titleOf(change, entries, versions)}: taken out`
+              : titleOf(change, entries, versions),
         who: change.who,
         at: last.at,
         version: change.version,

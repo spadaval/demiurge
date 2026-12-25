@@ -5,6 +5,7 @@ import type { JsonValue } from "~/storage/types";
 import { restoreMoment, undoChange } from "~/undo/undo";
 import { compareText } from "./compare-text";
 import {
+  behindChange,
   changeTitle,
   loadBeginning,
   loadDeleted,
@@ -138,6 +139,31 @@ describe("the list of changes", () => {
       changeTitle({ ...base, who: "writer", label: "restoreDocument" }),
     ).toBe("Edited");
     expect(changeTitle({ ...base, who: "app", label: null })).toBe("Updated");
+  });
+
+  test("a change brought from another version says so, and leads to the turn it was made in", async () => {
+    const { storage, write, rows } = world();
+    await write([p("a", "One")]);
+    await write([p("a", "Night")], {
+      who: "agent",
+      change: "brought/1/agent-run:s/2",
+      why: { session: "s", fromVersion: "main", fromChange: "agent-run:s/2" },
+    });
+    const [row] = (await rows()).rows;
+    expect(row?.title).toBe("Edited, from “Main”");
+    expect(row && behindChange({ ...row, id: row.key })).toEqual({
+      kind: "agent",
+      session: "s",
+      change: "agent-run:s/2",
+    });
+    const { wordings } = (
+      await loadParagraph(storage, "d", "a", 1)
+    )._unsafeUnwrap();
+    expect(wordings[0]?.title).toBe("Edited, from “Main”");
+    const why = { fromVersion: "gone", fromChange: "c" };
+    expect(changeTitle({ who: "writer", label: null, burst: null, why })).toBe(
+      "Edited, from another version",
+    );
   });
 
   test("an undo is named as one, and so is undoing it", async () => {

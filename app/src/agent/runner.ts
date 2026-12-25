@@ -52,12 +52,12 @@ import type {
 } from "../llm/types";
 import type { ChangeOrigin } from "../storage/change-log";
 import { recordedAs, rootStorage } from "../storage/origin";
-import { madeAs } from "../storage/versions";
 import type {
   StorageAdapter,
   StorageError,
   StoredAgentRecord,
 } from "../storage/types";
+import { madeAs } from "../storage/versions";
 import type { StoryToolResult, StoryToolRun } from "../story/tools";
 import {
   CO_AUTHOR_TOOLS,

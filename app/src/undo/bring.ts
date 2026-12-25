@@ -346,6 +346,17 @@ function danglingIn(world: World): ReadonlySet<string> {
 
 // ------------------------------------------------------------------ In storage
 
+/**
+ * Whether bringing a change is worth offering, by what a list has of it. The
+ * rest is found out when it is brought.
+ */
+export const isOffered = ({
+  id,
+  who,
+  label,
+}: Pick<HistoryChange, "id" | "who" | "label">): boolean =>
+  who !== "app" && (rootOf(id) !== id || isBrought(id) || !reaches(id, label));
+
 /** Why a change is of a kind that can't be brought; null when it can. */
 async function kindProblem(
   storage: Pick<StorageAdapter, "history">,

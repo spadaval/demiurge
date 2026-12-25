@@ -519,3 +519,130 @@ test("Main's changes come into a version that is open, and not another version's
   expect(await prose(storage)).toContain("Snow on the quay.");
   expect(dialog.querySelector(".versions-summary h2")?.textContent).toBe("v");
 });
+
+test("one change of a version that isn't open comes into the open one, with who made it and where it is from", async () => {
+  const storage = await newStorage();
+  (
+    await storage.versions.create({
+      id: "v",
+      name: "Wetter",
+      from: { version: "main" },
+    })
+  )._unsafeUnwrap();
+  const go = async (to: string) => {
+    const { device, last, version } = (
+      await storage.sync.place()
+    )._unsafeUnwrap();
+    (
+      await storage.versions.open(to, { device, seq: last, version })
+    )._unsafeUnwrap();
+  };
+  const save = async (who: "agent" | "writer", ...content: unknown[]) => {
+    const document = { id: "scene", title: "Harbour", content, updatedAt: 2 };
+    (
+      await storage.documents.save(document as never, {
+        who,
+        ...(who === "agent" ? { why: { session: "s" }, change: "turn" } : {}),
+      })
+    )._unsafeUnwrap();
+  };
+  await go("v");
+  await save("agent", p("a", "Hail on the quay."));
+  await save("writer", p("a", "Hail on the quay."), p("b", "Gulls."));
+  await go("main");
+  const { dialog } = await open(storage);
+
+  // Nothing to bring from the version that is open.
+  await press(rowsOf(dialog)[0]);
+  await idle();
+  expect(dialog.textContent).not.toContain("Bring this change in");
+
+  await click(dialog, "Wetter");
+  await idle();
+  await press(rowsOf(dialog)[1]);
+  await idle();
+  await click(dialog, "Bring this change in…");
+  // Asked under the change itself, and gone with it.
+  const asked = () =>
+    dialog.querySelector(".versions-chosen .versions-question");
+  expect(asked()?.textContent).toContain("Bring this change into “Main”?");
+  expect(dialog.querySelectorAll(".versions-question")).toHaveLength(1);
+  await press(rowsOf(dialog)[1]);
+  expect(dialog.querySelector(".versions-question")).toBeNull();
+  await press(rowsOf(dialog)[1]);
+  await click(dialog, "Bring this change in…");
+  await click(dialog, "Bring in");
+  await idle();
+  expect(dialog.querySelector(".versions-alert")).toBeNull();
+  expect(dialog.querySelector(".versions-output")?.textContent).toBe(
+    "That change is in. Undo is beside this change.",
+  );
+  expect(await prose(storage)).toContain("Hail");
+  expect(await prose(storage)).not.toContain("Gulls.");
+  expect(dialog.querySelector(".versions-summary h2")?.textContent).toBe(
+    "Main",
+  );
+  expect(rowsOf(dialog)[0]?.textContent).toContain("Edited, from “Wetter”");
+  expect(dialog.querySelector(".versions-group h5")?.textContent).toBe("Agent");
+  await press(rowsOf(dialog)[0]);
+  await idle();
+  await click(dialog, "Undo");
+  await idle();
+  expect(await prose(storage)).toContain("Rain on the quay.");
+});
+
+test("a change that can't be brought says why, and changes nothing", async () => {
+  const storage = await newStorage();
+  (
+    await storage.versions.create({
+      id: "v",
+      name: "Wetter",
+      from: { version: "main" },
+    })
+  )._unsafeUnwrap();
+  const { device, last } = (await storage.sync.place())._unsafeUnwrap();
+  (
+    await storage.versions.open("v", { device, seq: last, version: "main" })
+  )._unsafeUnwrap();
+  const writer = recordedAs(storage, { who: "writer" });
+  (
+    await addSceneWithDocument(writer, {
+      id: "new",
+      title: "Lighthouse",
+      updatedAt: 2,
+      content: [p("n", "The lamp.")],
+    })
+  )._unsafeUnwrap();
+  (
+    await storage.documents.save(
+      {
+        id: "new",
+        title: "Lighthouse",
+        content: [p("n", "The lamp is out.")],
+        updatedAt: 3,
+      },
+      { who: "writer" },
+    )
+  )._unsafeUnwrap();
+  const place = (await storage.sync.place())._unsafeUnwrap();
+  (
+    await storage.versions.open("main", {
+      device: place.device,
+      seq: place.last,
+      version: "v",
+    })
+  )._unsafeUnwrap();
+  const { dialog } = await open(storage);
+  await click(dialog, "Wetter");
+  await idle();
+  const before = await seqOf(storage);
+  await press(rowsOf(dialog)[0]);
+  await idle();
+  await click(dialog, "Bring this change in…");
+  await click(dialog, "Bring in");
+  await idle();
+  expect(dialog.querySelector(".versions-alert")?.textContent).toContain(
+    "That change builds on something this version doesn't have",
+  );
+  expect(await seqOf(storage)).toBe(before);
+});
