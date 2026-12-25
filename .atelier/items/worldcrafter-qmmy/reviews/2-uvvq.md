@@ -98,6 +98,7 @@ When `restoreMoment` (`block === undefined`) closes a passage that was present i
 ## Finding 3: Useful: Two minor loosenesses in merge-trial.ts's conflict tracking could hide conflict-list regressions after undoing a settlement or an earlier merge
 
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3A1c5f0e53-c09c-4963-a8db-5e3bfa91bbf0%3Adelegate-task%3A7a0c9d88-13f0-4f27-903d-006f14643e30: Overtaken in worldcrafter-qmmy: the trial's conflict tracking was rewritten in rounds 3 and 4 and round 4's audit found no allowance left that hides a loss
 
 Auditing the allowances in `app/src/undo/merge-trial.ts` found two small loosenesses in the trial oracle (neither hides a placed-prose loss, and probing `undoChange` of `settleConflict` on real storage confirmed no text loss in the app):
 
