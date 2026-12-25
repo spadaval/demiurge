@@ -54,7 +54,6 @@ import type {
   StoredTreeRecord,
   WorldEntry,
 } from "../storage/types";
-import { withoutBases } from "../storage/versions";
 import {
   inStoryQueue,
   storyFromRecords,
@@ -74,6 +73,13 @@ import { timelineQueue } from "../time/store";
 import { parseTreeRecord } from "../trees/records";
 import { treeQueue } from "../trees/store";
 import { worldQueue } from "../world/store";
+import {
+  endBases,
+  type Reach,
+  type ReachingLabel,
+  reachOfRestore,
+  reachOfUndo,
+} from "./bases";
 import { idsIn, missingIn, type PartMap, readingsBack } from "./passages";
 import {
   changedRecords,
@@ -1085,15 +1091,12 @@ export function undoChange(
         change,
         stayed: stayed.map(({ older: _, ...part }) => part),
       };
-      // What a merge brought can go with it, even in part: when the merge is
-      // undone, and when a restore is done again. So no base since then holds.
-      if (isWhole(change)) {
-        const [first] = await take(current.history.entries(rootOf(change)));
-        const after = first ? first.seq - 1 : -1;
-        const { active, versions } = await take(current.versions.list());
-        if (versions.some((held) => withoutBases(held, after, active, now)))
-          writes.push({ kind: "dropBases", after });
-      }
+      writes.push(
+        ...endBases(
+          await take(current.versions.list()),
+          await reachOfUndo(current, rootOf(change)),
+        ),
+      );
       if (stayed.length > 0)
         writes.push({
           kind: "saveAgentRecord",
@@ -1216,7 +1219,7 @@ export function isBack(
 
 /** A write over what is there now, decided in the queue that then writes. */
 interface Rewrite {
-  readonly label: string;
+  readonly label: ReachingLabel;
   readonly collections: ReadonlySet<LoggedCollectionName>;
   /** The records it may write, read from storage or the log. */
   places(current: StorageAdapter): Promise<ReadonlyMap<RecordName, Place>>;
@@ -1226,12 +1229,17 @@ interface Rewrite {
     world: World,
     now: number,
   ): Promise<ReadonlyMap<RecordName, unknown>>;
+  /** How far back it takes the version, once `records` are written. */
+  reach(
+    current: StorageAdapter,
+    records: ReadonlyMap<RecordName, RecordPlan>,
+  ): Promise<Reach>;
 }
 
 /** Does a `Rewrite` as one change of the writer's, under the rules of undo. */
 function rewrite(
   storage: StorageAdapter,
-  { label, collections, places: placesFor, next }: Rewrite,
+  { label, collections, places: placesFor, next, reach }: Rewrite,
   hooks: UndoHooks,
 ): ResultAsync<Undone, UndoError> {
   const now = hooks.now?.() ?? Date.now();
@@ -1266,6 +1274,12 @@ function rewrite(
         throw new Halt<UndoError>({ kind: "refused", reason: refused });
       const { writes, written } = await writesOf(plan, world, now);
       if (writes.length === 0) return already;
+      writes.push(
+        ...endBases(
+          await take(current.versions.list()),
+          await reach(current, plan.records),
+        ),
+      );
       permit(written, hooks);
       tried = { outcome: "undone", change: id, stayed: [], written };
       await take(
@@ -1322,6 +1336,11 @@ export function putBack(
             throw new Halt<UndoError>({ kind: "refused", reason: "missing" });
         }
         return new Map([[name, next]]);
+      },
+      // The text it goes over may be one that a merge brought since.
+      async reach(current) {
+        const [first] = await take(current.history.entries(change));
+        return first ? first.seq - 1 : "unknown";
       },
     },
     hooks,
@@ -1473,6 +1492,28 @@ export function restoreMoment(
           if (then.has(`children:${id}`))
             await annotation(id, (older, was) => (older.size ? older : was));
         return next;
+      },
+      async reach(current, records) {
+        const { active } = await take(current.versions.list());
+        const then = new Map<string, unknown>();
+        for (const [name, { collection, key }] of records)
+          then.set(
+            name,
+            await take(current.history.recordAt(entry, collection, key)),
+          );
+        // The moment may be of another version or another device's log.
+        const [at] = await take(
+          current.history.log({ after: entry.seq - 1, limit: 1 }),
+        );
+        const own =
+          at?.device === entry.device &&
+          at.seq === entry.seq &&
+          at.version === active;
+        return reachOfRestore(
+          own ? entry.seq : null,
+          records.values(),
+          (...of) => then.get(recordName(...of)),
+        );
       },
     },
     hooks,

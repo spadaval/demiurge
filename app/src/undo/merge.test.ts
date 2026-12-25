@@ -43,7 +43,7 @@ import { createFetchTransport } from "../sync/transport";
 import { inProcessWorker, sqliteD1 } from "../worker/testing";
 import { mergeVersion } from "./merge";
 import { mergeTrial } from "./merge-trial";
-import { undoChange } from "./undo";
+import { restoreMoment, undoChange } from "./undo";
 import { makeMain, restoreWorld } from "./world";
 
 async function value<T, E>(result: ResultAsync<T, E>): Promise<T> {
@@ -608,7 +608,105 @@ describe("a text the version brought, taken from Main by", () => {
   }
 });
 
-test("a restore that closes a passage leaves the other version its texts", async () => {
+describe("a text Main has from a version without a merge between them", () => {
+  // `v` is started from Main, and `x` from `v`.
+  async function overwritten() {
+    const it = await Versions.start();
+    const { last } = await value(it.storage.sync.place());
+    await it.open("v");
+    await it.fork("x");
+    await it.write("v", say("b1", "from v"));
+    await it.merge("v", "x");
+    await it.open(MAIN);
+    const { change } = await value(makeMain(it.storage, "x"));
+    expect((await it.says(MAIN))[0]).toBe("b1: ‹from v›");
+    await it.write("x", say("b1", "from x"));
+    await it.merge(MAIN, "v");
+    await it.open(MAIN);
+    return { it, change, before: { version: MAIN, seq: last } };
+  }
+  async function restored() {
+    const it = await Versions.start();
+    const { last } = await value(it.storage.sync.place());
+    const seq = await it.write("v", say("b1", "from v"));
+    await it.open(MAIN);
+    const moment = { version: "v", seq };
+    const { change } = await value(restoreWorld(it.storage, moment));
+    expect((await it.says(MAIN))[0]).toBe("b1: ‹from v›");
+    await it.merge(MAIN, "v");
+    await it.open(MAIN);
+    return { it, change, before: { version: MAIN, seq: last } };
+  }
+
+  for (const [name, start] of [
+    ["using another version as Main", overwritten],
+    ["restoring that version there", restored],
+  ] as const) {
+    test(`stays in the version when ${name} is undone`, async () => {
+      const { it, change } = await start();
+      await it.undo(MAIN, change);
+      await it.merge(MAIN, "v");
+      expect((await it.says("v"))[0]).toBe("b1: ‹from v›");
+    });
+
+    test(`stays in the version when Main goes back to before ${name}`, async () => {
+      const { it, before } = await start();
+      await value(restoreWorld(it.storage, before));
+      expect((await it.says(MAIN))[0]).toBe("b1: ‹b1›");
+      await it.merge(MAIN, "v");
+      expect((await it.says("v"))[0]).toBe("b1: ‹from v›");
+    });
+  }
+});
+
+test("a document's restore drops the bases since its moment, and so does its undo", async () => {
+  const it = await Versions.start();
+  const { device, last: seq } = await value(it.storage.sync.place());
+  const moment = { document: "d1", entry: { device, seq } };
+  const at = await it.write(MAIN, say("b2", "main"));
+  await it.write("v", say("b1", "version"));
+  await it.merge("v", MAIN);
+  // One paragraph's restore is a restore too.
+  await value(
+    restoreMoment(it.storage, {
+      document: "d1",
+      block: "b1",
+      entry: { device, seq: at },
+    }),
+  );
+  expect((await it.says(MAIN))[0]).toBe("b1: ‹b1›");
+  await it.merge(MAIN, "v");
+  expect((await it.says("v"))[0]).toBe("b1: ‹version›");
+  await it.merge("v", MAIN);
+  const { change } = await value(restoreMoment(it.storage, moment));
+  const undone = await it.undo(MAIN, change);
+  expect((await it.says(MAIN))[0]).toBe("b1: ‹version›");
+  await it.merge(MAIN, "v");
+  await it.undo(MAIN, undone.change);
+  expect((await it.says(MAIN))[0]).toBe("b1: ‹b1›");
+  await it.merge(MAIN, "v");
+  expect((await it.says("v"))[0]).toBe("b1: ‹version›");
+});
+
+test("an ordinary edit and its undo keep the base", async () => {
+  const it = await Versions.start();
+  await it.write("v", say("b1", "version"));
+  await it.merge("v", MAIN);
+  await it.write(MAIN, say("b1", "main"));
+  const [edit] = (await value(it.storage.history.changes())).changes;
+  const undone = await it.undo(MAIN, edit?.id ?? null);
+  await it.undo(MAIN, undone.change);
+  expect((await it.bases()).map(({ dropped }) => dropped)).toEqual([undefined]);
+  // So the newer text goes in place, and the older one isn't listed.
+  await it.merge(MAIN, "v");
+  expect((await it.says("v"))[0]).toBe("b1: ‹main›");
+  expect(await it.listed("v")).toEqual([]);
+});
+
+test.each([
+  "the world",
+  "a document",
+])("a restore of %s that closes a passage leaves the other version its texts", async (what) => {
   const it = await Versions.start();
   // Main offers another text for a paragraph that the version deletes.
   await it.write(MAIN, (world, at) =>
@@ -622,9 +720,13 @@ test("a restore that closes a passage leaves the other version its texts", async
     JSON.stringify((await it.state(id)).annotations).includes("‹other›");
   await it.merge(MAIN, "v");
   expect(await other("v")).toBe(true);
-  const { last } = await value(it.storage.sync.place());
+  const { device, last: seq } = await value(it.storage.sync.place());
   await it.write("v", say("b2", "later"));
-  await value(restoreWorld(it.storage, { version: "v", seq: last }));
+  await value(
+    what === "the world"
+      ? restoreWorld(it.storage, { version: "v", seq })
+      : restoreMoment(it.storage, { document: "d1", entry: { device, seq } }),
+  );
   expect(await other("v")).toBe(false);
   await it.merge("v", MAIN);
   expect(await other(MAIN)).toBe(true);

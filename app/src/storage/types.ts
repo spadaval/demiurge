@@ -346,14 +346,11 @@ export type BatchWrite =
       readonly change: string;
       readonly state: WorldState;
     }
-  /**
-   * Drops the bases that may not hold once the open version lost what changes
-   * after entry `after` gave it (`withoutBases`), but for those of `except`.
-   */
+  /** Drops the bases of `versions` set after entry `after` (`undo/bases.ts`). */
   | {
       readonly kind: "dropBases";
+      readonly versions: readonly string[];
       readonly after: number;
-      readonly except?: string;
     };
 
 export interface RestoreOptions {

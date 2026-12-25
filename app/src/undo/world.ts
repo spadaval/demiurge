@@ -25,7 +25,7 @@ import type {
   StorageError,
   StoredTalkRecord,
 } from "../storage/types";
-import { MAIN, type VersionList, withoutBases } from "../storage/versions";
+import { MAIN, type VersionList } from "../storage/versions";
 import { storyFromRecords } from "../story/store";
 import { trashedDocuments } from "../story/trash";
 import { isConflictKey, unitOfConflict } from "../sync/combine/conflicts";
@@ -37,6 +37,7 @@ import {
   type Topic,
   topicRecord,
 } from "../talk/records";
+import { endBases, type ReachingLabel, reachOfRestore } from "./bases";
 import { readingsBack } from "./passages";
 import {
   type RecordName,
@@ -84,16 +85,22 @@ export const restoreWorld = (
       // Alternatives made since are choices the writer still has.
       keepAlternatives: true,
       talk: () => [],
-      // The version no longer holds what a merge after the moment brought.
-      // Nor what an older one brought, when that was in a passage it closes.
-      bases: ({ active, versions }, now, _, then) => {
-        const after =
-          moment.version === active && !closesPassage(then, now)
-            ? moment.seq
-            : -1;
-        return versions.some((held) => withoutBases(held, after, active, 0))
-          ? [{ kind: "dropBases", after }]
-          : [];
+      bases(list, { records, then }) {
+        const held = new Map(
+          LOGGED_COLLECTIONS.flatMap((collection) =>
+            then[collection].map((record) => [
+              recordName(collection, syncedKey(collection, record)),
+              record as unknown,
+            ]),
+          ),
+        );
+        const seq = moment.version === list.active ? moment.seq : null;
+        return endBases(
+          list,
+          reachOfRestore(seq, records.values(), (...of) =>
+            held.get(recordName(...of)),
+          ),
+        );
       },
     },
     hooks,
@@ -131,23 +138,17 @@ export const makeMain = (
       keepAlternatives: false,
       talk: (now, then) =>
         gainedTalk(now.talkRecords, then.talkRecords, then.from),
-      // The two agree, as after a merge. What another version's merge brought
-      // into Main is overwritten.
-      bases: ({ active, versions, sources }, now, change, { agreed }) => {
-        const after = -1;
-        const writes: BatchWrite[] = [];
-        if (
-          versions.some(
-            (version) =>
-              version.id !== id && withoutBases(version, after, active, 0),
-          )
-        )
-          writes.push({ kind: "dropBases", after, except: id });
+      // The two agree, as after a merge. Nothing else had a part in what Main
+      // says now.
+      bases(list, { records, change, then: { agreed } }) {
+        const versions = list.versions.filter((version) => version.id !== id);
+        const writes = endBases({ ...list, versions }, "unknown");
         // The state is Main's and not the version's: a passage that names text
         // that is gone isn't copied, and in the base it would look deleted by
         // Main. Conflicts stay as they are in both, so what the two last had
         // in common of those is still what it was.
-        if (sources[id] === active) {
+        if (list.sources[id] === list.active) {
+          const now = stateIn(records);
           const annotations = [...now.annotations, ...agreed];
           const state = { ...now, annotations };
           writes.push({ kind: "saveBase", version: id, change, state });
@@ -227,22 +228,22 @@ export function mergeable(state: WorldState): WorldState {
 }
 
 interface Becoming<Target extends WorldState> {
-  readonly label: string;
+  readonly label: ReachingLabel;
   /** What the world should say; null when the log doesn't have it. */
   target(current: StorageAdapter): Promise<Target | null>;
   /** Passages keep the versions they have now, beside the older ones. */
   readonly keepAlternatives: boolean;
   /** Conversations to add. */
   talk(now: WorldState, then: Target): readonly StoredTalkRecord[];
-  /**
-   * What becomes of the bases of merges, even when no record changes. `now` is
-   * what the version says afterwards, of all that undo may touch.
-   */
+  /** What becomes of the bases of merges, even when no record changes. */
   bases(
     list: VersionList,
-    now: WorldState,
-    change: string,
-    then: Target,
+    made: {
+      readonly change: string;
+      /** Every record that undo may touch, as it was and as it will be. */
+      readonly records: UndoPlan["records"];
+      readonly then: Target;
+    },
   ): readonly BatchWrite[];
 }
 
@@ -285,7 +286,7 @@ function becomes<Target extends WorldState>(
       for (const record of said)
         writes.push({ kind: "saveTalkRecord", record });
       const wrote = writes.length > 0;
-      writes.push(...bases(list, stateIn(plan.records), change, then));
+      writes.push(...bases(list, { change, records: plan.records, then }));
       if (wrote) permit(written, hooks);
       const done: Undone = wrote
         ? { outcome: "undone", change, stayed: [], written }
@@ -374,21 +375,6 @@ function passagesOf(
     if (parts.size > 0)
       was.set(key, joinRecord("annotations", key, now, parts));
   }
-}
-
-/** Whether `now` lacks a passage that `then` had (`passagesOf`). */
-function closesPassage(then: WorldState, now: WorldState): boolean {
-  const passages = new Set(
-    then.documents.map(({ id }) => branchesAnnotationId(id)),
-  );
-  const has = new Map(now.annotations.map((record) => [record.id, record]));
-  return then.annotations.some((record) => {
-    if (!passages.has(record.id)) return false;
-    const left = splitRecord("annotations", has.get(record.id));
-    return [...splitRecord("annotations", record).keys()].some(
-      (part) => part.startsWith("branch:") && !left.has(part),
-    );
-  });
 }
 
 /** What `writesOf` needs to know of a world, when the plan names all it touches. */

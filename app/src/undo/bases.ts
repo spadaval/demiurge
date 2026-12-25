@@ -1,0 +1,103 @@
+/**
+ * Which bases of merges still count after a change (docs/rebuild/history.md,
+ * "Versions"). Every change here that isn't an ordinary edit asks this file,
+ * and it drops a base unless the change is known to be safe. Without the
+ * newest base a merge lists a text again. With one that no longer holds, it
+ * takes a text from both versions and lists nothing.
+ */
+import type { LoggedCollectionName } from "../storage/change-log";
+import { splitRecord } from "../storage/change-log";
+import type { BatchWrite, StorageAdapter } from "../storage/types";
+import { type VersionList, withoutBases } from "../storage/versions";
+import { undoable } from "./plan";
+
+/**
+ * How far back a change takes the open version. After entry `number`, what
+ * others brought may be gone from it, or be there without a merge. `unknown`
+ * is all the way.
+ *
+ * `edit` is an ordinary change, or the undoing of one: it comes after the
+ * base, and the next merge carries it to the other version.
+ */
+export type Reach = "edit" | "unknown" | number;
+
+/** The labels of changes that aren't ordinary edits. */
+const REACHING = [
+  "mergeVersion",
+  "restoreWorld",
+  "useAsMain",
+  "restoreText",
+  "restoreParagraph",
+  "putBack",
+] as const;
+/** A new kind of change made like these has to be one of them. */
+export type ReachingLabel = (typeof REACHING)[number];
+
+/** How far undoing or redoing `root` reaches: `root` is never an undo. */
+export async function reachOfUndo(
+  { history }: Pick<StorageAdapter, "history">,
+  root: string,
+): Promise<Reach> {
+  const entries = (await history.entries(root)).unwrapOr([]);
+  const [first, last] = [entries[0], entries.at(-1)];
+  if (!first || !last) return "unknown";
+  const page = await history.changes({ before: last.seq + 1, limit: 1 });
+  const made = page.unwrapOr(null)?.changes[0];
+  if (made?.id !== root) return "unknown";
+  return REACHING.some((label) => label === made.label)
+    ? first.seq - 1
+    : "edit";
+}
+
+/**
+ * The write that drops the bases a change of the open version ends: those of
+ * every pair it is in, as the version that was started or as the one it was
+ * started from, set since the moment the change reaches back to. Which of the
+ * two a merge had changed makes no difference: both have to stand on a base.
+ */
+export function endBases(
+  { active, versions, sources }: VersionList,
+  reach: Reach,
+): BatchWrite[] {
+  if (reach === "edit") return [];
+  const after = reach === "unknown" ? -1 : reach;
+  const ended = versions.filter(
+    (version) =>
+      // One whose source isn't known may be of any pair.
+      (version.id === active || (sources[version.id] ?? active) === active) &&
+      withoutBases(version, after, 0),
+  );
+  return ended.length === 0
+    ? []
+    : [{ kind: "dropBases", versions: ended.map(({ id }) => id), after }];
+}
+
+/** A record that a change writes. */
+interface Rewritten {
+  readonly collection: LoggedCollectionName;
+  readonly key: string;
+  readonly current: unknown;
+  readonly next?: unknown;
+}
+
+/**
+ * How far going back to the moment after entry `seq` reaches. `then` gives a
+ * record as it was at that moment. When the change takes away something that
+ * the moment had too, as a passage it closes, even an older merge may have
+ * brought that, so it reaches all the way.
+ */
+export function reachOfRestore(
+  seq: number | null,
+  records: Iterable<Rewritten>,
+  then: (collection: LoggedCollectionName, key: string) => unknown,
+): Reach {
+  if (seq === null) return "unknown";
+  for (const { collection, key, current, next } of records) {
+    if (current === next || !undoable(collection, key)) continue;
+    const had = splitRecord(collection, then(collection, key));
+    const left = splitRecord(collection, next);
+    for (const part of splitRecord(collection, current).keys())
+      if (had.has(part) && !left.has(part)) return "unknown";
+  }
+  return seq;
+}

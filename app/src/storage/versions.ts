@@ -88,19 +88,12 @@ export const withBase = (
 });
 
 /**
- * `version` without the bases that may no longer hold, now that version
- * `active` lost what changes after entry `after` had given it, by a restore,
- * an undo or an undo of one. Null when that changes nothing.
- *
- * They are the first merge into `active` since then and every later one of the
- * list, which were made on top of it. Once a merge into `active` has been
- * taken back, its text can come again without a merge, as when a restore is
- * undone. A base the other way then counts on that text too, so it also goes.
+ * `version` without the bases set after entry `after`. Null when that changes
+ * nothing. `undo/bases.ts` says when they stop counting.
  */
 export function withoutBases(
   version: WorldVersion,
   after: number,
-  active: string,
   now: number,
 ): {
   readonly version: WorldVersion;
@@ -108,14 +101,7 @@ export function withoutBases(
   readonly dropped: readonly MergeBase[];
 } | null {
   const { bases = [] } = version;
-  const takenBack = bases.findIndex(
-    ({ into, dropped }) => into === active && dropped,
-  );
-  const first = bases.findIndex(
-    ({ into, seq }, index) =>
-      seq > after &&
-      (into === active || (takenBack !== -1 && takenBack < index)),
-  );
+  const first = bases.findIndex(({ seq }) => seq > after);
   if (first === -1) return null;
   const dropped = bases.slice(first).filter((base) => !base.dropped);
   if (dropped.length === 0) return null;

@@ -388,25 +388,24 @@ export function dropBases(
   tx: IDBTransaction,
   abort: Abort,
   {
+    versions,
     after,
-    except,
-  }: Pick<Extract<BatchWrite, { kind: "dropBases" }>, "after" | "except">,
+  }: Pick<Extract<BatchWrite, { kind: "dropBases" }>, "versions" | "after">,
 ): void {
   const meta = tx.objectStore(META);
-  const versions = meta.getAll(within(DETAILS));
-  const active = askActive(tx);
-  whenAll([versions, active.request], abort, () => {
-    for (const version of versions.result as WorldVersion[]) {
-      if (version.id === except) continue;
-      const left = withoutBases(version, after, active.read(), Date.now());
-      if (left === null) continue;
-      meta.put(left.version, [DETAILS, version.id]);
+  for (const id of versions) {
+    const held = meta.get([DETAILS, id]);
+    onSuccess(held, abort, () => {
+      if (!held.result) throw new VersionProblem(NO_VERSION);
+      const left = withoutBases(held.result, after, Date.now());
+      if (left === null) return;
+      meta.put(left.version, [DETAILS, id]);
       for (const { change } of left.dropped) {
         meta.delete([BASE, change]);
         tx.objectStore(STATES).delete(within(BASE, change));
       }
-    }
-  });
+    });
+  }
 }
 
 export const nameMoment =

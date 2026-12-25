@@ -30,6 +30,7 @@ import {
   type World,
   worldOf,
 } from "../sync/combine/world";
+import type { ReachingLabel } from "./bases";
 import type { RecordName, RecordPlan } from "./plan";
 import {
   defaultId,
@@ -244,7 +245,7 @@ export function mergeVersion(
       await take(
         recordedAs(current, {
           who: "writer",
-          label: "mergeVersion",
+          label: "mergeVersion" satisfies ReachingLabel,
           change,
         }).batch(writes),
       );
