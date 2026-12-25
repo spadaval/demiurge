@@ -830,7 +830,7 @@ test("a merge that fails halfway leaves neither its changes nor its base", async
 });
 
 // `bun scripts/merge-trial.ts` makes longer runs.
-test("two versions lose nothing in any run of edits and merges", async () => {
+test("versions lose nothing in any run of edits and merges", async () => {
   let listing = 0;
   for (let seed = 1; seed <= 60; seed++)
     listing += (await mergeTrial(seed, 900)).listing;

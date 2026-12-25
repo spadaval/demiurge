@@ -1,5 +1,5 @@
 /**
- * Longer runs of the test of two versions than `bun run check` makes
+ * Longer runs of the test of merging versions than `bun run check` makes
  * (`src/undo/merge-trial.ts`).
  *
  *     bun scripts/merge-trial.ts <rule|IndexedDB> [first seed] [seeds] [steps in each] [deletions]

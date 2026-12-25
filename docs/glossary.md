@@ -58,7 +58,7 @@ This page covers history, versions and sync only. Words for the story itself (be
 
 **Fork.** Starting a version from another, as it is now or as it was at a moment. The whole world is copied.
 
-**Base.** What two versions last had in common, as a whole state. At first it is the start of the newer one. After a merge it is the version that was brought in, as it was then.
+**Base.** What two versions last had in common, as a whole state. At first it is the start of the newer one. After a merge it is the version that was brought in, as it was then, for as long as both versions stand on it.
 
 - *Not a start.* No version said it at that entry, so replay never uses it.
 - *Not `WorldVersion.base`*, which is only the last entry of Main that a version has, as a `seq`. It counts Main's later changes in the question before Use as Main.
