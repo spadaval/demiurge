@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-f31n
 title: Put the co-author in a sidebar beside any page, following it or pinned to a subject
-status: open
+status: building
 mission: worldcrafter-9t1b
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-9gxz
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A05c69dbf-e981-469d-91b4-daa55f644933%3Adelegate-task%3A7fac8324-918c-4549-a330-72ff73c42a1e
 ready: null
 trivial: null
 caused_by: null
