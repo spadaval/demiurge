@@ -13,13 +13,7 @@ import { formatRef, parseRef } from "../story/refs";
 import { type Ref, refExists, resolveRef, type Story } from "../story/story";
 import { refLabel } from "../story/touches";
 import { contentBlocks, passageSpans } from "./passage";
-import type {
-  PassageScope,
-  Topic,
-  TopicScope,
-  TopicScopeKind,
-  TopicSubjects,
-} from "./records";
+import type { PassageScope, Topic, TopicScope, TopicSubjects } from "./records";
 
 /**
  * The agent scope a topic's turns run in. A passage topic's model sees its
@@ -40,16 +34,6 @@ export function agentScope(scope: TopicScope): AgentScope {
       return { kind: "record", ref: scope.ref };
   }
 }
-
-/** The Label a scope kind is listed under in the rail. */
-export const SCOPE_GROUPS: Record<TopicScopeKind, string> = {
-  scratchpad: "Scratchpad",
-  chapter: "Chapters",
-  world: "World",
-  scene: "Scenes",
-  passage: "Passages",
-  record: "Records",
-};
 
 /** A record kind as a scope line names it: `Drive`, `Open question`. */
 const RECORD_KINDS: Record<Ref["kind"], string> = {
@@ -189,7 +173,10 @@ export function topicScopeProblem(
   }
 }
 
-/** A compact navigation label, without splitting a Unicode grapheme. */
+/**
+ * A compact navigation label: the sentences that fit, or as much of the
+ * first as does, without splitting a Unicode grapheme.
+ */
 export function firstMessageTitle(message: string): string {
   const normalized = message.trim().replace(/\s+/gu, " ");
   const graphemes: string[] = [];
@@ -197,28 +184,17 @@ export function firstMessageTitle(message: string): string {
     granularity: "grapheme",
   }).segment(normalized);
   for (const part of segments) {
-    if (graphemes.length === 72)
-      return `${graphemes.slice(0, 71).join("").trimEnd()}…`;
+    if (graphemes.length === 72) {
+      const fits = graphemes.join("");
+      // A very short sentence, such as "No.", says too little alone.
+      const whole = /^.{16,}[.!?](?=\s)/u.exec(fits)?.[0];
+      return whole
+        ? whole.replace(/\.$/u, "")
+        : `${graphemes.slice(0, 71).join("").trimEnd()}…`;
+    }
     graphemes.push(part.segment);
   }
   return graphemes.join("");
-}
-
-/** Passage drafts live on their scene's durable discussion route. */
-export function discussionSubject(scope: TopicScope): string {
-  switch (scope.kind) {
-    case "scratchpad":
-      return "scratchpad";
-    case "chapter":
-      return `chapter:${scope.chapter}`;
-    case "world":
-      return "world";
-    case "scene":
-    case "passage":
-      return `scene:${scope.scene}`;
-    case "record":
-      return scope.ref;
-  }
 }
 
 /** The heading `topicPrompt` starts with. */

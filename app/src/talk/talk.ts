@@ -7,8 +7,8 @@ import { sameAgentScope, scratchpadScopeMismatch } from "../agent/scope";
  * signed with the profile and model it ran on, the stored step whose answer
  * it is, and the steps of the run (its tool-call trace).
  *
- * Nothing here touches the DOM; the app's topic sheet (`app/topics.tsx`)
- * and tests call the same commands.
+ * Nothing here touches the DOM; the app's co-author
+ * (`app/co-author-view.tsx`) and tests call the same commands.
  */
 
 import {

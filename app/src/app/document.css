@@ -1,9 +1,11 @@
 /*
  * The writing page: a scene's or an article's prose and what surrounds it.
  *
- * One rule shapes it: the prose never moves. Notes, the request slip, the
- * document tools and the selection toolbar are all placed out of its flow,
- * and room they need is kept for them whether they are open or not.
+ * What belongs to the writing doesn't move it: notes, the request slip, the
+ * document tools and the selection toolbar are placed out of its flow, and
+ * room they need is kept whether they are open or not. The co-author's
+ * sidebar is the exception (co-author.css): opening or closing it wraps the
+ * prose again, once, with the line being read kept in sight.
  */
 
 /* ── The frame and the sheet ──────────────────────────────────────────── */

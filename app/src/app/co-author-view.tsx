@@ -10,7 +10,6 @@ import {
   MessagesSquare,
   PanelRightClose,
   Pin,
-  PinOff,
   ReceiptText,
   Square,
   X,
@@ -943,16 +942,14 @@ function Stopped({
     stop.reason === "unanswered"
       ? ["Your message is saved, and has no answer yet.", "Try again"]
       : stop.reason === "model_error"
-        ? [
-            `The model didn’t answer: ${stop.error ?? "no reason given"}`,
-            "Try again",
-          ]
+        ? ["The model didn’t answer. Your message is saved.", "Try again"]
         : ["It took as many steps as one answer may.", "Go on"];
   return (
     <li className="turn-reply">
       {change !== null && <RunChange change={change} running={false} />}
       <div className="turn-stopped" role="alert">
         <p>{text}</p>
+        {stop.error && <p className="turn-stopped-why">{stop.error}</p>}
         <button
           type="button"
           className="button button-small"
@@ -1187,12 +1184,14 @@ function SubjectChip({ id }: { id: string }) {
         <button
           type="button"
           className="text-action subject-back"
+          aria-label={`Add ${subjectName(story, page)}`}
+          title={`Ask about ${subjectName(story, page)} again`}
           onClick={() => coAuthor.setPage(id, true)}
         >
-          Add {subjectName(story, page)}
+          Add this page
         </button>
       )}
-      {!held && (
+      {!held && !off && (
         <button
           type="button"
           className="icon-button"
@@ -1205,11 +1204,11 @@ function SubjectChip({ id }: { id: string }) {
           }
           onClick={() => (isPinned ? coAuthor.follow(id) : coAuthor.pin(id))}
         >
-          {isPinned ? (
-            <PinOff size={16} aria-hidden="true" />
-          ) : (
-            <Pin size={16} aria-hidden="true" />
-          )}
+          <Pin
+            size={16}
+            fill={isPinned ? "currentColor" : "none"}
+            aria-hidden="true"
+          />
         </button>
       )}
     </span>
@@ -1329,7 +1328,7 @@ function Composer({ id, view }: { id: string; view: TopicView | undefined }) {
         >
           {needsModel && !talk.readOnly ? (
             <Link
-              className="button button-small"
+              className="button button-primary button-small"
               to="/settings"
               search={{ section: "defaults" }}
             >

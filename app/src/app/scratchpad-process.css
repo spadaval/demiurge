@@ -143,10 +143,6 @@
   font: 400 var(--text-xs) / 1.5 var(--font-mono);
 }
 
-.composer-entry > .scratchpad-history {
-  grid-column: 1;
-}
-
 /* On a phone the tools have a line of their own from the start, so History,
    which comes with the first save, wraps none of them. */
 @container pane (max-width: 540px) {

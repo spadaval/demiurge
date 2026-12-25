@@ -1,6 +1,6 @@
 /*
  * What a request to a model holds, before or after it is sent: a document's
- * request (generation-ui.tsx) and a discussion's turn (topics.tsx). Both are
+ * request (generation-ui.tsx) and a co-author's turn (co-author-view.tsx). Both are
  * all neutrals: a request is not AI-made text.
  */
 

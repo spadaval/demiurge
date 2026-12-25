@@ -51,12 +51,12 @@ import { SYNC_WORDS } from "./sync-words";
 
 const labels = {
   prose: "Writing",
-  agent: "Agent & Discussion",
+  agent: "Co-author",
   ideas: "Brainstorm",
 };
 const descriptions = {
   prose: "Draft, continue and revise passages.",
-  agent: "Discuss the story. Needs a model that can use tools.",
+  agent: "Answers you and changes the world. Needs a model that can use tools.",
   ideas: "Suggest names, variations and ideas for the world.",
 };
 

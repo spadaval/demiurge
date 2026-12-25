@@ -48,7 +48,13 @@ const documentRoute = createRoute({
   },
 });
 
-/** A talk page. */
+/*
+ * Conversations had pages of their own before the co-author's sidebar. Their
+ * addresses are kept for old links and bookmarks: the frame opens the
+ * conversation in the sidebar and goes on to a page (`useCoAuthorFrame`).
+ */
+
+/** One conversation, before the sidebar. */
 const topicRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/topic/$topicId",
@@ -68,13 +74,13 @@ const historyRoute = createRoute({
     typeof search.block === "string" ? { block: search.block } : {},
 });
 
-/** The World inbox. */
+/** The conversations a model raised, before the sidebar. */
 const inboxRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/inbox",
 });
 
-/** Resolved and archived topics. */
+/** Resolved and archived conversations, before the sidebar. */
 const closedTopicsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/topics/closed",
@@ -90,16 +96,13 @@ const settingsRoute = createRoute({
     isSettingsSection(search.section) ? { section: search.section } : {},
 });
 
-/** The open-topics index. */
+/** The open conversations, before the sidebar. */
 const openTopicsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/topics",
 });
 
-/**
- * A subject's Talk page, named by `about` (a scene's or record's ref);
- * with none, Discussions.
- */
+/** Those about one thing, named by `about` as a ref, before the sidebar. */
 const talkRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/talk",

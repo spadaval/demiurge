@@ -1219,13 +1219,6 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   color: var(--ink-3);
 }
 
-/* Keep composer, notices and lists in reading order. */
-.talk-page > .ledger {
-  grid-row: auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 @container pane (max-width: 959px) {
   .ledger {
     grid-column: 1;

@@ -158,6 +158,20 @@ p.run-change-older,
   min-width: 0;
 }
 
+/* A record that was added or removed has one side, and says which it is. */
+.run-change-part dl > div:only-child {
+  position: relative;
+  grid-column: 1 / -1;
+}
+
+.run-change-part dl > div:only-child > dt {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
 /* As in a comparison (text-comparison.css). */
 .run-change-part del {
   text-decoration: line-through;

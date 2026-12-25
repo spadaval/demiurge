@@ -369,13 +369,19 @@ function RecordChange({ record }: { record: ShownRecord }) {
         </span>
       </p>
       {record.parts.map((part) => (
-        <Part key={part.key} part={part} />
+        <Part key={part.key} part={part} did={record.did} />
       ))}
     </li>
   );
 }
 
-function Part({ part: { label, before, after } }: { part: ShownPart }) {
+function Part({
+  part: { label, before, after },
+  did,
+}: {
+  part: ShownPart;
+  did: ShownRecord["did"];
+}) {
   const compared = useMemo(
     () =>
       before === null || after === null ? null : compareText(before, after),
@@ -386,13 +392,23 @@ function Part({ part: { label, before, after } }: { part: ShownPart }) {
       {label && <p className="run-change-label">{label}</p>}
       {(before !== null || after !== null) && (
         <dl>
-          <Side
-            name="Before"
-            text={before}
-            parts={compared?.before}
-            mark="del"
-          />
-          <Side name="After" text={after} parts={compared?.after} mark="ins" />
+          {/* A new record had nothing before, and a removed one has no after. */}
+          {(did !== "added" || before !== null) && (
+            <Side
+              name="Before"
+              text={before}
+              parts={compared?.before}
+              mark="del"
+            />
+          )}
+          {(did !== "removed" || after !== null) && (
+            <Side
+              name="After"
+              text={after}
+              parts={compared?.after}
+              mark="ins"
+            />
+          )}
         </dl>
       )}
     </div>

@@ -241,15 +241,16 @@
 }
 
 /* It was the co-author who raised it, and it waits for an answer. */
-.conversation-row[data-raised] .conversation-title::before {
+/* In the margin, so its words line up with the other rows'. */
+.conversation-row[data-raised] .conversation-open::before {
   content: "";
-  display: inline-block;
+  position: absolute;
+  left: -5px;
   width: 6px;
   height: 6px;
-  margin-right: 8px;
+  margin-top: calc((1.4em - 6px) / 2);
   border-radius: 50%;
   background: var(--accent);
-  vertical-align: middle;
 }
 
 /* The time gives its place to the menu while the row is pointed at. */
@@ -293,7 +294,7 @@
 .thread-head {
   display: flex;
   flex: none;
-  align-items: flex-start;
+  align-items: center;
   gap: 4px;
   padding: 0 8px 8px calc(var(--co-author-inset) - 8px);
   border-bottom: 1px solid var(--rule);
@@ -304,13 +305,16 @@
   min-width: 0;
 }
 
-.thread-title {
-  width: 100%;
+/* Its field hangs outside the words, which stand over the line under them. */
+.thread-name > .thread-title {
+  display: block;
+  width: calc(100% + 10px);
   min-height: 0;
-  max-height: calc(3lh + 6px);
-  margin: 0;
+  max-height: calc(3lh + 8px);
+  margin: 0 -5px;
   scrollbar-width: none;
   padding: 3px 4px;
+  border: 1px solid transparent;
   font-size: var(--text-sm);
   font-weight: 500;
   line-height: 1.4;
@@ -319,7 +323,6 @@
 }
 
 .thread-meta {
-  padding-left: 5px;
   font-size: var(--text-xs);
   color: var(--ink-3);
 }
@@ -485,11 +488,17 @@
 }
 
 .turn-stopped {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  justify-items: start;
+  gap: 4px;
   margin: 0;
+  padding: 12px;
+}
+
+/* The provider's own words, for whoever has to put it right. */
+.turn-stopped-why {
+  font-size: var(--text-xs);
+  color: var(--ink-2);
 }
 
 .turn-reply > .run-change + .turn-stopped {
@@ -497,7 +506,8 @@
 }
 
 .turn-stopped > .button {
-  flex: none;
+  margin-top: 8px;
+  background: rgb(255 255 255 / 0.1);
 }
 
 /* ── What it is about ─────────────────────────────────────────────────── */
@@ -587,9 +597,8 @@ button.subject-link:hover {
 }
 
 .subject-back {
-  overflow: hidden;
-  min-width: 0;
-  text-overflow: ellipsis;
+  flex: none;
+  margin-inline: 4px;
   white-space: nowrap;
 }
 
