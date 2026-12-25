@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-2tw1
 title: Run the co-author on pi-durable, with its conversations kept in the world
-status: open
+status: building
 mission: worldcrafter-9t1b
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-ref9
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A40866210-54b1-4b01-8435-57570b77d9c4%3Adelegate-task%3A1dee44f3-268a-466f-a589-945f81c86897
 ready: null
 trivial: null
 caused_by: null
