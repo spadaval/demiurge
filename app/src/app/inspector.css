@@ -981,10 +981,6 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   color: var(--ink-3);
 }
 
-.infobox .record-gaps {
-  margin-top: 16px;
-}
-
 .infobox .record-row {
   gap: 4px;
   padding-block: 4px;

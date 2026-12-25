@@ -127,10 +127,16 @@ describe("tabs", () => {
       open: ["c", "b"],
       active: "b",
     });
-    // The other page is open already: it is shown instead.
+    // The other page is open already: it is shown, and the first one goes.
     expect(replaceTab(state, "b", "a")).toMatchObject({
-      open: ["a", "b"],
+      open: ["a"],
       active: "a",
+    });
+    // In the background, what is on screen stays.
+    expect(replaceTab(openTab(state, "c"), "b", "a")).toMatchObject({
+      open: ["a", "c"],
+      active: "c",
+      preview: "c",
     });
   });
 });

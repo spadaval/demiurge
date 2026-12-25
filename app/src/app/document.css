@@ -1005,11 +1005,12 @@ textarea.title-field:focus-visible {
   visibility: hidden;
 }
 
+/* At the edge of what is in the column (`.tool`), however wide that is. */
 .document-tools-close {
   position: absolute;
   top: 16px;
-  right: 12px;
-  z-index: 1;
+  right: max(12px, calc(100% - 440px + 8px));
+  z-index: 2;
 }
 
 .document-tool {
@@ -1284,6 +1285,74 @@ div.writing-quote {
   margin-left: auto;
 }
 
+/* ── A scene's details ────────────────────────────────────────────────── */
+
+.scene-details {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+/* It scrolls far, so its title stays, and nothing passes under the ✕. */
+.scene-details > .tool-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-block: -20px 0;
+  padding-block: 20px 8px;
+  background: var(--ground);
+}
+
+.document-tool:has(> .scene-details) {
+  scroll-padding-top: 64px;
+}
+
+.scene-details .record-text {
+  font-size: var(--text-sm);
+}
+
+.scene-viewpoint {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.scene-viewpoint > span:first-child {
+  color: var(--ink-3);
+}
+
+.scene-viewpoint > .property-select {
+  margin: 0;
+}
+
+.scene-fields + .tool-section {
+  margin-top: 16px;
+}
+
+.scene-details > .scene-check {
+  margin-block: 24px 0;
+}
+
+.scene-details > .scene-check > summary {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.scene-details .record-gaps .gap {
+  flex: 1;
+  min-width: 0;
+}
+
+.scene-details > .edit-report-place {
+  padding: 16px 0 0;
+}
+
+.scene-details .edit-report {
+  min-width: 0;
+  margin: 0;
+}
+
 /* ── A record's discussions ───────────────────────────────────────────── */
 
 .gap,
@@ -1362,6 +1431,10 @@ div.writing-quote {
   border-top: 1px solid var(--rule);
 }
 
+.scene-check-body > p + details {
+  margin-top: 8px;
+}
+
 .scene-check-body ul {
   padding-left: 16px;
 }
@@ -1372,10 +1445,6 @@ div.writing-quote {
 
 .scene-check-body small {
   color: var(--ink-3);
-}
-
-.scene-check-beats dd {
-  white-space: pre-wrap;
 }
 
 @container pane (max-width: 719px) {
@@ -1415,6 +1484,7 @@ div.writing-quote {
 
   .document-tools-close {
     top: 12px;
+    right: 12px;
   }
 
   .document-tool {
@@ -1425,6 +1495,11 @@ div.writing-quote {
     max-width: 640px;
     margin: 0 auto;
     padding: 12px 24px 24px;
+  }
+
+  .scene-details > .tool-title {
+    margin-top: -12px;
+    padding-top: 12px;
   }
 }
 

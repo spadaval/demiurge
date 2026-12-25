@@ -292,7 +292,7 @@ The window is the sidebar (272px) and one page. Over the page is a tab strip (44
 
 - **Writing is in the middle.** Prose is 640px wide and centred, in a scene and in an article. Every other page is centred too, with its text from the left: 640px wide, or 960px where a page has columns. Every page starts 56px down. Look at a new page at 2560px as well as 1440px, because a page that hugs the left edge looks right only at 1440px.
 - **Fills hang outside the text edge.** A field's or a hovered row's padding goes into the margin, so words stay aligned whether or not a box shows.
-- **The writing page** has three columns: what is planned on the left ([beats](#beats)), the text, and what it is checked against on the right (notes, Links, an article). The side columns share what the prose leaves, are kept when they are empty, and never move the text.
+- **The writing page** has three columns: what is planned on the left ([beats](#beats)), the text, and what it is checked against on the right (notes, Details, an article). The side columns share what the prose leaves, are kept when they are empty, and never move the text.
 - **A bar along the foot** of a document holds what is about the whole of it. See [the bar and the right column](#the-bar-and-the-right-column).
 
 **The page's own width decides its columns**, through container queries on `pane`. The window's width can't, because the sidebar takes a share that changes.
@@ -439,9 +439,10 @@ Under its text and its beats, a scene says where the story goes from there (`nex
 
 ### The bar and the right column
 
-- At the left are whether the writing is saved, as one mark, and its word count. A failed save is said in words. At the right are Check scene, Links and [History](#history). An article's bar has only History, because its links are on its page. Earlier versions is there while some passage has any that no beat's arrows on the page can reach, and Write while it holds unfinished work.
+- At the left are whether the writing is saved, as one mark, and its word count. A failed save is said in words. At the right are Check scene, Details and [History](#history). An article's bar has only History, because its details are on its page. Earlier versions is there while some passage has any that no beat's arrows on the page can reach, and Write while it holds unfinished work.
 - One thing is open on the right at a time, and it covers the notes. A dot means work is waiting in it, and closing it keeps that work. See [document work](docs/rebuild/document-work.md).
 - An article opened from its name in the text shows its kind, its summary or first paragraph, its facts and its scenes. It is changed on its own page.
+- **Details** (`scene-details.tsx`) is all the story holds about a scene: its summary and viewpoint, the articles it is linked to and those its text mentions, its events, facts and other records, what it cites, its gaps, and "The story so far". A tab that can only read has it too. A written scene has no page besides its text: an address of its record opens the text with Details beside it. Only a planned scene, or one whose text is gone, has these on a page of its own, and every link to the scene leads there. The title of Details stays while the rest scrolls.
 - An article's page shows all it is linked to. In the manuscript, under its text, lists its scenes; "+" links one, and a row's menu unlinks it. Beside the text, after its notes, are the articles its text mentions and what it cites. Citing selected words opens the form there, scrolled into reach.
 
 ### Inline Generate, Write and Prompt
@@ -512,7 +513,7 @@ A discussion is always about one thing: the world, a scene, a chapter, a passage
 
 A slip shows exactly what a request to a model holds, before or after it is sent. The writer can see and change what the model is told, which is the reason to use Demiurge over a chat. The request slip belongs to a passage and the agent slip to a discussion's turn. They share one panel (`slip.css`, `context-viewer.tsx`).
 
-- It opens in the side column (`.side-panel`), where a scene's Links and Write open too. Opening it moves nothing on the page, and it isn't a card. Under 1060px it is a sheet at the bottom.
+- It opens in the side column (`.side-panel`), where a scene's Details and Write open too. Opening it moves nothing on the page, and it isn't a card. Under 1060px it is a sheet at the bottom.
 - Every part folds to one line with its size. A section of the story bible has a switch that leaves it out, and says why it was included.
 - Send stays at the foot however long the request is. A discussion's next turn has no Send of its own, because the composer sends it with the edits.
 - What was sent is read-only. Changing the system prompt asks whether it is for this session or every new one.

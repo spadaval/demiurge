@@ -159,14 +159,22 @@ export function restoreTab(
   return { ...state, open, active: show ? id : state.active };
 }
 
-/** Turns one tab into another page, in the same place. */
+/**
+ * Turns one tab into another page, in the same place. When that page has a tab
+ * already, it goes there and the first one closes.
+ */
 export function replaceTab(
   state: TabsState,
   from: string,
   to: string,
 ): TabsState {
-  if (from === to || !state.open.includes(from) || state.open.includes(to))
+  if (from === to || !state.open.includes(from))
     return keepTab(openTab(state, to), to);
+  if (state.open.includes(to))
+    return closeTab(
+      state.active === from ? keepTab(openTab(state, to), to) : state,
+      from,
+    );
   return {
     ...keepTab(state, from),
     open: state.open.map((tab) => (tab === from ? to : tab)),
