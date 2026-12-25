@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-0qti
 title: Keep the conflict list right in the two cases the merge trial still fails on
-status: building
+status: in_review
 mission: worldcrafter-mtnr
 labels: []
 priority: medium
