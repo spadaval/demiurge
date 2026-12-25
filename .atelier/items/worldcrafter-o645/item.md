@@ -17,18 +17,19 @@ created_at: 2026-12-25T22:38:58.717Z
 
 ## Goal
 
-Land the settled **Obsidian & Bone** visual foundation once in `app/src/app/styles.css`, `app/src/app/controls.css`, and `DESIGN.md` so that every new screen (`worldcrafter-1tm3`, `worldcrafter-kv1y`, `worldcrafter-31xw`, `worldcrafter-jpmc`) builds directly in the target aesthetic instead of being styled twice.
+Land the complete **Obsidian & Bone** visual foundation once in `app/src/app/styles.css`, `app/src/app/controls.css`, and `DESIGN.md`—matching the settled reference comp [comp-dossier.html](../../missions/worldcrafter-4jvf/comp-dossier.html)—so every subsequent screen builds directly in the target aesthetic with verified WCAG AA contrast.
 
-See mission [design.md](../../missions/worldcrafter-4jvf/design.md) §1 for exact color tokens, typography rules, and anti-slop discipline.
+See mission [design.md](../../missions/worldcrafter-4jvf/design.md) §1 for the full token mapping and all amended `DESIGN.md` rules.
 
 ## Ready for review
 
-- [ ] `app/src/app/styles.css` and `app/src/app/controls.css` adopt the Obsidian & Bone surface hierarchy (`#090a0d` rail, `#0e1015` ground, `#151821` elevated, `#1c202c` hover, `#232836` / `#343c50` hairlines), bone ink (`#f7f7f5` / `#b5bcc9` / `#6c7486`), and crisp semantic accents (`#7dd3fc` time/sky, `#6ee7b7` gain/mint, `#f87171` danger/red, `#fbbf24` arc/accent gold) while preserving Vermilion (`--ai`) strictly for manuscript AI text and ensuring accessible contrast on all existing pages.
-- [ ] `DESIGN.md` is updated to reflect the Obsidian & Bone tokens, layered surface planes with `1px` architectural hairlines between macro regions, wide-screen docked `.side-panel` rules for structured pages, anti-slop rules (no KPI strips, no glowing gradient banners, no boxes around individual list rows), and `prefers-reduced-motion` rules.
-- [ ] Tabular monospace utility tokens/classes are available for era dates, worldline badges, and numeric meters.
-- [ ] `cd app && bun run check`, `bun run build`, and `bun run shots <dir>` pass on both 4K (`3840×2160`) and Z Fold (`875×915`), and the screenshots are visually inspected for contrast, alignment, and zero overflow.
+- [ ] `app/src/app/styles.css` and `app/src/app/controls.css` update every colour token in the complete Obsidian & Bone mapping (`--rail` `#090a0d`, `--ground` `#0e1015`, `--field` `#12151d`, `--raised` `#151821`, `--popover` `#181c27`, `--selected` `#1a1f2b`, `--hover` `#1c202c`, `--scrim`, `--rule` `#232836`, `--rule-strong` `#343c50`, `--field-rule` `#5d667c`, `--ink` `#f7f7f5`, `--ink-2` `#b5bcc9`, `--ink-3` `#848ea3`, `--accent` `#fbbf24`, `--tint`, `--brass`, `--time` `#7dd3fc`, `--time-band`, `--good` `#6ee7b7`, `--danger` `#f87171`, `--danger-fill`, `--warn`/`--warn-fill`/`--warn-rule`, `--arc` `#c084fc`, `--ai`/`--ai-wash`, `--subtext`, `--say-*`, `--kind-*`).
+- [ ] An automated contrast-ratio unit test asserts that `--ink`, `--ink-2`, `--ink-3`, and all semantic text hues achieve **`>= 4.5:1` WCAG AA** against every surface token from `--rail` through `--hover` (`#1c202c`), and `--field-rule` achieves `>= 3:1` against `--ground`.
+- [ ] `DESIGN.md` is updated across every amended rule: Obsidian & Bone token table, layered surface planes with `1px` architectural hairlines between macro regions, clarified One Job Rule (`--accent` focus/chrome only; `--arc` Etudes; `--time` story time & Horizon Bar; `--good` positive/gains; `--danger` destructive/story loss), amended Motion rule (non-bouncing scroll reveals & inline fractal zoom disabled under `prefers-reduced-motion`), wide-screen docked `.side-panel` on structured pages, sentence case everywhere, and explicit anti-slop rules (no 4-col KPI strips, no glowing gradient banners, no boxes around list rows).
+- [ ] Tabular monospace utility tokens/classes (`font-variant-numeric: tabular-nums`) are available for era dates, worldline badges, and meters.
+- [ ] `cd app && bun run check`, `bun run build`, and `bun run shots <dir>` pass on 4K (`3840×2160`) and Z Fold (`875×915`), with visual screenshot inspection confirming contrast, alignment, and zero overflow.
 
 ## Scope
 
-In: Global CSS tokens, shared controls (`styles.css`, `controls.css`), `DESIGN.md` updates, and visual verification via `bun run shots`.
-Out: Rebuilding the Timeline/Event Editor (`worldcrafter-1tm3`), Co-author layout changes (`worldcrafter-kv1y`), Entity Dossier redesign (`worldcrafter-31xw`), or new story schema records (`worldcrafter-jpmc`).
+In: Complete global CSS token system (`styles.css`, `controls.css`), automated WCAG contrast unit test, `DESIGN.md` updates, and visual verification via `bun run shots`.
+Out: Timeline/Event Editor rebuild (`worldcrafter-8kq9`, `worldcrafter-syza`), Co-author layout changes (`worldcrafter-kv1y`), Entity Dossier redesign (`worldcrafter-31xw`), or story schema records (`worldcrafter-1tm3`, `worldcrafter-jpmc`).

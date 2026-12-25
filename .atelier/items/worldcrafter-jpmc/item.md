@@ -19,23 +19,25 @@ created_at: 2026-12-25T22:39:01.731Z
 
 ## Goal
 
-Deliver the computable **World Engine Schema v2** (`Relationship`, `EntityState`, `Etude` + `EtudeLink`, `Count.about`), the pure `worldStateAt(story, eventId)` resolver, verb-first living transitions on Scroll-Driven Entity Dossiers, the Etudes view, lazy deterministic `notes`→Plate conversion, narrowed `Check scene` targets, and time-accurate spoiler-free scene context slips—resolving `worldcrafter-khao` additively with zero bulk migrations.
+Land the sync-safe, undo-safe **World Engine Schema v2** data layer (`Relationship`, `EntityState`, `Etude` + `EtudeLink`, `Count.about`), keeping `Membership` stored untouched, with all **9** mandatory registrations and full sync/combine trials.
 
-See mission [architecture.md](../../missions/worldcrafter-4jvf/architecture.md) §§2–5 and [design.md](../../missions/worldcrafter-4jvf/design.md) §§4–5 for exact record shapes, mandatory registrations, and verb-first copy.
+See mission [architecture.md](../../missions/worldcrafter-4jvf/architecture.md) §§1, 2.2, and 3 for exact types, tagged keys, directional relationship roles, and cross-build update boundary.
 
 Owes mission criteria 7 and 8:
-- Add sync-safe, identity-keyed records (`Relationship`, `EntityState` with normalized attributes & reserved `heldBy`/`location`/`status` & optional baseline `event`, `Etude` with derived status & clean two-clock `scope`, `EtudeLink` keyed as `etudeLink/<etudeId>/<targetRef>`, and `Count.about`), keeping `Membership` stored and unified with `Relationship` in UI & `write`.
-- Register every new kind across `story.ts`, `store.ts`, `undo/references.ts`, `sync/combine/merge.ts` (`TOGETHER`), `trash.ts` (`activeStory`), `commands.ts` (`removeEvent`), and `wiki.ts` (article folding with deterministic target-wins collision rule), verified via `bun scripts/sync-builds-trial.ts` and `bun scripts/combine-trial.ts`.
-- Implement pure `worldStateAt(story, eventId)` in `app/src/story/world-state.ts` (keyed by `EventId`, explicitly reporting `uncertain` on unordered state, computing inverse `heldBy` inventory).
-- Wire **verb-first predicates** (`obtained`, `joined`, `relocated`, `worsened`, `learned`, `pursuing`, `bonded`, `entered`/`resolved`) onto the Scroll-Driven Entity Dossier and Event Editor's `"What changes here"` (zero `Key: Value` / `Holding:` / `always` / `from` / `until` spam).
-- Add the **Etudes view** (replacing `Cast`'s World lens slot; World/Story scope & derived Active/Dormant/Ended filters; orphan & colliding drives) and **Etude filter** on the Timeline & Event Editor.
-- Implement lazy deterministic `notes` → Plate body conversion on first edit (deterministic document & block IDs from `articleRef`), update `write` and `Check scene` (in whichever location is active after `worldcrafter-qltf`) to target the narrowed typed kinds instead of catch-all `Fact`, feed time-accurate state into scene context slips, and verify improved structural contradiction detection in a before/after continuity eval.
+- Add sync-safe, identity-keyed records:
+  - `Relationship`: `{ id, from, to, kind, inverseKind?, note, since?, until? }` with normalized `kind`/`inverseKind` so asymmetric ties read grammatically from both ends.
+  - `EntityState`: `{ id, subject, attribute, event?, value, note? }` with normalized canonical `attribute` (`heldBy`, `location`, `status` reserved) and **distinct tagged storage keys** (`entityState/<kind>/<id>/<attr>/baseline` vs `.../event/<encodedEventId>`) so an event literally named `"baseline"` never collides with initial state.
+  - `Etude` (`{ id, title, summary, scope: "world" | "story", since?, until?, outcome?: "resolved" | "abandoned" }`, derived status only) + individual identity-keyed `EtudeLink` (`etudeLink/<etudeId>/<targetKind>/<targetId>`) tolerating orphan links when an Etude is concurrently deleted.
+  - `Count.about?: Ref[]` (small whole-value array).
+- Register every new kind across all **9** mandatory points: `story.ts`, `store.ts`, `undo/references.ts`, `undo/describe.ts` (`KINDS`), `sync/combine/merge.ts` (`TOGETHER`), `trash.ts` (`activeStory`), `commands.ts` (`removeEvent`), `wiki.ts` (article folding with target-wins deterministic collision rule), and read/query helpers (`render.ts`, `queries.ts`, `edit-report.ts`).
+- Include round-trip & article-fold unit tests with BOTH a baseline `EntityState` and an event literally named `"baseline"`, plus orphan `EtudeLink` load tolerance.
+- Run `bun scripts/combine-trial.ts` and extend `bun scripts/sync-builds-trial.ts` verifying: (a) pre-feature two-way interop with `405ec020` when untouched, and (b) clean fail-closed reload boundary on `405ec020` once Schema v2 records or `Count.about` are written, with lossless reopening on the updated build.
 
 ## Ready for review
 
-The lead refines the checkable list once `worldcrafter-1tm3`, `worldcrafter-kv1y`, and `worldcrafter-31xw` land. It must verify all 7 registration points, `sync-builds-trial.ts` and `combine-trial.ts`, `worldStateAt` unit tests (including partial-order uncertainty and orphan `EtudeLink` tolerance), deterministic concurrent `notes`→Plate conversion tests, verb-first Dossier & Etudes screenshots on 4K and Z Fold, before/after continuity eval results, `bun run check`, and `bun run build`. Once merged, the lead closes `worldcrafter-khao` as resolved.
+The lead refines the checkable list once `worldcrafter-1tm3` and `worldcrafter-kv1y` land. It must verify all 9 registration points (including `undo/describe.ts`), the `"baseline"` event ID collision test, orphan `EtudeLink` tolerance, `combine-trial.ts`, extended `sync-builds-trial.ts`, `cd app && bun run check`, and `bun run build`.
 
 ## Scope
 
-In: Schema v2 records & commands, all 7 Sync/Undo/Trash/fold registrations, `worldStateAt`, verb-first Dossier & Event transitions, Etudes view & Timeline filter, lazy deterministic `notes`→Plate conversion, `write` & `Check scene` updates, scene context slips, and before/after continuity eval.
-Out: Destructive bulk migration of legacy `Fact` or `notes` records, Worldlines branching workflow (deferred until `worldcrafter-9xrl`), Interactive Fiction multi-canon scene graphs (`worldcrafter-okm8`), and visual node/flow canvases.
+In: Schema v2 record definitions, parsers, commands, all 9 registrations, unit tests, and combine/cross-build sync trials.
+Out: `worldStateAt` / `sceneWorldContext` / Co-author `write`/`read`/`search`/`Check scene` integration (`worldcrafter-nxmx`), Dossier & Etudes UI (`worldcrafter-gdym`), final evals (`worldcrafter-pq2y`), and bulk migrations of legacy `Fact` or `notes`.

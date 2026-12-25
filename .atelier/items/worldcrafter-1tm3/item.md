@@ -18,20 +18,22 @@ created_at: 2026-12-25T22:38:59.450Z
 
 ## Goal
 
-Make story time scannable, hierarchical, and directly editable on the World Timeline and Event pages, built directly in the Obsidian & Bone visual system (`worldcrafter-o645`).
+Walking skeleton for structured time: add singleton `EraConfig` and optional fractal `TimeEvent.parentEventId` cleanly through storage, chronology, sync, undo, Trash, `removeEvent`, and `write`—starting strictly after `worldcrafter-4c92` so the pre-change eval baseline is captured first.
+
+See mission [architecture.md](../../missions/worldcrafter-4jvf/architecture.md) §§1, 2.1, and 3 for exact types, deterministic sync cycle-breaking, and cross-build compatibility boundary.
 
 Owes mission criteria 4 and 8:
-- Add singleton `EraConfig` (`app/src/story/`, `app/src/time/`) parsing and formatting custom named eras (`direction: "backward" | "forward"`, `epoch`, optional `present`) over existing numeric `Position` values with zero position migration, registered in `story/store.ts`, `undo/references.ts`, `sync/combine/merge.ts`, and `write`.
-- Add optional acyclic `parentEventId?: EventId` on `TimeEvent` (`app/src/time/timeline.ts`), compiled as containment in chronology (while keeping `during` constraints for overlapping spans) and reparented safely on `removeEvent` (`app/src/story/commands.ts`).
-- Rebuild `planning-timeline.tsx` as an Era-grouped fractal Timeline spine (expand/collapse nested `parentEventId` children, inline dating, drag-to-order rewriting only affected adjacent `before` constraints) plus a wide-screen scannable Table view (hidden on Fold/narrow widths so zero horizontal scroll occurs).
-- Replace the read-only event view in `record-page.tsx` with a single unified **Event Editor** (docked `.side-panel` on wide screens beside the Timeline; full page on Fold and deep links) with inline-editable When, Parent Event, Summary, Participants, Causality, Accounts, Scenes, and computed `"What changes here"` (replacing `"Touched by"`).
-- Stop flagging backstory events without linked scenes as `event_unreferenced` gaps.
+- Add singleton `EraConfig` (`{ eras: Era[] }`) with a pure parse/format layer over existing numeric `Position.start` / `Position.end` (zero migration of stored positions).
+- Add optional `parentEventId?: EventId` on `TimeEvent` (`app/src/time/timeline.ts`): local commands reject invalid/cyclic parents (`eventWithin`), `removeEvent` reparents children to the removed event's parent (or root), and chronology compiles valid `parentEventId` edges as implicit `during` containment while preserving explicit `during` constraints for overlapping spans.
+- Implement deterministic sync cycle-breaking & missing-parent tolerance (`resolveEventHierarchy`): `storyFromJson`/`storyFromRecords` never refuse a world with a synced cycle (`A→B` + `B→A`) or dangling parent; cycles break deterministically at the lexicographically largest `EventId` (surfacing a non-blocking `TimelineProblem`), and missing parents act as roots. Test both merge orders, concurrent delete vs reparent, and Undo after sync.
+- Register `eraConfig` and `parentEventId` across all applicable points of the 9-point checklist (`story.ts`, `store.ts`, `undo/references.ts`, `undo/describe.ts`, `sync/combine/merge.ts`, `trash.ts`, `commands.ts`, read/query/render/inspect, and `write`).
+- Extend `app/scripts/sync-builds-trial.ts` to verify BOTH cross-build paths: (a) an old build (`405ec020`) and this build interoperate both ways while no `eraConfig`/`parentEventId` is written, and (b) once this build writes `eraConfig` or `parentEventId`, the old build fails closed cleanly with the reload prompt without corrupting server data and reopens cleanly on the updated build.
 
 ## Ready for review
 
-The lead refines the checkable list once `worldcrafter-o645` lands. It must verify `EraConfig` parse/format round-trips, acyclic `parentEventId` validation and `removeEvent` reparenting, `undo/references.ts` and sync round-trips, zero `"Touched by"` or backstory `event_unreferenced` noise, `bun run check`, `bun run build`, and `bun run shots` on 4K and Z Fold.
+The lead refines the checkable list once `worldcrafter-4c92` lands. It must verify `EraConfig` parse/format round-trips, `resolveEventHierarchy` cycle-breaking in both merge orders + delete vs reparent + Undo after sync, all registration points including `undo/describe.ts`, extended `sync-builds-trial.ts`, `cd app && bun run check`, and `bun run build`.
 
 ## Scope
 
-In: `EraConfig`, `TimeEvent.parentEventId`, Era-grouped fractal Timeline + wide-screen Table, unified docked/page Event Editor, `"What changes here"` over existing anchors, deleting `"Touched by"` and backstory `event_unreferenced` nags, and updating `write` for `eraConfig` / `parentEventId`.
-Out: Etude filter on Timeline (`worldcrafter-jpmc`), Entity Dossier redesign (`worldcrafter-31xw`), and Schema v2 records (`Relationship`, `EntityState`, `Etude`).
+In: `EraConfig`, `TimeEvent.parentEventId`, chronology containment, `resolveEventHierarchy` sync cycle-breaking, all registrations, `write`/`read` support, and extended cross-build sync trial.
+Out: Timeline UI (`worldcrafter-8kq9`), Event Editor UI (`worldcrafter-syza`), Entity Dossier (`worldcrafter-31xw`), and Schema v2 records (`worldcrafter-jpmc`).
