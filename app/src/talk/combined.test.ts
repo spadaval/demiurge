@@ -5,12 +5,7 @@
  */
 import { expect, test } from "bun:test";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
-import {
-  loadSessionLog,
-  readSession,
-  sessionRecordId,
-  stepRecordId,
-} from "../agent/records";
+import { loadSessionLog, stepRecordId } from "../agent/records";
 import type { Complete } from "../agent/runner";
 import type { Completion } from "../llm/types";
 import { createMemoryStorage } from "../storage/memory";
@@ -146,11 +141,7 @@ async function together(scope: TopicScope = { kind: "world" }) {
       next = complete;
     },
     session: async () =>
-      readSession(
-        await value(
-          here.storage.agentRecords.load(sessionRecordId(topicSessionId(id))),
-        ),
-      )._unsafeUnwrap(),
+      value(loadSessionLog(here.storage, topicSessionId(id))),
   };
 }
 

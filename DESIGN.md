@@ -504,7 +504,7 @@ A discussion is always about one thing: the world, a scene, a chapter, a passage
 - **Turns.** The writer's words are in a raised block and the model's are plain on the page, each under its author's name. There are no avatars, alternating sides or typing dots. Tool calls fold into one line.
 - **Starting one.** The first message creates the discussion and names it, so nothing asks for a title. Before that, the draft lives in memory until it is sent or discarded.
 - **Composer** (`ComposerBox`): one box with its send button in the corner, at the foot of the page. A line says what the model will read, and Context opens it. Ctrl or ⌘+Enter sends. A resolved discussion shows Reopen in its place.
-- **While it runs,** Stop is under the turn's text, and Request takes its place once it has ended. A failed or stopped turn keeps the question and offers Try again.
+- **While it runs,** Stop is under the turn's text, and Request takes its place once it has ended. The composer stays open, and its Send becomes Add: the message joins the turn. A failed or stopped turn keeps the question and offers Try again.
 - **What a turn changed** (`run-change.tsx`) is one quiet line under it: "Changed 4 articles and 2 scenes." with Show and Undo. The agent acts without asking first, and this line is where the writer takes it back. A turn that changed nothing has no line.
   - Show puts before and after side by side, or stacked on a narrow page. Undo becomes Redo, and neither asks first.
   - What the writer has changed since stays. It is listed with the reason and its older text, with Copy and Put back. A refusal is one line saying what to do, and nothing was changed.

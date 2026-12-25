@@ -21,6 +21,20 @@
         "noExplicitAny": "error"
       },
       "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "patterns": [
+              {
+                "group": [
+                  "@earendil-works/pi-durable",
+                  "@earendil-works/pi-durable/**"
+                ],
+                "message": "Only src/agent/durable.ts drives pi-durable, so that a new version of it is one file's work."
+              }
+            ]
+          }
+        },
         "noRestrictedGlobals": {
           "level": "error",
           "options": {
@@ -47,6 +61,16 @@
     }
   },
   "overrides": [
+    {
+      "includes": ["src/agent/durable.ts", "src/agent/durable-store.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": "off"
+          }
+        }
+      }
+    },
     {
       "includes": ["src/storage/fixtures/*.json"],
       "formatter": { "enabled": false }

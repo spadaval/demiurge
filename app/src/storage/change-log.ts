@@ -352,6 +352,16 @@ export function isLinked(
   );
 }
 
+/**
+ * True for a record that says only how far a discussion's agent has got on
+ * this device (`agent/durable.ts`). Nobody else can use one, so the log
+ * doesn't name it and sync doesn't send it. A long discussion has thousands.
+ */
+export const isLocalAgentRecord = (
+  collection: SyncedCollectionName,
+  key: string,
+): boolean => collection === "agentRecords" && /^[^/]+\/state\//.test(key);
+
 /** The part of a world's records the log keeps. */
 export function stateOf(records: Omit<WorldRecords, "requests">): WorldState {
   const state = Object.fromEntries(

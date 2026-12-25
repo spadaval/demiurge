@@ -73,7 +73,46 @@ import {
   proposalCommand,
   same,
 } from "./proposal-plan";
-import { type Complete, conversationCalls, type RunOptions } from "./runner";
+import {
+  type RunOptions as AgentRunOptions,
+  type Complete,
+  conversationIds,
+} from "./runner";
+
+export type RunOptions = AgentRunOptions & {
+  /** Checked before each model call and each tool call; true stops there. */
+  shouldPause?: () => boolean;
+};
+
+/**
+ * The model's calls as the conversation will hold them. Arguments that
+ * aren't a JSON object are sent back as `{}`, since some servers refuse to
+ * render a turn holding broken JSON; the tool result tells the model what was
+ * wrong.
+ */
+function conversationCalls(
+  messages: readonly ChatMessage[],
+  calls: readonly ToolCall[],
+  step: number,
+): ToolCall[] {
+  const ids = conversationIds(
+    messages.flatMap((message) =>
+      "tool_calls" in message ? message.tool_calls.map(({ id }) => id) : [],
+    ),
+    calls,
+    step,
+  );
+  return calls.map((call, index) => ({
+    ...call,
+    id: ids[index] ?? call.id,
+    function: {
+      ...call.function,
+      arguments: parseToolArguments(call).isOk()
+        ? call.function.arguments
+        : "{}",
+    },
+  }));
+}
 
 /** In version 1 a call could link to a record created later in the run, and
  * one refused call ended it. Since version 2 each call is checked against what

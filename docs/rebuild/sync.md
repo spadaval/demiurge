@@ -108,17 +108,19 @@ Anyone added to the site's sign-in list has an account of their own. They see on
 
 What was sent to a model, and the agent sessions, are far larger than the writing they explain. The log only names them ([history](history.md)), so they travel apart from it. Their **bodies** are in an R2 bucket, `demiurge-requests`, bound to the live Worker as `REQUESTS`. D1 keeps the list.
 
-**Sending.** After each sync that worked, the device sends the bodies its own entries name, as they are now (`sendBodies`). Only entries the server already holds count, so a body never comes before its writing. What was there before sync was turned on goes after that. A body that changed, such as a session with a new step, is named by the log again and sent again in place of the old one. Nothing waits for any of this, and if it fails the sync still counts as done. It is tried again a minute later at the earliest, or at once with Sync now, from where it stopped. Settings, Worlds says when some are still to go.
+**Sending.** After each sync that worked, the device sends the bodies its own entries name, as they are now (`sendBodies`). Only entries the server already holds count, so a body never comes before its writing. What was there before sync was turned on goes after that. A body that changed is named by the log again and sent again in place of the old one. A discussion's session is kept in pieces for this reason ([the story agent](story-agent.md), "Sessions in pieces"): a model call adds one step, and only that step and a head of a few hundred bytes are sent. Nothing waits for any of this, and if it fails the sync still counts as done. It is tried again a minute later at the earliest, or at once with Sync now, from where it stopped. Settings, Worlds says when some are still to go.
 
 **Opening one.** Other devices know of a request or session from the log, and fetch it only when the writer opens it (`readingBodies`). There is no copy of the server's list on a device. If it can't be shown, the page says why. If the server doesn't have it yet, the page names the device that has: its browser and system, such as "Chrome on Android", which each device tells the server once per visit.
 
-**One device writes a session.** What is fetched is shown and never stored, so `requests` and `agentRecords` on a device hold only what that device wrote. A session that isn't there can't be gone on with, and a reply starts a new one ([talk pages](talk-pages.md)). The server files each body under the device that sent it, so two devices can't write the same one there either.
+**One device writes a session.** What is fetched is shown and never stored, so `requests` and `agentRecords` on a device hold only what that device wrote. A session that isn't there can't be gone on with, and a reply starts a new one from what the discussion says ([talk pages](talk-pages.md)). The server files each body under the device that sent it, so two devices can't write the same one there either.
 
-**Format.** A body is gzipped JSON: `{ "format": 1, "record": … }`, with the record as storage has it. `PUT` and `GET /api/sync/body?world=…&device=…&collection=…&key=…` carry one each. The Worker checks that the world belongs to whoever asks and passes the bytes through as a stream, without opening them. In the bucket it is `<world>/<collection>/<device>/<key>`, each part URL-encoded. The row in `bodies` is written after the object, so whatever is listed is there.
+**Format.** A body is gzipped JSON: `{ "format": 1, "record": … }`, with the record as storage has it. The format is 2 for a piece of a session and 1 for everything else. Builds up to `c84bbb1a` read only 1, so they show the discussion, and their Request says "Another device wrote this with a newer Demiurge." Sessions they sent still open here. `bun scripts/sync-builds-trial.ts <the other build's dist>` tries this build and another one on the same world. Run it after changing what is sent. `PUT` and `GET /api/sync/body?world=…&device=…&collection=…&key=…` carry one each. The Worker checks that the world belongs to whoever asks and passes the bytes through as a stream, without opening them. In the bucket it is `<world>/<collection>/<device>/<key>`, each part URL-encoded. The row in `bodies` is written after the object, so whatever is listed is there.
 
 **At most 10 MB each**, compressed (`MAX_BODY_BYTES` in `app/src/sync/protocol.ts`). The Worker answers 413 to a longer body, or one that doesn't say how long it is, before it reads any of it. The device doesn't send a longer one: it stays there, and the others go. The largest body in the measured days below is 0.1 MB, for a model set to 32,000 tokens. A full context of a million tokens takes 1 MB in English and 2 MB in Chinese.
 
-**What doesn't go:** marks of the agent's changes that the writer dismissed, which are about the device's own changes. Suggested changes to the World go up like sessions, but no page on another device lists them yet, so they are accepted or declined where they were made.
+**A session in pieces** is shown once all of them are there. Its head says how many settings, runs and steps it has, and a step says how many messages had joined it. Until then the page says which device still has the rest.
+
+**What doesn't go:** the state of the library that runs a session (`<id>/state/…`), which is of no use elsewhere and can be made again from the pieces, and marks of the agent's changes that the writer dismissed, which are about the device's own changes. Suggested changes to the World go up like sessions, but no page on another device lists them yet, so they are accepted or declined where they were made.
 
 **Known limits:**
 
@@ -280,19 +282,32 @@ Figures from 2026-12-23, on a 12-core Linux desktop that was busy with other wor
 
 ### What requests and sessions cost
 
-They would take more than the free database holds, so they are in a bucket, whose free plan holds 10 GB. A heavy year takes about 840 MB of it: the third column below, less the quarter that base64 adds. The list takes D1 one row, and one row written, for each body sent. `bun run measure:requests` measures the sizes.
+They would take more than the free database holds, so they are in a bucket, whose free plan holds 10 GB. A heavy year takes about 340 MB of it: the third column below, less the quarter that base64 adds. The list takes D1 one row, and one row written, for each body sent. `bun run measure:requests` measures the sizes.
 
 | A year, 300 heavy days | Records | On the device | Each compressed alone | With repeats said once |
 |---|---|---|---|---|
-| Requests for prose | 14,400 | 1,082 MB | 307 MB | 56 MB |
-| Steps of a discussion, one for each model call | 18,000 | 3,191 MB | 688 MB | 152 MB |
-| Sessions | 1,200 | 422 MB | 77 MB | 39 MB |
+| Requests for prose | 14,400 | 1,082 MB | 307 MB | 55 MB |
+| Steps of a discussion, one for each model call | 19,500 | 101 MB | 48 MB | 39 MB |
+| Messages of a discussion, with their context | 6,000 | 157 MB | 50 MB | 27 MB |
+| The rest of a session: start, prompt and head | 3,600 | 12 MB | 7 MB | 7 MB |
+| The library's state, never sent | 156,600 | 263 MB | 0 | 0 |
 | Suggested changes to the World | 600 | 147 MB | 47 MB | 46 MB |
-| All | 34,200 | 4,842 MB | **1,118 MB** | **293 MB** |
+| All | 200,700 | 1,763 MB | **459 MB** | **174 MB** |
 
-The last two columns are base64 text, as the database would keep them. With the 112 MB of the log and records the total would be 1,230 MB, or 405 MB with repeats said once, and D1's free plan allows a database 500 MB.
+The last two columns are base64 text, as the database would keep them. With the 112 MB of the log and records the total would be 571 MB, or 286 MB with repeats said once, and D1's free plan allows a database 500 MB.
 
-**Repeats said once** means that a long line already sent for the same session, or in an earlier request of the same document, is sent as a number. Each step holds the whole conversation so far, and each request most of the one before it, too far apart for gzip to notice. No code does this yet except the measurement.
+Discussions take 105 MB of it. They took 537 MB while each step held the whole conversation so far (`c84bbb1a`, measured by the same script).
+
+**Repeats said once** means that a long line already sent for the same session, or in an earlier request of the same document, is sent as a number. Each request for prose holds most of the one before it, too far apart for gzip to notice. No code does this yet except the measurement.
+
+**A long discussion** sends no more for a late message than for an early one. In one of 120 questions, 40 times what the model's window holds, with 401 model calls and 118 summaries:
+
+| | |
+|---|---|
+| Sent for a model call, first quarter and last quarter | 1.6 KB and 1.5 KB, 8.4 KB at most |
+| Sent for a question, with its context | 4.6 KB |
+| Sent for all of it | 1.4 MB, or 5.7 MB if each step held its whole request |
+| On the device | 10.8 MB, of which 6.1 MB is the library's state |
 
 **A heavy day is a guess**: 40 requests for prose, 8 of them edited before sending, 4 discussions of 5 questions with 3 model calls each, and 2 texts processed into suggested changes, for a model set to 32,000 tokens. Nobody's real use has been measured. The size goes up and down with these numbers. The world has 100 people, and a scene, an event and a fact for each day so far. The days are 10, 150 and 290, and the year is their average times 300. The app's own code builds every record. The words are drawn at random, which compresses worse than prose.
 

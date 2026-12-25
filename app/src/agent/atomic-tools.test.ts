@@ -11,7 +11,8 @@ import {
   loadStory,
   registerTrashGuard,
 } from "../story/store";
-import { loadSessionLog, saveSession, sessionRecord } from "./records";
+import { closePage, savesStep } from "../test/interrupt";
+import { loadSessionLog } from "./records";
 import { type Complete, createAgentRunner } from "./runner";
 
 const profile: BackendProfile = {
@@ -25,7 +26,6 @@ const start = {
   id: "s",
   role: "plan",
   scope: { kind: "world" },
-  approveMutations: true,
 } as const;
 const call = (name: string, args: object): ToolCall => ({
   id: "tool",
@@ -57,6 +57,7 @@ async function value<T, E>(r: ResultAsync<T, E>) {
 const name = async (storage: StorageAdapter) =>
   (await value(loadStory(storage))).actors[0]?.name;
 
+/** A session whose page closed once the model had asked for `calls`. */
 async function paused(storage: StorageAdapter, ...calls: ToolCall[]) {
   await value(
     executeStoryCommand(storage, {
@@ -69,9 +70,9 @@ async function paused(storage: StorageAdapter, ...calls: ToolCall[]) {
   );
   const agent = runner(storage, () => okAsync(answer(...calls)));
   await value(agent.start(start));
-  expect((await value(agent.send("s", "Edit"))).session.stopped).toBe(
-    "approval",
-  );
+  const page = closePage(storage, savesStep(0));
+  expect((await agent.send("s", "Edit")).isErr()).toBe(true);
+  expect(page.closed).toBe(true);
   return value(loadSessionLog(storage, "s"));
 }
 
@@ -104,7 +105,7 @@ for (const adapter of ["memory", "indexeddb"]) {
         onEvent: (event) => events.push(event.kind),
       });
       expect(result._unsafeUnwrapErr().kind).toBe("failure");
-      expect(observed).toEqual([["session", "step"]]);
+      expect(observed).toEqual([["step", "conversation"]]);
       expect(events).toEqual([]);
       storage.batch = batch;
       if (adapter === "indexeddb") {
@@ -217,90 +218,6 @@ test("two runners share session ownership without locking other sessions or the 
   expect(await name(storage)).toBe("Writer");
 });
 
-test("a v1 approval without atomic provenance is readable and can be declined, never rerun blindly", async () => {
-  const storage = createMemoryStorage();
-  const { session, steps } = await paused(storage, rename);
-  const step = steps[0];
-  if (!step) throw new Error("missing step");
-  delete session.mode;
-  delete session.executionId;
-  delete step.executionId;
-  await value(saveSession(storage, session, step));
-  await value(
-    executeStoryCommand(storage, {
-      type: "updateActor",
-      id: "ivo",
-      name: "Writer",
-    }),
-  );
-  const agent = runner(storage);
-  expect((await agent.resume("s"))._unsafeUnwrapErr().kind).toBe("not_ready");
-  expect((await value(loadSessionLog(storage, "s"))).session.stopped).toBe(
-    "approval",
-  );
-  await value(agent.resume("s", { decline: "Already handled" }));
-  expect(await name(storage)).toBe("Writer");
-  const fresh = runner(storage, () => okAsync(answer(rename)));
-  await value(fresh.send("s", "New request"));
-  await value(agent.resume("s"));
-  expect(await name(storage)).toBe("Suggested");
-});
-
-test("an unrelated execution ID, step, session or call cannot authorize a mutation", async () => {
-  const storage = createMemoryStorage();
-  const { session, steps } = await paused(storage, rename);
-  const before = await value(storage.agentRecords.list());
-  const step = steps[0];
-  if (!step?.response.ok) throw new Error("expected model calls");
-  const record = (await value(storage.agentRecords.list())).find(
-    (r) => r.kind === "step",
-  );
-  if (!record) throw new Error("missing step");
-  for (const changed of [
-    { ...step, executionId: "other" },
-    { ...step, index: 2 },
-    { ...step, session: "different" },
-    {
-      ...step,
-      response: {
-        ok: true,
-        completion: answer(
-          call("write", { actors: [{ ref: "actor:ivo", name: "Other" }] }),
-        ),
-      },
-    },
-  ]) {
-    await value(
-      storage.agentRecords.save({
-        ...record,
-        data: JSON.parse(JSON.stringify(changed)),
-      }),
-    );
-    expect((await runner(storage).resume("s")).isErr()).toBe(true);
-    if (changed.session !== session.id || changed.index !== step.index) {
-      const refused = await runner(storage).resume("s", { decline: "Stop" });
-      expect(refused._unsafeUnwrapErr().kind).toBe("invalid_agent_record");
-      expect(await value(storage.agentRecords.list())).toHaveLength(
-        before.length,
-      );
-    }
-    expect(await name(storage)).toBe("Ivo");
-  }
-  await value(saveSession(storage, session, step));
-  for (const mode of ["stage", "unknown"]) {
-    await value(
-      storage.agentRecords.save({
-        ...sessionRecord(session),
-        data: JSON.parse(JSON.stringify({ ...session, mode })),
-      }),
-    );
-    expect((await runner(storage).resume("s"))._unsafeUnwrapErr().kind).toBe(
-      "invalid_agent_record",
-    );
-    expect(await name(storage)).toBe("Ivo");
-  }
-});
-
 test("a failed agent removal rolls back its held editor, and retry commits it once", async () => {
   const storage = createMemoryStorage();
   await paused(storage, call("remove", { refs: ["actor:ivo"] }));
@@ -316,11 +233,13 @@ test("a failed agent removal rolls back its held editor, and retry commits it on
       },
     });
   });
-  const batch = storage.batch;
-  storage.batch = () => errAsync(failure({ operation: "save" }, "abort"));
+  closePage(
+    storage,
+    (writes) => writes.some((w) => w.kind === "saveStoryRecord"),
+    { stored: false },
+  );
   expect((await runner(storage).resume("s")).isErr()).toBe(true);
   expect(stages).toEqual(["hold", "rollback"]);
-  storage.batch = batch;
   await value(runner(storage).resume("s"));
   expect(stages).toEqual(["hold", "rollback", "hold", "commit"]);
 });
@@ -333,16 +252,9 @@ test("a mixed turn resumes between two mutations, preserving call IDs and prior 
     rename,
     call("write", { actors: [{ ref: "actor:ivo", notes: "Added" }] }),
   );
-  let calls = 0;
-  const run = await value(
-    runner(storage).resume("s", {
-      onEvent: (e) => {
-        if (e.kind === "call") calls++;
-      },
-      shouldPause: () => calls === 2,
-    }),
-  );
-  expect(run.session.stopped).toBe("paused");
+  const page = closePage(storage, savesStep(2));
+  expect((await runner(storage).resume("s")).isErr()).toBe(true);
+  expect(page.closed).toBe(true);
   await value(
     executeStoryCommand(storage, {
       type: "updateActor",

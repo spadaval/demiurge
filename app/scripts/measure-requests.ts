@@ -12,14 +12,17 @@
  */
 import { readFileSync } from "node:fs";
 import { okAsync, type ResultAsync } from "neverthrow";
+import { toolTurnContent } from "../src/agent/co-author-tools";
+import { packetText } from "../src/agent/context";
 import { createProposalService } from "../src/agent/proposals";
+import { loadSessionLog } from "../src/agent/records";
 import type { Complete } from "../src/agent/runner";
 import { writingBudget } from "../src/app/generation";
 import { buildContext } from "../src/context/builder";
 import { gatherBibleContext, gatherWorldContext } from "../src/context/gather";
 import { createRequestStore } from "../src/context/requests";
 import type { BackendProfile, ToolCall } from "../src/llm/types";
-import { isLinked } from "../src/storage/change-log";
+import { isLinked, isLocalAgentRecord } from "../src/storage/change-log";
 import { createMemoryStorage } from "../src/storage/memory";
 import type { JsonValue, StorageAdapter } from "../src/storage/types";
 import { saveStory } from "../src/story/store";
@@ -243,6 +246,7 @@ async function discuss(
   storage: StorageAdapter,
   day: number,
   w: ReturnType<typeof writer>,
+  { topics, turns }: { topics: number; turns: number } = DAY,
 ) {
   let calls = 0;
   const complete: Complete = () => {
@@ -254,8 +258,8 @@ async function discuss(
       toolCalls: answers
         ? []
         : [
-            call("show", { ref: `actor:a${w.upTo(100)}` }, `c${calls}`),
-            call("readerOrder", { before: `s${w.upTo(day)}` }, `d${calls}`),
+            call("read", { refs: [`actor:a${w.upTo(100)}`] }, `c${calls}`),
+            call("search", { text: w.pick(1) }, `d${calls}`),
           ],
       finishReason: answers ? "stop" : "tool_calls",
       model: "measured",
@@ -266,7 +270,7 @@ async function discuss(
     model: () => ({ binding: { profile }, label: "Planner" }),
     complete,
   });
-  for (let t = 0; t < DAY.topics; t++) {
+  for (let t = 0; t < topics; t++) {
     const { log } = await value(
       talk.start({
         id: `topic-${t}`,
@@ -278,7 +282,7 @@ async function discuss(
         message: w.pick(40),
       }),
     );
-    for (let i = 1; i < DAY.turns; i++)
+    for (let i = 1; i < turns; i++)
       await value(talk.send(log.topic.id, w.pick(40)));
   }
 }
@@ -338,7 +342,7 @@ interface Size {
   readonly records: number;
   /** Bytes of JSON on the device. */
   readonly stored: number;
-  /** Base64 of each record compressed alone. */
+  /** Base64 of each record compressed alone; 0 for one that isn't sent. */
   readonly alone: number;
   /** The same, with each line said once in its session or document. */
   readonly once: number;
@@ -377,7 +381,12 @@ async function measureDay(day: number): Promise<Day> {
   await propose(storage, day, w);
   const sizes: Record<string, Size> = {};
   const groups = new Map<string, Map<string, number>>();
-  const count = (kind: string, group: string, record: unknown) => {
+  const count = (
+    kind: string,
+    group: string,
+    record: unknown,
+    stays = false,
+  ) => {
     const known = groups.get(group) ?? new Map<string, number>();
     groups.set(group, known);
     const json = JSON.stringify(record);
@@ -385,8 +394,9 @@ async function measureDay(day: number): Promise<Day> {
     sizes[kind] = {
       records: was.records + 1,
       stored: was.stored + Buffer.byteLength(json),
-      alone: was.alone + sent(json),
-      once: was.once + sent(JSON.stringify(sayOnce(record, known))),
+      alone: was.alone + (stays ? 0 : sent(json)),
+      once:
+        was.once + (stays ? 0 : sent(JSON.stringify(sayOnce(record, known)))),
     };
   };
   const { requests, agentRecords } = await value(storage.dump());
@@ -394,24 +404,86 @@ async function measureDay(day: number): Promise<Day> {
     count("request", `document:${record.documentId}`, record);
   for (const record of agentRecords)
     if (isLinked("agentRecords", record.id))
-      count(record.kind, record.sessionId, record);
+      count(
+        record.kind,
+        record.sessionId,
+        record,
+        isLocalAgentRecord("agentRecords", record.id),
+      );
   return sizes;
 }
 
+/** Turns of the one long discussion. */
+const LONG_TURNS = 120;
+
+/** What each model call of one long discussion sends, from first to last. */
+async function measureLong() {
+  const day = 150;
+  const w = writer(day);
+  const storage = await world(day, w);
+  await discuss(storage, day, w, { topics: 1, turns: LONG_TURNS });
+  const records = await value(
+    storage.agentRecords.listForSession("talk-topic-0"),
+  );
+  const state = await value(
+    storage.agentRecords.listForSession("talk-topic-0/state"),
+  );
+  const { steps, session } = await value(
+    loadSessionLog(storage, "talk-topic-0"),
+  );
+  const said = session.runs.flatMap(({ message, context }) => [
+    message,
+    packetText(context),
+  ]);
+  const answers = steps.flatMap((step) => [
+    ...(step.response.ok ? [step.response.completion.text] : []),
+    ...step.calls.map(({ result }) => toolTurnContent(result)),
+  ]);
+  const wire = (kind: string) =>
+    records
+      .filter((record) => record.kind === kind)
+      .map((record) => sent(JSON.stringify(record)) * 0.75);
+  const sizes = wire("step");
+  const part = Math.floor(sizes.length / 4);
+  return {
+    turns: LONG_TURNS,
+    calls: steps.filter(({ summary }) => !summary).length,
+    summaries: steps.filter(({ summary }) => summary).length,
+    /** As the app counts tokens, two bytes to one. */
+    windows:
+      Buffer.byteLength([...said, ...answers].join("")) /
+      2 /
+      (profile.contextTokens ?? 1),
+    firstQuarter: sum(sizes.slice(0, part)) / part,
+    lastQuarter: sum(sizes.slice(-part)) / part,
+    largest: Math.max(...sizes),
+    run: sum(wire("run")) / LONG_TURNS,
+    all: sum(records.map((record) => sent(JSON.stringify(record)) * 0.75)),
+    // What a step was when it held its whole request.
+    whole: sum(steps.map((step) => sent(JSON.stringify(step)) * 0.75)),
+    device: Buffer.byteLength(JSON.stringify([...records, ...state])),
+    state: Buffer.byteLength(JSON.stringify(state)),
+  };
+}
+
 const [only] = process.argv.slice(2);
-if (only !== undefined) {
+if (only === "long") {
+  console.log(JSON.stringify(await measureLong()));
+} else if (only !== undefined) {
   console.log(JSON.stringify(await measureDay(Number(only))));
 } else {
   // Each in a process of its own, so that they run at the same time.
+  const apart = async (part: string) => {
+    const child = Bun.spawn(["bun", import.meta.path, part], {
+      stderr: "inherit",
+    });
+    const said = await new Response(child.stdout).text();
+    if ((await child.exited) !== 0) throw new Error(`${part} failed`);
+    return JSON.parse(said);
+  };
+  const long: Awaited<ReturnType<typeof measureLong>> = await apart("long");
   const days = await Promise.all(
-    SAMPLE_DAYS.map(async (day): Promise<Day> => {
-      const child = Bun.spawn(["bun", import.meta.path, String(day)], {
-        stderr: "inherit",
-      });
-      const said = await new Response(child.stdout).text();
-      if ((await child.exited) !== 0) throw new Error(`day ${day} failed`);
-      return JSON.parse(said);
-    }),
+    SAMPLE_DAYS.map((day): Promise<Day> => apart(String(day))),
   );
   const kb = (bytes: number) => `${(bytes / 1000).toFixed(0)} KB`;
   const mb = (bytes: number) => `${(bytes / 1e6).toFixed(0)} MB`;
@@ -448,4 +520,11 @@ if (only !== undefined) {
     ),
     mb,
   );
+  const fine = (bytes: number) => `${(bytes / 1000).toFixed(1)} KB`;
+  console.log(`one discussion of ${long.turns} turns, as sent, compressed:
+  ${long.windows.toFixed(1)} times the model's window; ${long.calls} model calls, ${long.summaries} summaries
+  a model call: ${fine(long.firstQuarter)} in the first quarter, ${fine(long.lastQuarter)} in the last, ${fine(long.largest)} at most
+  a message with its context: ${fine(long.run)}
+  all of it: ${kb(long.all)}; with each request whole it would be ${kb(long.whole)}
+  on the device: ${kb(long.device)}, of which ${kb(long.state)} is the library's own state`);
 }

@@ -21,17 +21,13 @@ import type { StorageAdapter } from "../storage/types";
 import { executeStoryCommand, loadStory, saveStory } from "../story/store";
 import { parseStory, type Story } from "../story/story";
 import { brokenLinks, changesOf } from "../test/change-log";
+import { closePage, savesStep } from "../test/interrupt";
 import { buildContextPacket, packetText } from "./context";
 import { sessionTurns, turnTrace } from "./inspect";
 import type { ProfileBindings } from "./profiles";
 import { loadSessionLog } from "./records";
 import { replayModel, replayOptions } from "./replay";
-import {
-  type AgentEvent,
-  type AgentRunner,
-  createAgentRunner,
-  type RunOptions,
-} from "./runner";
+import { type AgentEvent, type AgentRunner, createAgentRunner } from "./runner";
 import { scriptInPlace } from "./script-in-place";
 import {
   failure,
@@ -126,19 +122,19 @@ async function started(options: Parameters<AgentRunner["start"]>[0]) {
 }
 
 describe("starting a session", () => {
-  test("refuses a scope the bible doesn't have", async () => {
-    const before = await value(storage.agentRecords.list());
+  test("a message about what the bible doesn't have is refused", async () => {
     const r = runner();
-    for (const scope of [
-      { kind: "scene", scene: "nowhere" } as const,
-      { kind: "record", ref: "drive:nothing" } as const,
-      { kind: "record", ref: "not a ref" } as const,
-    ]) {
-      expect(
-        (await r.start({ role: "plan", scope }))._unsafeUnwrapErr(),
-      ).toMatchObject({ kind: "invalid_scope" });
+    for (const [id, scope] of [
+      ["a", { kind: "scene", scene: "nowhere" }],
+      ["b", { kind: "record", ref: "drive:nothing" }],
+      ["c", { kind: "record", ref: "not a ref" }],
+    ] as const) {
+      await value(r.start({ id, role: "plan", scope }));
+      expect((await r.send(id, "Look."))._unsafeUnwrapErr()).toMatchObject({
+        kind: "invalid_scope",
+      });
     }
-    expect(await value(storage.agentRecords.list())).toEqual(before);
+    expect(stub.received).toHaveLength(0);
   });
 
   test("keeps the system prompt it is given, and refuses a taken ID", async () => {
@@ -203,20 +199,12 @@ describe("guardrails", () => {
     expect(stub.received.every(wellFormed)).toBe(true);
   });
 
-  test("pauses when asked, before the next model call or tool call", async () => {
+  test("a page closed between two calls answers the other one when it goes on", async () => {
     const r = await started({ id: "s", role: "plan", scope: world });
     stub.script(toolCalls(addActor("a"), addActor("b")), reply("Done."));
-    let pause = false;
-    const options: RunOptions = {
-      shouldPause: () => pause,
-      onEvent: (event) => {
-        // Pause once the first call has run.
-        if (event.kind === "call") pause = true;
-      },
-    };
-    const paused = await value(r.send("s", "Add two.", options));
-    expect(paused.status).toBe("stopped");
-    expect(paused.session).toMatchObject({ stopped: "paused", next: "tools" });
+    const page = closePage(storage, savesStep(1));
+    expect((await r.send("s", "Add two.")).isErr()).toBe(true);
+    expect(page.closed).toBe(true);
     expect(await actorIds()).toContain("a");
     expect(await actorIds()).not.toContain("b");
 
@@ -228,48 +216,16 @@ describe("guardrails", () => {
     const resumed = await value(r.resume("s"));
     expect(resumed.status).toBe("done");
     expect(await actorIds()).toContain("b");
-    // The step that made the calls holds both, though two runs answered them.
+    // The step that made the calls holds both, though two pages answered them.
     const { steps } = await value(loadSessionLog(storage, "s"));
-    expect(steps[0]?.calls.map((c) => c.call.function.name)).toEqual([
-      "write",
-      "write",
+    expect(
+      steps[0]?.calls.map((c) => [c.call.function.name, c.result.ok]),
+    ).toEqual([
+      ["write", true],
+      ["write", true],
     ]);
     expect(steps).toHaveLength(2);
     expect(stub.received.every(wellFormed)).toBe(true);
-  });
-
-  test("asks before editing when the session says so", async () => {
-    const r = await started({
-      id: "s",
-      role: "plan",
-      scope: world,
-      approveMutations: true,
-    });
-    // Queries alone don't wait.
-    stub.script(toolCalls(show), toolCalls(addActor("x")));
-    const asked = await value(r.send("s", "Add x."));
-    expect(asked.session).toMatchObject({ stopped: "approval", next: "tools" });
-    expect(stub.received).toHaveLength(2);
-    expect(await actorIds()).not.toContain("x");
-
-    // Declined: nothing is written, and the model hears why.
-    stub.script(toolCalls(addActor("y")));
-    const declined = await value(r.resume("s", { decline: "Not yet." }));
-    expect(declined.session.stopped).toBe("approval");
-    expect(declined.steps.map((s) => s.index)).toEqual([2, 3]);
-    expect(declined.steps[0]?.calls[0]?.result).toMatchObject({
-      error: { code: "declined" },
-    });
-    expect(await actorIds()).not.toContain("x");
-    expect(toolResults(stub.received[2]).at(-1)).toBe(
-      "The writer declined this call: Not yet.",
-    );
-
-    // Approved: it runs.
-    stub.script(reply("Added y."));
-    expect((await value(r.resume("s"))).status).toBe("done");
-    expect(await actorIds()).toContain("y");
-    expect(await actorIds()).not.toContain("x");
   });
 
   test("a failed model call stops the run, and resume tries it again", async () => {
@@ -453,169 +409,111 @@ describe("tools", () => {
         recorded.completion.toolCalls[0]?.function.arguments,
     ).toBe('{"actors": [{"ref": ');
   });
+});
 
-  test("a session from before the six tools opens, is told of the change and goes on", async () => {
-    const { TOOL_MECHANICS } = await import("./prompt");
-    const old =
-      "Your prompt.\n\nPut things down with addActor and addOpenQuestion.";
-    const r = await started({
-      id: "s",
-      role: "plan",
-      scope: world,
-      systemPrompt: old,
-    });
-    // What an old session's conversation holds: a call to a tool now gone.
-    const record = (await value(
-      storage.agentRecords.load("s/session"),
-    )) as unknown as { data: { messages: unknown[] } };
-    record.data.messages.push(
-      { role: "user", content: "Add Nell." },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [
+test("writes a connected set in one call, with one report and one change", async () => {
+  const r = await started({ id: "s", role: "plan", scope: world });
+  stub.script(
+    toolCalls({
+      name: "write",
+      args: {
+        scenes: [
           {
-            id: "old",
-            type: "function",
-            function: { name: "addActor", arguments: '{"id":"nell"}' },
+            ref: "scene:cove",
+            title: "The cove",
+            after: "scene:arrival",
+            plants: ["entity:smugglers-cove"],
+          },
+        ],
+        entities: [
+          {
+            ref: "entity:smugglers-cove",
+            name: "Smugglers' Cove",
+            kind: "place",
+            folder: "folder:coves",
+          },
+        ],
+        folders: [
+          { ref: "folder:coves", name: "Coves", parent: "folder:coast" },
+          { ref: "folder:coast", name: "Coast" },
+        ],
+      },
+    }),
+    toolCalls({ name: "read", args: { refs: ["entity:smugglers-cove"] } }),
+    reply("Filed the cove and planted it."),
+  );
+  const outcome = await value(r.send("s", "Organize the coast."));
+  expect(outcome.status).toBe("done");
+  const [wrote, read] = toolResults(stub.received[2]);
+  expect(wrote).toStartWith(
+    "Created folder:coast, folder:coves, entity:smugglers-cove, scene:cove.",
+  );
+  expect(read).toContain('folder: folder:coves ("Coves")');
+  expect(read).toContain("scene:cove");
+  const story = await value(loadStory(storage));
+  expect(story.scenes.map(({ id }) => id).slice(0, 2)).toEqual([
+    "arrival",
+    "cove",
+  ]);
+  // The records, the session and the step were saved together, once.
+  const entries = await value(storage.history.entries("agent-run:s/1"));
+  const wrotes = entries.filter(({ records }) =>
+    records.some(({ key }) => key === "scene/cove"),
+  );
+  expect(wrotes).toHaveLength(1);
+  expect(wrotes[0]?.records.map(({ key }) => key)).toEqual(
+    expect.arrayContaining([
+      "folder/coast",
+      "folder/coves",
+      "entity/smugglers-cove",
+    ]),
+  );
+  expect(
+    wrotes[0]?.links.filter(({ collection }) => collection === "agentRecords"),
+  ).not.toEqual([]);
+});
+
+test("a call with one mistake saves nothing, and says how to put it right", async () => {
+  const r = await started({ id: "s", role: "plan", scope: world });
+  const before = await value(loadStory(storage));
+  stub.script(
+    toolCalls({
+      name: "write",
+      args: {
+        actors: [{ ref: "actor:nell", name: "Nell", kind: "person" }],
+        facts: [
+          {
+            ref: "fact:lamp",
+            text: "It is hers.",
+            about: ["actor:marra"],
           },
         ],
       },
-      { role: "tool", tool_call_id: "old", content: '{"ok":true}' },
-      { role: "assistant", content: "Added." },
-    );
-    await value(
-      storage.batch([{ kind: "saveAgentRecord", record: record as never }]),
-    );
+    }),
+    reply("Sorry."),
+  );
+  await value(r.send("s", "Add Nell."));
+  expect(await value(loadStory(storage))).toEqual(before);
+  expect(toolResults(stub.received[1])[0]).toBe(
+    'Nothing was saved. Put these right and call again:\n- facts[0].about[0]: actor:marra does not exist. Add it in the same call, or correct the ref. Did you mean actor:mara ("Mara")?',
+  );
+  expect(
+    (await value(storage.history.entries("agent-run:s/1"))).flatMap(
+      ({ records }) => records.filter(({ key }) => key.startsWith("actor/")),
+    ),
+  ).toEqual([]);
+});
 
-    // It asks for an old tool first, is told which there are, and uses one.
-    stub.script(
-      toolCalls({ name: "addActor", args: { id: "tom", name: "Tom" } }),
-      toolCalls(addActor("tom")),
-      reply("Added Tom."),
-    );
-    expect((await value(r.send("s", "Add Tom."))).status).toBe("done");
-    const [sent] = messages(stub.received[0]);
-    expect(sent?.content).toStartWith(old);
-    expect(sent?.content).toContain("# Your tools have changed");
-    expect(messages(stub.received[0])).toHaveLength(6);
-    expect(toolResults(stub.received[1]).at(-1)).toContain(
-      "addActor is not a tool of this session. The tools are search, read, write, editProse, remove, check.",
-    );
-    expect(await actorIds()).toContain("tom");
-    expect(stub.received.every(wellFormed)).toBe(true);
-    // The writer's own prompt stays as they left it.
-    const { session } = await value(loadSessionLog(storage, "s"));
-    expect(session.systemPrompt).toBe(old);
-    expect(TOOL_MECHANICS).not.toContain("addActor");
-  });
-
-  test("writes a connected set in one call, with one report and one change", async () => {
-    const r = await started({ id: "s", role: "plan", scope: world });
-    stub.script(
-      toolCalls({
-        name: "write",
-        args: {
-          scenes: [
-            {
-              ref: "scene:cove",
-              title: "The cove",
-              after: "scene:arrival",
-              plants: ["entity:smugglers-cove"],
-            },
-          ],
-          entities: [
-            {
-              ref: "entity:smugglers-cove",
-              name: "Smugglers' Cove",
-              kind: "place",
-              folder: "folder:coves",
-            },
-          ],
-          folders: [
-            { ref: "folder:coves", name: "Coves", parent: "folder:coast" },
-            { ref: "folder:coast", name: "Coast" },
-          ],
-        },
-      }),
-      toolCalls({ name: "read", args: { refs: ["entity:smugglers-cove"] } }),
-      reply("Filed the cove and planted it."),
-    );
-    const outcome = await value(r.send("s", "Organize the coast."));
-    expect(outcome.status).toBe("done");
-    const [wrote, read] = toolResults(stub.received[2]);
-    expect(wrote).toStartWith(
-      "Created folder:coast, folder:coves, entity:smugglers-cove, scene:cove.",
-    );
-    expect(read).toContain('folder: folder:coves ("Coves")');
-    expect(read).toContain("scene:cove");
-    const story = await value(loadStory(storage));
-    expect(story.scenes.map(({ id }) => id).slice(0, 2)).toEqual([
-      "arrival",
-      "cove",
-    ]);
-    // The records, the session and the step were saved together, once.
-    const entries = await value(storage.history.entries("agent-run:s/1"));
-    const wrotes = entries.filter(({ records }) =>
-      records.some(({ key }) => key === "scene/cove"),
-    );
-    expect(wrotes).toHaveLength(1);
-    expect(wrotes[0]?.records.map(({ key }) => key)).toEqual(
-      expect.arrayContaining([
-        "folder/coast",
-        "folder/coves",
-        "entity/smugglers-cove",
-      ]),
-    );
-    expect(
-      wrotes[0]?.links.filter(
-        ({ collection }) => collection === "agentRecords",
-      ),
-    ).not.toEqual([]);
-  });
-
-  test("a call with one mistake saves nothing, and says how to put it right", async () => {
-    const r = await started({ id: "s", role: "plan", scope: world });
-    const before = await value(loadStory(storage));
-    stub.script(
-      toolCalls({
-        name: "write",
-        args: {
-          actors: [{ ref: "actor:nell", name: "Nell", kind: "person" }],
-          facts: [
-            {
-              ref: "fact:lamp",
-              text: "It is hers.",
-              about: ["actor:marra"],
-            },
-          ],
-        },
-      }),
-      reply("Sorry."),
-    );
-    await value(r.send("s", "Add Nell."));
-    expect(await value(loadStory(storage))).toEqual(before);
-    expect(toolResults(stub.received[1])[0]).toBe(
-      'Nothing was saved. Put these right and call again:\n- facts[0].about[0]: actor:marra does not exist. Add it in the same call, or correct the ref. Did you mean actor:mara ("Mara")?',
-    );
-    expect(
-      (await value(storage.history.entries("agent-run:s/1"))).flatMap(
-        ({ records }) => records.filter(({ key }) => key.startsWith("actor/")),
-      ),
-    ).toEqual([]);
-  });
-
-  test("reports each step and call as it is saved", async () => {
-    const r = await started({ id: "s", role: "plan", scope: world });
-    stub.script(toolCalls(addActor("e")), reply("Ok."));
-    const events: AgentEvent[] = [];
-    await value(r.send("s", "Add e.", { onEvent: (e) => events.push(e) }));
-    expect(events.map((e) => e.kind)).toEqual(["step", "call", "step"]);
-    const call = events[1];
-    expect(
-      call?.kind === "call" && call.call.changes.map((change) => change.id),
-    ).toEqual(["actor/e"]);
-  });
+test("reports each step and call as it is saved", async () => {
+  const r = await started({ id: "s", role: "plan", scope: world });
+  stub.script(toolCalls(addActor("e")), reply("Ok."));
+  const events: AgentEvent[] = [];
+  await value(r.send("s", "Add e.", { onEvent: (e) => events.push(e) }));
+  expect(events.map((e) => e.kind)).toEqual(["step", "call", "step"]);
+  const call = events[1];
+  expect(
+    call?.kind === "call" && call.call.changes.map((change) => change.id),
+  ).toEqual(["actor/e"]);
 });
 
 describe("editing a session", () => {
@@ -744,18 +642,11 @@ describe("editing a session", () => {
 });
 
 describe("timing", () => {
-  test("a call's duration is its own, though the writer paused before the next", async () => {
+  test("a call's duration is its own, though the page was closed before the next", async () => {
     const r = await started({ id: "s", role: "plan", scope: world });
     stub.script(toolCalls(show, show), reply("Done."));
-    let pause = false;
-    await value(
-      r.send("s", "Look twice.", {
-        shouldPause: () => pause,
-        onEvent: (event) => {
-          if (event.kind === "call") pause = true;
-        },
-      }),
-    );
+    closePage(storage, savesStep(1));
+    expect((await r.send("s", "Look twice.")).isErr()).toBe(true);
     const [paused] = sessionTurns(await value(loadSessionLog(storage, "s")));
     if (paused === undefined) throw new Error("no turn");
     const before = turnTrace(paused);
@@ -781,7 +672,7 @@ describe("the change log", () => {
       now(),
     );
 
-  test("a run that fails, is resumed, is paused and goes on is one change, with the writer's own in between", async () => {
+  test("a run that fails, is resumed, is cut off and goes on is one change, with the writer's own in between", async () => {
     const r = await started({ id: "s", role: "plan", scope: world });
     stub.script(
       toolCalls(addActor("a")),
@@ -789,19 +680,18 @@ describe("the change log", () => {
       toolCalls(addActor("b"), addActor("c")),
       reply("Done."),
     );
-    let pause = false;
     const failed = await value(r.send("s", "Add three."));
     expect(failed.session.stopped).toBe("model_error");
     await value(writes("mine"));
-    const paused = await value(
-      r.resume("s", {
-        shouldPause: () => pause,
-        onEvent: (event) => {
-          if (event.kind === "call") pause = true;
-        },
-      }),
+    closePage(
+      storage,
+      (writes) =>
+        savesStep(1)(writes) &&
+        writes.some(
+          (w) => w.kind === "saveStoryRecord" && w.record.id === "actor/b",
+        ),
     );
-    expect(paused.session.stopped).toBe("paused");
+    expect((await r.resume("s")).isErr()).toBe(true);
     await value(writes("mine-too"));
     expect((await value(r.resume("s"))).status).toBe("done");
 

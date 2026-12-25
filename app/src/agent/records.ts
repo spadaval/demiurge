@@ -1,24 +1,26 @@
 /**
- * What the story agent keeps of a session, in the `agentRecords` collection:
- * one session record, and one record per step. A step is one model call: the
- * exact request sent, what the model answered, and each tool call it made
- * with its result and the story records that call changed. Together they
- * are enough to inspect a session, re-send any request, and replay the
- * session against a fresh copy of the world (`./replay.ts`).
+ * A session of the story agent, read back: each message of the writer's and
+ * every model call it led to, with the exact request sent, what the model
+ * answered, and each tool call it made with its result and the story records
+ * that call changed. That is enough to inspect a session, re-send any
+ * request, and replay the session against a fresh copy of the world
+ * (`./replay.ts`).
+ *
+ * `./conversation.ts` says how a session is kept now. Builds before that kept
+ * it whole, and sent it whole again with every step:
  *
  *     <session>/session            AgentSession
  *     <session>/step/000001        AgentStep
  *
- * A session and its current step are saved in one batch, so the two always
- * agree. A successful mutation includes both records in the story batch.
+ * Those are only read here. Going on with one starts a new session that takes
+ * it up (`AgentRunner.takeUp`).
  */
 
-import { err, ok, type Result, type ResultAsync } from "neverthrow";
+import { err, ok, type Result, ResultAsync } from "neverthrow";
 import { withoutOutputLimit } from "../llm/client";
 import type {
   ChatMessage,
   Completion,
-  JsonValue,
   LlmError,
   LlmRequest,
   Sampler,
@@ -32,11 +34,9 @@ import type {
 import type { StoryRecordChange } from "../story/store";
 import type { ShownProse, StoryToolResult } from "../story/tools";
 import type { AgentScope, ContextPacket } from "./context";
+import { headRecordId, isInPieces, readPieces } from "./conversation";
 import { AGENT_ROLES, type AgentRole } from "./profiles";
-
 import { agentScopeProblem, scratchpadScopeMismatch } from "./scope";
-
-export const AGENT_RECORD_VERSION = 1;
 
 /**
  * Who moves next. `user`: the run is over and the session waits for the
@@ -47,20 +47,27 @@ export type NextMove = "user" | "model" | "tools";
 
 /**
  * Why a run stopped with the next move not the writer's:
- * - `paused`: the writer asked it to.
  * - `step_limit`: it made as many model calls as one run may.
- * - `approval`: the model wants to change the bible, and the session asks
- *   the writer first.
  * - `model_error`: the model call failed (the step says how); resuming
  *   tries it again.
  */
-export type StopReason = "paused" | "step_limit" | "approval" | "model_error";
+export type StopReason = "step_limit" | "model_error";
+
+/** A message the writer sent while the co-author was at work. */
+export type JoinedMessage = {
+  messageId?: string;
+  message: string;
+  at: number;
+};
 
 /** One message from the writer, with the context it was sent with. */
 export type AgentRun = {
   /** Durable discussion message identity; absent on earlier logs. */
   messageId?: string;
-  /** The last tool removed the subject or moved writing to Trash. */
+  /**
+   * On sessions of builds before 2tw1, whose turns ended there: the last
+   * tool removed the subject or moved writing to Trash.
+   */
   endedByRemoval?: true;
   /** From 1. */
   index: number;
@@ -76,12 +83,19 @@ export type AgentRun = {
    * stored, so the run keeps both what was assembled and what was sent.
    */
   editedContext?: string;
+  /** What the writer added while it ran. All of it is one run, and one Undo. */
+  joined?: JoinedMessage[];
+  /**
+   * Set when the message was first sent by a build that kept sessions whole,
+   * and is part of what this session took up (`AgentRunner.takeUp`).
+   */
+  takenUp?: true;
   at: number;
 };
 
 export type AgentSession = {
-  /** Union of identities read by tools in this conversation. Missing on older logs. */
-  toolSources?: string[];
+  /** Set when an earlier build kept it whole. It is only read. */
+  whole?: true;
   /** What it was last shown of each document it read, by document ID. */
   shownProse?: Record<string, ShownProse>;
   /** Absent on v1 sessions from before atomic tool completion. */
@@ -105,8 +119,6 @@ export type AgentSession = {
   sampler?: Sampler;
   /** The most model calls one run (a message, or a resume) may make. */
   maxSteps: number;
-  /** Stop for the writer's approval before any call that changes the bible. */
-  approveMutations: boolean;
   /** The conversation as the next request will send it, system prompt first. */
   messages: ChatMessage[];
   runs: AgentRun[];
@@ -124,6 +136,8 @@ export type StepError = {
   kind: LlmError["kind"];
   message: string;
   status?: number;
+  /** It was never sent: it wouldn't have fitted the model's window. */
+  tooLong?: true;
 };
 
 /** One tool call of a step, as the conversation holds it, and what it did. */
@@ -137,6 +151,8 @@ export type StepCall = {
   result: StoryToolResult;
   /** The story records it wrote or deleted; empty for a query or refusal. */
   changes: readonly StoryRecordChange[];
+  /** What it showed of each document it read, by document ID. */
+  shown?: Record<string, ShownProse>;
   /** When it started running. */
   at: number;
   /**
@@ -149,7 +165,25 @@ export type StepCall = {
 export type AgentStep = {
   /** Shared with the session that received this batch of tool calls. */
   executionId?: string;
-  version: typeof AGENT_RECORD_VERSION;
+  /**
+   * Set when it only shortened the conversation: the model was asked to sum
+   * up what no longer fits, and its answer takes the place of that. Nothing
+   * in it was said to the writer.
+   */
+  summary?: true;
+  /**
+   * The IDs the conversation has for the calls, when they aren't the model's
+   * own: some providers use the same ones in every answer.
+   */
+  callIds?: string[];
+  /**
+   * How many of the messages sent meanwhile its request had: the first
+   * `joined` of the session. For a summary, how many it sums up or came
+   * before.
+   */
+  joined?: number;
+  /** 2 since a session is kept in pieces. */
+  version: 1 | 2;
   session: string;
   /** From 1, across the session. */
   index: number;
@@ -171,44 +205,6 @@ export const sessionRecordId = (session: string) => `${session}/session`;
 export const stepRecordId = (session: string, index: number) =>
   `${session}/step/${String(index).padStart(6, "0")}`;
 
-const toJson = (value: unknown): JsonValue => JSON.parse(JSON.stringify(value));
-
-export function sessionRecord(session: AgentSession): StoredAgentRecord {
-  return {
-    id: sessionRecordId(session.id),
-    sessionId: session.id,
-    kind: "session",
-    data: toJson(session),
-    updatedAt: session.updatedAt,
-  };
-}
-
-export function stepRecord(step: AgentStep): StoredAgentRecord {
-  return {
-    id: stepRecordId(step.session, step.index),
-    sessionId: step.session,
-    kind: "step",
-    data: toJson(step),
-    updatedAt: step.finishedAt,
-  };
-}
-
-/** Saves `session`, and `step` with it when given, as one write. */
-export function saveSession(
-  storage: StorageAdapter,
-  session: AgentSession,
-  step?: AgentStep,
-): ResultAsync<void, StorageError> {
-  return storage
-    .batch([
-      { kind: "saveAgentRecord", record: sessionRecord(session) },
-      ...(step === undefined
-        ? []
-        : [{ kind: "saveAgentRecord" as const, record: stepRecord(step) }]),
-    ])
-    .map(() => undefined);
-}
-
 /** A stored agent record that isn't what its kind says. */
 export type AgentRecordError = {
   kind: "invalid_agent_record";
@@ -222,8 +218,8 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const NEXT_MOVES: readonly unknown[] = ["user", "model", "tools"];
 
 /**
- * A stored session, checked as far as the runner relies on it: its version,
- * role, scope, conversation and state. The rest is as the runner wrote it.
+ * A session an earlier build stored whole, checked as far as anything relies
+ * on it: its version, role, scope, conversation and state.
  */
 export function readSession(
   record: StoredAgentRecord,
@@ -266,12 +262,6 @@ export function readSession(
     )
   )
     return invalid("invalid run context scope");
-  if (
-    data.toolSources !== undefined &&
-    (!Array.isArray(data.toolSources) ||
-      !data.toolSources.every((s) => typeof s === "string"))
-  )
-    return invalid("invalid tool sources");
   if (data.shownProse !== undefined && !isObject(data.shownProse))
     return invalid("invalid shown prose");
   if (!NEXT_MOVES.includes(data.next)) {
@@ -288,14 +278,16 @@ export function readSession(
   }
   // The runner wrote it, and the fields it reads were checked above.
   const session = data as unknown as AgentSession;
-  return ok(
-    session.sampler
-      ? { ...session, sampler: withoutOutputLimit(session.sampler) }
-      : session,
-  );
+  return ok({
+    ...session,
+    whole: true,
+    ...(session.sampler
+      ? { sampler: withoutOutputLimit(session.sampler) }
+      : {}),
+  });
 }
 
-/** A stored step can be resumed or declined. Neither may write a different step. */
+/** A step of such a session. */
 export function readStep(
   record: StoredAgentRecord,
 ): Result<AgentStep, AgentRecordError> {
@@ -303,7 +295,7 @@ export function readStep(
   if (
     record.kind !== "step" ||
     !isObject(data) ||
-    data.version !== AGENT_RECORD_VERSION ||
+    data.version !== 1 ||
     data.session !== record.sessionId ||
     typeof data.index !== "number" ||
     record.id !== stepRecordId(record.sessionId, data.index) ||
@@ -322,7 +314,17 @@ export function readStep(
 }
 
 /** A session with every step it recorded, in order. */
-export type SessionLog = { session: AgentSession; steps: AgentStep[] };
+export type SessionLog = {
+  session: AgentSession;
+  steps: AgentStep[];
+  /** What going on with it takes; absent for one an earlier build kept. */
+  pieces?: {
+    /** What was said before it began. */
+    history: readonly ChatMessage[];
+    /** How many times its prompt, model or sampler were set. */
+    settings: number;
+  };
+};
 
 export type LoadSessionError =
   | StorageError
@@ -338,6 +340,7 @@ export function loadSessionLog(
     .listForSession(id)
     .mapErr((error): LoadSessionError => error)
     .andThen((records) => {
+      if (isInPieces(id, records)) return readPieces(id, records);
       const head = records.find((r) => r.id === sessionRecordId(id));
       if (head === undefined) {
         return err<SessionLog, LoadSessionError>({ kind: "no_session", id });
@@ -355,22 +358,27 @@ export function loadSessionLog(
     });
 }
 
-/** Every stored session, oldest first, without their steps. */
+/** Every stored session, oldest first. */
 export function listSessions(
   storage: StorageAdapter,
-): ResultAsync<AgentSession[], StorageError | AgentRecordError> {
+): ResultAsync<AgentSession[], LoadSessionError> {
   return storage.agentRecords
     .list()
-    .mapErr((error): StorageError | AgentRecordError => error)
-    .andThen((records) => {
-      const sessions: AgentSession[] = [];
-      for (const record of records) {
-        if (record.kind !== "session") continue;
-        const session = readSession(record);
-        if (session.isErr()) return err(session.error);
-        sessions.push(session.value);
-      }
-      sessions.sort((a, b) => a.createdAt - b.createdAt);
-      return ok(sessions);
-    });
+    .mapErr((error): LoadSessionError => error)
+    .andThen((records) =>
+      ResultAsync.combine(
+        records
+          .filter(
+            ({ id, sessionId }) =>
+              id === sessionRecordId(sessionId) ||
+              id === headRecordId(sessionId),
+          )
+          .map(({ sessionId }) => loadSessionLog(storage, sessionId)),
+      ),
+    )
+    .map((logs) =>
+      logs
+        .map(({ session }) => session)
+        .sort((a, b) => a.createdAt - b.createdAt),
+    );
 }

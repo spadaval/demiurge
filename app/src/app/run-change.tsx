@@ -4,7 +4,7 @@
  */
 import { useEffect, useId, useMemo, useState } from "react";
 import type { TalkMessage } from "~/talk/records";
-import type { TopicView } from "~/talk/talk";
+import { type TopicView, topicSessionId } from "~/talk/talk";
 import type { ShownPart, ShownRecord } from "~/undo/describe";
 import { type ComparedText, compareText } from "./compare-text";
 import { useServices, useStore } from "./hooks";
@@ -18,17 +18,33 @@ export function useTopicRuns({ topic, messages, stop }: TopicView) {
   const { undo } = useServices();
   const [runs, setRuns] = useState(NO_RUNS);
   const { session } = topic;
+  // A discussion goes on in another session when an earlier build kept the
+  // first, or it was on another device. The turns before keep their changes.
+  const sessions = [
+    ...new Set([
+      ...messages.flatMap(({ author }) =>
+        author.kind === "model" &&
+        author.session?.startsWith(topicSessionId(topic.id))
+          ? [author.session]
+          : [],
+      ),
+      ...(session === null ? [] : [session]),
+    ]),
+  ].join("\n");
   // A turn that ends, or stops, may have written since the last look.
   const turns = `${messages.length} ${stop?.reason ?? ""}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: see `turns`
   useEffect(() => {
-    if (session === null) return;
+    if (sessions === "") return;
     let current = true;
-    void undo.runsOf(session).then((found) => {
+    const asked = sessions.split("\n");
+    void Promise.all(asked.map(undo.runsOf)).then((all) => {
       // The turn's Request says why a session can't be read.
-      if (!current || found.isErr()) return;
-      const { byRequest, last } = found.value;
-      setRuns(found.value);
+      const found = all.map((each) => each.unwrapOr(NO_RUNS));
+      if (!current) return;
+      const byRequest = new Map(found.flatMap((each) => [...each.byRequest]));
+      const last = (session && found[asked.indexOf(session)]?.last) || null;
+      setRuns({ byRequest, last });
       for (const change of new Set([...byRequest.values(), last]))
         if (
           change !== null &&
@@ -39,7 +55,7 @@ export function useTopicRuns({ topic, messages, stop }: TopicView) {
     return () => {
       current = false;
     };
-  }, [undo, session, turns]);
+  }, [undo, session, sessions, turns]);
   return {
     last: runs.last,
     of: ({ author }: TalkMessage): string | null =>

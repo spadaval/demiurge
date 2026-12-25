@@ -9,7 +9,8 @@
  * another device started, and no two devices ever write the same one.
  */
 import { err, ok, okAsync, type Result, ResultAsync } from "neverthrow";
-import { isLinked } from "~/storage/change-log";
+import { hasAllPieces, isPiece } from "~/agent/conversation";
+import { isLinked, isLocalAgentRecord } from "~/storage/change-log";
 import { failure } from "~/storage/internal";
 import { rootStorage } from "~/storage/origin";
 import { createCommandQueue } from "~/storage/queue";
@@ -29,7 +30,12 @@ import {
 } from "./protocol";
 import type { SyncTransport, TransportError } from "./transport";
 
-export const BODY_FORMAT = 1;
+/**
+ * 2 for a piece of a session (`agent/conversation.ts`), and 1 for the rest.
+ * Builds that keep a session whole then say that a newer one wrote it, and
+ * go on reading what they can.
+ */
+export const BODY_FORMAT = 2;
 
 export type BodyError =
   | TransportError
@@ -44,15 +50,20 @@ export type BodyError =
 
 /** Marks the writer dismissed are about this device's own changes. */
 const travels = (collection: BodyCollection, key: string) =>
-  isLinked(collection, key) && !key.startsWith("agent-marks/");
+  isLinked(collection, key) &&
+  !key.startsWith("agent-marks/") &&
+  !isLocalAgentRecord(collection, key);
 
 const stored = <T>(
   result: ResultAsync<T, StorageError>,
 ): ResultAsync<T, BodyError> =>
   result.mapErr((error) => ({ kind: "storage", error }));
 
-async function pack(record: unknown): Promise<Uint8Array<ArrayBuffer>> {
-  const json = JSON.stringify({ format: BODY_FORMAT, record });
+async function pack(
+  record: StoredRequest | StoredAgentRecord,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const format = "sessionId" in record && isPiece(record) ? BODY_FORMAT : 1;
+  const json = JSON.stringify({ format, record });
   return new Uint8Array(
     await through(
       new TextEncoder().encode(json),
@@ -344,6 +355,7 @@ function isWhole(
   records: readonly (StoredRequest | StoredAgentRecord)[],
 ): boolean {
   const kinds = records.flatMap((record) => ("kind" in record ? [record] : []));
+  if (kinds.some(isPiece)) return hasAllPieces(kinds);
   const session = kinds.find(({ kind }) => kind === "session");
   if (!session) return false;
   const steps = isObject(session.data) ? session.data.steps : undefined;
