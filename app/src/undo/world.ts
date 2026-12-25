@@ -28,7 +28,7 @@ import type {
 import { MAIN, type VersionList, withoutBases } from "../storage/versions";
 import { storyFromRecords } from "../story/store";
 import { trashedDocuments } from "../story/trash";
-import { unitOfConflict } from "../sync/combine/conflicts";
+import { isConflictKey, unitOfConflict } from "../sync/combine/conflicts";
 import {
   messageRecord,
   messageRecordId,
@@ -121,16 +121,19 @@ export const makeMain = (
           });
         const name = versions.find((version) => version.id === id)?.name;
         const state = await take(current.versions.state(id));
-        return state === null || name === undefined
-          ? null
-          : { ...state, from: { id, name } };
+        if (state === null || name === undefined) return null;
+        const base = await take(current.versions.base(id));
+        const agreed = (base?.annotations ?? []).filter((record) =>
+          isConflictKey(record.id),
+        );
+        return { ...state, from: { id, name }, agreed };
       },
       keepAlternatives: false,
       talk: (now, then) =>
         gainedTalk(now.talkRecords, then.talkRecords, then.from),
       // The two agree, as after a merge. What another version's merge brought
       // into Main is overwritten.
-      bases: ({ active, versions, sources }, now, change) => {
+      bases: ({ active, versions, sources }, now, change, { agreed }) => {
         const after = -1;
         const writes: BatchWrite[] = [];
         if (
@@ -141,10 +144,14 @@ export const makeMain = (
         )
           writes.push({ kind: "dropBases", after, except: id });
         // The state is Main's and not the version's: a passage that names text
-        // that is gone isn't copied, nor are the version's conflicts. In the
-        // base, they would look deleted by Main.
-        if (sources[id] === active)
-          writes.push({ kind: "saveBase", version: id, change, state: now });
+        // that is gone isn't copied, and in the base it would look deleted by
+        // Main. Conflicts stay as they are in both, so what the two last had
+        // in common of those is still what it was.
+        if (sources[id] === active) {
+          const annotations = [...now.annotations, ...agreed];
+          const state = { ...now, annotations };
+          writes.push({ kind: "saveBase", version: id, change, state });
+        }
         return writes;
       },
     },

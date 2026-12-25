@@ -174,14 +174,14 @@ function rulePair(start: World): Pair {
     },
     async makeMain(at) {
       const change = `main-${at}`;
-      setBase(0, change, withoutConflicts(worlds[1]));
+      setBase(0, change, withConflicts(worlds[1], base()));
       save(0, withConflicts(worlds[1], worlds[0]), at, change);
       return change;
     },
   };
 }
 
-/** `world`, with the conflicts of `now`: those end only by being settled. */
+/** `world`, with the conflicts of `now`: only settling one changes it. */
 function withConflicts(world: World, now: World): World {
   const next = new Map(withoutConflicts(world));
   for (const [name, held] of now)

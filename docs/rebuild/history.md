@@ -49,7 +49,7 @@ A file with history has format version 8, or 9 once two versions have been merge
 - Conversations are added to as for Use as Main and never combined. Model settings, requests and agent sessions aren't touched.
 - A result the app couldn't load is refused, and nothing is written.
 
-**The base** is what the two versions last had in common. At first it is the start of the newer one. After a merge it is the version that was brought in, as it was then. After Use as Main it is what Main then says.
+**The base** is what the two versions last had in common. At first it is the start of the newer one. After a merge it is the version that was brought in, as it was then. After Use as Main it is what Main then says. Conflict records are left out of that: Use as Main changes them in neither, so their base stays as it was.
 
 - The list is `bases` in the record of the version that was started from the other, whichever of the two was changed. Each state is in `historyStates` under `["base", <change>]`. It is not a start: replay never reads it, a rebase leaves it alone, and since its key has no device ID, a new device ID leaves it alone too.
 - A base counts only while the version that was changed holds what the merge brought. So a restore drops the bases after its moment, and undoing a merge, a restore or Use as Main, or doing one again, drops those from that change on. Every later one in the list goes too, because it was made on top.

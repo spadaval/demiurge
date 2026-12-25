@@ -510,6 +510,22 @@ test("a conflict that only the version has outlasts using it as Main", async () 
   ]);
 });
 
+test("using a version as Main keeps a conflict that was opened again there", async () => {
+  const it = await Versions.start();
+  await it.write("v", say("b1", "version"));
+  await it.write(MAIN, say("b1", "main"));
+  await it.merge(MAIN, "v");
+  const { change } = await it.settle("v", false);
+  await it.merge("v", MAIN);
+  await it.undo("v", change);
+  const listed = await it.listed("v");
+  expect(listed).toEqual([["d1 block:b1", "‹main›", "‹version›"]]);
+  await it.open(MAIN);
+  await value(makeMain(it.storage, "v"));
+  await it.merge("v", MAIN);
+  expect(await it.listed(MAIN)).toEqual(listed);
+});
+
 test("using one version as Main takes back what another had brought there", async () => {
   const it = await Versions.start();
   await it.fork("w");
