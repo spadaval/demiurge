@@ -136,3 +136,7 @@ All passed on 2026-12-25. After the code review's fixes: `bun run check` (5,988 
 Before those fixes, and not run again because they touch none of it: the other pictures of `bun run shots` (388 in all then), `check:script`, `check:history`, `check:versions`, `check:regenerate`, `check:settings`, `check:first-prose`, `check:story-trees`, and `scripts/sync-builds-trial.ts` against a build of master from before this item landed.
 
 An earlier `check:story-trees` failed on one slow unfold (154 ms) while the machine was busy. It has passed both times it ran by itself.
+
+### Responses
+
+- 1-kqzx.1: fixed in 4cf73a2b56ee866fee60caf061ccfa1874d45f5e
