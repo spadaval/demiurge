@@ -27,7 +27,7 @@ An article's Links panel mostly repeated its page: its scenes were in both place
 - [x] Beside the text, after Notes, are the articles its text mentions, apart from itself, and its citations. A reader sees Citations only when there are some.
 - [x] Selecting words in an article shows Rewrite and Cite. Cite opens the form beside the text, in view, with the caret in its first field.
 - [x] An unsaved citation is kept while the page is away, counts as unfinished work, and Resume leads back to it.
-- [x] A scene's Links panel is as it was.
+- [x] A scene's Links panel is as it was. Cite puts the caret in the form's first field there too, also when the form was left open in the closed panel (the shot `links-cite-again` checks it).
 - [x] `bun run check` passes, and the article and links shots pass at 3840x2160 and at 768x852 with a finger.
 
 ## Scope
@@ -43,3 +43,7 @@ Citations are their own part (`app/src/app/citations.tsx`), drawn in the frame o
 Articles never had the toolbar under selected words, so citing from one meant opening the panel first and then selecting. They have it now, with Rewrite and Cite.
 
 The column beside an article is at most 480px wide. On a full 4K window it was 990px, which put a row's "+" and menu far from its words.
+
+### Responses
+
+- 1-utgy.1: fixed in bd0a38819b1db6d4e411e28d203a007d633b764a

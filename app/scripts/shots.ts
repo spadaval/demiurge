@@ -286,6 +286,14 @@ const SHOTS: readonly Shot[] = [
     act: `await select(1, 4, 60); await press("Cite"); await wait(300);`,
     still: true,
   },
+  {
+    // The form was left open in the closed panel. Typing now must not
+    // replace the words selected.
+    name: "links-cite-again",
+    at: "/",
+    act: `await select(1, 4, 60); await press("Cite"); await wait(300); await press("Close"); await wait(100); await select(2, 4, 30); await press("Cite"); await wait(300); if (document.activeElement?.name !== "title") throw new Error("the caret stayed in the prose");`,
+    still: true,
+  },
   { name: "check-scene", at: "/", act: tool("Check scene"), still: true },
   {
     name: "article-cite",
