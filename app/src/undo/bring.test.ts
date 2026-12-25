@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { type ChangeOrigin, MODEL_SETTINGS_KEY } from "../storage/change-log";
 import { recordedAs } from "../storage/origin";
 import { TRIAL_STORAGES } from "../storage/trial-storage";
-import { MAIN } from "../storage/versions";
+import { broughtId, goesBack, MAIN } from "../storage/versions";
 import { exportWorld, importWorld } from "../storage/world-file";
 import { writesBetween } from "../sync/combine/stored-trial";
 import {
@@ -515,4 +515,34 @@ test("one that fails halfway leaves nothing", async () => {
     expect(done.isErr()).toBe(true);
     expect(await it.state(MAIN)).toEqual(before);
   }
+});
+
+test("a turn that ended by saving something as it was is found, and one that did only that brings nothing", async () => {
+  const it = await Versions.start();
+  const again: Edit = (world, at) =>
+    new Map(
+      [...world].map(([name, held]) => [
+        name,
+        held.collection === "documents" ? { ...held, at } : held,
+      ]),
+    );
+  await write(it, "v", turn(), say("b1", "turn"));
+  await write(it, "v", { who: "writer" }, say("b2", "writer"));
+  await write(it, "v", turn(), again);
+  await write(it, "v", turn(2), again);
+  await bring(it, "v", MAIN);
+  expect(await it.says(MAIN)).toEqual(but("b1: ‹turn›"));
+  const from = { version: "v", change: "agent-run:s/2" };
+  expect(await value(bringChange(it.storage, from))).toMatchObject({
+    outcome: "already",
+    change: null,
+  });
+});
+
+test("received from another device, only undoing one goes back", () => {
+  const id = broughtId("1", RUN);
+  const label = () => null;
+  expect(goesBack([{ id, label: null }], label)).toBe(false);
+  expect(goesBack([{ id: `undo/1/${id}`, label: null }], label)).toBe(true);
+  expect(goesBack([{ id: `undo/1/${RUN}`, label: null }], label)).toBe(false);
 });

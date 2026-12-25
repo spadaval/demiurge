@@ -159,8 +159,8 @@ export const reaches = (root: string, label: string | null): boolean =>
 /**
  * Whether some of `changes` may have taken their version back past a moment
  * that came before them. A merge and a brought change only add to a version,
- * though undoing one goes back. `labelOf` gives the label of the change that an undo is of, and
- * undefined when it isn't known.
+ * though undoing one goes back. `labelOf` gives the label of the change that an
+ * undo is of, and undefined when it isn't known.
  */
 export const goesBack = (
   changes: readonly Pick<ChangeMade, "id" | "label">[],
