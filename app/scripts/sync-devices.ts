@@ -12,8 +12,12 @@ const quoted = JSON.stringify;
 export const PROSE = ".prose[contenteditable=true]";
 export const SHOWN = `(document.querySelector(${quoted(PROSE)})?.textContent ?? "")`;
 export const BODY = `(document.querySelector(".settings-section[data-section=worlds]")?.textContent ?? "")`;
-/** What a discussion's page says, message by message. */
-export const TURNS = `[...document.querySelectorAll(".topic-page .turns .turn-body")].map((e) => e.innerText.trim())`;
+/**
+ * What an open conversation says, message by message. A build from before the
+ * co-author's sidebar has it on a page of its own, and sync-builds-trial.ts
+ * drives one of those too: hence the second selector here and below.
+ */
+export const TURNS = `[...document.querySelectorAll(".co-author .turns > li > :is(p:not([class]), .said), .topic-page .turns .turn-body")].map((e) => e.innerText.trim())`;
 export const named = (name: string) =>
   `[...document.querySelectorAll("button, a")].find((b) => b.offsetWidth > 0 && (b.textContent.trim() === ${quoted(name)} || (b.getAttribute("aria-label") ?? "").startsWith(${quoted(name)})))`;
 /** Where the open world's model settings are in the browser. */
@@ -176,12 +180,14 @@ export function driver(page: Page) {
   /** Opens a discussion from the list, once a sync has brought it. */
   const openDiscussion = async (title: string) => {
     await go("#/topics");
-    const row = `[...document.querySelectorAll(".topic-row-title")].find((e) => e.textContent.trim() === ${quoted(title)})`;
+    const row = `[...document.querySelectorAll(".conversation-title, .topic-row-title")].find((e) => e.textContent.trim() === ${quoted(title)})`;
     for (let i = 0; !(await page.evaluate(`!!(${row})`)); i++) {
       if (i > 40) throw new Error(`“${title}” isn't listed`);
       if (i % 4 === 0) await nudge();
       await sleep(250);
     }
+    // The open conversation may be another one.
+    await page.evaluate(`${row}.scrollIntoView({ block: "center" }); true`);
     await press(page, row, false);
   };
   /** Waits until the open discussion shows these messages, syncing meanwhile. */
@@ -197,10 +203,10 @@ export function driver(page: Page) {
   };
   /** What the last answer's Request says, once it is there. */
   const request = async (what: string): Promise<string> => {
-    const buttons = `[...document.querySelectorAll(".turn-model .turn-action")].filter((b) => b.textContent.trim() === "Request")`;
+    const buttons = `[...document.querySelectorAll(".turn-foot .text-action, .turn-model .turn-action")].filter((b) => ["What was sent", "Request"].includes(b.textContent.trim()))`;
     await page.until(`${buttons}.length > 0`, `${what}: Request`);
     await press(page, `${buttons}.at(-1)`, false);
-    const slip = `(document.querySelector(".topic-slip")?.textContent ?? "")`;
+    const slip = `(document.querySelector(".co-author-slip, .topic-slip")?.textContent ?? "")`;
     await page.until(
       `${slip} !== "" && !${slip}.includes("Fetching")`,
       `${what}: the request`,

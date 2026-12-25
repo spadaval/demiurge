@@ -14,7 +14,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { createStorageConnection } from "~/workspace/connection";
-import type { KeyValueStore } from "~/workspace/tabs";
+import { type KeyValueStore, SCRATCHPAD_TAB } from "~/workspace/tabs";
 import { createWorkspace, type Workspace } from "~/workspace/workspace";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
@@ -203,12 +203,12 @@ test("following Overview actions and in-page links reuses the preview", async ()
   // Settings opens over the page, whose tab stays as it was.
   expect(tabsOf(view)).toEqual(["World home"]);
 
-  await act(() =>
-    router.navigate({ to: "/topic/$topicId", params: { topicId: "gone" } }),
-  );
-  await until(() => view.querySelector('.page a[href="/talk"]') !== null);
-  const link = view.querySelector<HTMLAnchorElement>('.page a[href="/talk"]');
-  if (!link) throw Error("Missing link to Discussions");
+  await act(() => router.navigate({ to: "/overview" }));
+  const inPage = () =>
+    view.querySelector<HTMLAnchorElement>('.page a[href^="/doc/"]');
+  await until(() => inPage() !== null);
+  const link = inPage();
+  if (!link) throw Error("Missing link to a document");
   await pointerDown(link);
   await act(async () => {
     link.dispatchEvent(
@@ -216,8 +216,9 @@ test("following Overview actions and in-page links reuses the preview", async ()
     );
     link.click();
   });
-  await until(() => router.state.location.pathname === "/talk");
-  expect(tabsOf(view)).toEqual(["Discussions"]);
+  await until(() => router.state.location.pathname.startsWith("/doc/"));
+  expect(tabsOf(view)).toHaveLength(1);
+  expect(tabsOf(view)).not.toEqual(["World home"]);
   expect(view.querySelector(".tab[data-preview]")).not.toBeNull();
 });
 
@@ -275,7 +276,7 @@ test("Ctrl-click, ⌘-click and middle click open a link in a new tab and leave 
   const clicks = [
     ["/trash", { ctrlKey: true }],
     ["/overview", { metaKey: true }],
-    ["/talk", { button: 1 }],
+    ["/scratchpad", { button: 1 }],
   ] as const;
   for (const [href, init] of clicks) {
     const link = view.querySelector(`.rail a[href="${href}"]`);
@@ -283,7 +284,7 @@ test("Ctrl-click, ⌘-click and middle click open a link in a new tab and leave 
     expect(await click(link, init)).toBe(true);
   }
   expect(workspace.tabs.get()).toEqual({
-    open: ["doc1", "sheet:talk/world", "sheet:overview", "sheet:trash"],
+    open: ["doc1", SCRATCHPAD_TAB, "sheet:overview", "sheet:trash"],
     active: "doc1",
     preview: "doc1",
   });
@@ -422,18 +423,21 @@ async function dragTab(source: HTMLElement, target: HTMLElement) {
   }
 }
 
-test("dragging a tab reorders the strip and keeps an unfinished discussion", async () => {
+test("dragging a tab reorders the strip and keeps what is typed to the co-author", async () => {
   const workspace = await open(await storageWithDocuments(), keyValue());
-  const { view, services } = await render(workspace, "/doc/doc1");
+  // Without a model there is no message box to type in.
+  const settings = keyValue();
+  settings.setItem(
+    "worldcrafter:w1:backend-profile",
+    JSON.stringify(SAVED_PROFILE),
+  );
+  const { view, services } = await render(workspace, "/doc/doc1", settings);
   await act(async () => workspace.commands.keepTab("doc1"));
-  const id = services.talk.draft({ kind: "world" });
-  const tab = `sheet:topic/${id}`;
+  const id = services.coAuthor.state.get().fresh;
   await act(async () => {
-    services.talk.setUnsent(id, {
-      title: "Still drafting",
-      text: "Keep this message",
-    });
-    workspace.commands.showTab(tab);
+    services.coAuthor.begin();
+    services.talk.setUnsent(id, { text: "Keep this message" });
+    workspace.commands.showTab("doc2");
   });
   await until(() => view.querySelector(".composer textarea") !== null);
   const source = view.querySelector<HTMLElement>('.tab a[href="/doc/doc1"]');
@@ -441,8 +445,8 @@ test("dragging a tab reorders the strip and keeps an unfinished discussion", asy
   if (!source || !strip) throw Error("No drag endpoints");
   await dragTab(source, strip);
   expect(workspace.tabs.get()).toMatchObject({
-    open: [tab, "doc1"],
-    active: tab,
+    open: ["doc2", "doc1"],
+    active: "doc2",
   });
   expect(services.talk.drafts.get().has(id)).toBe(true);
   expect(

@@ -239,8 +239,8 @@ test("from one place: read a moment, name it, restore it as one change, and undo
   await until(
     () =>
       dialog
-        .querySelector(".run-change-line")
-        ?.textContent?.startsWith("Undid") ?? false,
+        .querySelector(".run-change-count")
+        ?.textContent?.endsWith("undone") ?? false,
     "the undo",
   );
   expect(await prose(storage)).toContain("Snow on the quay.");
@@ -348,8 +348,8 @@ test("start a version from a moment, compare, rename, archive, and use it as Mai
   await until(
     () =>
       dialog
-        .querySelector(".run-change-line")
-        ?.textContent?.startsWith("Undid") ?? false,
+        .querySelector(".run-change-count")
+        ?.textContent?.endsWith("undone") ?? false,
     "the undo",
   );
   expect(await prose(storage)).toContain("Snow on the quay.");

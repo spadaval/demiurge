@@ -4,7 +4,6 @@ import type { DocumentEditor } from "~/editor/document-editor";
 import { useServices } from "./hooks";
 import { MenuButton, menuItems, SEPARATOR } from "./menu";
 import { scratchpadSelection } from "./scratchpad-selection";
-import { talkTab } from "./tab-routes";
 
 /** Only an explicit editor capture can start a Scratchpad draft. */
 export function ScratchpadDiscussion({
@@ -15,7 +14,7 @@ export function ScratchpadDiscussion({
   /** Says it at the foot of the page. */
   say: (message: string | null) => void;
 }) {
-  const { talk, workspace } = useServices();
+  const { coAuthor } = useServices();
   const boundary = useRef<ReturnType<typeof scratchpadSelection> | null>(null);
   useEffect(() => {
     const selection = scratchpadSelection(editor);
@@ -36,12 +35,11 @@ export function ScratchpadDiscussion({
       return;
     }
     say(null);
-    talk.anchor({
+    coAuthor.discuss({
       kind: "scratchpad",
       choice: whole ? "whole-page" : "selection",
       excerpt: choice.text,
     });
-    workspace.commands.showTab(talkTab("scratchpad"));
   }
   return (
     <section className="scratchpad-tool" aria-label="Discuss Scratchpad text">
@@ -58,8 +56,8 @@ export function ScratchpadDiscussion({
             { label: "Discuss whole page", run: () => choose(true) },
             SEPARATOR,
             {
-              label: "Earlier discussions",
-              run: () => workspace.commands.showTab(talkTab("scratchpad")),
+              label: "Earlier conversations",
+              run: () => coAuthor.show(null),
             },
           )
         }

@@ -274,6 +274,22 @@ await editProse({ ref: "scene:arrival", request: "change it", delete: ["b_arr1"]
     await nothingSaved();
   });
 
+  test("tells of each call it makes, as it makes it", async () => {
+    const began: string[] = [];
+    await run(
+      `await read({ refs: ["actor:mara"] });
+await write({ facts: [{ ref: "fact:one", text: "One." }] });`,
+      {
+        doing: ({ function: made }) =>
+          began.push(`${made.name} ${made.arguments}`),
+      },
+    );
+    expect(began).toEqual([
+      'read {"refs":["actor:mara"]}',
+      'write {"facts":[{"ref":"fact:one","text":"One."}]}',
+    ]);
+  });
+
   test("stopped by the writer", async () => {
     const stop = new AbortController();
     const { result } = await run(

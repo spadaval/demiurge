@@ -1,6 +1,6 @@
 /*
  * What a request to a model holds, before or after it is sent: a document's
- * request (generation-ui.tsx) and a discussion's turn (topics.tsx). Both are
+ * request (generation-ui.tsx) and a co-author's turn (co-author-view.tsx). Both are
  * all neutrals: a request is not AI-made text.
  */
 
@@ -10,7 +10,8 @@
    the page's frame, so opening it moves nothing. */
 .side-panel {
   position: absolute;
-  inset: 0 0 0 var(--dock-left);
+  /* No wider than it reads well, in a window with more room than that. */
+  inset: 0 max(0px, calc(100% - var(--dock-left) - 640px)) 0 var(--dock-left);
   z-index: 5;
   padding: 8px 16px 0;
   overflow-y: auto;
@@ -205,6 +206,29 @@
   color: var(--ink-3);
 }
 
+/* What a part is made of, said and not pressed. */
+.slip-sections {
+  margin: 0 0 8px;
+  padding: 0 0 0 20px;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+  list-style: none;
+}
+
+.slip-sections > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.context-viewer-part > .context-viewer-note {
+  margin-top: 0;
+}
+
+.context-viewer-part > .context-viewer-note:has(+ .context-viewer-sent) {
+  margin-left: 20px;
+}
+
 .context-viewer-sent {
   max-height: 16lh;
   margin: 0 0 8px 20px;
@@ -327,10 +351,6 @@
 
 .slip-reach {
   color: var(--ink-3);
-}
-
-.context-viewer-actions > .slip-reach {
-  margin-right: auto;
 }
 
 .slip-scope {
@@ -472,6 +492,7 @@
 @container pane (max-width: 1059px) {
   .side-panel {
     top: auto;
+    right: 0;
     left: 0;
     max-height: 70%;
     padding-inline: max(16px, calc(50% - 320px));

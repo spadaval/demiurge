@@ -1,14 +1,9 @@
 /**
- * A scene's open talk topics on its sheet (DESIGN.md, Topics): gloss notes
- * of kind "Talk" on the Notes layer, because a talk page about a passage is
- * the writer's annotation grown up. A passage topic's note is keyed to the
- * words it quotes; a topic about the whole scene, and a passage topic whose
- * words are no longer in their block (the topic now follows the scene),
- * follow the scene's last line. The topic's title is the body, and "Open"
- * opens its sheet.
- *
- * Nothing here is stored: the notes are found again whenever the topics or
- * the text change.
+ * A scene's open conversations beside its text: notes headed "Conversation"
+ * on the Notes layer. One about a passage is keyed to the words it quotes.
+ * One about the whole scene follows the scene's last line, and so does one
+ * whose words are no longer in their block. The title is the body, and "Open"
+ * opens it in the co-author.
  */
 
 import {
@@ -48,7 +43,7 @@ export function talkNotes(topics: readonly Topic[]): TalkNote[] {
     const atScene: GlossNote = {
       id: talkNoteId(topic.id),
       layer: "notes",
-      heading: "Talk",
+      heading: "Conversation",
       authority: topic.startedBy.kind === "model" ? "raised by model" : "yours",
       body: [{ text: topic.title }],
       actions: [

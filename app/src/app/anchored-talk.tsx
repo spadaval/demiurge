@@ -1,13 +1,10 @@
 /**
- * Talk as the backstage of a page (DESIGN.md, Talk pages): "Discuss" in a
- * document sheet's head row, opening the subject's Talk page;
- * the toolbar over words selected in the prose; and a
- * record's open topics with "Discuss" on its detail in the
- * World inspector. A topic started from any of them takes its target's
- * scope: the one already drafted about it, or a new in-memory composer (`AppTalk.anchor`).
+ * Where a page starts a conversation about itself: "Discuss" in its head row,
+ * the toolbar over words selected in the prose, and the open conversations
+ * about a record on its own page. Each opens the co-author's sidebar, pinned
+ * to that.
  */
 
-import { Link, useNavigate } from "@tanstack/react-router";
 import {
   BookMarked,
   ListTree,
@@ -21,45 +18,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DocumentEditor } from "~/editor/document-editor";
 import { textBlocks } from "~/editor/layer-plugin";
 import { bibleScene } from "~/layers/bible";
-import { parseRef } from "~/story/refs";
-import { articleOfDocument } from "~/story/store";
-import { type Ref, refExists, resolveRef } from "~/story/story";
+import type { Ref } from "~/story/story";
 import { type PassageAnchor, passageAt, type TextPoint } from "~/talk/passage";
-import {
-  discussionSubject,
-  openTopicsOn,
-  refTarget,
-  type TopicTarget,
-  targetText,
-  topicsOn,
-} from "~/talk/scope";
+import { openTopicsOn, refTarget } from "~/talk/scope";
 import type { DocumentSession } from "~/workspace/document-session";
-import { isSheetTab } from "~/workspace/tabs";
+import { targetOfTab } from "./co-author";
+import { useStoryNow } from "./co-author-parts";
 import { useServices, useStore } from "./hooks";
-import { containerOfTab, talkTab, topicTab, worldTabAt } from "./tab-routes";
 import { updateWriting, writingSlot } from "./writing-work";
-
-/** Shows a topic's sheet in its tab, opening the tab if it is closed. */
-export function useShowTopic() {
-  const { workspace, talk } = useServices();
-  const navigate = useNavigate();
-  return async (id: string) => {
-    const draft = talk.drafts.get().get(id);
-    if (draft) {
-      const subject = discussionSubject(draft);
-      workspace.commands.openSheet(talkTab(subject));
-      workspace.commands.keepTab(talkTab(subject));
-      await navigate({
-        to: "/talk",
-        search: subject === "world" ? {} : { about: subject },
-      });
-    } else {
-      workspace.commands.openSheet(topicTab(id));
-      workspace.commands.keepTab(topicTab(id));
-      await navigate({ to: "/topic/$topicId", params: { topicId: id } });
-    }
-  };
-}
 
 /**
  * The selection as a passage: the words selected, in one block or over
@@ -94,77 +60,28 @@ const samePassage = (a: PassageAnchor | null, b: PassageAnchor | null) =>
     a.occurrence === b.occurrence &&
     a.through === b.through);
 
-/** What a sheet's Talk action opens, and the open topics it counts. */
-function useTalkOpener(target: TopicTarget | null) {
-  const { talk, bible, workspace } = useServices();
-  const topics = useStore(talk.topics);
-  const subjects = useStore(talk.subjects);
-  const bibleState = useStore(bible.state);
-  const story = bibleState.kind === "ready" ? bibleState.story : undefined;
-  const on = target === null ? [] : topicsOn(topics, subjects, target, story);
-  return {
-    open: on.filter((topic) => topic.status === "open").length,
-    /**
-     * Opens the target's Talk page. A subject with no topics yet opens
-     * straight onto a new topic in its scope (a read-only tab still opens
-     * the page, to read).
-     */
-    show() {
-      if (target === null) return;
-      // TalkPage creates a composer only after a successful read. A passage
-      // may already own this scene route, even before its first keystroke.
-      workspace.commands.showTab(talkTab(targetText(target)));
-    },
-  };
-}
-
 /**
- * What a tab's page is the Talk page of, if it has one: a scene's prose (a
- * document the bible has as a scene), an article's prose, a chapter, or any
- * record's own page.
- */
-export function useTalkTarget(tab: string | null): TopicTarget | null {
-  const { bible } = useServices();
-  const state = useStore(bible.state);
-  if (tab === null || state.kind !== "ready") return null;
-  const { story } = state;
-  const container = containerOfTab(tab);
-  if (container?.kind === "chapter")
-    return story.chapters.some((c) => c.id === container.id)
-      ? { kind: "chapter", chapter: container.id }
-      : null;
-  const at = worldTabAt(tab);
-  if (at === null) {
-    if (isSheetTab(tab)) return null;
-    const scene = bibleScene(story, tab)?.sceneId;
-    if (scene !== undefined) return { kind: "scene", scene };
-    // An article's prose open in a document tab is the article's page.
-    const article = articleOfDocument(story, tab);
-    return article === undefined ? null : refTarget(article.ref);
-  }
-  const ref = parseRef(at);
-  if (ref.isErr()) return null;
-  const record = resolveRef(story, ref.value);
-  return refExists(story, record) ? refTarget(record) : null;
-}
-
-/**
- * A document sheet's "Discuss" in its head row (DESIGN.md, Talk pages), with
- * the number of open topics, opening the subject's Talk page.
+ * "Discuss" in a page's head row, with the number of open conversations about
+ * the page. It begins one that stays pinned to it.
  */
 export function TalkAction({ tab }: { tab: string | null }) {
-  const target = useTalkTarget(tab);
-  const { open, show } = useTalkOpener(target);
-  if (target === null) return null;
+  const { talk, coAuthor } = useServices();
+  const topics = useStore(talk.topics);
+  const subjects = useStore(talk.subjects);
+  const story = useStoryNow();
+  const target = targetOfTab(tab, story);
+  // The Scratchpad's own Discuss asks which of its words.
+  if (target === null || target.kind === "scratchpad") return null;
+  const open = openTopicsOn(topics, subjects, target, story ?? undefined);
   return (
     <button
       type="button"
       className="button button-ghost button-small talk-action"
-      onClick={show}
+      onClick={() => coAuthor.discuss(target)}
     >
       <MessageSquare size={16} aria-hidden="true" />
       Discuss
-      {open > 0 && <span className="count">{open}</span>}
+      {open.length > 0 && <span className="count">{open.length}</span>}
     </button>
   );
 }
@@ -192,7 +109,7 @@ export function SelectionToolbar({
   beats?: boolean;
 }) {
   const { documentId } = session;
-  const { talk, bible, documentWork, workspace } = useServices();
+  const { talk, coAuthor, bible, documentWork } = useServices();
   const state = useStore(bible.state);
   const scene =
     state.kind === "ready"
@@ -331,8 +248,12 @@ export function SelectionToolbar({
             !talk.readOnly &&
             action("Discuss", MessageSquare, () => {
               setTaken(passage);
-              talk.anchor({ kind: "passage", scene, documentId, ...passage });
-              workspace.commands.showTab(talkTab(`scene:${scene}`));
+              coAuthor.discuss({
+                kind: "passage",
+                scene,
+                documentId,
+                ...passage,
+              });
             })}
           {action("Rewrite", PenLine, () => {
             const slot = writingSlot(documentWork, documentId);
@@ -354,7 +275,7 @@ export function SelectionToolbar({
  * Starting one is the masthead's Discuss, or the record's menu.
  */
 export function RecordTalk({ subject }: { subject: Ref }) {
-  const { talk, bible } = useServices();
+  const { talk, coAuthor, bible } = useServices();
   const topics = useStore(talk.topics);
   const subjects = useStore(talk.subjects);
   const bibleState = useStore(bible.state);
@@ -369,18 +290,18 @@ export function RecordTalk({ subject }: { subject: Ref }) {
   return (
     <dl className="record-group record-talk">
       <div className="record-field" data-wide>
-        <dt>Discussions</dt>
+        <dt>Conversations</dt>
         <dd>
           <ul className="record-list">
             {open.map((topic) => (
               <li key={topic.id}>
-                <Link
-                  to="/topic/$topicId"
-                  params={{ topicId: topic.id }}
-                  className="ref"
+                <button
+                  type="button"
+                  className="text-action"
+                  onClick={() => coAuthor.show(topic.id)}
                 >
                   {topic.title}
-                </Link>
+                </button>
                 {topic.scope.kind === "passage" && (
                   <span className="touch-how">a passage</span>
                 )}

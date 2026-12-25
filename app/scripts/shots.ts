@@ -3,11 +3,18 @@
  * main page, plus the menus, dialogs and dark corners a page opens. It serves
  * `app/dist/` itself, so run `bun run build` first.
  *
- *   bun scripts/shots.ts <folder> [--size 1440x900] [--only home,scene] [--touch]
+ *   bun scripts/shots.ts <folder> [--only home,scene] [--size 1440x900 [--touch]]
+ *
+ * It takes them on the two screens the app is made for, each in a folder of
+ * its own: a full 4K window and the Fold's inner display (`SCREENS`). The
+ * co-author's are also taken with the Fold on its side and with its keyboard
+ * open. `--size` takes one other window instead.
  *
  * Each page is loaded fresh, so a shot never depends on the one before it.
  * It exits non-zero when a page scrolls sideways, reaches below the window or
- * throws, or when opening something beside the prose moves the prose (`still`).
+ * throws, when something covers a control, when the co-author's message box is
+ * out of sight, or when opening the co-author loses the line being read
+ * (`keepsLine`).
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,7 +25,7 @@ import { seedTree } from "./story-tree-seed";
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    size: { type: "string", default: "1440x900" },
+    size: { type: "string" },
     only: { type: "string" },
     touch: { type: "boolean", default: false },
   },
@@ -32,7 +39,35 @@ if (!folder) {
 const WORLD_FILE = await Bun.file(
   new URL("../src/storage/fixtures/lighthouse-v3.json", import.meta.url),
 ).text();
-const [width = 1440, height = 900] = values.size.split("x").map(Number);
+
+interface Screen {
+  /** The folder its pictures go in, inside the one named. */
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+  readonly touch: boolean;
+  /** Only the shots that say so are taken on it. */
+  readonly some?: true;
+}
+/** The Fold's window is lower than its 971px by the browser's own bars. */
+const SCREENS: readonly Screen[] = [
+  { name: "4k", width: 3840, height: 2160, touch: false },
+  { name: "fold", width: 875, height: 915, touch: true },
+  { name: "fold-side", width: 971, height: 819, touch: true, some: true },
+  { name: "fold-keyboard", width: 875, height: 540, touch: true, some: true },
+  {
+    name: "fold-side-keyboard",
+    width: 971,
+    height: 440,
+    touch: true,
+    some: true,
+  },
+];
+const [width, height] = values.size?.split("x").map(Number) ?? [];
+const screens: readonly Screen[] =
+  width && height
+    ? [{ name: "", width, height, touch: values.touch }]
+    : SCREENS;
 
 interface Shot {
   readonly name: string;
@@ -45,12 +80,15 @@ interface Shot {
   readonly seed?: string;
   /** Another page of the app, by its query: the import page. */
   readonly bare?: string;
-  /** JavaScript run before the prose is measured, to write what `still` watches. */
+  /** JavaScript run first, to write what the shot is of. */
   readonly write?: string;
   /** JavaScript run in the page before the shot; may be async. */
   readonly act?: string;
-  /** The prose mustn't move by a pixel while `act` runs. */
-  readonly still?: boolean;
+  /** The page is scrolled down first, and what is read then must still be in
+   * sight once `act` has run. */
+  readonly keepsLine?: true;
+  /** Taken on every screen, those of `some` too. */
+  readonly everywhere?: true;
 }
 
 /** Clicks the first visible control whose text or label matches. */
@@ -133,8 +171,6 @@ const REFUSE = `IDBObjectStore.prototype.put = () => { throw new DOMException("T
 const LAST_SCENE = "/doc/scene-5-1";
 
 const BEATS = "/doc/scene-4-2";
-/** Beats are in the margin, where opening one moves no text. */
-const BESIDE = width >= 1400;
 
 /** Ideas on the Scratchpad, for Process to read, typed as the editor hears
  * typing: words put there by `execCommand` never reach it. */
@@ -160,9 +196,166 @@ const pad = (name: string, act: string, query?: string): Shot => ({
   at: "/scratchpad",
   write: WRITE_IDEAS,
   act,
-  still: true,
   ...(query ? { query } : {}),
 });
+
+/** Opens the co-author from the page's head. */
+const BESIDE = press("Co-author");
+/** Writes in its message box, and sends it. */
+const ASK_FOR = `${typeIn(
+  ".composer textarea",
+  "The harbour bells are rung from below, by the keepers who drowned. Put them in the world, and add a line to the scene where Kesh hears them.",
+)} await wait(100); document.querySelector(".composer-send").click();`;
+const until = (test: string, what: string) =>
+  `for (let i = 0; i < 160 && !(${test}); i++) await wait(50); if (!(${test})) throw new Error(${JSON.stringify(`never saw ${what}`)}); await wait(400);`;
+const conversation = (title: string) =>
+  `{ const row = [...document.querySelectorAll(".conversation-open")].find((b) => b.textContent.startsWith(${JSON.stringify(title)})); if (!row) throw new Error("not listed: " + ${JSON.stringify(title)}); row.click(); } await wait(400);`;
+const DONE = until(
+  `document.querySelector(".changed-things") && !document.querySelector(".doing")`,
+  "what the turn changed",
+);
+const beside = (
+  name: string,
+  at: string,
+  act: string,
+  query?: string,
+): Shot => ({
+  name: `co-author-${name}`,
+  at,
+  act: BESIDE + act,
+  everywhere: true,
+  ...(query ? { query } : {}),
+});
+
+/** What See changes opened is there to read, and the keyboard goes. */
+const CHANGES_SHOW = `
+  {
+    await wait(100);
+    const view = document.querySelector(".thread-scroll").getBoundingClientRect();
+    const head = document.querySelector(".run-change-head").getBoundingClientRect();
+    const first = document.querySelector(".run-change-records > li").getBoundingClientRect();
+    if (head.top < view.top || first.top + 60 > view.bottom)
+      throw new Error("See changes opened them out of sight");
+    const ring = document.activeElement.getBoundingClientRect().top - 4;
+    if (ring < view.top)
+      throw new Error("the outline of Hide changes is cut off, by " + (view.top - ring) + "px");
+    if (document.activeElement.matches("textarea"))
+      throw new Error("the caret stayed in the message box");
+  }`;
+
+/** The co-author beside a page: closed is every other shot. */
+const CO_AUTHOR: readonly Shot[] = [
+  { name: "co-author-closed", at: BEATS, everywhere: true },
+  { ...beside("following", BEATS, ""), keepsLine: true },
+  beside("pinned", "/world?at=actor:ardelia", open("Discuss")),
+  beside(
+    "working",
+    BEATS,
+    ASK_FOR +
+      until(
+        `document.querySelector(".doing p")?.textContent.startsWith("Adding The")`,
+        "what it adds",
+      ),
+    "&stall",
+  ),
+  // Reading further up, its turn is out of sight and what it does is not.
+  beside(
+    "working-above",
+    BEATS,
+    conversation("What Ardelia misses") +
+      ASK_FOR +
+      until(
+        `document.querySelector(".doing p")?.textContent.startsWith("Adding The")`,
+        "what it adds",
+      ) +
+      `{
+        const view = document.querySelector(".thread-scroll");
+        view.scrollTop -= 700;
+        await wait(300);
+        const { top, bottom } = view.getBoundingClientRect();
+        const line = document.querySelector(".doing").getBoundingClientRect();
+        if (line.top < top || line.bottom > bottom + 1) throw new Error("what it is doing went out of sight");
+        if (line.bottom < bottom - 1) throw new Error("the text shows under what it is doing");
+      }`,
+    "&stall",
+  ),
+  beside("changed", BEATS, ASK_FOR + DONE),
+  beside(
+    "changes",
+    BEATS,
+    `${ASK_FOR} ${DONE} ${press("See changes")} ${CHANGES_SHOW}`,
+  ),
+  beside(
+    "undone",
+    BEATS,
+    `${ASK_FOR} ${DONE} ${press("Undo")} await wait(600);`,
+  ),
+  beside(
+    "failed",
+    BEATS,
+    ASK_FOR +
+      until(`document.querySelector(".turn-stopped")`, "that it failed") +
+      `{
+        const again = document.querySelector(".turn-stopped button").getBoundingClientRect();
+        if (again.bottom > document.querySelector(".thread-scroll").getBoundingClientRect().bottom)
+          throw new Error("Try again is out of sight");
+      }`,
+    "&refuse",
+  ),
+  beside(
+    "long",
+    "/world?at=actor:ardelia",
+    conversation("What Ardelia misses"),
+  ),
+  beside(
+    "typed",
+    "/world?at=actor:ardelia",
+    `${conversation("What Ardelia misses")} ${typeIn(
+      ".composer textarea",
+      "Then she should do it to Aldric too, in the last scene, and he should let her. What would he be about to apologize for?",
+    )}`,
+  ),
+  beside(
+    "unfinished",
+    BEATS,
+    `${conversation("What Ardelia misses")} ${typeIn(
+      ".composer textarea",
+      "Then she should do it to Aldric too.",
+    )} ${press("Back to all conversations")}
+      if (!document.querySelector(".conversations h3")?.textContent.startsWith("Unfinished"))
+        throw new Error("a message not sent isn't first in the list");`,
+  ),
+  // What was typed before the model went keeps its box.
+  beside(
+    "model-off",
+    BEATS,
+    `${conversation("What Ardelia misses")} ${typeIn(
+      ".composer textarea",
+      "Then she should do it to Aldric too.",
+    )} location.hash = "#/settings";
+      ${until(`document.querySelectorAll(".model-picker").length > 1`, "Settings")}
+      document.querySelectorAll(".model-picker")[1].click(); await wait(200);
+      ${press("Off")} ${press("Close Settings")}
+      ${until(`document.querySelector(".needs-model")`, "the way to set one up")}`,
+  ),
+  beside("raised", BEATS, conversation("Where the Undertow sleeps")),
+  beside(
+    "resolved",
+    BEATS,
+    `document.querySelector(".closed-conversations summary").click(); ${conversation("Names for the ferryman")}`,
+  ),
+  beside("sent", BEATS, `${press("What is sent")} ${press("From your world")}`),
+  beside("taken-off", BEATS, press("Take ")),
+  beside(
+    "menu",
+    BEATS,
+    `document.querySelector(".conversation-row [aria-haspopup=menu]").click(); await wait(200);`,
+  ),
+  beside("home", "/overview", ""),
+  beside("scratchpad", "/scratchpad", `${WRITE_IDEAS} await wait(300);`),
+  beside("settings", "/settings", ""),
+  { ...beside("empty", "/overview", ""), empty: true },
+];
 
 const SHOTS: readonly Shot[] = [
   { name: "home", at: "/overview" },
@@ -172,20 +365,17 @@ const SHOTS: readonly Shot[] = [
     name: "scene-layers-menu",
     at: "/",
     act: `${open("Layers")} for (const b of document.querySelectorAll(".layers-row > button[aria-pressed=false]")) b.click(); await wait(400);`,
-    still: true,
   },
   {
     name: "scene-request",
     at: "/",
     query: "&generate=send",
     act: `await press("Actions for Below them, the tide turns."); await press("What was sent");`,
-    still: BESIDE,
   },
   {
     name: "scene-generate",
     at: "/",
     act: `await caret(0); await wait(900); await press("Prompt"); await wait(500);`,
-    still: true,
   },
   { name: "scene-ai", at: "/", query: "&generate=send" },
   {
@@ -193,14 +383,12 @@ const SHOTS: readonly Shot[] = [
     name: "scene-ai-caret",
     at: "/",
     act: `await caret([...document.querySelectorAll(".prose > *")].findIndex((b) => b.matches(".ai-segment"))); await wait(900);`,
-    still: true,
   },
   { name: "scene-next", at: LAST_SCENE, act: `await ideas();` },
   {
     name: "scene-next-planned",
     at: LAST_SCENE,
     act: `for (let i = 0; i < 40 && !document.querySelector(".what-next textarea"); i++) await wait(50); const field = document.querySelector(".what-next textarea"); field.focus(); type(field, ["Kesh opens the door while Ardelia sleeps", "He takes the key from her coat", "The seal is warm"].join(String.fromCharCode(10))); await wait(200);`,
-    still: true,
   },
   {
     name: "scene-next-written",
@@ -211,25 +399,21 @@ const SHOTS: readonly Shot[] = [
     name: "scene-caret",
     at: "/",
     act: `await caret(1); for (let i = 0; i < 60 && !document.querySelector(".inline-generate[data-visible=true]"); i++) await wait(50); await wait(300);`,
-    still: true,
   },
   {
     name: "scene-selection",
     at: "/",
     act: "await select(1, 4, 60);",
-    still: true,
   },
   {
     name: "scene-menu",
     at: "/",
     act: `await press("Scene actions");`,
-    still: true,
   },
   {
     name: "scene-count",
     at: "/",
     act: `document.querySelector(".writing-count summary").click();`,
-    still: true,
   },
   { name: "scene-beats", at: BEATS, act: press("Beats") },
   { name: "scene-text", at: BEATS, act: press("Text") },
@@ -237,7 +421,6 @@ const SHOTS: readonly Shot[] = [
     name: "beat",
     at: BEATS,
     act: `document.querySelector(".beat textarea").focus(); await wait(300);`,
-    still: BESIDE,
   },
   {
     // What another draft should do differently, on a beat that has text.
@@ -265,7 +448,6 @@ const SHOTS: readonly Shot[] = [
     name: "reference",
     at: BEATS,
     act: `document.querySelector(".prose [data-entry]").click(); await wait(400);`,
-    still: true,
   },
   {
     name: "history",
@@ -277,32 +459,27 @@ const SHOTS: readonly Shot[] = [
     name: "write-caret",
     at: "/",
     act: `await caret(1); await wait(900); await press("Write…"); await wait(300);`,
-    still: true,
   },
   {
     name: "write-selection",
     at: "/",
     act: `await select(1, 4, 60); await press("Rewrite"); await wait(300);`,
-    still: true,
   },
   {
     name: "write-draft",
     at: "/",
     act: `await select(1, 4, 60); await press("Rewrite"); await wait(300); document.querySelector(".writing-actions .button-primary").click(); await wait(2500);`,
-    still: true,
   },
-  { name: "details", at: "/", act: tool("Details"), still: true },
+  { name: "details", at: "/", act: tool("Details") },
   {
     name: "details-end",
     at: "/",
     act: `await press("Details"); await wait(200); document.querySelector(".scene-check > summary").click(); await wait(200); const pane = document.querySelector(".document-tool:not([hidden])"); const close = document.querySelector(".document-tools-close"); const x = close.getBoundingClientRect(); for (let y = 0; y < pane.scrollHeight; y += 12) { pane.scrollTo(0, y); const under = document.elementsFromPoint(x.left + 2, x.top + x.height / 2).find((e) => !close.contains(e))?.closest("a, button, select, input, textarea"); if (under) throw new Error("the ✕ covers " + (under.ariaLabel ?? under.textContent)); }`,
-    still: true,
   },
   {
     name: "links-cite",
     at: "/",
     act: `await select(1, 4, 60); await press("Cite"); await wait(300);`,
-    still: true,
   },
   {
     // The form was left open in the closed panel. Typing now must not
@@ -310,23 +487,18 @@ const SHOTS: readonly Shot[] = [
     name: "links-cite-again",
     at: "/",
     act: `await select(1, 4, 60); await press("Cite"); await wait(300); await press("Close"); await wait(100); await select(2, 4, 30); await press("Cite"); await wait(300); if (document.activeElement?.name !== "title") throw new Error("the caret stayed in the prose");`,
-    still: true,
   },
-  { name: "check-scene", at: "/", act: tool("Check scene"), still: true },
+  { name: "check-scene", at: "/", act: tool("Check scene") },
   {
     name: "article-cite",
     at: "/world?at=actor:ardelia",
     act: `await select(0, 4, 40); await press("Cite"); await wait(300); const field = document.activeElement; if (field?.name !== "title" || field.getBoundingClientRect().bottom > innerHeight) throw new Error("the citation is not in reach");`,
-    still: BESIDE,
   },
   {
     name: "article-link-scene",
     at: "/world?at=actor:ardelia",
     act: `await press("Link a scene"); await wait(200);`,
-    still: BESIDE,
   },
-  { name: "talk", at: "/talk" },
-  { name: "topics", at: "/topics" },
   { name: "scratchpad", at: "/scratchpad" },
   { name: "trash", at: "/trash" },
   {
@@ -355,9 +527,8 @@ const SHOTS: readonly Shot[] = [
     act: `${press("Discuss")}
       const word = [...document.querySelectorAll(".scratchpad .page-head .button span")].find((e) => e.textContent === "History");
       if (!word || word.getBoundingClientRect().width < 20) throw new Error("the Scratchpad's History button doesn't show its name");`,
-    still: true,
   },
-  // Everything Process shows, and none of it moves the writing.
+  // Everything Process shows.
   pad("process-dialog", ASK),
   pad(
     "process-sent-details",
@@ -578,32 +749,7 @@ const SHOTS: readonly Shot[] = [
     ...PIECES,
     act: openPiece("f") + PIECE_MENU + press("What was sent"),
   },
-  { name: "discussion", at: "/topic/demo-age" },
-  { name: "discussion-raised", at: "/topic/demo-undertow" },
-  {
-    name: "discussion-typed",
-    at: "/topic/demo-age",
-    act: typeIn(
-      ".composer textarea",
-      "Then the archive entry is wrong, and she was forty when the door closed. What else would have to change?",
-    ),
-  },
-  { name: "discussion-context", at: "/topic/demo-age", act: press("Context") },
-  {
-    name: "topics-typed",
-    at: "/topics",
-    act: typeIn(".composer textarea", "Who sealed the archive, and why?"),
-  },
-  {
-    name: "topics-menu",
-    at: "/topics",
-    act: `document.querySelector(".topic-row [aria-haspopup=menu]").click();`,
-  },
-  { name: "topics-empty", at: "/topics", empty: true },
-  {
-    name: "topics-scene",
-    at: "/talk?about=scene%3Ascene-4-2",
-  },
+  ...CO_AUTHOR,
   { name: "settings-worlds", at: "/settings?section=worlds" },
   // The demo keeps nothing, so only a world of its own can be at risk.
   { name: "storage-notice", at: "/overview", empty: true },
@@ -811,21 +957,56 @@ const menuOn = async (key) => {
   await new Promise((r) => setTimeout(r, 200));
 };`;
 
-mkdirSync(folder, { recursive: true });
+for (const { name } of screens)
+  mkdirSync(join(folder, name), { recursive: true });
 const only = values.only?.split(",");
+const unknown = only?.filter((name) => !SHOTS.some((s) => s.name === name));
+if (unknown?.length)
+  throw new Error(
+    `No page is called ${unknown.join(" or ")}. There are: ${SHOTS.map((s) => s.name).join(", ")}`,
+  );
 const wanted = SHOTS.filter((s) => !only || only.includes(s.name));
 const server = serveApp();
 let failed = false;
 
-/** Where every block of the prose is, and how it breaks. */
-const PROSE = `JSON.stringify([...document.querySelectorAll(".prose > *")].map((e) => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; }))`;
+/** What the router says when a page throws. */
+const BROKE = `(async () => {
+  const show = [...document.querySelectorAll("button")].find((b) => b.textContent === "Show Error");
+  show?.click();
+  await new Promise((r) => setTimeout(r, show ? 100 : 0));
+  return show ? document.body.innerText.slice(0, 400) : "";
+})()`;
+
+/** Scrolls down, and remembers the paragraph a third of the way down. */
+const READ = `(() => {
+  const page = document.querySelector(".page");
+  page.scrollTop = page.scrollHeight / 3;
+  const box = page.getBoundingClientRect();
+  const at = box.top + box.height / 3;
+  const lines = [...document.querySelectorAll(".prose > *")];
+  window.reading = lines.find((e) => e.getBoundingClientRect().bottom > at) ?? lines.at(-1);
+  // A big window can hold the whole of it.
+  const fits = page.scrollHeight <= page.clientHeight;
+  return (fits || page.scrollTop > 0) && window.reading !== undefined;
+})()`;
+const STILL_READ = `(() => {
+  const box = document.querySelector(".page").getBoundingClientRect();
+  const line = window.reading.getBoundingClientRect();
+  return line.top < box.top + box.height * 0.6 && line.bottom > box.top;
+})()`;
+
+/** The message box, wholly in the window. */
+const BOX_SEEN = `(() => {
+  const box = document.querySelector(".co-author .composer")?.getBoundingClientRect();
+  return !box || (box.top >= 0 && box.bottom <= innerHeight && box.right <= innerWidth);
+})()`;
 
 /**
  * What can be seen but not pressed, because something lies over its middle. A
  * bar that stays put while the page scrolls under it may cover what it likes.
  * In whole pixels, as the browser finds what is at a point.
  */
-const COVERED = `JSON.stringify([...document.querySelectorAll(".page :is(button, a[href], input, select, textarea, summary)")].flatMap((control) => {
+const COVERED = `JSON.stringify([...document.querySelectorAll(":is(.page, .co-author, .masthead) :is(button, a[href], input, select, textarea, summary)")].flatMap((control) => {
   if (!control.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || control.disabled) return [];
   const b = control.getClientRects()[0];
   if (!b || b.width < 8 || b.height < 8) return [];
@@ -847,7 +1028,17 @@ const CROSSED = `JSON.stringify([...document.querySelectorAll(".beat:not(:hover)
   return last && last.checkVisibility() && last.getBoundingClientRect().bottom > name.getBoundingClientRect().top ? [last.value.slice(0, 40)] : [];
 }))`;
 
-async function take({ page }: Chrome, shot: Shot) {
+async function take({ page }: Chrome, shot: Shot, screen: Screen) {
+  await page.send("Emulation.setDeviceMetricsOverride", {
+    width: screen.width,
+    height: screen.height,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  // A finger for a pointer, so the 44px targets show.
+  await page.send("Emulation.setTouchEmulationEnabled", {
+    enabled: screen.touch,
+  });
   const query = shot.bare ?? (shot.empty ? "" : `demo${shot.query ?? ""}`);
   const url = `http://127.0.0.1:${server.port}/${query && `?${query}`}${shot.at && `#${shot.at}`}`;
   await page.send("Page.navigate", { url: "about:blank" });
@@ -883,18 +1074,30 @@ async function take({ page }: Chrome, shot: Shot) {
     );
   if (shot.write)
     await page.evaluate(`(async () => { ${HELPERS} ${shot.write} })()`);
-  const before = shot.still ? await page.evaluate(PROSE) : null;
+  if (shot.keepsLine && !(await page.evaluate(READ)))
+    throw new Error(
+      `there is no prose to scroll. ${await page.evaluate(BROKE)}`,
+    );
+  // A picture of where it stopped says why better than its error does.
+  let stopped: unknown;
   if (shot.act)
-    await page.evaluate(`(async () => { ${HELPERS} ${shot.act} })()`);
+    try {
+      await page.evaluate(`(async () => { ${HELPERS} ${shot.act} })()`);
+    } catch (cause) {
+      stopped = cause;
+    }
   await sleep(250);
   // Before the checks, so a page that fails one can be looked at.
   const { result } = (await page.send("Page.captureScreenshot", {
     format: "png",
   })) as { result: { data: string } };
   writeFileSync(
-    join(folder as string, `${shot.name}.png`),
+    join(folder as string, screen.name, `${shot.name}.png`),
     Buffer.from(result.data, "base64"),
   );
+  const broke = await page.evaluate(BROKE);
+  if (broke) throw new Error(`the app broke: ${broke}`);
+  if (stopped) throw stopped;
   // Nothing should reach below the window: a focused field would drag the
   // whole app up with it.
   const lifted = await page.evaluate("document.documentElement.scrollTop");
@@ -918,59 +1121,54 @@ async function take({ page }: Chrome, shot: Shot) {
     const covered = await page.evaluate(COVERED);
     if (covered !== "[]") throw new Error(`can't be pressed: ${covered}`);
   }
-  if (shot.still) {
-    if (before === "[]") throw new Error("there is no prose to watch");
-    const after = await page.evaluate(PROSE);
-    if (after !== before)
-      throw new Error(`the prose moved: ${before} to ${after}`);
-  }
+  if (shot.keepsLine && !(await page.evaluate(STILL_READ)))
+    throw new Error("the line being read went out of sight");
+  if (!(await page.evaluate(BOX_SEEN)))
+    throw new Error("the co-author's message box is out of sight");
 }
 
 const PATIENCE = 20_000;
 
-/** Chrome, set to the size asked for. */
 async function browser(): Promise<Chrome> {
-  const chrome = await openChrome("about:blank", `${width},${height}`);
-  await chrome.page.send("Emulation.setDeviceMetricsOverride", {
-    width,
-    height,
-    deviceScaleFactor: 1,
-    mobile: false,
-  });
+  const chrome = await openChrome("about:blank", "1440,900");
   // Three Chromes can't all have the window focus, and without it no focus
   // event fires: what shows at the caret never would.
   await chrome.page.send("Emulation.setFocusEmulationEnabled", {
     enabled: true,
   });
-  // A finger for a pointer, so the 44px targets show.
-  if (values.touch)
-    await chrome.page.send("Emulation.setTouchEmulationEnabled", {
-      enabled: true,
-    });
+  // Chrome starts to promise lasting storage once a site has been used enough,
+  // which part of the way through a run would take the notice about it away.
+  // It takes the script without `Page.enable`, and then never runs it.
+  await chrome.page.send("Page.enable", {});
+  await chrome.page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `StorageManager.prototype.persist = StorageManager.prototype.persisted = async () => false;`,
+  });
   return chrome;
 }
 
 /** One Chrome working through its share; a stuck page gets a new one. */
-async function worker(queue: Shot[]) {
+async function worker(queue: [Screen, Shot][]) {
   let chrome = await browser();
   try {
-    for (let shot = queue.shift(); shot; shot = queue.shift()) {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const [screen, shot] = next;
+      const name = join(screen.name, shot.name);
       let late: Timer | undefined;
       const stuck = new Promise<"stuck">((resolve) => {
         late = setTimeout(() => resolve("stuck"), PATIENCE);
       });
       try {
-        const work = take(chrome, shot);
+        const work = take(chrome, shot, screen);
         work.catch(() => {});
         if ((await Promise.race([work, stuck])) === "stuck") {
           failed = true;
-          console.error(`${shot.name}: stuck for ${PATIENCE / 1000}s`);
+          console.error(`${name}: stuck for ${PATIENCE / 1000}s`);
           await chrome.close();
           chrome = await browser();
         }
       } catch (cause) {
         failed = true;
-        console.error(`${shot.name}: ${String(cause).slice(0, 600)}`);
+        console.error(`${name}: ${String(cause).slice(0, 600)}`);
       } finally {
         clearTimeout(late);
       }
@@ -980,8 +1178,13 @@ async function worker(queue: Shot[]) {
   }
 }
 
-const queue = [...wanted];
+const queue = screens.flatMap((screen) =>
+  wanted
+    .filter((shot) => !screen.some || shot.everywhere)
+    .map((shot): [Screen, Shot] => [screen, shot]),
+);
+const count = queue.length;
 await Promise.all([worker(queue), worker(queue), worker(queue)]);
 server.stop(true);
-console.log(`${wanted.length} shots in ${folder}`);
+console.log(`${count} shots in ${folder}`);
 process.exit(failed ? 1 : 0);

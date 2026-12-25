@@ -206,7 +206,7 @@ test("/settings opens one Settings sheet with its head and sections in order", a
   const sections = ["Models", "Worlds"];
   expect(texts(".role-toggle strong")).toEqual([
     "Writing",
-    "Agent & Discussion",
+    "Co-author",
     "Brainstorm",
   ]);
   expect(query(".provider-page")).toBeNull();
@@ -275,7 +275,7 @@ test("Test connection checks the form as shown, unsaved edits included, and says
   ).toStartWith("Couldn't reach a model server");
 });
 
-test("Agent & Discussion edits the defaults for new sessions with the selected provider", async () => {
+test("Co-author edits the defaults for new sessions with the selected provider", async () => {
   const settings = withProfile();
   const { services } = await render("/settings", { settings });
   const defaults = section("defaults");
@@ -551,7 +551,7 @@ test("one key serves three searchable models independently, with guarded edits a
   await click(query('.provider-model [aria-label="Remove model alpha/tools"]'));
   await click(button("Save", query(".provider-page")));
   expect(query(".provider-page [role=alert]")?.textContent).toContain(
-    "Agent & Discussion",
+    "Co-author",
   );
   await click(button("Cancel", query(".provider-page")));
   await pick(agent);

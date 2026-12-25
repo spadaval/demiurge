@@ -170,6 +170,9 @@ export async function openChrome(url: string, window: string) {
 
 export type Page = Chrome["page"];
 
+/** Windows up to the Fold's inner display, on its side too, are touched. */
+export const isTouched = (width: number) => width <= 971;
+
 /** Lays the page out `width` pixels wide, with touch where a phone or tablet has it. */
 export async function setWidth(page: Page, width: number) {
   await page.send("Emulation.setDeviceMetricsOverride", {
@@ -178,7 +181,7 @@ export async function setWidth(page: Page, width: number) {
     deviceScaleFactor: 1,
     mobile: false,
   });
-  if (width <= 860)
+  if (isTouched(width))
     await page.send("Emulation.setTouchEmulationEnabled", {
       enabled: true,
       maxTouchPoints: 2,

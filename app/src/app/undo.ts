@@ -4,6 +4,7 @@
  * each one that changed something (`run-change.tsx`).
  */
 import { err, ok, type Result, ResultAsync } from "neverthrow";
+import type { CallSoFar } from "~/agent/doing";
 import { loadSessionLog, stepRecordId } from "~/agent/records";
 import { runOrigin } from "~/agent/runner";
 import type { HistoryEntry } from "~/storage/change-log";
@@ -95,6 +96,8 @@ export interface SessionRuns {
   readonly byRequest: ReadonlyMap<string, string>;
   /** The last run's change ID. */
   readonly last: string | null;
+  /** What each run called, by its change ID, for what it looked at. */
+  readonly calls: ReadonlyMap<string, readonly CallSoFar[]>;
 }
 
 export interface AppUndo {
@@ -472,15 +475,23 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
     async runsOf(session) {
       const log = await loadSessionLog(storage, session);
       return log
-        .map(({ session: { runs: all }, steps }) => ({
-          byRequest: new Map(
-            steps.map((step) => [
-              stepRecordId(session, step.index),
-              changeOf(session, step.run),
-            ]),
-          ),
-          last: all.length === 0 ? null : changeOf(session, all.length),
-        }))
+        .map(({ session: { runs: all }, steps }): SessionRuns => {
+          const byRequest = new Map<string, string>();
+          const calls = new Map<string, CallSoFar[]>();
+          for (const step of steps) {
+            const change = changeOf(session, step.run);
+            byRequest.set(stepRecordId(session, step.index), change);
+            const made = step.calls.flatMap(({ call, result }) =>
+              result.ok ? [call.function] : [],
+            );
+            calls.set(change, [...(calls.get(change) ?? []), ...made]);
+          }
+          return {
+            byRequest,
+            calls,
+            last: all.length === 0 ? null : changeOf(session, all.length),
+          };
+        })
         .mapErr((error) =>
           "message" in error ? error.message : "The session can't be read.",
         );

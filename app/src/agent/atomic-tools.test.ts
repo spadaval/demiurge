@@ -106,7 +106,8 @@ for (const adapter of ["memory", "indexeddb"]) {
       });
       expect(result._unsafeUnwrapErr().kind).toBe("failure");
       expect(observed).toEqual([["step", "conversation"]]);
-      expect(events).toEqual([]);
+      // It began, and was never said to be answered.
+      expect(events).toEqual(["doing"]);
       storage.batch = batch;
       if (adapter === "indexeddb") {
         storage.close();

@@ -335,9 +335,9 @@ function sealedDoorLayers(): SceneLayers {
           { id: "keep", label: "Keep as spoken", resolves: "confirm" },
           {
             id: "topic",
-            label: "Open discussion",
+            label: "Discuss",
             resolves: "none",
-            unavailable: "Talk pages aren't in this build yet.",
+            unavailable: "A sample note can't be discussed.",
           },
         ],
       },
@@ -661,9 +661,42 @@ export async function seedDemoWorld(
   };
 }
 
+/** A long conversation, the writer's turn and the co-author's by turns. */
+const LONG_TALK: readonly string[] = [
+  "What does Ardelia miss most, after three hundred years?",
+  "Being contradicted. Everyone who could tell her she was wrong is on the other side of the door.",
+  "That is good. Does she know it?",
+  "Not in those words. She keeps asking Kesh what he thinks, and then does not wait for the answer.",
+  "Where does that show already?",
+  "In The Sealed Door she asks him twice whether he hears the tide. The second time she answers it herself.",
+  "And Aldric? She never names him out loud.",
+  "She does once, to the ferryman, as “my brother’s boat”. After that he is only “the ninth”.",
+  "Should Kesh notice?",
+  "He could count the names carved in the lintel and come up one short. She would have to say something, or be seen not to.",
+  "I like being seen not to.",
+  "Then the scene wants no answer from her at all. Kesh reads the eight names, waits, and picks up the lamp.",
+  "How would she say no to him without saying no?",
+  "She gives him a task. It is what she does each time he gets close: fetch the oil, mind the stair, count the lamps again.",
+  "What is the worst thing she could find out?",
+  "That the door was never locked from her side. Someone has been choosing to stay in.",
+  "Too neat?",
+  "A little. It is better if she finds it out and can’t tell whether it is a mercy.",
+  "What does she carry?",
+  "The salt ring, a stub of black chalk, and a key that fits nothing in the archive. She has tried it in every lock twice.",
+  "Does the key matter later?",
+  "Nothing in the world says so yet. It is an open question, and the first scene of Chapter IV shows it to the reader.",
+  "How old does she feel?",
+  "Old enough to be bored by her own guilt. It is the thing she likes least about herself.",
+  "Give me one habit that shows it.",
+  "She finishes other people’s apologies for them. It sounds kind, and it hurries them out of the room.",
+  "Who does she do that to?",
+  "Kesh, mostly. Once to the harbourmaster, who had not been going to apologize.",
+];
+
 /**
- * Two world topics: one the writer started, with a model's answer, and one
- * the model raised, which waits in the World inbox.
+ * What the writer and the co-author have talked about: two short world
+ * conversations, one of them raised by the model and waiting for an answer, a
+ * long one about Ardelia, one about the open scene and one that is resolved.
  */
 function demoTopics(now: number): [Topic, TalkMessage[]][] {
   const model: ModelAuthor = {
@@ -679,6 +712,7 @@ function demoTopics(now: number): [Topic, TalkMessage[]][] {
     title: string,
     startedBy: TalkAuthor,
     messages: number,
+    more: Partial<Topic> = {},
   ): Topic => ({
     version: TALK_RECORD_VERSION,
     id,
@@ -692,7 +726,10 @@ function demoTopics(now: number): [Topic, TalkMessage[]][] {
     createdAt: now,
     updatedAt: now,
     closedAt: null,
+    ...more,
   });
+  const HOUR = 3_600_000;
+  const human = { kind: "human" } as const;
   const message = (
     topicId: string,
     index: number,
@@ -734,6 +771,51 @@ function demoTopics(now: number): [Topic, TalkMessage[]][] {
           1,
           model,
           "Three scenes say the Undertow sleeps under the harbour, and one puts it under the archive. Which is it?",
+        ),
+      ],
+    ],
+    [
+      topic("demo-miss", "What Ardelia misses", human, LONG_TALK.length, {
+        scope: { kind: "record", ref: "actor:ardelia" },
+        updatedAt: now - 2 * HOUR,
+      }),
+      LONG_TALK.map((body, i) =>
+        message("demo-miss", i + 1, i % 2 === 0 ? human : model, body),
+      ),
+    ],
+    [
+      topic("demo-lamp", "Is Kesh’s lamp out by the end?", human, 2, {
+        scope: { kind: "scene", scene: DEMO_SCENE },
+        updatedAt: now - 26 * HOUR,
+      }),
+      [
+        message(
+          "demo-lamp",
+          1,
+          human,
+          "Is Kesh’s lamp out by the end of this scene?",
+        ),
+        message(
+          "demo-lamp",
+          2,
+          model,
+          "It is still lit when he sets it down, and nothing after that mentions it.",
+        ),
+      ],
+    ],
+    [
+      topic("demo-names", "Names for the ferryman", human, 2, {
+        status: "resolved",
+        updatedAt: now - 80 * HOUR,
+        closedAt: now - 72 * HOUR,
+      }),
+      [
+        message("demo-names", 1, human, "Does the ferryman need a name?"),
+        message(
+          "demo-names",
+          2,
+          model,
+          "Only if he comes back. He has one scene, and Ardelia would make a point of not asking.",
         ),
       ],
     ],

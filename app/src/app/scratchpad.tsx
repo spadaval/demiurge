@@ -155,6 +155,7 @@ export function createScratchpad(bible: Bible, workspace: Workspace) {
   });
   return { state, open, save };
 }
+export type Scratchpad = ReturnType<typeof createScratchpad>;
 
 // Slate can still hold the earlier Process selection when a writer clicks
 // back into the pad and types before the browser dispatches selectionchange.
@@ -237,7 +238,10 @@ export function ScratchpadPage() {
         />
         {tools && <ScratchpadDiscussion editor={editor} say={say} />}
         <div className="page-meta document-meta">
-          <span>Kept out of the book and out of what models read</span>
+          <span>
+            Kept out of the book. The co-author reads it only when a message is
+            about it.
+          </span>
           {session && !problem && <SaveStatusLine session={session} />}
         </div>
       </header>

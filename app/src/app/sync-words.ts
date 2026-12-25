@@ -21,7 +21,7 @@ export const SYNC_WORDS = {
   demo: "A demo, and nothing in it is saved",
   /** Shown before sync is turned on: what leaves the device. */
   consent:
-    "Sync stores a world, its history, its discussions, what was sent to the models, and its model connections and API keys in your account, so that you can go on writing on another device.",
+    "Sync stores a world, its history, its conversations, what was sent to the models, and its model connections and API keys in your account, so that you can go on writing on another device.",
   /** Under the API key's field, for a world that doesn't sync and one that does. */
   keyHere:
     "Kept in this browser and sent only to this server. Never in backups.",

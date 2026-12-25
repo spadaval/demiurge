@@ -46,7 +46,6 @@ import "./document.css";
 import "./slip.css";
 import "./collections.css";
 import "./inspector.css";
-import "./topics.css";
 import "./settings.css";
 
 /** Saves the open world before the page is left; there may be none yet. */

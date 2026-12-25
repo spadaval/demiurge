@@ -19,7 +19,6 @@ import { textBlocks } from "~/editor/layer-plugin";
 import { type AgentMark, markKey, marksOn } from "~/undo/agent-marks";
 import type { MarkRequest } from "./agent-marks";
 import { useServices, useStore } from "./hooks";
-import { topicTab } from "./tab-routes";
 import "./agent-marks.css";
 
 interface Place {
@@ -261,7 +260,7 @@ function MarkCard({
   onDismiss: (marks: readonly AgentMark[]) => Promise<string | null>;
   onClose: (refocus: boolean) => void;
 }) {
-  const { agentMarks, talk, workspace } = useServices();
+  const { agentMarks, talk, coAuthor } = useServices();
   const [request, setRequest] = useState<MarkRequest | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -328,7 +327,7 @@ function MarkCard({
                   message: topic.message,
                 });
               onClose(false);
-              workspace.commands.showTab(topicTab(topic.id));
+              coAuthor.show(topic.id);
             }}
           >
             Open the request

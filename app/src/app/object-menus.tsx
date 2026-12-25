@@ -21,19 +21,12 @@ import { formatRef } from "~/story/refs";
 import type { Ref, Story } from "~/story/story";
 import { activeStory } from "~/story/trash";
 import { wikiTree } from "~/story/wiki";
-import { targetText } from "~/talk/scope";
+import type { TopicScope } from "~/talk/records";
 import { articleRecord } from "./articles";
 import { useServices } from "./hooks";
 import { keys, type MenuItem, menuItems, SEPARATOR } from "./menu";
 import { type ObjectTarget, untitled } from "./objects";
-import {
-  containerTab,
-  folderTab,
-  talkTab,
-  topicTab,
-  treeTab,
-  worldTab,
-} from "./tab-routes";
+import { containerTab, folderTab, treeTab, worldTab } from "./tab-routes";
 import { kindIcons, thingIcons } from "./view-icons";
 import { ARTICLE_KINDS, flatFolders, suggestedKind } from "./wiki-model";
 
@@ -52,7 +45,10 @@ export interface ObjectMenuOptions {
 }
 
 /** The tab a thing opens in: a written scene opens its prose. */
-export function objectTab(target: ObjectTarget, story: Story | null): string {
+export function objectTab(
+  target: Exclude<ObjectTarget, { readonly kind: "topic" }>,
+  story: Story | null,
+): string {
   switch (target.kind) {
     case "book":
     case "chapter":
@@ -61,8 +57,6 @@ export function objectTab(target: ObjectTarget, story: Story | null): string {
       return folderTab(target.id);
     case "tree":
       return treeTab(target.id);
-    case "topic":
-      return topicTab(target.id);
     case "draft":
       return target.id;
     case "scene":
@@ -75,15 +69,15 @@ export function objectTab(target: ObjectTarget, story: Story | null): string {
   }
 }
 
-/** What its Discussion page is about, for the kinds that have one. */
-function discussion(target: ObjectTarget): string | null {
+/** What a conversation about it is about, for the kinds that can have one. */
+function discussion(target: ObjectTarget): TopicScope | null {
   switch (target.kind) {
     case "chapter":
-      return targetText({ kind: "chapter", chapter: target.id });
+      return { kind: "chapter", chapter: target.id };
     case "scene":
-      return targetText({ kind: "scene", scene: target.id });
+      return { kind: "scene", scene: target.id };
     case "article":
-      return targetText({ kind: "record", ref: formatRef(target.ref) });
+      return { kind: "record", ref: formatRef(target.ref) };
     default:
       return null;
   }
@@ -98,7 +92,7 @@ export function useObjectMenu(): (
   target: ObjectTarget,
   options: ObjectMenuOptions,
 ) => readonly MenuItem[] {
-  const { bible, talk, workspace, objects } = useServices();
+  const { bible, talk, coAuthor, workspace, objects } = useServices();
   const newItems = useNewItems();
   return (target, { at, rename, more = [] }) => {
     const state = bible.state.get();
@@ -159,7 +153,7 @@ export function useObjectMenu(): (
         at !== "page" && {
           label: "Discuss",
           icon: MessageSquare,
-          run: () => workspace.commands.showTab(talkTab(about)),
+          run: () => coAuthor.discuss(about),
         },
       SEPARATOR,
       rename && {

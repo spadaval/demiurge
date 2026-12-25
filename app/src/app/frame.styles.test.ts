@@ -1,9 +1,8 @@
 /**
- * The Topics styles as the stylesheet sets them. Component tests render
- * without stylesheets, so this loads it into happy-dom and checks the rules
- * the sidebar and topic surfaces depend on: sections that scroll on their
- * own, the collapsed sidebar, and turns set as a record rather than a
- * numbered list.
+ * The frame's styles as the stylesheets set them. Component tests render
+ * without them, so this loads them into happy-dom and checks the rules the
+ * sidebar, the page and the co-author depend on: parts that scroll on their
+ * own, the collapsed sidebar, and a message box that stays in sight.
  */
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -12,9 +11,13 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 const main = await Bun.file(new URL("./main.tsx", import.meta.url)).text();
 const css = (
   await Promise.all(
-    [...main.matchAll(/^import "(\.\/[\w-]+\.css)";/gm)].map((found) =>
-      Bun.file(new URL(found[1] ?? "", import.meta.url)).text(),
-    ),
+    [
+      ...[...main.matchAll(/^import "(\.\/[\w-]+\.css)";/gm)].map(
+        (found) => found[1] ?? "",
+      ),
+      // Its component imports it.
+      "./co-author.css",
+    ].map((file) => Bun.file(new URL(file, import.meta.url)).text()),
   )
 ).join("\n");
 let style: HTMLStyleElement;
@@ -40,13 +43,6 @@ function rule(selector: string): CSSStyleDeclaration | undefined {
     }
   }
   return undefined;
-}
-
-function element(tag: string, className: string, parent = document.body) {
-  const node = document.createElement(tag);
-  node.className = className;
-  parent.append(node);
-  return node;
 }
 
 test("the sidebar has one scroll area, and its planning pages and foot stay in sight under it", () => {
@@ -106,14 +102,21 @@ test("a collapsed sidebar gives the page its width on a wide screen, and leaves 
   expect(rule(".workspace[data-rail-collapsed] .rail")).toBeUndefined();
 });
 
-test("turns are a record: no numbers and no indent", () => {
-  const turns = element("ol", "turns");
-  const computed = getComputedStyle(turns);
-  // happy-dom doesn't compute the list-style shorthand; read the rule.
-  expect(rule(".turns")?.getPropertyValue("list-style")).toBe("none");
-  expect(computed.paddingLeft).toBe("0px");
-  expect(computed.marginTop).toBe("0px");
-  turns.remove();
+test("the co-author is a column of the frame, and covers a page too narrow for two", () => {
+  expect(rule(".workspace[data-co-author]")?.gridTemplateAreas).toBe(
+    '"rail page side"',
+  );
+  expect(
+    mediaRule("max-width: 699px", ".co-author")?.getPropertyValue("grid-area"),
+  ).toBe("page");
+});
+
+test("a conversation scrolls, and its message box stays in sight under it", () => {
+  expect(rule(".co-author-scroll")?.getPropertyValue("overflow-y")).toBe(
+    "auto",
+  );
+  expect(rule(".co-author-body")?.getPropertyValue("min-height")).toBe("0");
+  expect(rule(".co-author-foot")?.getPropertyValue("flex-shrink")).toBe("0");
 });
 
 /** What touch rules naming `selector`, alone or in a list, make `property`. */
@@ -166,24 +169,18 @@ test("what a turn sent opens in the side column, off the page's flow", () => {
   expect(sheet?.getPropertyValue("top")).toBe("auto");
 });
 
-test("the composer stays in sight at the bottom of a discussion", () => {
-  expect(rule(".composer-entry")?.getPropertyValue("position")).toBe("sticky");
-});
-
-test("nothing in a topic's slip is set in vermilion", () => {
+test("nothing in what a turn sent is set in vermilion", () => {
   const slipRules = css
     .split("}")
-    .filter((block) => /\.(topic-slip|agent-slip|slip-)/.test(block));
+    .filter((block) => /\.(co-author-slip|agent-slip|slip-)/.test(block));
   expect(slipRules.length).toBeGreaterThan(0);
   for (const block of slipRules) expect(block).not.toContain("--ai");
 });
 
-test("discussions keep phone targets and wrap long names", () => {
-  for (const control of [".topic-filter", ".button"])
-    expect(coarse(control, "min-height")).toBe("44px");
-  // The row's menu is always there without a pointer to bring it out.
-  expect(coarse(".topic-row-end > .icon-button", "opacity")).toBe("1");
-  expect(rule(".topic-row-body")?.getPropertyValue("overflow-wrap")).toBe(
+test("conversations wrap long names, and a finger always has a row's menu", () => {
+  expect(coarse(".button", "min-height")).toBe("44px");
+  expect(coarse(".conversation-row > .icon-button", "opacity")).toBe("1");
+  expect(rule(".conversation-title")?.getPropertyValue("overflow-wrap")).toBe(
     "anywhere",
   );
 });

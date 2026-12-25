@@ -24,7 +24,6 @@ import {
   WORLD_ENTITY_KIND_WORDS,
 } from "~/story/story";
 import { refLabel } from "~/story/touches";
-import { refTarget, targetText } from "~/talk/scope";
 import type { Position } from "~/time/timeline";
 import { isArticleSubject } from "./article-drafts";
 import { useServices, useStore } from "./hooks";
@@ -42,7 +41,6 @@ import {
   useMenu,
 } from "./menu";
 import { type ObjectMenuOptions, useObjectMenu } from "./object-menus";
-import { talkTab } from "./tab-routes";
 
 export type InspectorData = {
   readonly story: Story;
@@ -293,7 +291,7 @@ export function useRecordMenu(): (
   options: ObjectMenuOptions,
 ) => readonly MenuItem[] {
   const objectMenu = useObjectMenu();
-  const { workspace } = useServices();
+  const { coAuthor } = useServices();
   return (ref, options) => {
     if (ref.kind === "scene")
       return objectMenu({ kind: "scene", id: ref.id }, options);
@@ -303,8 +301,7 @@ export function useRecordMenu(): (
       {
         label: "Discuss",
         icon: MessageSquare,
-        run: () =>
-          workspace.commands.showTab(talkTab(targetText(refTarget(ref)))),
+        run: () => coAuthor.discuss({ kind: "record", ref: formatRef(ref) }),
       },
       SEPARATOR,
       options.rename && {

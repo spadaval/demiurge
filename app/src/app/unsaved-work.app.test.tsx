@@ -310,10 +310,16 @@ test("a discussion's name typed in the list survives leaving it", async () => {
       },
     })
   )._unsafeUnwrap();
-  const f = await render("/talk", [], base);
-  await until(() => page().querySelector(".topic-row") !== null);
+  const f = await render("/overview", [], base);
+  const { coAuthor } = f.services;
+  await act(async () => coAuthor.show(null));
+  const list = () => must(view.querySelector<HTMLElement>(".co-author"));
+  const field = () =>
+    view.querySelector<HTMLInputElement>(".co-author .inline-rename");
   await click(
-    must(page().querySelector<HTMLElement>(".topic-row [aria-haspopup]")),
+    must(
+      list().querySelector<HTMLElement>(".conversation-row [aria-haspopup]"),
+    ),
   );
   await click(
     must(
@@ -322,15 +328,15 @@ test("a discussion's name typed in the list survives leaving it", async () => {
       ),
     ),
   );
-  await type(pageField(), "The keepers");
-  await f.go("/overview");
+  await type(field(), "The keepers");
+  await act(async () => coAuthor.setOpen(false));
   expect(preventSwitch(f.services)).toContain("names");
-  await f.go("/talk");
-  await until(() => pageField() !== null);
-  expect(pageField()?.value).toBe("The keepers");
-  await press(must(pageField()), "Enter");
-  await until(() => pageField() === null);
-  expect(page().querySelector(".topic-row-title")?.textContent).toBe(
+  await act(async () => coAuthor.show(null));
+  await until(() => field() !== null);
+  expect(field()?.value).toBe("The keepers");
+  await press(must(field()), "Enter");
+  await until(() => field() === null);
+  expect(list().querySelector(".conversation-title")?.textContent).toBe(
     "The keepers",
   );
   expect(preventSwitch(f.services)).toBeNull();

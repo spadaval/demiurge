@@ -65,7 +65,9 @@ import type { RemovalProblem, Trash, TrashIdentity } from "./trash";
 
 export type ObjectTarget =
   | { readonly kind: "book" | "chapter" | "scene"; readonly id: string }
-  | { readonly kind: "folder" | "tree" | "topic"; readonly id: string }
+  | { readonly kind: "folder" | "tree"; readonly id: string }
+  /** A conversation. It has no page: the co-author's sidebar shows it. */
+  | { readonly kind: "topic"; readonly id: string }
   /** A document that is no scene's prose and no article's. */
   | { readonly kind: "draft"; readonly id: string }
   | { readonly kind: "article"; readonly ref: Ref };
@@ -289,7 +291,8 @@ export function objectName(
     }
     case "topic":
       return (
-        talk.topics.get().find((t) => t.id === target.id)?.title ?? "Discussion"
+        talk.topics.get().find((t) => t.id === target.id)?.title ??
+        "Conversation"
       );
     case "draft":
       return (

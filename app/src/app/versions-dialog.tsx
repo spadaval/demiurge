@@ -350,7 +350,7 @@ export default function VersionsDialog({
           ? "Main hasn't changed since they were last the same."
           : `Main has changed ${count > COUNTED ? `more than ${COUNTED} times` : count === 1 ? "once" : `${count} times`} since they were last the same. Those changes stay in its history, and undoing this brings them back.`;
     ask({
-      text: `Make Main say what “${name}” says now? ${since} Main keeps its discussions and gains this version's.${view.list.active === MAIN ? "" : " The workspace reloads on Main."}`,
+      text: `Make Main say what “${name}” says now? ${since} Main keeps its conversations and gains this version's.${view.list.active === MAIN ? "" : " The workspace reloads on Main."}`,
       yes: "Use as Main",
       work: () =>
         view.list.active === MAIN
@@ -381,7 +381,7 @@ export default function VersionsDialog({
     if (!view) return;
     const { id } = view.selected;
     ask({
-      text: `Take the world back to ${when(at.at)}? Everything written since is taken out as one change, which you can undo. Discussions stay.`,
+      text: `Take the world back to ${when(at.at)}? Everything written since is taken out as one change, which you can undo. Conversations stay.`,
       yes: "Restore",
       work: () =>
         command(() => undo.restoreWorld({ version: id, seq: at.seq })),
@@ -1138,7 +1138,8 @@ function Text({ records }: { records: readonly ShownRecord[] }) {
       after ? [{ key: `${key}/${part}`, label, text: after }] : [],
     ),
   );
-  if (parts.length === 0) return <p className="empty">It had no text yet.</p>;
+  if (parts.length === 0)
+    return <p className="empty">Nothing more was written about it.</p>;
   return parts.map(({ key, label, text }) => (
     <div key={key} className="versions-text">
       {label && <h5>{label}</h5>}

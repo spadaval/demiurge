@@ -1151,93 +1151,10 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   }
 }
 
-/* ── Ledgers and sheet heads on pages not yet on `.page-sheet` ────────── */
+/* ── Sheet heads on pages not yet on `.page-sheet` ─────────────────────── */
 
 .sheet-title:not(.page-title) {
   margin: 0;
   font: 500 var(--text-lg) / 1.25 var(--font-apparatus);
   color: var(--ink);
-}
-
-.ledger {
-  grid-column: 2 / -1;
-  grid-row: 2;
-  max-width: var(--wide-width);
-}
-
-.ledger-group {
-  margin-top: 24px;
-}
-
-.ledger-label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: var(--control-sm);
-  font: 600 var(--text-base) / 1.4 var(--font-apparatus);
-}
-
-.ledger-rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ledger-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 8px 0;
-}
-
-.ledger-row + .ledger-row {
-  border-top: 1px solid var(--rule);
-}
-
-.ledger-body {
-  min-width: 0;
-}
-
-.ledger-lead {
-  font-size: var(--text-base);
-}
-
-.ledger-line {
-  margin-top: 2px;
-  font-size: var(--text-sm);
-  color: var(--ink-3);
-}
-
-.ledger-meta {
-  display: flex;
-  flex: none;
-  gap: 8px;
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  color: var(--ink-3);
-}
-
-/* Keep composer, notices and lists in reading order. */
-.talk-page > .ledger {
-  grid-row: auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-@container pane (max-width: 959px) {
-  .ledger {
-    grid-column: 1;
-  }
-
-  .ledger-row {
-    flex-wrap: wrap;
-    gap: 2px 16px;
-  }
-
-  .ledger-meta {
-    flex-wrap: wrap;
-    white-space: normal;
-  }
 }

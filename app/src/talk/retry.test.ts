@@ -840,4 +840,12 @@ test("first-message titles collapse whitespace and keep whole Unicode graphemes"
     `${"🧑🏽‍🚀".repeat(71)}…`,
   );
   expect(firstMessageTitle("é".repeat(72))).toBe("é".repeat(72));
+  const rest = "Then put them in the world, and say who they were before that.";
+  expect(firstMessageTitle(`The bells ring from below. ${rest}`)).toBe(
+    "The bells ring from below",
+  );
+  expect(firstMessageTitle(`Who rings the bells? ${rest}`)).toBe(
+    "Who rings the bells?",
+  );
+  expect(firstMessageTitle(`No. And ${"on ".repeat(40)}`)).toEndWith("…");
 });

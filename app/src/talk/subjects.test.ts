@@ -264,6 +264,21 @@ describe("one conversation about two pages", () => {
     expect(asked()[1]).not.toContain("Two barrels left.");
   });
 
+  test("a passage without words is refused, and nothing is stored", async () => {
+    await start();
+    const before = asked().length;
+    const sent = await talk().send("t", "And here?", {
+      about: { ...passage, quote: " \n" },
+    });
+    expect(sent._unsafeUnwrapErr()).toEqual({
+      kind: "invalid_scope",
+      message: "The passage has no words.",
+    });
+    expect(asked()).toHaveLength(before);
+    const { messages } = await value(loadTopic(storage, "t"));
+    expect(messages.some(({ body }) => body === "And here?")).toBe(false);
+  });
+
   test("a message about something in Trash still goes, and says so", async () => {
     await start();
     await value(
