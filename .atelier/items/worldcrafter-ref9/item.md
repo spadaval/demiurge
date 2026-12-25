@@ -72,3 +72,7 @@ What the models got wrong, and what changed for it:
 - `services.ts` refuses to start an article's text while the writer has an unsaved first draft of it. That glue has no test.
 
 `bun run check:fast`, `bun run build` and `bun run check:undo` pass on this branch with `master` at `a1cf6326` merged in.
+
+### Responses
+
+- 1-8qak.1: fixed in e33e9737b07d168a54bd98c2fa407ed7acc35f8d
