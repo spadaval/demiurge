@@ -951,7 +951,12 @@ export function createTalk(options: TalkOptions): Talk {
     about: TopicScope | undefined,
   ): Result<TopicScope | undefined, TalkError> {
     if (about === undefined || sameScope(scope, about)) return ok(undefined);
-    const problem = topicScopeShapeProblem(about, topicVersion(about));
+    // A quote with no words would be found nowhere, and the scene called gone.
+    const problem =
+      topicScopeShapeProblem(about, topicVersion(about)) ??
+      (about.kind === "passage" && about.quote.trim() === ""
+        ? "The passage has no words."
+        : undefined);
     return problem === undefined
       ? ok(structuredClone(about))
       : err({ kind: "invalid_scope", message: problem });
