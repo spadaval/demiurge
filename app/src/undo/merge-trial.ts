@@ -76,7 +76,6 @@ import {
   bringChange,
   bringProblem,
   combineChange,
-  loadAround,
 } from "./bring";
 import { combineVersions, mergeProblem, mergeVersion } from "./merge";
 import { readingsBack } from "./passages";
@@ -149,7 +148,15 @@ interface Kept {
 interface Brought {
   /** Null when there was nothing to write. */
   readonly change: string | null;
-  readonly around: Around;
+  /** What several changes, taken as one, did in their version. */
+  readonly around?: Around;
+}
+
+/** What a change did where it was made: its version before and after it. */
+interface Wrote {
+  readonly side: Side;
+  readonly before: World;
+  readonly after: World;
 }
 
 // ------------------------------------------------------------------ The rule
@@ -162,6 +169,8 @@ function modelled(start: World): Kept {
   /** What a side said right after each change. */
   const after = each(() => new Map<string, World>());
   let seq = 0;
+  /** Where a brought change was made, and as which. */
+  const origins = new Map<string, readonly [Side, readonly string[]]>();
   const starts: Record<string, number> = {};
   const begun: [World, World] = [start, start];
   let versions = [MAIN].map(
@@ -378,7 +387,9 @@ function modelled(start: World): Kept {
       save(side, merged, at, change);
       return change;
     },
-    async bring(side, from, changes, at) {
+    async bring(side, other, asked, at) {
+      const [from, changes] = origins.get(asked[0] as string) ?? [other, asked];
+      if (from === side) return null;
       const all = new Set(changes);
       const log = logs[from];
       const places = log.flatMap(({ change }, n) =>
@@ -407,6 +418,7 @@ function modelled(start: World): Kept {
       if (bringProblem(merged, into, around) !== null) return null;
       const wrote = changesBetween(into, merged).length > 0;
       if (wrote) save(side, merged, at, change);
+      origins.set(change, [from, changes]);
       return { change: wrote ? change : null, around };
     },
     async makeMain(from, at) {
@@ -608,18 +620,10 @@ export async function stored(
       await open(side);
       // Each is by itself here: `bring.test.ts` has one with others in between.
       const source = { version: SIDES[from], change: change as string };
-      const entries = await value(history.entries(source.change, SIDES[from]));
-      const [first, last] = [entries[0], entries.at(-1)];
-      if (!first || !last) return null;
-      const around = await loadAround(history, source, {
-        firstSeq: first.seq,
-        lastSeq: last.seq,
-      });
-      if (!around) return fail("the log doesn't lead to the change");
       const hooks = { now: () => at, newId: () => `${at}` };
       const done = await bringChange(storage, source, hooks);
       return done.match(
-        ({ change }) => ({ change, around }),
+        ({ change }) => ({ change }),
         (error) =>
           error.kind === "blocked"
             ? null
@@ -774,6 +778,8 @@ async function run(
     for (const name of now(side).keys()) deleted[side].delete(name);
   };
   const done = each((): Done[] => []);
+  /** By change, also by each that brought it. The trial's own record. */
+  const wrote = new Map<string, Wrote>();
   /** Whether a version has gone back, which puts bases in doubt. */
   let wentBack = false;
   let worlds = await pair.worlds();
@@ -937,8 +943,10 @@ async function run(
     const root = rootOf(change);
     if (isEdit(root)) noteDeleted(side, before);
     else noteDeleted(side, before, () => undefined);
-    if (isEdit(root)) note(side, before, new Set());
-    else {
+    if (isEdit(root)) {
+      note(side, before, new Set());
+      wrote.set(change, { side, before, after: now(side) });
+    } else {
       const first = done[side].findIndex((made) => made.change === root);
       // An undo that is undone in turn does the change again.
       const undos = change.slice(0, -root.length).match(/undo\//g);
@@ -969,7 +977,12 @@ async function run(
     if (!first) return;
     const others =
       pick[2] % 3 === 0 ? recent.filter((_, n) => n % 2 === 0) : [];
-    const changes = [first, ...others.filter((made) => made !== first)];
+    const changes = isBrought(first.change)
+      ? [first]
+      : [
+          first,
+          ...others.filter((made) => made !== first && !isBrought(made.change)),
+        ];
     const names = changes.map(({ change }) => change);
     const [before, from] = [now(side), now(other)];
     const cut = new Map(removed[side]);
@@ -984,7 +997,16 @@ async function run(
       return;
     }
     stats.brought++;
-    checkBring(before, now(side), made.around);
+    const origin = wrote.get(first.change);
+    if (!origin) return fail(`${first.change} was brought, and never written`);
+    if (origin.side === side) fail("a change came back to where it was made");
+    // Several can only be told apart from what came between by the rule itself.
+    const did: Wrote =
+      changes.length > 1 && made.around
+        ? { ...origin, ...made.around }
+        : origin;
+    checkBring(before, now(side), did);
+    wrote.set(made.change, did);
     note(side, before, new Set());
     noteDeleted(side, before);
     const had = copiesIn(before);
@@ -1115,6 +1137,7 @@ async function run(
       const change = `c${id}`;
       await pair.write(side, next, at, change);
       await read();
+      wrote.set(change, { side, before, after: now(side) });
       stats.edits++;
       const cut = new Map(removed[side]);
       note(side, before, new Set());
@@ -1223,12 +1246,12 @@ const isReordered = (one: unknown, other: unknown): boolean =>
   same([...one].sort(), [...other].sort());
 
 /** What must hold once a single change was brought into `into`. */
-function checkBring(into: World, merged: World, around: Around): void {
+function checkBring(into: World, merged: World, did: Wrote): void {
   const problem = loadProblem(merged);
   if (problem) fail(`the world doesn't load with the change: ${problem}`);
   const [ours, now] = [copiesIn(into), textsIn(merged)];
   const placed = textsIn(withoutConflicts(merged));
-  const [was, is] = [around.before, around.after].map(spotsOf) as [
+  const [was, is] = [did.before, did.after].map(spotsOf) as [
     ReadonlyMap<string, ReadonlySet<string>>,
     ReadonlyMap<string, ReadonlySet<string>>,
   ];
@@ -1252,7 +1275,7 @@ function checkBring(into: World, merged: World, around: Around): void {
   // And it brings nothing but itself: of what it didn't write, only what is in
   // a record it did write in.
   const wrote = new Set(
-    changesBetween(around.before, around.after).map(({ collection, key }) =>
+    changesBetween(did.before, did.after).map(({ collection, key }) =>
       nameOf(collection, key),
     ),
   );

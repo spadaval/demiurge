@@ -26,6 +26,7 @@ import {
   isBrought,
   reaches,
   rootOf,
+  type VersionList,
   type WorldVersion,
 } from "../storage/versions";
 import {
@@ -46,6 +47,7 @@ import {
   type RecordName,
   remember,
   replay,
+  same,
   type World,
   worldOf,
 } from "../sync/combine/world";
@@ -65,6 +67,7 @@ import {
   take,
   type UndoError,
   type UndoHooks,
+  undoState,
   writesOf,
 } from "./undo";
 import { gainedTalk, mergeable, worldOf as undoWorldOf } from "./world";
@@ -158,9 +161,16 @@ export function aroundChange(
     const records = entry.records.filter(isMergeable);
     if (!isOf(entry)) close();
     else {
-      for (const { collection, key, before } of records)
-        if ((world.get(nameOf(collection, key))?.at ?? null) !== before)
+      for (const { collection, key, before, parts } of records) {
+        const held = world.get(nameOf(collection, key));
+        // The time alone agrees again after one more save here, though what
+        // another device wrote in the other parts is still missing.
+        if (
+          (held?.at ?? null) !== before ||
+          parts.some(({ part, before }) => !same(held?.parts.get(part), before))
+        )
           return null;
+      }
       part ??= world;
     }
     world = replay(world, [{ records }]);
@@ -329,8 +339,13 @@ export const isOffered = ({
   id,
   who,
   label,
-}: Pick<HistoryChange, "id" | "who" | "label">): boolean =>
-  who !== "app" && (rootOf(id) !== id || isBrought(id) || !reaches(id, label));
+}: Pick<HistoryChange, "id" | "who" | "label">): boolean => {
+  const root = rootOf(id);
+  if (who === "app") return false;
+  return root === id
+    ? isBrought(id) || !reaches(id, label)
+    : !isBrought(root) && !root.startsWith("world/");
+};
 
 /** Why a change is of a kind that can't be brought; null when it can. */
 async function kindProblem(
@@ -354,6 +369,45 @@ async function kindProblem(
   return null;
 }
 
+/** A change where it was made, as the log of that version has it. */
+interface Made {
+  readonly from: ChangeOf;
+  readonly source: WorldVersion;
+  readonly entries: readonly HistoryEntry[];
+  readonly made: HistoryChange;
+}
+
+/**
+ * The change that a brought one is a copy of, in the version it was made in.
+ * The copy's own "before" is what it wrote over there, which the change never
+ * meant to replace: by that, the same text elsewhere would go unlisted.
+ */
+async function originalOf(
+  storage: Pick<StorageAdapter, "history">,
+  { fromVersion: version, fromChange: change }: ChangeWhy,
+  { active, versions }: VersionList,
+): Promise<Made> {
+  const source = versions.find(({ id }) => id === version);
+  if (version === active && change !== undefined) {
+    const { undone } = await take(undoState(storage, change));
+    throw blocked(
+      undone
+        ? "That change was made in this version and undone here. Use Redo beside it instead."
+        : "That change was made in this version, so it is already here.",
+    );
+  }
+  if (source && change !== undefined) {
+    const { entries, made } = await take(
+      loadLogged(storage, change, source.id),
+    );
+    if (made)
+      return { from: { version: source.id, change }, source, entries, made };
+  }
+  throw blocked(
+    "That change was brought from another version, and this device's history doesn't have it there, so nothing was brought in.",
+  );
+}
+
 /** Every entry of `version` from `first` to `last`, whoever made it. */
 async function entriesFrom(
   history: HistoryReader,
@@ -374,7 +428,7 @@ async function entriesFrom(
 }
 
 /** What the log says a change did; null when it can't tell. */
-export async function loadAround(
+async function loadAround(
   history: HistoryReader,
   { version, change }: ChangeOf,
   { firstSeq, lastSeq }: Pick<HistoryChange, "firstSeq" | "lastSeq">,
@@ -401,16 +455,17 @@ const NOTHING_NEW: Merged = {
 /**
  * Brings one change of another version into the open one, whole. The other
  * version isn't changed. What comes of it has the change's author and request
- * and says where it came from (`ChangeWhy`).
+ * and says where it came from (`ChangeWhy`). One that was itself brought is
+ * brought from where it was made.
  */
 export function bringChange(
   storage: StorageAdapter,
-  from: ChangeOf,
+  asked: ChangeOf,
   hooks: UndoHooks = {},
 ): ResultAsync<Merged, UndoError> {
   const now = hooks.now?.() ?? Date.now();
   const blankId = (hooks.newId ?? defaultId)();
-  const change = broughtId(blankId, from.change);
+  const change = broughtId(blankId, asked.change);
   /** What this call wrote, should storage lose the answer. */
   let tried: Merged | null = null;
   const attempt = (current: StorageAdapter) =>
@@ -419,18 +474,26 @@ export function bringChange(
       if (tried && (await take(history.entries(change))).length > 0)
         return tried;
       const list = await take(versions.list());
-      const source = list.versions.find(({ id }) => id === from.version);
-      if (!source) throw blocked("That version isn't there any more.");
-      if (source.id === list.active)
+      const chosen = list.versions.find(({ id }) => id === asked.version);
+      if (!chosen) throw blocked("That version isn't there any more.");
+      if (chosen.id === list.active)
         throw blocked("That change was made in the version that is open.");
-      const { entries, made } = await take(
-        loadLogged(current, from.change, from.version),
+      const found = await take(
+        loadLogged(current, asked.change, asked.version),
       );
-      if (entries.length === 0)
-        throw new Halt<UndoError>({ kind: "no_change", change: from.change });
-      if (!made) return NOTHING_NEW;
-      const refused = await kindProblem(current, from, entries, made);
+      if (found.entries.length === 0)
+        throw new Halt<UndoError>({ kind: "no_change", change: asked.change });
+      if (!found.made) return NOTHING_NEW;
+      const refused = await kindProblem(
+        current,
+        asked,
+        found.entries,
+        found.made,
+      );
       if (refused !== null) throw blocked(refused);
+      const { from, source, entries, made } = isBrought(asked.change)
+        ? await originalOf(current, found.made.why, list)
+        : { ...found, made: found.made, from: asked, source: chosen };
 
       const around = await loadAround(history, from, made);
       if (!around)
@@ -461,7 +524,7 @@ export function bringChange(
       for (const record of gainedTalk(
         live.talkRecords,
         talkOf(theirs.talkRecords, entries, made.why),
-        source satisfies WorldVersion,
+        source,
       ))
         writes.push({ kind: "saveTalkRecord", record });
       if (writes.length === 0) return NOTHING_NEW;

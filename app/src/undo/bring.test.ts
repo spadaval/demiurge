@@ -3,13 +3,18 @@
  * "Bringing one change across"). `merge-trial.ts` has the random runs.
  */
 import { describe, expect, test } from "bun:test";
-import { type ChangeOrigin, MODEL_SETTINGS_KEY } from "../storage/change-log";
+import {
+  type ChangeOrigin,
+  type HistoryEntry,
+  MODEL_SETTINGS_KEY,
+} from "../storage/change-log";
 import { recordedAs } from "../storage/origin";
 import { TRIAL_STORAGES } from "../storage/trial-storage";
 import { broughtId, goesBack, MAIN } from "../storage/versions";
 import { exportWorld, importWorld } from "../storage/world-file";
 import { writesBetween } from "../sync/combine/stored-trial";
 import {
+  baseWorld,
   documentRecord,
   edited,
   type Json,
@@ -18,14 +23,19 @@ import {
   sceneRecord,
   topicRecord,
 } from "../sync/combine/trial-world";
-import { worldOf } from "../sync/combine/world";
+import {
+  changesBetween,
+  replay,
+  type World,
+  worldOf,
+} from "../sync/combine/world";
 import {
   agentWrites,
   dismissedMarks,
   dismissMarks,
   marksOn,
 } from "./agent-marks";
-import { bringChange } from "./bring";
+import { aroundChange, bringChange, isOffered } from "./bring";
 import {
   add,
   addScene,
@@ -455,6 +465,36 @@ describe("is refused, and nothing changes:", () => {
   });
 });
 
+test("nor one written over a paragraph that arrived without the log saying so", () => {
+  const start = baseWorld();
+  const made = (change: string, from: World, ...edits: Edit[]) => {
+    const to = edits.reduce((world, edit) => edit(world, tick()), from);
+    const records = changesBetween(from, to);
+    const entry: HistoryEntry = {
+      kind: "edit",
+      device: "d",
+      seq: 1,
+      change,
+      version: "v",
+      at: 0,
+      records,
+      links: [],
+    };
+    return { to, entry };
+  };
+  // Another device's b1 is there, and this log has only what came after it.
+  const pulled = say("b1", "elsewhere")(start, tick());
+  const first = made("c1", pulled, say("b2", "one"));
+  const second = made("c2", first.to, say("b1", "two"));
+  const third = made("c3", first.to, say("b2", "two"));
+  const known = replay(start, [first.entry]);
+  const around = ({ entry }: typeof first, from: World) =>
+    aroundChange(from, [entry], () => true);
+  expect(around(first, start)).toBeNull();
+  expect(around(second, known)).toBeNull();
+  expect(around(third, known)).not.toBeNull();
+});
+
 test("the turn's conversation comes along, and what the app keeps for itself doesn't", async () => {
   const it = await Versions.start();
   const { storage } = it;
@@ -492,8 +532,8 @@ test("a brought change goes on to a third version, and through a backup", async 
   expect(await it.says("w")).toEqual(but("b1: ‹turn›"));
   expect((await latest(it, "w")).why).toEqual({
     session: "s",
-    fromVersion: MAIN,
-    fromChange: change as string,
+    fromVersion: "v",
+    fromChange: RUN,
   });
   const copy = new Versions(await TRIAL_STORAGES.IndexedDB.open());
   const text = await value(exportWorld(it.storage, { history: true }));
@@ -545,4 +585,78 @@ test("received from another device, only undoing one goes back", () => {
   expect(goesBack([{ id, label: null }], label)).toBe(false);
   expect(goesBack([{ id: `undo/1/${id}`, label: null }], label)).toBe(true);
   expect(goesBack([{ id: `undo/1/${RUN}`, label: null }], label)).toBe(false);
+});
+
+describe("a brought change, brought onward, is the change that was first made", () => {
+  test("to where the version it is brought from had its text from", async () => {
+    const it = await Versions.start();
+    await it.fork("w");
+    await write(it, "v", turn(), say("b1", "turn"));
+    await it.write(MAIN, say("b1", "newer"));
+    await it.merge(MAIN, "w");
+    const { change } = await bring(it, "v", "w");
+    const listed = [["d1 block:b1", "‹turn›", "‹newer›"]];
+    expect(await it.listed("w")).toEqual(listed);
+    const on = await bring(it, "w", MAIN, change as string);
+    expect(on).toMatchObject({ outcome: "undone", listed: 1 });
+    expect(await it.says(MAIN)).toEqual(but("b1: ‹turn›"));
+    expect(await it.listed(MAIN)).toEqual(listed);
+    // It says where it was made, and coming from there it is the same change.
+    expect((await latest(it, MAIN)).why).toEqual({
+      session: "s",
+      fromVersion: "v",
+      fromChange: RUN,
+    });
+    expect((await bring(it, "v", MAIN)).outcome).toBe("already");
+  });
+
+  test("between two versions that began with the same text, with no merge", async () => {
+    const it = await Versions.start();
+    await write(it, "v", turn(), say("b1", "turn"));
+    await it.write(MAIN, say("b1", "newer"));
+    await it.fork("w");
+    await it.fork("x");
+    const { change } = await bring(it, "v", "w");
+    await bring(it, "w", "x", change as string);
+    expect(await it.says("x")).toEqual(but("b1: ‹turn›"));
+    expect(await it.listed("x")).toEqual([
+      ["d1 block:b1", "‹turn›", "‹newer›"],
+    ]);
+  });
+
+  test("not back into the version it was made in", async () => {
+    const it = await Versions.start();
+    await write(it, MAIN, turn(), say("b1", "old"));
+    await it.write(MAIN, say("b1", "newer"));
+    await it.write("v", say("b1", "newer"));
+    const { change } = await bring(it, MAIN, "v");
+    expect(await it.says("v")).toEqual(but("b1: ‹old›"));
+    expect(await refusal(it, "v", MAIN, change as string)).toEqual({
+      kind: "blocked",
+      message: "That change was made in this version, so it is already here.",
+    });
+    const other = await Versions.start();
+    await write(other, MAIN, turn(), say("b1", "old"));
+    const copy = await bring(other, MAIN, "v");
+    await other.undo(MAIN, RUN);
+    expect(await refusal(other, "v", MAIN, copy.change as string)).toEqual({
+      kind: "blocked",
+      message:
+        "That change was made in this version and undone here. Use Redo beside it instead.",
+    });
+  });
+});
+
+test("what is sure to be refused isn't offered", () => {
+  const offered = (id: string, label: string | null = null) =>
+    isOffered({ id, who: "writer", label });
+  const copy = broughtId("1", RUN);
+  expect([RUN, `undo/1/${RUN}`, copy].map((id) => offered(id))).toEqual([
+    true,
+    true,
+    true,
+  ]);
+  expect(offered("world/1", "mergeVersion")).toBe(false);
+  expect(offered("undo/1/world/1")).toBe(false);
+  expect(offered(`undo/1/${copy}`)).toBe(false);
 });
