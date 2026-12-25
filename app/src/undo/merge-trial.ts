@@ -521,18 +521,20 @@ async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
   return stats;
 }
 
+const endedAs = (as: "gone" | "dismissed", world: World) =>
+  new Set(
+    [...world.values()].flatMap((held) =>
+      (readConflict(held)?.texts ?? [])
+        .filter(({ ended }) => ended === as)
+        .flatMap(textsOf),
+    ),
+  );
+
 /**
  * Texts dismissed while what they were about was gone. They are listed again
  * once that is back (`Ended`).
  */
-const waiting = (world: World): ReadonlySet<string> =>
-  new Set(
-    [...world.values()].flatMap((held) =>
-      (readConflict(held)?.texts ?? [])
-        .filter(({ ended }) => ended === "gone")
-        .flatMap(textsOf),
-    ),
-  );
+const waiting = (world: World) => endedAs("gone", world);
 
 /** What must hold of a merge, whatever the rule says of each part. */
 function checkMerge(options: {
@@ -556,17 +558,22 @@ function checkMerge(options: {
   const gone = (text: string) => !now.has(text) && !waiting(merged).has(text);
   // Only the other version's writer can have taken it out. One that is listed
   // is also refused by writing over it where it stood there.
-  for (const [world, by] of [
-    [into, removed[other(side)]],
-    [from, removed[side]],
-  ] as const)
+  for (const [world, by, against] of [
+    [into, removed[other(side)], from],
+    [from, removed[side], into],
+  ] as const) {
+    // From an older base, a dismissal that one side has stands, though the
+    // other had taken it back (`docs/rebuild/history.md`, the known limits).
+    const dismissed = wentBack ? endedAs("dismissed", against) : new Set();
     for (const copy of copiesIn(world))
       if (
         gone(textOf(copy)) &&
         !by.has(copy) &&
-        !by.has(`placed ${textOf(copy)}`)
+        !by.has(`placed ${textOf(copy)}`) &&
+        !(copy.startsWith("listed ") && dismissed.has(textOf(copy)))
       )
         fail(`${copy} is lost, and nobody took it out`);
+  }
   const known = new Set([
     ...ours,
     ...theirs,
