@@ -655,8 +655,20 @@ export async function openConversation(
       (await store.submissionByRequest(root.id, id, context)) !== undefined,
     busy: async () => (await live())?.run !== undefined,
     say: async (messages) => {
-      for (const message of messages)
-        await guarded(root.submit(input(message), context));
+      const last = messages.at(-1);
+      // An input starts a run at once, which would answer the first before
+      // it was given the second. Only the last is one; the rest are written.
+      for (const message of messages) {
+        const entry = entryOf({ role: "user", content: message.text }, names);
+        await guarded(
+          root.submit(
+            message === last || entry === null
+              ? input(message)
+              : { type: "write", requestId: message.id, entry },
+            context,
+          ),
+        );
+      }
       return endOf(await settled());
     },
     join: async (message) => {

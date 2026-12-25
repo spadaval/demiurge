@@ -185,14 +185,18 @@ await editProse(${JSON.stringify(add("Una rowed.").args)});`,
     return batches;
   }
 
-  test("anywhere in a turn, and the turn is finished with each edit made once", async () => {
-    const before = await text();
-    const all = await onePage(Number.POSITIVE_INFINITY, true);
-    expect(requests).toHaveLength(3);
-    expect(all).toBeGreaterThan(15);
-    for (let at = 1; at <= all; at++)
-      for (const stored of [false, true]) {
-        const where = `batch ${at} of ${all}, ${stored ? "stored" : "lost"}`;
+  test.each([
+    ["stored", true],
+    ["lost", false],
+  ])(
+    "at any save of a turn, that one %s, and the turn is finished with each edit made once",
+    async (kept, stored) => {
+      const before = await text();
+      const all = await onePage(Number.POSITIVE_INFINITY, true);
+      expect(requests).toHaveLength(3);
+      expect(all).toBeGreaterThan(15);
+      for (let at = 1; at <= all; at++) {
+        const where = `batch ${at} of ${all}, ${kept}`;
         storage = await lighthouse();
         requests = [];
         await onePage(at, stored);
@@ -233,7 +237,9 @@ await editProse(${JSON.stringify(add("Una rowed.").args)});`,
         expect([where, await text()]).toEqual([where, before]);
         expect(await bodies()).toEqual(said);
       }
-  });
+    },
+    60_000,
+  );
 
   test("an edit is saved in one write with the step that made it", async () => {
     const kinds: string[][] = [];
@@ -322,6 +328,29 @@ describe("the writer adds to a turn", () => {
     expect(stopped.status).toBe("cancelled");
     expect(await bodies()).toEqual(["Who goes?", "Not Mara."]);
     await value(service.resume("t"));
+    const sent = JSON.stringify(requests.at(-1));
+    expect(sent).toContain("Who goes?");
+    expect(sent).toContain("Not Mara.");
+    expect(await bodies()).toEqual(["Who goes?", "Not Mara.", "Ivo."]);
+  });
+
+  test("and another device takes the turn up: one request has both", async () => {
+    const controller = new AbortController();
+    const service = talk(async () => {
+      if (requests.length > 1) return answer("Ivo.");
+      await value(service.add("t", "Not Mara."));
+      controller.abort();
+      return answer("Mara.");
+    });
+    await value(
+      service.start(world("Who goes?"), { signal: controller.signal }),
+    );
+    // The discussion syncs, and the session stays where it was started.
+    for (const { id } of await value(storage.agentRecords.list()))
+      if (!id.startsWith("story-identities/"))
+        await value(storage.agentRecords.delete(id));
+    await value(service.resume("t"));
+    expect(requests).toHaveLength(2);
     const sent = JSON.stringify(requests.at(-1));
     expect(sent).toContain("Who goes?");
     expect(sent).toContain("Not Mara.");

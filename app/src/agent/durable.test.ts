@@ -78,6 +78,42 @@ const roles = (messages: readonly ChatMessage[] | undefined) =>
   messages?.map(({ role }) => role).join(" ");
 
 describe("a conversation on pi-durable", () => {
+  test("answers several messages at once, also when it closed between them", async () => {
+    const both = [
+      { id: "m1", text: "One" },
+      { id: "m2", text: "Two" },
+    ];
+    const asked: ChatMessage[] = [
+      { role: "user", content: "One" },
+      { role: "user", content: "Two" },
+    ];
+    const whole = host([() => says("Both.")]);
+    const talk = await open(createMemoryStorage(), whole.value);
+    expect(await talk.say(both)).toEqual({ kind: "answered" });
+    expect(whole.asked).toEqual([asked]);
+    await talk.close();
+
+    const world = createMemoryStorage();
+    const { batch } = world;
+    const cut = await open(world, host([]).value);
+    const closing = page(world);
+    let left = 1;
+    // Only the first message is saved before the page is gone.
+    world.batch = (writes) =>
+      left-- > 0 ? batch(writes) : closing.storage.batch(writes);
+    closing.close();
+    void cut.say(both);
+    while (!(await cut.has("m1"))) await Bun.sleep(0);
+    world.batch = batch;
+    const again = host([() => says("Both.")]);
+    const later = await open(world, again.value);
+    expect(await later.has("m1")).toBe(true);
+    expect(await later.has("m2")).toBe(false);
+    expect(await later.say(both.slice(1))).toEqual({ kind: "answered" });
+    expect(again.asked).toEqual([asked]);
+    await later.close();
+  });
+
   test("runs calls and goes on after reopening", async () => {
     const world = createMemoryStorage();
     const first = host([
