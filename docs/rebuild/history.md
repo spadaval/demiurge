@@ -195,7 +195,7 @@ Never call it from inside the story queue: saving a session waits in that queue.
 
 `bun run measure:history` measures this in headless Chrome, over the real storage. It writes three whole days from a year of heavy writing and multiplies their average by 300. Each day has 2,000 new words, 40 paragraphs gone back over and 10 edits to story records, in about 290 saves. By the end the world holds 290 scenes and 100 story records.
 
-A year of writing adds 118 MB to the log. The Git checkpoints and document snapshots it replaced took 314 MB for the same year. These are the bytes the app stores, before any compression by the browser. A start adds one copy of the version's records on top, about 4 MB at the end of that year for each version the log meets.
+A year of writing adds 118 MB to the log. The Git checkpoints and document snapshots it replaced took 314 MB for the same year. These are the bytes the app stores, before any compression by the browser. A start adds one copy of the version's records on top, about 4 MB at the end of that year for each version the log meets. Each merge keeps another copy as its [base](#versions), 3.7 MB at the same point.
 
 | Saving a scene, median | Before the log (`2d6935f1`) | With it |
 |---|---|---|
@@ -204,4 +204,4 @@ A year of writing adds 118 MB to the log. The Git checkpoints and document snaps
 
 Figures from 2026-12-22, on a 12-core Linux desktop.
 
-With 5,000 changes over a year to 100 scenes of 40 paragraphs, `bun run check:versions` measured 103 ms to open Versions, 110 ms to narrow it to the agent's changes, 55 ms to show an old moment and 142 ms to make a backup with history, of 6.7 MB. That was on 2026-12-23, on the same desktop.
+With 5,000 changes over a year to 100 scenes of 40 paragraphs, `bun run check:versions` measured 103 ms to open Versions, 110 ms to narrow it to the agent's changes, 55 ms to show an old moment and 142 ms to make a backup with history, of 6.7 MB. That was on 2026-12-23, on the same desktop. Bringing all 5,000 changes into another version took 705 ms the day after.
