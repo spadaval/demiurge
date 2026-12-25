@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-saek
 title: Let the co-author run a script that calls its six tools, as one change
-status: in_review
+status: approved
 mission: worldcrafter-9t1b
 labels: []
 priority: high
