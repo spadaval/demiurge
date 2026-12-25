@@ -60,3 +60,33 @@ And:
 In: the sidebar, the layout around it on the two screens, removing the rule and check that prose never moves, `DESIGN.md`, `docs/rebuild/talk-pages.md`, what `PRODUCT.md` says of Discussions, and what `AGENTS.md` says of `bun run shots`. Also where discussions a model raised, and their count, are found. Out: Process, page history and the world's history. The sidebar's head leaves room for page history, which worldcrafter-kdz0 adds, and shows nothing for it yet.
 
 After it lands the mission stops until Sumeet has tried it on both screens.
+
+## Report
+
+**Done:** nothing in the app yet; the design below is settled.
+**Next:** the order of work, step 1.
+
+### Order of work
+
+Each step is one or more commits, and this list is kept up to date.
+
+- [ ] 1. Refuse a passage with a blank quote as a message's subject (the finding deferred in `worldcrafter-9gxz/reviews/1-flzn.md`).
+- [ ] 2. The line that says what the co-author is doing, from any tool call, with its test.
+- [ ] 3. Following and pinned: the store, and the subject each message is sent with.
+- [ ] 4. The sidebar itself: its place in the frame, its control and key, the list, the conversation, the message box.
+- [ ] 5. Every Discuss opens it. Old links and tabs too. The old pages go.
+- [ ] 6. What a turn changed, with links and one Undo.
+- [ ] 7. The two screens: layout, text size, the keyboard, the line being read kept in sight.
+- [ ] 8. `bun run shots` at both sizes in every state; the pictures looked at and what they show put right.
+- [ ] 9. 500 messages, typing beside a running turn, keyboard, screen reader.
+- [ ] 10. Tests of the old pages carried over, documents, all checks.
+
+### Design
+
+- **Nothing stored changes.** Whether a conversation follows or is pinned is kept in this browser, beside the rail's own state (`worldcrafter:<world>:co-author`). A conversation begun while following is stored as one about the world, and each message carries `about`, the page it was sent from. A pinned one is stored about its subject, as today.
+- **The subject is settled once, when the writer presses Send.** The page is read then, and so is the Scratchpad's text, which is held nowhere else. A page that is no subject (Home, a folder, Trash) means the world. If the writer edited what is sent, the message stays about the page they edited it for.
+- **The Scratchpad** (first finding of `4-ldfg.md`): following onto it names it in the message box like any page, and it can be taken off. An empty one has nothing to send, so the message is about the world. Its subtitle says so.
+- **What it is doing** is read from the tool call while the model is still writing the call, so "Adding Orrin Pell and 3 more" shows during the slow part. A script reports each call it makes.
+- **The frame** gets a third column. The sidebar opens from the right end of the head, and ⌘J or Ctrl+J opens it with the caret in the message box. It is a second column down to about 700px and covers the page below that. The page is scrolled as it opens so that the line being read stays put.
+- **Pictures** (second finding of `4-ldfg.md`): 4K, the Fold upright, the Fold on its side, and the Fold with its keyboard open, which also needs `interactive-widget=resizes-content`.
+- **Old links** (`/topic/…`, `/talk`, `/topics`, `/inbox`) open the sidebar over the page that was last open. The pages behind them go.
