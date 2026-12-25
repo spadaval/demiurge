@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { okAsync } from "neverthrow";
 import { buildContextPacket, packetText } from "../agent/context";
-import { loadSessionLog, readSession, sessionRecordId } from "../agent/records";
+import { loadSessionLog } from "../agent/records";
 import { openIndexedDbStorage } from "../storage/indexeddb";
 import { createMemoryStorage } from "../storage/memory";
 import { exportWorld, importWorld } from "../storage/world-file";
@@ -198,12 +198,8 @@ for (const adapter of ["memory", "indexeddb"])
       expect(request).not.toContain("storm-night");
       expect(request).not.toContain("I owe them a ship");
       expect(request).not.toContain("Scene confession");
-      const session = readSession(
-        (
-          await storage.agentRecords.load(
-            sessionRecordId(topicSessionId("chapter-topic")),
-          )
-        )._unsafeUnwrap(),
+      const { session } = (
+        await loadSessionLog(storage, topicSessionId("chapter-topic"))
       )._unsafeUnwrap();
       expect(session.version).toBe(2);
       const prompt = session.systemPrompt;
@@ -213,7 +209,6 @@ for (const adapter of ["memory", "indexeddb"])
       expect(
         profilePrompt(prompt.replace("Why?", "Changed"), prompt, scope).isErr(),
       ).toBe(true);
-      expect(session.approveMutations).toBe(false);
       expect(parseTarget(discussionSubject(scope))).toEqual(scope);
       const target = parseTarget(discussionSubject(scope));
       if (!target) throw Error("missing discussion target");
@@ -246,7 +241,7 @@ for (const adapter of ["memory", "indexeddb"])
           await loadSessionLog(copy, topicSessionId(id))
         )._unsafeUnwrap();
         expect(log.session.version).toBe(version);
-        expect(log.steps.map((step) => step.version)).toEqual([1]);
+        expect(log.steps.map((step) => step.version)).toEqual([2]);
       }
       expect((await loadTopic(copy, "chapter-topic"))._unsafeUnwrap()).toEqual(
         sent.log,

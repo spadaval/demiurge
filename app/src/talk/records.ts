@@ -117,7 +117,13 @@ export type TurnCall = {
 
 /** Saved with the question, before its run is committed. Additive to v1 topics. */
 export type PendingTurn = {
+  /** The writer's newest message. Earlier builds require it to be that. */
   messageId: string;
+  /**
+   * The message that began the turn, when the writer has sent more since.
+   * All from here to `messageId` are answered by the one turn.
+   */
+  first?: string;
   run: number;
   request: {
     systemPrompt: string;
@@ -333,6 +339,7 @@ export function readTopic(
       !isString(p.messageId) ||
       !Number.isInteger(p.run) ||
       Number(p.run) < 1 ||
+      (p.first !== undefined && !isString(p.first)) ||
       p.messageId !== messageRecordId(String(data.id), Number(data.messages)) ||
       !isObject(p.request) ||
       !isString(p.request.systemPrompt) ||

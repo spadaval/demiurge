@@ -1236,9 +1236,7 @@ function StoppedTurn({
             `The model call failed: ${stop.error ?? "no reason given"}.`,
             "Try again",
           ]
-        : stop.reason === "step_limit"
-          ? ["The model took as many steps as one answer may.", "Go on"]
-          : ["This stopped before the model answered.", "Go on"];
+        : ["The model took as many steps as one answer may.", "Go on"];
   return (
     <li className="turn-entry">
       <div className="turn turn-model">
@@ -1319,9 +1317,9 @@ function Composer({
     next?.kind === "ready" ? nextTurnEdits(next.base, next.draft) : null;
   const blocked = talk.readOnly
     ? "This tab is read-only."
-    : running
-      ? "Wait for the answer, or stop it."
-      : pending
+    : running && !view
+      ? "Wait until your first message is saved."
+      : pending && !running
         ? "Send the last message again first."
         : text.trim() === ""
           ? "Write something first."
@@ -1382,7 +1380,7 @@ function Composer({
           autoFocus={autoFocus}
           readOnly={talk.readOnly}
           onChange={setText}
-          send="Send"
+          send={running ? "Add" : "Send"}
           blocked={blocked}
           shortcut={keys("⌘↩", "Ctrl+Enter")}
           ariaShortcut="Control+Enter Meta+Enter"

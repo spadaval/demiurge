@@ -15,7 +15,11 @@ import {
 } from "bun:test";
 import { errAsync, type ResultAsync } from "neverthrow";
 import { createAgentDefaultsStore } from "../agent/defaults";
-import { readStep, sessionRecordId, stepRecordId } from "../agent/records";
+import {
+  loadSessionLog,
+  sessionRecordId,
+  stepRecordId,
+} from "../agent/records";
 import {
   failure,
   hanging,
@@ -182,11 +186,10 @@ describe("a topic with the model", () => {
     expect(answer?.calls.every((c) => c.summary !== "")).toBe(true);
 
     // The stored request is the exact request that got the answer.
-    const step = readStep(
-      await value(storage.agentRecords.load(stepRecordId(session, 2))),
-    )._unsafeUnwrap();
-    expect(step.request.body).toEqual(stub.received[1] ?? {});
-    expect(step.response.ok && step.response.completion.text).toBe(
+    const { steps } = await value(loadSessionLog(storage, session));
+    const step = steps[1];
+    expect(step?.request.body).toEqual(stub.received[1] ?? {});
+    expect(step?.response.ok && step.response.completion.text).toBe(
       answer?.body ?? "",
     );
 
@@ -233,13 +236,11 @@ describe("a topic with the model", () => {
         message: "Is this kept?",
       }),
     );
-    const session = await value(
-      storage.agentRecords.load(
-        sessionRecordId(topicSessionId(outcome.log.topic.id)),
-      ),
+    const { session } = await value(
+      loadSessionLog(storage, topicSessionId(outcome.log.topic.id)),
     );
-    expect(session.data).toMatchObject({ maxSteps: 3 });
-    expect(JSON.stringify(session.data)).toContain("Be brief.");
+    expect(session.maxSteps).toBe(3);
+    expect(session.systemPrompt).toContain("Be brief.");
   });
 
   test("the next turn carries the conversation, and is signed with its own run", async () => {
@@ -414,8 +415,8 @@ describe("a topic with the model", () => {
       { signal: controller.signal },
     );
     await hang.started;
-    // Another turn can't start in the topic meanwhile.
-    expect(await failed(t.send("t1", "And?"))).toEqual({
+    // Nothing else can be asked of the topic meanwhile.
+    expect(await failed(t.resume("t1"))).toEqual({
       kind: "turn_running",
       id: "t1",
     });

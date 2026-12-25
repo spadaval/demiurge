@@ -30,7 +30,11 @@ import {
 } from "~/agent/inspect";
 import { sendNextTurn } from "~/agent/next-turn";
 import { defaultSystemPrompt } from "~/agent/prompt";
-import { type AgentSession, loadSessionLog } from "~/agent/records";
+import {
+  type AgentSession,
+  loadSessionLog,
+  stepRecordId,
+} from "~/agent/records";
 import { type AgentRunner, createAgentRunner } from "~/agent/runner";
 import { reply, startStubLlm, toolCalls } from "~/agent/stub-llm";
 import type { BackendProfile, ChatMessage, JsonObject } from "~/llm/types";
@@ -38,6 +42,7 @@ import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { saveStory } from "~/story/store";
 import { parseStory, type Story } from "~/story/story";
+import { agentRecords, closePage, savesStep } from "~/test/interrupt";
 import type { KeyValueStore } from "~/workspace/tabs";
 import {
   type NextTurnBase,
@@ -616,13 +621,12 @@ describe("a past turn", () => {
     expect(view.querySelector(".agent-slip")).not.toBeNull();
   });
 
-  test("a refused call reads failed, and a call awaiting approval reads waiting", async () => {
+  test("a refused call reads failed, and a call the page closed on reads waiting", async () => {
     await value(
       runner.start({
         id: "s",
         role: "plan",
         scope: world,
-        approveMutations: true,
       }),
     );
     stub.script(
@@ -632,7 +636,13 @@ describe("a past turn", () => {
         args: TIDE_FIRST,
       }),
     );
-    await value(runner.send("s", "Try."));
+    closePage(
+      storage,
+      (writes) =>
+        savesStep(0)(writes) &&
+        agentRecords(writes).some(({ id }) => id === stepRecordId("s", 2)),
+    );
+    expect((await runner.send("s", "Try.")).isErr()).toBe(true);
     const [turn] = sessionTurns(await value(loadSessionLog(storage, "s")));
     if (turn === undefined) throw new Error("no turn");
     const view = render(

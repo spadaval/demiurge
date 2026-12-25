@@ -55,6 +55,11 @@ export type ContextPacket = {
   sections: ContextSection[];
   /** Structured identities whose saved information may accompany a retry. */
   sources?: string[];
+  /**
+   * What was in Trash then, as refs. The next message is compared with it, to
+   * say what has gone there since (`talk/turn-context.ts`).
+   */
+  trash?: string[];
 };
 
 /** The scope names a scene or record the bible doesn't have. */

@@ -357,7 +357,8 @@ export const estimateTokens = (text: string) =>
   Math.ceil(encoder.encode(text).length / 2);
 export const framingReserve = 128;
 
-function inputTokens(body: JsonObject) {
+/** What a request's own part of the window is taken to be. */
+export function inputTokens(body: JsonObject) {
   if (typeof body.prompt === "string") return estimateTokens(body.prompt);
   const turns = Array.isArray(body.messages) ? body.messages : [];
   let size = body.tools ? estimateTokens(JSON.stringify(body.tools)) : 0;
@@ -384,8 +385,13 @@ export function checkRequest(
   request: LlmRequest,
 ): Result<void, InvalidRequestError> {
   const { url, body, endpoint } = request;
-  const invalid = (message: string) =>
-    err<void, InvalidRequestError>({ kind: "invalid_request", url, message });
+  const invalid = (message: string, more: { tooLong?: true } = {}) =>
+    err<void, InvalidRequestError>({
+      kind: "invalid_request",
+      url,
+      message,
+      ...more,
+    });
   if (request.profile !== profile.name) {
     return invalid(
       `The request is for profile "${request.profile}", not "${profile.name}"`,
@@ -427,6 +433,7 @@ export function checkRequest(
     if (needed > profile.contextTokens)
       return invalid(
         `This request needs about ${needed} tokens including the reply. The model window is ${profile.contextTokens}. Shorten the passage, start a fresh turn or choose a larger window.`,
+        { tooLong: true },
       );
   }
   return ok(undefined);

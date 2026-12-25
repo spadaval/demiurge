@@ -1,34 +1,43 @@
-import { sameAgentScope, scopeVersion } from "./scope";
 /**
- * The story agent runner: a multi-turn tool-calling loop between a model and
- * the story bible, owned by the app rather than by a model vendor's agent
- * framework. It decides everything the model sees: the system prompt
- * (`./prompt.ts`, editable per session with `configure`), the context packet
- * assembled from the store at each writer message (`./context.ts`), which the
- * writer may edit before it is sent, the tools offered
+ * The story agent runner: a conversation in which a model reads and changes
+ * the story with tools. It decides everything the model sees: the system
+ * prompt (`./prompt.ts`, editable per session with `configure`), the context
+ * packet assembled from the store at each writer message (`./context.ts`),
+ * which the writer may edit before it is sent, the tools offered
  * (`./profiles.ts`), and which backend and sampler each role uses. Every step
- * is logged in storage as it happens (`./records.ts`).
+ * is kept as it happens (`./conversation.ts`).
  *
- * A run starts with a writer message (`send`) or a `resume`, and calls the
- * model, runs the tools it asks for, and calls it again, until the
- * model answers without calling a tool. It stops earlier, resumably, when:
- * - `shouldPause` returns true, checked before each model call and each tool
- *   call;
- * - it has made `maxSteps` model calls this run;
- * - the session asks for approval of edits and the model wants to make one
- *   (`resume` runs them, `resume` with `decline` refuses them);
- * - a model call fails (`resume` tries again).
- * Aborting `signal` cancels the run instead: the model call in flight is
- * dropped, calls not yet run are answered as cancelled, and the session
- * waits for the writer's next message.
+ * `./durable.ts` does the going round: it calls the model, runs the tools it
+ * asks for, and calls it again until it answers without calling one. It
+ * gives a message sent meanwhile with the next results, sums up what no
+ * longer fits the model's window, and takes up what a closed page cut off.
+ * It holds the conversation as the model is sent it. This module is asked
+ * for each model call and each tool call, and keeps what came of it.
+ *
+ * What was asked for once and kept is never done twice. A step is saved with
+ * the answer, and an edit with the answer to its call, so when the library
+ * asks again after a closed page, it is given what was kept.
+ *
+ * A run is one message of the writer's and all that came of it. It stops
+ * early, resumably, when it has made `maxSteps` model calls or when one
+ * fails. Aborting `signal` cancels it: the model call in flight is dropped,
+ * calls not yet run are answered as cancelled, and the session waits for the
+ * writer's next message.
  *
  * Nothing here touches the DOM; tests run it against a stub server and the
  * memory adapter.
  */
 
 import { err, ok, type Result, ResultAsync } from "neverthrow";
-import { buildRequest, type SendOptions, send } from "../llm/client";
-import { parseToolArguments } from "../llm/parse";
+import {
+  buildRequest,
+  estimateTokens,
+  framingReserve,
+  inputTokens,
+  replyRoom,
+  type SendOptions,
+  send,
+} from "../llm/client";
 import type {
   BackendProfile,
   ChatMessage,
@@ -39,19 +48,19 @@ import type {
   Sampler,
   StreamDelta,
   ToolCall,
-  ToolCallMessage,
   ToolDefinition,
 } from "../llm/types";
 import type { ChangeOrigin } from "../storage/change-log";
 import { recordedAs, rootStorage } from "../storage/origin";
-import type { StorageAdapter } from "../storage/types";
-import { loadStory } from "../story/store";
-import type { Story } from "../story/story";
+import type {
+  StorageAdapter,
+  StorageError,
+  StoredAgentRecord,
+} from "../storage/types";
 import type { StoryToolResult, StoryToolRun } from "../story/tools";
 import {
   CO_AUTHOR_TOOLS,
   coAuthorToolDefinition,
-  isEdit,
   runCoAuthorTool,
   SCRIPT_TOOL,
   toolTurnContent,
@@ -63,8 +72,31 @@ import {
   type ContextPacket,
   packetText,
   scopeName,
-  scopeProblem,
 } from "./context";
+import {
+  headRecord,
+  headRecordId,
+  joinedMessage,
+  joinedRecord,
+  lastRequest,
+  messagesAfter,
+  runMessage,
+  runRecord,
+  type SummaryRequest,
+  sentMessages,
+  settingsRecord,
+  startRecords,
+  stepCalls,
+  stepMessages,
+  stepRecord,
+  summaryMessage,
+} from "./conversation";
+import type {
+  DurableConversation,
+  DurableEnd,
+  DurableReply,
+  Said,
+} from "./durable";
 import {
   type AgentRole,
   type ProfileBindings,
@@ -74,22 +106,19 @@ import {
 import { defaultSystemPrompt, promptForTools } from "./prompt";
 import { type ProseHost, STORED_PROSE } from "./prose-tools";
 import {
-  AGENT_RECORD_VERSION,
   type AgentRecordError,
+  type AgentRun,
   type AgentSession,
   type AgentStep,
+  type JoinedMessage,
   type LoadSessionError,
-  readSession,
-  readStep,
+  loadSessionLog,
+  type SessionLog,
   type StepCall,
   type StepError,
-  type StopReason,
-  saveSession,
-  sessionRecord,
   sessionRecordId,
-  stepRecord,
-  stepRecordId,
 } from "./records";
+import { sameAgentScope, scopeVersion } from "./scope";
 import type { ScriptHost } from "./script-host";
 
 /** How the runner calls a model; `send` unless a test or replay says. */
@@ -129,8 +158,6 @@ export type SessionSpec = {
   sampler?: Sampler;
   /** Defaults to `DEFAULT_MAX_STEPS`. */
   maxSteps?: number;
-  /** Stop for the writer's approval before any call that edits the bible or prose. */
-  approveMutations?: boolean;
   /** Defaults to one from `newId`. */
   id?: string;
   /**
@@ -149,20 +176,13 @@ export type AgentEvent =
   /** A model call finished (or failed) and its step was saved. */
   | { kind: "step"; step: AgentStep }
   /** A tool call was answered and saved. */
-  | { kind: "call"; step: number; call: StepCall };
+  | { kind: "call"; step: number; call: StepCall }
+  /** What no longer fits the model's window is being summed up. */
+  | { kind: "summary" };
 
 export type RunOptions = {
-  /** Recheck the caller’s durable scope before every provider or tool call. */
-  validate?: (session: AgentSession) => ResultAsync<void, AgentError>;
-  /** Check the caller's full scope inside the mutation transaction, before saving the next step. */
-  endsTurnAfterEdit?: (after: Story, result: StoryToolRun) => boolean;
   /** Aborting cancels the run. */
   signal?: AbortSignal;
-  /**
-   * Checked before each model call and each tool call; true stops the run
-   * there with `paused`, to go on with `resume`.
-   */
-  shouldPause?: () => boolean;
   onEvent?: (event: AgentEvent) => void;
 };
 
@@ -175,6 +195,8 @@ export type MessageOptions = RunOptions & {
    * sent in the packet's place and kept on the run as `editedContext`.
    */
   context?: { packet: ContextPacket; text: string };
+  /** What the writer has added to the message since. */
+  joined?: readonly JoinedMessage[];
 };
 
 /**
@@ -191,12 +213,8 @@ export type SessionChanges = {
 export type ResumeOptions = RunOptions & {
   /** Explicit recovery of a cancelled discussion run, without another user message. */
   retryCancelled?: boolean;
-  /**
-   * When the model's calls wait (for approval, or after a pause between
-   * them): refuse the ones not run yet, with this reason, instead of running
-   * them. The model is then called again to answer the refusal.
-   */
-  decline?: string;
+  /** Messages of the writer's that the run was never given. */
+  joined?: readonly JoinedMessage[];
 };
 
 export type RunOutcome = {
@@ -246,6 +264,22 @@ export interface AgentRunner {
     id: string,
     options?: ResumeOptions,
   ): ResultAsync<RunOutcome, AgentError>;
+  /**
+   * Gives the run going on in the session a message of the writer's, which
+   * the model sees with the results of the calls it is making. False when
+   * none is going on, and then nothing is kept.
+   */
+  join(id: string, message: JoinedMessage): ResultAsync<boolean, AgentError>;
+  /**
+   * Starts session `as` with everything session `id` holds: its prompt,
+   * model and sampler, and the whole conversation with its tool calls.
+   * `unfinished` takes its last run up too, to go on with `resume`.
+   */
+  takeUp(
+    id: string,
+    as: string,
+    options: { unfinished: boolean },
+  ): ResultAsync<AgentSession, AgentError>;
 }
 
 /** The tools a session with `access` offers, by name. */
@@ -300,55 +334,10 @@ function stepError(error: LlmError): StepError {
     kind: error.kind,
     message: error.message,
     ...(error.kind === "http" ? { status: error.status } : {}),
+    ...(error.kind === "invalid_request" && error.tooLong
+      ? { tooLong: true }
+      : {}),
   };
-}
-
-/** The last assistant turn's calls that have no tool result yet. */
-function unanswered(messages: readonly ChatMessage[]): ToolCall[] {
-  let last = -1;
-  for (const [i, m] of messages.entries()) {
-    if (m.role === "assistant" && "tool_calls" in m) last = i;
-  }
-  const turn = messages[last];
-  if (turn === undefined || !("tool_calls" in turn)) return [];
-  const answered = new Set(
-    messages
-      .slice(last + 1)
-      .flatMap((m) => (m.role === "tool" ? [m.tool_call_id] : [])),
-  );
-  return turn.tool_calls.filter((call) => !answered.has(call.id));
-}
-
-/**
- * The model's calls as the conversation will hold them. An id this session
- * already used is renamed, since some providers omit ids and the made-up
- * ones (`call_0`) restart on every response. Arguments that aren't a JSON
- * object are sent back as `{}`, since some servers refuse to render a turn
- * holding broken JSON; the tool result tells the model what was wrong.
- */
-export function conversationCalls(
-  messages: readonly ChatMessage[],
-  calls: readonly ToolCall[],
-  step: number,
-): ToolCall[] {
-  const used = new Set(
-    messages.flatMap((m) =>
-      m.role === "assistant" && "tool_calls" in m
-        ? m.tool_calls.map((c) => c.id)
-        : [],
-    ),
-  );
-  return calls.map((call) => {
-    let id = call.id;
-    for (let n = 1; used.has(id); n++) {
-      id = `${call.id}~${step}${n === 1 ? "" : `.${n}`}`;
-    }
-    used.add(id);
-    const args = parseToolArguments(call).isOk()
-      ? call.function.arguments
-      : "{}";
-    return { ...call, id, function: { ...call.function, arguments: args } };
-  });
 }
 
 /** What the change log records run `run` (counted from 1) of a session as. */
@@ -370,145 +359,78 @@ export function runOfChange(
     : null;
 }
 
+/**
+ * The model's calls under the IDs the conversation will have for them. One
+ * already used in this session is renamed, since some providers omit IDs and
+ * the made-up ones (`call_0`) restart on every response.
+ */
+export function conversationIds(
+  used: Iterable<string>,
+  calls: readonly ToolCall[],
+  step: number,
+): string[] {
+  const taken = new Set(used);
+  return calls.map((call) => {
+    let id = call.id;
+    for (let n = 1; taken.has(id); n++) {
+      id = `${call.id}~${step}${n === 1 ? "" : `.${n}`}`;
+    }
+    taken.add(id);
+    return id;
+  });
+}
+
+/** What the sessions of a storage adapter are doing, by session ID. */
+interface Busy {
+  /** Set while a run can be given another message. */
+  join?: (message: JoinedMessage) => Promise<Result<boolean, AgentError>>;
+}
 // A topic creates a new runner on each turn. Only the session is busy,
 // never the whole writer queue while waiting for the model.
-const activeSessions = new WeakMap<StorageAdapter, Set<string>>();
+const activeSessions = new WeakMap<StorageAdapter, Map<string, Busy>>();
 
-function sameCall(a: ToolCall, b: ToolCall | undefined) {
-  return (
-    a.id === b?.id &&
-    a.function.name === b.function.name &&
-    a.function.arguments === b.function.arguments
-  );
-}
-
-/** An older unanswered call may already have written the story. Check both
- * halves of the atomic step before allowing a resumed live mutation. */
-function atomicStep(
-  session: AgentSession,
-  step: AgentStep,
-  turn: ToolCallMessage,
-) {
-  if (
-    session.mode !== "execute" ||
-    typeof session.executionId !== "string" ||
-    !session.executionId ||
-    session.executionId !== step.executionId ||
-    step.session !== session.id ||
-    step.index !== session.steps ||
-    !step.response.ok
-  )
-    return false;
-  const calls = conversationCalls(
-    session.messages.slice(0, session.messages.lastIndexOf(turn)),
-    step.response.completion.toolCalls,
-    step.index,
-  );
-  const waiting = unanswered(session.messages);
-  return (
-    calls.length === turn.tool_calls.length &&
-    calls.every((call, i) => sameCall(call, turn.tool_calls[i])) &&
-    step.calls.length + waiting.length === calls.length &&
-    step.calls.every(({ call }, i) => sameCall(call, calls[i])) &&
-    waiting.every((call, i) => sameCall(call, calls[step.calls.length + i]))
-  );
-}
-
-function prepareAnswer(
-  session: AgentSession,
-  step: AgentStep,
-  call: ToolCall,
-  at: number,
-  finishedAt: number,
-  run: StoryToolRun,
-  endLocally = false,
-) {
-  const answered: StepCall = {
-    call,
-    result: run.result,
-    changes: run.changes,
-    at,
-    finishedAt,
-  };
-  const messages: ChatMessage[] = [
-    ...session.messages,
-    {
-      role: "tool",
-      tool_call_id: call.id,
-      content: toolTurnContent(run.result),
-    },
-  ];
-  const next: AgentSession = {
-    ...session,
-    messages,
-    updatedAt: finishedAt,
-    next: unanswered(messages).length === 0 ? "model" : "tools",
-  };
-  if (session.toolSources !== undefined && run.sources)
-    next.toolSources = [...new Set([...session.toolSources, ...run.sources])];
-  if (run.prose)
-    next.shownProse = {
-      ...session.shownProse,
-      ...Object.fromEntries(
-        run.prose.map(({ documentId, shown }) => [documentId, shown]),
-      ),
-    };
-  const updated: AgentStep = {
-    ...step,
-    calls: [...step.calls, answered],
-    finishedAt,
-  };
-  // Returning to the provider would replay the very material the discussion
-  // just removed. Finish locally in the same batch as the marker and trace.
-  const last = session.runs.at(-1);
-  if (last && endLocally) {
-    next.runs = [
-      ...session.runs.slice(0, -1),
-      { ...last, endedByRemoval: true },
-    ];
-    for (const other of unanswered(messages)) {
-      const result = refusedCall(
-        other,
-        "removed_context",
-        "This call did not run because the previous edit removed discussion material.",
-      );
-      messages.push({
-        role: "tool",
-        tool_call_id: other.id,
-        content: toolTurnContent(result),
-      });
-      updated.calls.push({
-        call: other,
-        result,
-        changes: [],
-        at: finishedAt,
-        finishedAt,
-      });
-    }
-    next.next = "user";
+/** What was kept went wrong: the run stops where it is, and can go on. */
+class Halted extends Error {
+  constructor(readonly error: AgentError) {
+    super(error.kind);
   }
-  return { session: next, step: updated, answered };
 }
+
+const CANCELLED = "The writer cancelled the run before this call ran";
+
+/** The window of a model whose profile doesn't say. */
+const USUAL_WINDOW = 128_000;
+
+const SUMMARY_PROMPT = `You sum up a conversation between a writer and their co-author, who works on the writer's story with tools. The co-author goes on from your summary and can't see what it replaces.
+
+Write down, in this order, whatever there is of it:
+- What the writer asked for and decided, and what they like and don't. Keep their own words where the wording matters.
+- What the co-author did, naming each record by its ref, such as actor:mara or scene:the-tide.
+- What is still open: questions not answered, work promised and not done.
+
+The story itself is kept and can be read again, so don't copy records or prose. An earlier summary may come first: carry over what still holds. Answer with the summary alone.`;
 
 export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
   const { storage, bindings } = options;
   const now = options.now ?? Date.now;
   const newId = options.newId ?? (() => crypto.randomUUID());
   const complete = options.complete ?? send;
-  const running = activeSessions.get(rootStorage(storage)) ?? new Set<string>();
+  const running =
+    activeSessions.get(rootStorage(storage)) ?? new Map<string, Busy>();
   activeSessions.set(rootStorage(storage), running);
 
   /** Runs `work` unless a run of `id` is going. */
   function exclusive<T>(
     id: string,
-    work: () => Promise<Result<T, AgentError>>,
+    work: (busy: Busy) => Promise<Result<T, AgentError>>,
   ): ResultAsync<T, AgentError> {
     if (running.has(id)) {
       return new ResultAsync(Promise.resolve(err({ kind: "busy", id })));
     }
-    running.add(id);
+    const busy: Busy = {};
+    running.set(id, busy);
     return new ResultAsync(
-      work().finally(() => {
+      work(busy).finally(() => {
         running.delete(id);
       }),
     );
@@ -521,26 +443,59 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
   const recorded = (session: AgentSession) =>
     recordedAs(storage, runOrigin(session.id, session.runs.length));
 
-  function loadSession(id: string) {
-    return storage.agentRecords
-      .load(sessionRecordId(id))
-      .mapErr(
-        (error): AgentError =>
-          error.kind === "not_found" ? { kind: "no_session", id } : error,
-      )
-      .andThen((record) => readSession(record));
-  }
+  const save = (
+    session: AgentSession,
+    records: readonly StoredAgentRecord[],
+  ): ResultAsync<void, StorageError> =>
+    recorded(session)
+      .batch(records.map((record) => ({ kind: "saveAgentRecord", record })))
+      .map(() => undefined);
 
-  function loadStep(session: AgentSession) {
-    return storage.agentRecords
-      .load(stepRecordId(session.id, session.steps))
-      .mapErr((error): AgentError => error)
-      .andThen((record) => readStep(record));
+  /** A session that can be gone on with, and what that takes. */
+  const loadOwn = (id: string): ResultAsync<OwnLog, AgentError> =>
+    loadSessionLog(storage, id).andThen((log) =>
+      log.pieces === undefined
+        ? err<OwnLog, AgentError>({
+            kind: "not_ready",
+            id,
+            message:
+              "An earlier version of the app kept this conversation. Take it up in a new session to go on with it.",
+          })
+        : ok({ ...log, pieces: log.pieces }),
+    );
+
+  function begin(
+    session: AgentSession,
+    history: readonly ChatMessage[],
+  ): ResultAsync<AgentSession, AgentError> {
+    return exclusive(
+      session.id,
+      async (): Promise<Result<AgentSession, AgentError>> => {
+        for (const key of [
+          headRecordId(session.id),
+          sessionRecordId(session.id),
+        ]) {
+          const existing = await storage.agentRecords.load(key);
+          if (existing.isOk())
+            return err({
+              kind: "not_ready",
+              id: session.id,
+              message: `A session ${session.id} already exists`,
+            });
+          if (existing.error.kind !== "not_found") return err(existing.error);
+        }
+        const saved = await save(session, startRecords(session, history));
+        return saved.isErr() ? err(saved.error) : ok(session);
+      },
+    );
   }
 
   function start(spec: SessionSpec): ResultAsync<AgentSession, AgentError> {
     const at = now();
     const systemPrompt = spec.systemPrompt ?? defaultSystemPrompt(spec.role);
+    const history = (spec.history ?? []).filter(
+      ({ role }) => role !== "system",
+    );
     const session: AgentSession = {
       version: scopeVersion(spec.scope),
       mode: "execute",
@@ -551,40 +506,45 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       ...(spec.model === undefined ? {} : { model: spec.model }),
       ...(spec.sampler === undefined ? {} : { sampler: spec.sampler }),
       maxSteps: spec.maxSteps ?? DEFAULT_MAX_STEPS,
-      approveMutations: spec.approveMutations ?? false,
-      messages: [
-        { role: "system", content: systemPrompt },
-        ...(spec.history ?? []),
-      ],
+      messages: [{ role: "system", content: systemPrompt }, ...history],
       runs: [],
       next: "user",
       stopped: null,
       steps: 0,
+      shownProse: {},
       createdAt: at,
       updatedAt: at,
     };
-    return exclusive(
-      session.id,
-      async (): Promise<Result<AgentSession, AgentError>> => {
-        const story = await loadStory(storage);
-        if (story.isErr()) return err(story.error);
-        const problem = scopeProblem(story.value, spec.scope);
-        if (problem !== undefined) return err(problem);
-        const existing = await storage.agentRecords.load(
-          sessionRecordId(session.id),
-        );
-        if (existing.isOk()) {
-          return err({
-            kind: "not_ready",
-            id: session.id,
-            message: `A session ${session.id} already exists`,
-          });
-        }
-        if (existing.error.kind !== "not_found") return err(existing.error);
-        const saved = await saveSession(recorded(session), session);
-        return saved.isErr() ? err(saved.error) : ok(session);
-      },
-    );
+    return begin(session, history);
+  }
+
+  function takeUp(
+    id: string,
+    as: string,
+    { unfinished }: { unfinished: boolean },
+  ): ResultAsync<AgentSession, AgentError> {
+    return loadSessionLog(storage, id)
+      .mapErr((error): AgentError => error)
+      .andThen(({ session: old }) => {
+        const at = now();
+        const last = old.runs.at(-1);
+        const { whole: _, executionId: __, ...kept } = old;
+        const history = answeredAll(old);
+        const session: AgentSession = {
+          ...kept,
+          mode: "execute",
+          id: as,
+          messages: [{ role: "system", content: old.systemPrompt }, ...history],
+          runs:
+            unfinished && last ? [{ ...last, index: 1, takenUp: true }] : [],
+          next: unfinished && last ? "model" : "user",
+          stopped: null,
+          steps: 0,
+          createdAt: at,
+          updatedAt: at,
+        };
+        return begin(session, history);
+      });
   }
 
   function sendMessage(
@@ -592,16 +552,16 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     message: string,
     run: MessageOptions = {},
   ): ResultAsync<RunOutcome, AgentError> {
-    return exclusive(id, async () => {
-      const loaded = await loadSession(id);
+    return exclusive(id, async (busy) => {
+      const loaded = await loadOwn(id);
       if (loaded.isErr()) return err(loaded.error);
-      const session = loaded.value;
+      const { session } = loaded.value;
       if (session.next === "tools") {
         return err({
           kind: "not_ready",
           id,
           message:
-            "The model's last tool calls are not all answered: resume to run them, or resume with decline to refuse them",
+            "The model's last tool calls are not all answered: resume to run them",
         });
       }
       const given = run.context;
@@ -623,31 +583,34 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       } else {
         packet = given.packet;
       }
-      const assembled = packetText(packet);
       const edited =
-        given !== undefined && given.text !== assembled
+        given !== undefined && given.text !== packetText(packet)
           ? given.text
           : undefined;
-      const index = session.runs.length + 1;
       const at = now();
-      session.runs.push({
+      const next: AgentRun = {
         ...(run.messageId === undefined ? {} : { messageId: run.messageId }),
-        index,
+        index: session.runs.length + 1,
         message,
         context: packet,
         ...(edited === undefined ? {} : { editedContext: edited }),
         at,
-      });
-      session.messages.push({
-        role: "user",
-        content: `${edited ?? assembled}\n\n# The writer says\n\n${message}`,
-      });
+        ...(run.joined?.length ? { joined: [...run.joined] } : {}),
+      };
+      const before = allJoined(session).length;
+      session.runs.push(next);
       session.next = "model";
       session.stopped = null;
       session.updatedAt = at;
-      const saved = await saveSession(recorded(session), session);
+      const saved = await save(session, [
+        runRecord(id, next),
+        ...(run.joined ?? []).map((added, index) =>
+          joinedRecord(id, before + index + 1, next.index, added),
+        ),
+        headRecord(session, loaded.value.pieces.settings),
+      ]);
       if (saved.isErr()) return err(saved.error);
-      return loop(session, undefined, run, index);
+      return go(loaded.value, run, busy);
     });
   }
 
@@ -656,9 +619,9 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     changes: SessionChanges,
   ): ResultAsync<AgentSession, AgentError> {
     return exclusive(id, async () => {
-      const loaded = await loadSession(id);
+      const loaded = await loadOwn(id);
       if (loaded.isErr()) return err(loaded.error);
-      const session = loaded.value;
+      const { session, pieces } = loaded.value;
       if (changes.systemPrompt !== undefined) {
         session.systemPrompt = changes.systemPrompt;
         session.messages[0] = { role: "system", content: changes.systemPrompt };
@@ -668,7 +631,10 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       if (changes.sampler === null) delete session.sampler;
       else if (changes.sampler !== undefined) session.sampler = changes.sampler;
       session.updatedAt = now();
-      const saved = await saveSession(recorded(session), session);
+      const saved = await save(session, [
+        settingsRecord(session, pieces.settings + 1),
+        headRecord(session, pieces.settings + 1),
+      ]);
       return saved.isErr() ? err(saved.error) : ok(session);
     });
   }
@@ -677,89 +643,59 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     id: string,
     run: ResumeOptions = {},
   ): ResultAsync<RunOutcome, AgentError> {
-    return exclusive(id, async () => {
-      const loaded = await loadSession(id);
+    return exclusive(id, async (busy) => {
+      const loaded = await loadOwn(id);
       if (loaded.isErr()) return err(loaded.error);
-      const session = loaded.value;
+      const { session, pieces } = loaded.value;
+      const added = run.joined ?? [];
+      const last = session.runs.at(-1);
       if (
         session.next === "user" &&
-        run.retryCancelled &&
-        session.runs.length > 0
-      ) {
+        last &&
+        (run.retryCancelled || added.length > 0)
+      )
         session.next = "model";
-      }
-      if (session.next === "user") {
+      if (session.next === "user" || !last) {
         return err({
           kind: "not_ready",
           id,
           message: "The session is waiting for the writer: send a message",
         });
       }
-      let step: AgentStep | undefined;
-      if (session.next === "tools") {
-        const last = await loadStep(session);
-        if (last.isErr()) return err(last.error);
-        step = last.value;
-        if (run.decline !== undefined) {
-          const reason = run.decline;
-          const declined = await answerAll(session, step, (call) =>
-            refusedCall(
-              call,
-              "declined",
-              `The writer declined this call${reason === "" ? "" : `: ${reason}`}`,
-            ),
-          );
-          if (declined.isErr()) return err(declined.error);
-          session.next = "model";
-        }
-      }
       session.stopped = null;
-      return loop(session, step, run, session.runs.length);
+      session.updatedAt = now();
+      if (added.length > 0) {
+        const before = allJoined(session).length;
+        last.joined = [...(last.joined ?? []), ...added];
+        const saved = await save(session, [
+          ...added.map((message, index) =>
+            joinedRecord(id, before + index + 1, last.index, message),
+          ),
+          headRecord(session, pieces.settings),
+        ]);
+        if (saved.isErr()) return err(saved.error);
+      }
+      return go(loaded.value, run, busy);
     });
   }
 
-  /**
-   * Answers every call still waiting with `result` (a refusal), so the
-   * conversation stays well formed, and saves the session and step.
-   */
-  async function answerAll(
-    session: AgentSession,
-    step: AgentStep,
-    result: (call: ToolCall) => StoryToolResult,
-  ): Promise<Result<void, AgentError>> {
-    for (const call of unanswered(session.messages)) {
-      const answer = result(call);
-      session.messages.push({
-        role: "tool",
-        tool_call_id: call.id,
-        content: toolTurnContent(answer),
-      });
-      const at = now();
-      step.calls.push({
-        call,
-        result: answer,
-        changes: [],
-        at,
-        finishedAt: at,
-      });
-    }
-    step.finishedAt = now();
-    session.updatedAt = step.finishedAt;
-    return saveSession(recorded(session), session, step).mapErr(
-      (e): AgentError => e,
-    );
+  function join(
+    id: string,
+    message: JoinedMessage,
+  ): ResultAsync<boolean, AgentError> {
+    const give = running.get(id)?.join;
+    return new ResultAsync(give ? give(message) : Promise.resolve(ok(false)));
   }
 
-  async function loop(
-    session: AgentSession,
-    current: AgentStep | undefined,
+  /** Works on the session's last run until it ends, one way or another. */
+  async function go(
+    log: OwnLog,
     run: RunOptions,
-    runIndex: number,
+    busy: Busy,
   ): Promise<Result<RunOutcome, AgentError>> {
-    // Start tracking even on a resumed discussion, but never certify an
-    // earlier transcript containing tool results without source identities.
-    if (run.validate && !session.messages.some((m) => m.role === "tool"))
-      session.toolSources = [];
+    const { session, steps, pieces } = log;
+    const { signal, onEvent } = run;
+    const runIndex = session.runs.length;
     const binding = bindings[session.role];
     // The session's model, if it has one, goes to the binding's server.
     const profile =
@@ -770,262 +706,707 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       toolAccess(session.role, binding),
       options.scripts !== undefined,
     );
+    const system: ChatMessage = {
+      role: "system",
+      content:
+        offered.names.size > 0
+          ? promptForTools(session.systemPrompt)
+          : session.systemPrompt,
+    };
+    const window = profile.contextTokens ?? USUAL_WINDOW;
+    const room = Math.max(
+      1000,
+      window -
+        replyRoom(window) -
+        framingReserve -
+        inputTokens({ messages: [system], tools: offered.definitions }),
+    );
     const touched: AgentStep[] = [];
+    let conversation: DurableConversation | undefined;
+
+    // ------------------------------------------------------- What was kept
+
+    /** The turns and results of the conversation, as they were kept. */
+    const known = new Map<string, ChatMessage>();
+    const know = (messages: readonly ChatMessage[]) => {
+      for (const message of messages) {
+        if (message.role === "tool")
+          known.set(`tool ${message.tool_call_id}`, message);
+        else if ("tool_calls" in message)
+          for (const { id } of message.tool_calls)
+            known.set(`call ${id}`, message);
+      }
+    };
+    know(pieces.history);
+    for (const step of steps) know(stepMessages(step));
+    /** The library's messages, with the calls and answers as we have them. */
+    const asKept = (messages: readonly ChatMessage[]): ChatMessage[] =>
+      messages.map((message) => {
+        const key =
+          message.role === "tool"
+            ? `tool ${message.tool_call_id}`
+            : "tool_calls" in message
+              ? `call ${message.tool_calls[0]?.id}`
+              : "";
+        return known.get(key) ?? message;
+      });
+
+    const head = (of: AgentSession = session) =>
+      headRecord(of, pieces.settings);
+    const keep = async (records: readonly StoredAgentRecord[]) => {
+      const saved = await save(session, records);
+      if (saved.isErr()) throw new Halted(saved.error);
+    };
+    /** A step's record, counted from the steps before it. */
+    const recordOf = (step: AgentStep, asked?: SummaryRequest) => {
+      const before = steps.filter(({ index }) => index < step.index);
+      return stepRecord(
+        step,
+        lastRequest(before),
+        messagesAfter(pieces.history, session.runs, before, step.run),
+        asked,
+      );
+    };
     const touch = (step: AgentStep) => {
       if (!touched.includes(step)) touched.push(step);
     };
-    let step = current;
-    // A resumed step whose calls were declined before the loop is this run's.
-    if (step !== undefined) touch(step);
-    let modelCalls = 0;
-    const { signal, onEvent } = run;
-
-    const save = async () => {
-      session.updatedAt = now();
-      return saveSession(recorded(session), session, step).mapErr(
-        (e): AgentError => e,
-      );
+    const add = async (step: AgentStep, asked?: SummaryRequest) => {
+      const record = recordOf(step, asked);
+      steps.push(step);
+      touch(step);
+      session.steps = step.index;
+      session.updatedAt = step.finishedAt;
+      await keep([record, head()]);
     };
-    const outcome = (status: RunOutcome["status"]): RunOutcome => ({
-      session,
-      status,
-      steps: touched,
+
+    // -------------------------------------------------------- The model call
+
+    /** Asks the model, and drops what it still says after a stop. */
+    async function call(
+      request: LlmRequest,
+      stopped: AbortSignal,
+      onDelta?: (delta: StreamDelta) => void,
+    ): Promise<Pick<AgentStep, "response" | "startedAt" | "finishedAt">> {
+      const startedAt = now();
+      const cut = Promise.withResolvers<Result<Completion, LlmError>>();
+      const dropped = err<Completion, LlmError>({
+        kind: "aborted",
+        url: request.url,
+        message: "The writer stopped this request",
+      });
+      const stop = () => cut.resolve(dropped);
+      if (stopped.aborted) stop();
+      stopped.addEventListener("abort", stop, { once: true });
+      const first = await Promise.race([
+        complete(profile, request, {
+          signal: stopped,
+          ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+          ...(onDelta === undefined
+            ? {}
+            : {
+                onDelta: (delta) => {
+                  if (!stopped.aborted) onDelta(delta);
+                },
+              }),
+        }),
+        cut.promise,
+      ]);
+      stopped.removeEventListener("abort", stop);
+      // The library hears of a stop a little after the writer asks for it.
+      const answer = signal?.aborted ? dropped : first;
+      return {
+        response: answer.isOk()
+          ? { ok: true, completion: answer.value }
+          : { ok: false, error: stepError(answer.error) },
+        startedAt,
+        finishedAt: now(),
+      };
+    }
+
+    const newStep = (
+      request: LlmRequest,
+      came: Pick<AgentStep, "response" | "startedAt" | "finishedAt">,
+    ): AgentStep => ({
+      version: 2,
+      session: session.id,
+      index: session.steps + 1,
+      run: runIndex,
+      request,
+      calls: [],
+      ...came,
     });
-    const stop = async (
-      reason: StopReason,
-    ): Promise<Result<RunOutcome, AgentError>> => {
-      session.stopped = reason;
-      const saved = await save();
-      return saved.isErr() ? err(saved.error) : ok(outcome("stopped"));
-    };
-    const cancel = async (): Promise<Result<RunOutcome, AgentError>> => {
-      if (session.next === "tools" && step !== undefined) {
-        touch(step);
-        const answered = await answerAll(session, step, (call) =>
-          refusedCall(
-            call,
-            "cancelled",
-            "The writer cancelled the run before this call ran",
-          ),
-        );
-        if (answered.isErr()) return err(answered.error);
-      }
-      session.next = "user";
-      session.stopped = null;
-      const saved = await save();
-      return saved.isErr() ? err(saved.error) : ok(outcome("cancelled"));
-    };
 
-    for (;;) {
-      if (signal?.aborted) return cancel();
-      if (session.next === "user") {
-        const saved = await save();
-        return saved.isErr() ? err(saved.error) : ok(outcome("done"));
-      }
-      if (run.shouldPause?.()) return stop("paused");
-      const valid = await run.validate?.(session);
-      if (valid?.isErr()) return err(valid.error);
-      if (signal?.aborted) return cancel();
+    const sampler =
+      binding.sampler === undefined && session.sampler === undefined
+        ? {}
+        : { sampler: { ...binding.sampler, ...session.sampler } };
 
-      if (session.next === "model") {
-        if (modelCalls >= session.maxSteps) return stop("step_limit");
-        modelCalls += 1;
-        const index = session.steps + 1;
+    /** A request that was too long to send, unless a shorter one is sent. */
+    let unsent: AgentStep | undefined;
+
+    async function ask(
+      given: readonly ChatMessage[],
+      stopped: AbortSignal,
+    ): Promise<DurableReply> {
+      const messages = asKept(given);
+      const last = lastRequest(steps);
+      // The page closed after the answer was kept and before the library
+      // heard of it.
+      if (
+        last?.response.ok &&
+        sameMessages(sentMessages(last).slice(1), messages)
+      )
+        return replyOf(last, messages);
+      if (signal?.aborted) {
+        void conversation?.stop();
+        await untilAborted(stopped);
+        return STOPPED;
+      }
+      const request = buildRequest(
+        profile,
+        {
+          kind: "chat",
+          messages: [system, ...messages],
+          tools: offered.definitions,
+        },
+        { stream: binding.stream ?? false, ...sampler },
+      );
+      const index = session.steps + 1;
+      const step = newStep(
+        request,
+        await call(
+          request,
+          stopped,
+          onEvent &&
+            ((delta) => onEvent({ kind: "delta", step: index, delta })),
+        ),
+      );
+      const { response } = step;
+      const joined = sentJoined(session, last?.joined ?? 0, messages);
+      if (joined > 0) step.joined = joined;
+      unsent = undefined;
+      if (!response.ok) {
+        if (response.error.tooLong) {
+          unsent = step;
+          return {
+            ok: false,
+            reason: "too_long",
+            message: response.error.message,
+          };
+        }
+        await add(step);
+        if (response.error.kind !== "aborted")
+          onEvent?.({ kind: "step", step });
+        return { ok: false, reason: "failed", message: response.error.message };
+      }
+      const { toolCalls } = response.completion;
+      const ids = conversationIds(usedIds(log), toolCalls, index);
+      if (ids.some((id, at) => id !== toolCalls[at]?.id)) step.callIds = ids;
+      session.next =
+        toolCalls.length > 0
+          ? "tools"
+          : allJoined(session).length > joined
+            ? "model"
+            : "user";
+      know(stepMessages(step));
+      await add(step);
+      onEvent?.({ kind: "step", step });
+      return replyOf(step, messages);
+    }
+
+    /** Sums up `messages`, in as many goes as they need to fit the window. */
+    async function summarize(
+      messages: readonly ChatMessage[],
+      stopped: AbortSignal,
+    ): Promise<{ ok: true; text: string } | { ok: false; message: string }> {
+      onEvent?.({ kind: "summary" });
+      let text = "";
+      let rest = [...asKept(messages)];
+      while (rest.length > 0) {
+        const before = `${text === "" ? "" : `[Summary of what came before]\n${text}\n\n`}`;
+        const after = "\n\n[End of the conversation. Sum it up.]";
+        const taken = fitting(rest, before, after, room);
+        rest = rest.slice(taken.count);
+        const asked = { before, messages: taken.messages, after };
         const request = buildRequest(
           profile,
           {
             kind: "chat",
-            // A copy: the session goes on growing, the request must not.
-            messages: session.messages.map((message) =>
-              message.role === "system" && offered.names.size > 0
-                ? { ...message, content: promptForTools(message.content) }
-                : message,
-            ),
-            tools: offered.definitions,
+            messages: [
+              { role: "system", content: SUMMARY_PROMPT },
+              summaryMessage(asked),
+            ],
           },
-          {
-            stream: binding.stream ?? false,
-            ...(binding.sampler === undefined && session.sampler === undefined
-              ? {}
-              : { sampler: { ...binding.sampler, ...session.sampler } }),
-          },
+          { stream: false, ...sampler },
         );
-        const startedAt = now();
-        const sendOptions: SendOptions = {};
-        if (signal !== undefined) sendOptions.signal = signal;
-        if (options.fetch !== undefined) sendOptions.fetch = options.fetch;
-        if (onEvent !== undefined) {
-          sendOptions.onDelta = (delta) =>
-            onEvent({ kind: "delta", step: index, delta });
-        }
-        const answer = await complete(profile, request, sendOptions);
-        step = {
-          version: AGENT_RECORD_VERSION,
-          session: session.id,
-          index,
-          run: runIndex,
-          request,
-          response: answer.isOk()
-            ? { ok: true, completion: answer.value }
-            : { ok: false, error: stepError(answer.error) },
-          calls: [],
-          startedAt,
-          finishedAt: now(),
+        // One the page closed on after it was kept.
+        const kept = steps
+          .slice(steps.lastIndexOf(lastRequest(steps) as AgentStep) + 1)
+          .find(
+            (step) =>
+              step.response.ok &&
+              sameMessages(
+                sentMessages(step),
+                request.body.messages as ChatMessage[],
+              ),
+          );
+        const step = kept ?? {
+          ...newStep(request, await call(request, stopped)),
+          summary: true as const,
         };
-        // A provider may finish after Stop even when it ignores AbortSignal.
-        // Keep the interrupted step, but never append its late answer or tools.
-        if (signal?.aborted) {
-          step.response = {
+        if (!kept) await add(step, asked);
+        if (!step.response.ok)
+          return {
             ok: false,
-            error: {
-              kind: "aborted",
-              message: "The writer stopped this request",
-            },
+            message: `The conversation is too long for the model, and summing it up failed: ${step.response.error.message}`,
           };
-          session.steps = index;
-          touch(step);
-          return cancel();
-        }
-        session.steps = index;
-        delete session.executionId;
-        touch(step);
-        if (answer.isErr()) {
-          if (answer.error.kind === "aborted") return cancel();
-          const stopped = await stop("model_error");
-          onEvent?.({ kind: "step", step });
-          return stopped;
-        }
-        const completion = answer.value;
-        const calls = conversationCalls(
-          session.messages,
-          completion.toolCalls,
-          index,
-        );
-        if (calls.length === 0) {
-          session.messages.push({
-            role: "assistant",
-            content: completion.text,
-          });
-          session.next = "user";
-        } else {
-          const turn: ToolCallMessage = {
-            role: "assistant",
-            content: completion.text === "" ? null : completion.text,
-            tool_calls: calls,
+        text = step.response.completion.text.trim();
+        if (text === "")
+          return {
+            ok: false,
+            message:
+              "The conversation is too long for the model, and it gave no summary of it.",
           };
-          session.messages.push(turn);
-          session.mode = "execute";
-          session.executionId = crypto.randomUUID();
-          step.executionId = session.executionId;
-          session.next = "tools";
-        }
-        const saved = await save();
-        if (saved.isErr()) return err(saved.error);
-        onEvent?.({ kind: "step", step });
-        const editing = calls.some(
-          (call) =>
-            offered.names.has(call.function.name) && isEdit(call.function.name),
-        );
-        if (session.approveMutations && editing) return stop("approval");
-        continue;
       }
+      return { ok: true, text };
+    }
 
-      // session.next === "tools"
-      if (step === undefined) {
-        const last = await loadStep(session);
-        if (last.isErr()) return err(last.error);
-        step = last.value;
-      }
+    // --------------------------------------------------------- The tool call
+
+    const stepOf = (callId: string) =>
+      steps.find((step) => stepCalls(step).some(({ id }) => id === callId));
+    const answeredCall = (step: AgentStep | undefined, callId: string) =>
+      step?.calls.find(({ call }) => call.id === callId);
+
+    /** The session and step with the call answered, for one batch. */
+    function withAnswer(step: AgentStep, answered: StepCall) {
+      const next: AgentStep = {
+        ...step,
+        calls: [...step.calls, answered],
+        finishedAt: answered.finishedAt ?? step.finishedAt,
+      };
+      const state = {
+        next:
+          next.calls.length < stepCalls(step).length
+            ? ("tools" as const)
+            : ("model" as const),
+        updatedAt: next.finishedAt,
+        shownProse: { ...session.shownProse, ...answered.shown },
+      };
+      return { next, state };
+    }
+
+    async function answer(
+      callId: string,
+      work: (
+        call: ToolCall,
+        log: (run: StoryToolRun) => readonly StoredAgentRecord[],
+      ) => Promise<StoryToolRun>,
+    ): Promise<string> {
+      const step = stepOf(callId);
+      const known = answeredCall(step, callId);
+      if (known) return toolTurnContent(known.result);
+      const position =
+        step === undefined
+          ? -1
+          : stepCalls(step).findIndex(({ id }) => id === callId);
+      const call = step === undefined ? undefined : stepCalls(step)[position];
+      const written = step?.response.ok
+        ? step.response.completion.toolCalls[position]
+        : undefined;
+      if (step === undefined || call === undefined || written === undefined)
+        throw new Error(`No step of ${session.id} made the call ${callId}`);
+      const at = now();
+      let made: ReturnType<typeof withAnswer> | undefined;
+      const answeredBy = (ran: StoryToolRun): StepCall => ({
+        call,
+        result: ran.result,
+        changes: ran.changes,
+        ...(ran.prose
+          ? {
+              shown: Object.fromEntries(
+                ran.prose.map(({ documentId, shown }) => [documentId, shown]),
+              ),
+            }
+          : {}),
+        at,
+        finishedAt: now(),
+      });
+      const records = (ran: StoryToolRun) => {
+        // Prepared apart. Neither events nor the running log should show an
+        // answer if the story's transaction aborts.
+        made = withAnswer(step, answeredBy(ran));
+        return [recordOf(made.next), head({ ...session, ...made.state })];
+      };
+      // The tool is given the arguments the model wrote, so a broken text is
+      // refused with what was wrong with it.
+      const ran = await work(
+        {
+          ...call,
+          function: { ...call.function, arguments: written.function.arguments },
+        },
+        records,
+      );
+      if (made === undefined) await keep(records(ran));
+      const { next, state } = made as unknown as ReturnType<typeof withAnswer>;
+      Object.assign(session, state);
+      Object.assign(step, next);
       touch(step);
-      const raw =
-        step.response.ok === true ? step.response.completion.toolCalls : [];
-      const waiting = unanswered(session.messages);
-      const turn = [...session.messages]
-        .reverse()
-        .find(
-          (m): m is ToolCallMessage =>
-            m.role === "assistant" && "tool_calls" in m,
-        );
-      if (
-        waiting.some(
-          (call) =>
-            offered.names.has(call.function.name) && isEdit(call.function.name),
-        ) &&
-        (!turn || !atomicStep(session, step, turn))
-      ) {
-        return err({
-          kind: "not_ready",
-          id: session.id,
-          message:
-            "An earlier edit may already have been saved. Check the story and decline the outstanding calls before continuing.",
-        });
-      }
-      for (const call of waiting) {
-        if (signal?.aborted) return cancel();
-        if (run.shouldPause?.()) return stop("paused");
-        const valid = await run.validate?.(session);
-        if (valid?.isErr()) return err(valid.error);
-        if (signal?.aborted) return cancel();
-        // Run the call with the arguments the model wrote, so a broken
-        // argument text is refused with what was wrong with it.
-        const position =
-          turn?.tool_calls.findIndex((c) => c.id === call.id) ?? -1;
-        const written = raw[position]?.function.arguments;
-        const actual: ToolCall =
-          written === undefined
-            ? call
-            : { ...call, function: { ...call.function, arguments: written } };
-        const at = now();
-        // Prepare a copy. Neither events nor the running log should show an
-        // answer if the story transaction aborts.
-        const currentStep = step;
-        let prepared: ReturnType<typeof prepareAnswer> | undefined;
-        const log = (toolRun: StoryToolRun, after?: Story) => {
-          prepared = prepareAnswer(
-            session,
-            currentStep,
-            call,
-            at,
-            now(),
-            toolRun,
-            // A prose edit leaves the story, and so the subject, as it was.
-            after && run.endsTurnAfterEdit?.(after, toolRun),
-          );
-          return [sessionRecord(prepared.session), stepRecord(prepared.step)];
-        };
-        const { name } = call.function;
-        const ran = !offered.names.has(name)
-          ? ok(notOffered(call, offered.names))
-          : await runCoAuthorTool({
-              storage: recorded(session),
-              host: options.prose ?? STORED_PROSE,
-              session,
-              call: actual,
-              now,
-              log,
-              ...(options.scripts ? { scripts: options.scripts } : {}),
-              ...(signal ? { signal } : {}),
-            });
-        if (ran.isErr()) return err(ran.error);
-        const answer =
-          prepared ?? prepareAnswer(session, step, call, at, now(), ran.value);
-        if (!prepared) {
-          // Queries and refusals had no story transaction.
-          const saved = await saveSession(
-            recorded(session),
-            answer.session,
-            answer.step,
-          );
-          if (saved.isErr()) return err(saved.error);
+      know(stepMessages(step));
+      const answered = step.calls.at(-1);
+      if (answered)
+        onEvent?.({ kind: "call", step: step.index, call: answered });
+      return toolTurnContent(ran.result);
+    }
+
+    const cancelled = (call: ToolCall): StoryToolRun => ({
+      result: refusedCall(call, "cancelled", CANCELLED),
+      changes: [],
+    });
+
+    // ----------------------------------------------------------- Going round
+
+    const said = (): Said[] =>
+      session.runs.flatMap((each, at) => [
+        { id: `run/${each.index}`, text: textIn(runMessage(each)) },
+        ...(each.joined ?? []).map((message, index) => ({
+          id: `joined/${allJoined({ ...session, runs: session.runs.slice(0, at) }).length + index + 1}`,
+          text: textIn(joinedMessage(message)),
+        })),
+      ]);
+
+    const seed = () => {
+      const all = said();
+      // Its own message is given as a message, unless work on it has begun.
+      const last = session.runs.at(-1);
+      const begun = last?.takenUp || steps.some(({ run }) => run === runIndex);
+      return {
+        messages: messagesAfter(
+          pieces.history,
+          session.runs,
+          steps,
+          begun ? runIndex : runIndex - 1,
+        ),
+        said: all
+          .filter(({ id }) => begun || id !== `run/${runIndex}`)
+          .filter(({ id }) => begun || !lateJoined(session).has(id))
+          .map(({ id }) => id),
+      };
+    };
+
+    const cancelRest = async () => {
+      const step = lastRequest(steps);
+      for (const { id } of step ? stepCalls(step) : [])
+        await answer(id, async (call) => cancelled(call));
+    };
+
+    const outcome = async (
+      status: RunOutcome["status"],
+      state: Pick<AgentSession, "next" | "stopped">,
+    ): Promise<Result<RunOutcome, AgentError>> => {
+      Object.assign(session, state, { updatedAt: now() });
+      await keep([head()]);
+      session.messages = [
+        { role: "system", content: session.systemPrompt },
+        ...messagesAfter(pieces.history, session.runs, steps, runIndex),
+      ];
+      return ok({ session, status, steps: touched });
+    };
+
+    /** What is asked of us and not finished, which a stop doesn't wait for. */
+    const asked = new Set<Promise<unknown>>();
+    const tracked = <T>(work: Promise<T>): Promise<T> => {
+      asked.add(work);
+      work.then(
+        () => asked.delete(work),
+        () => asked.delete(work),
+      );
+      return work;
+    };
+
+    const stop = () => void conversation?.stop().catch(() => undefined);
+    try {
+      const { openConversation } = await import("./durable");
+      const talk = await openConversation(storage, session.id, {
+        tools: [...offered.names],
+        room,
+        maxSteps: session.maxSteps,
+        seed,
+        ask: (messages, stopped) => tracked(ask(messages, stopped)),
+        summarize: (messages, stopped) => tracked(summarize(messages, stopped)),
+        run: (callId, stopped) =>
+          tracked(
+            answer(callId, async (call, log) => {
+              if (stopped.aborted || signal?.aborted) return cancelled(call);
+              const ran = await runCoAuthorTool({
+                storage: recorded(session),
+                host: options.prose ?? STORED_PROSE,
+                session,
+                call,
+                now,
+                log,
+                ...(options.scripts ? { scripts: options.scripts } : {}),
+                signal: stopped,
+              });
+              if (ran.isErr()) throw new Halted(ran.error);
+              return ran.value;
+            }),
+          ),
+        answered: (callId, told) =>
+          tracked(
+            answer(callId, async (call) =>
+              !offered.names.has(call.function.name)
+                ? notOffered(call, offered.names)
+                : signal?.aborted
+                  ? cancelled(call)
+                  : // It closed the page time after time.
+                    {
+                      result: refusedCall(call, "interrupted", told),
+                      changes: [],
+                    },
+            ),
+          ),
+      });
+      conversation = talk;
+      signal?.addEventListener("abort", stop, { once: true });
+
+      busy.join = async (message) => {
+        const last = session.runs[runIndex - 1];
+        if (last === undefined) return ok(false);
+        // The run began, or went on, with it already.
+        if (
+          last.joined?.some(
+            ({ messageId }) =>
+              messageId === message.messageId && messageId !== undefined,
+          )
+        )
+          return ok(true);
+        last.joined = [...(last.joined ?? []), message];
+        const index = allJoined(session).length;
+        const saved = await save(session, [
+          joinedRecord(session.id, index, runIndex, message),
+        ]);
+        if (saved.isErr()) {
+          last.joined = last.joined.filter((each) => each !== message);
+          return err(saved.error);
         }
-        Object.assign(session, answer.session);
-        Object.assign(step, answer.step);
-        onEvent?.({ kind: "call", step: step.index, call: answer.answered });
-        if (answer.session.next === "user") return ok(outcome("done"));
+        // When the library has just ended, the loop below gives it.
+        await talk.join({
+          id: `joined/${index}`,
+          text: textIn(joinedMessage(message)),
+        });
+        return ok(true);
+      };
+
+      for (;;) {
+        const all = said();
+        const waiting: Said[] = [];
+        for (const message of all)
+          if (!(await talk.has(message.id))) waiting.push(message);
+        let end: DurableEnd;
+        if (signal?.aborted) end = { kind: "stopped" };
+        else if (await talk.busy()) {
+          for (const message of waiting) await talk.join(message);
+          end = await talk.goOn();
+        } else
+          end = await (waiting.length > 0 ? talk.say(waiting) : talk.goOn());
+        await Promise.allSettled(asked);
+        if (
+          end.kind === "answered" &&
+          !signal?.aborted &&
+          said().length > all.length
+        )
+          continue;
+        // From here on a message starts a run of its own.
+        delete busy.join;
+        switch (end.kind) {
+          case "answered":
+            return await outcome("done", { next: "user", stopped: null });
+          case "stopped":
+            await cancelRest();
+            return await outcome("cancelled", { next: "user", stopped: null });
+          case "limit":
+            return await outcome("stopped", {
+              next: "model",
+              stopped: "step_limit",
+            });
+          case "failed":
+            if (unsent) {
+              await add(unsent);
+              onEvent?.({ kind: "step", step: unsent });
+            }
+            return await outcome("stopped", {
+              next: "model",
+              stopped: "model_error",
+            });
+        }
       }
-      session.next = "model";
+    } catch (cause) {
+      if (cause instanceof Halted) return err(cause.error);
+      const stored = storageErrorOf(cause);
+      if (stored) return err(stored);
+      throw cause;
+    } finally {
+      delete busy.join;
+      signal?.removeEventListener("abort", stop);
+      await conversation?.close();
     }
   }
 
-  return { start, send: sendMessage, configure, resume };
+  return { start, send: sendMessage, configure, resume, join, takeUp };
+}
+
+// ------------------------------------------------------------------ Helpers
+
+type OwnLog = SessionLog & { pieces: NonNullable<SessionLog["pieces"]> };
+
+const STOPPED: DurableReply = {
+  ok: false,
+  reason: "failed",
+  message: CANCELLED,
+};
+
+const untilAborted = (signal: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    signal.addEventListener("abort", () => resolve(), { once: true });
+  });
+
+const textIn = (message: ChatMessage): string => message.content ?? "";
+
+const allJoined = (session: Pick<AgentSession, "runs">): JoinedMessage[] =>
+  session.runs.flatMap(({ joined }) => joined ?? []);
+
+/** The IDs of the last run's messages sent meanwhile. */
+const lateJoined = (session: AgentSession): Set<string> => {
+  const all = allJoined(session).length;
+  const late = session.runs.at(-1)?.joined?.length ?? 0;
+  return new Set(
+    Array.from({ length: late }, (_, index) => `joined/${all - index}`),
+  );
+};
+
+/** How many of the messages sent meanwhile `messages` bring to the model. */
+function sentJoined(
+  session: AgentSession,
+  before: number,
+  messages: readonly ChatMessage[],
+): number {
+  const sent = new Set(
+    messages.flatMap((each) => (each.role === "user" ? [each.content] : [])),
+  );
+  return allJoined(session).reduce(
+    (last, message, index) =>
+      sent.has(textIn(joinedMessage(message)))
+        ? Math.max(last, index + 1)
+        : last,
+    before,
+  );
+}
+
+const sameMessages = (
+  a: readonly ChatMessage[],
+  b: readonly ChatMessage[],
+): boolean =>
+  a.length === b.length &&
+  a.every((message, index) => {
+    const other = b[index];
+    return (
+      message === other || JSON.stringify(message) === JSON.stringify(other)
+    );
+  });
+
+/** Every ID a call of the conversation has. */
+const usedIds = ({ steps, pieces }: OwnLog): string[] => [
+  ...pieces.history.flatMap((message) =>
+    "tool_calls" in message ? message.tool_calls.map(({ id }) => id) : [],
+  ),
+  ...steps.flatMap((step) => stepCalls(step).map(({ id }) => id)),
+];
+
+/** A kept answer as the library is given it, with the size of it all. */
+const replyOf = (
+  step: AgentStep,
+  messages: readonly ChatMessage[],
+): DurableReply => {
+  if (!step.response.ok) return STOPPED;
+  const { text } = step.response.completion;
+  const calls = stepCalls(step);
+  return {
+    ok: true,
+    text,
+    calls,
+    tokens:
+      inputTokens({ messages: [...messages] }) +
+      estimateTokens(text + (calls.length > 0 ? JSON.stringify(calls) : "")),
+  };
+};
+
+/**
+ * As many of `messages` as fit `room` written out between two texts. One
+ * that doesn't fit alone is cut in its middle.
+ */
+function fitting(
+  messages: readonly ChatMessage[],
+  before: string,
+  after: string,
+  room: number,
+): { messages: ChatMessage[]; count: number } {
+  const size = (some: readonly ChatMessage[]) =>
+    estimateTokens(textIn(summaryMessage({ before, messages: some, after })));
+  let count = 1;
+  while (count < messages.length && size(messages.slice(0, count + 1)) <= room)
+    count++;
+  const taken = messages.slice(0, count);
+  const only = taken[0];
+  if (count > 1 || only === undefined || size(taken) <= room)
+    return { messages: taken, count };
+  const content = textIn(only);
+  // Two bytes are taken for a token, and a character is up to three.
+  const half = Math.floor(Math.max(0, room - size([])) / 4);
+  return {
+    count,
+    messages: [
+      {
+        role: "user",
+        content: `${content.slice(0, half)}\n[…]\n${content.slice(-half)}`,
+      },
+    ],
+  };
+}
+
+/** A whole session's conversation with an answer to each of its calls. */
+function answeredAll(session: AgentSession): ChatMessage[] {
+  const messages = session.messages.filter(({ role }) => role !== "system");
+  const answered = new Set(
+    messages.flatMap((each) =>
+      each.role === "tool" ? [each.tool_call_id] : [],
+    ),
+  );
+  return messages.flatMap((message): ChatMessage[] => [
+    message,
+    ...("tool_calls" in message
+      ? message.tool_calls
+          .filter(({ id }) => !answered.has(id))
+          .map(
+            ({ id }): ChatMessage => ({
+              role: "tool",
+              tool_call_id: id,
+              // Before `mode` an edit was saved before its answer was.
+              content:
+                session.mode === "execute"
+                  ? "This call did not run."
+                  : "This call was cut off. It may have been saved: read what it was about before you make it again.",
+            }),
+          )
+      : []),
+  ]);
+}
+
+/** The world's own error behind one the library ended with. */
+function storageErrorOf(cause: unknown): StorageError | undefined {
+  for (let each = cause; each instanceof Error; each = each.cause)
+    if (each.name === "DurableStorageError")
+      return each.cause as StorageError | undefined;
+  return undefined;
 }
