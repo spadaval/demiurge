@@ -1068,6 +1068,8 @@ async function browser(): Promise<Chrome> {
   });
   // Chrome starts to promise lasting storage once a site has been used enough,
   // which part of the way through a run would take the notice about it away.
+  // It takes the script without `Page.enable`, and then never runs it.
+  await chrome.page.send("Page.enable", {});
   await chrome.page.send("Page.addScriptToEvaluateOnNewDocument", {
     source: `StorageManager.prototype.persist = StorageManager.prototype.persisted = async () => false;`,
   });
