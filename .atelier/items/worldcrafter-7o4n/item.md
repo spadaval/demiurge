@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-7o4n
 title: Decide which overlapping pages and buttons to fold together
-status: open
+status: done
 mission: null
 labels:
 - decision
@@ -33,3 +33,7 @@ The redesign pass of 2026-12-24 left four things that stay confusing however the
 ## Scope
 
 The decisions alone. Building them is work of its own.
+
+## Report
+
+Sumeet said yes to all four, and all four are merged: a scene's details are in its side column and the Scene details page is gone (worldcrafter-8wlv); an article shows its mentions and citations on its page and has no Links panel (worldcrafter-akol); a beat offers Draft only while it has no text, and Regenerate after that (worldcrafter-jgew); the storage notice can be dismissed and is repeated in Settings (worldcrafter-ciw4).
