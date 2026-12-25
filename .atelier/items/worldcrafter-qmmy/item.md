@@ -143,3 +143,7 @@ A run has 160 to 260 edits at 900 steps and about 520 to 540 at 2,600, which is 
 - **worldcrafter-9xrl** syncs the list of bases, so it has to carry `inDoubt` and `startInDoubt`.
 - **worldcrafter-giw1 and worldcrafter-9xrl:** which bases are in doubt is decided by comparing `seq`s of this device's own log. Once another device's change can be undone or restored past, its `seq` can't be compared, and all bases of the pair have to be in doubt.
 - **Findings left deferred:** the first review's finding 2 does no harm, since a `seq` one too high only puts a base in doubt too early. The second review's finding 3 is about the trial: undoing a settlement still counts the text as cut. Its other half is gone, as that allowance now needs Use as Main and a dismissal in both versions.
+
+### Responses
+
+- 2-uvvq.1: fixed in 1b540d8497b371385b42c92b8ee3f5fb516ad034
