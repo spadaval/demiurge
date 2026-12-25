@@ -1060,10 +1060,14 @@ export function endsAgain(
   if (!stood || "gone" in stood || (stands && sameText(stood, stands)))
     return changed;
   const texts = new Map(conflict.texts.map((text) => [listedKey(text), text]));
+  // One that is `gone` is listed wherever its place is back (`Ended`).
+  const isOpen = (ended: Ended | undefined) => !ended || ended === "gone";
   return new Map(
     [...changed].filter(([key, [ended, became]]) => {
       const text = texts.get(key);
-      return !ended || became || !text || !sameText(text, stood);
+      return (
+        isOpen(ended) || !isOpen(became) || !text || !sameText(text, stood)
+      );
     }),
   );
 }

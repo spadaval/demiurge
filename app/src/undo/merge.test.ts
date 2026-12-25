@@ -31,6 +31,7 @@ import {
   baseWorld,
   branch,
   branchesRecord,
+  documentRecord,
   edited,
   type Json,
   messageAt,
@@ -1012,6 +1013,35 @@ test("a listed text stays listed when taking it is done again, but its paragraph
 
 test("and when the merge that listed it again is undone", async () => {
   await mergeTrial(1310618, 900, { only: DELETIONS });
+});
+
+test("and when undoing a restore can't bring back the page that the text was taken into", async () => {
+  const it = await Versions.start();
+  const { last: seq } = await value(it.storage.sync.place());
+  await it.write(MAIN, (world, at) =>
+    edited(world, "documents", "d9", at, () =>
+      documentRecord("d9", "The cove", [paragraph("p1", "‹first›")]),
+    ),
+  );
+  await it.fork("w");
+  const type = (text: string) =>
+    content((blocks) => blocks.map((b) => paragraph(String(b.id), text)), "d9");
+  await it.write("w", type("‹other›"));
+  await it.write(MAIN, type("‹mine›"));
+  await it.merge("w", MAIN);
+  await it.settle(MAIN, true);
+  expect(await it.says(MAIN, "d9")).toEqual(["p1: ‹mine›"]);
+  await it.open(MAIN);
+  const back = await value(restoreWorld(it.storage, { version: MAIN, seq }));
+  expect(await it.says(MAIN, "d9")).toEqual([]);
+  // This brings the page back, as the other version has it.
+  await it.merge("w", MAIN);
+  const listed = [["d9 block:p1", "‹other›", "‹mine›"]];
+  expect(await it.listed(MAIN)).toEqual(listed);
+
+  await it.undo(MAIN, back.change);
+  expect(await it.says(MAIN, "d9")).toEqual(["p1: ‹other›"]);
+  expect(await it.listed(MAIN)).toEqual(listed);
 });
 
 describe("Main goes back to before a version was started", () => {
