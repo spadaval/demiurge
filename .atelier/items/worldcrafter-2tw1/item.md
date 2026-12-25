@@ -50,7 +50,7 @@ A change to the Worker or a migration has to be in place before `master` is push
 
 ## Report
 
-**Where this stands.** All of it is done, and nothing is left to do before review. Round 1's four findings all held, and all four are fixed (`### Responses`).
+**Where this stands.** All of it is done, and nothing is left to do before review. Round 1's four findings all held, and all four are fixed: 1, 2 and 4 in `ceec6ee6`, and 3 in `dbfaa356`. (`atelier respond` takes only the two that blocked.)
 
 Discussions run on `pi-durable` 1.11.0, and everything they say, ask and change is kept in the world. **Neither the Worker nor the database has to change**, and `sync/combine/` is untouched.
 
@@ -63,7 +63,7 @@ Discussions run on `pi-durable` 1.11.0, and everything they say, ask and change 
 **Sizes.**
 
 - Discussions send about 105 MB in a heavy year instead of 537 MB. In a conversation of 120 questions, 40 times the model's window, a model call sends 1.6 KB early on and 1.5 KB at the end.
-- The download grows by 88 KB compressed, from 802 to 890 KB for all scripts, against `c84bbb1a`. About 82 KB of that is `pi-durable`, which loads with the first message. What loads at the start grows by about 2 KB.
+- The download grows by 89 KB compressed, from 802 to 891 KB for all scripts, against `c84bbb1a`. About 83 KB of that is `pi-durable`, which loads with the first message. What loads at the start grows by about 2 KB.
 
 **Bugs the tests and trials found, fixed here.** `turn.test.ts` closes the page at each of a turn's 49 saves, once with the save landed and once with it lost.
 
