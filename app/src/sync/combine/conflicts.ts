@@ -183,6 +183,10 @@ const ORDER = [undefined, "gone", "dismissed", "taken"] as const;
 const furthest = (a: Ended | undefined, b: Ended | undefined) =>
   ORDER.indexOf(a) > ORDER.indexOf(b) ? a : b;
 
+/** Off the list for good, and not only while its place is gone. */
+const isSettled = (ended: Ended | undefined) =>
+  ended === "dismissed" || ended === "taken";
+
 const byKey = (texts: readonly ListedText[]) =>
   new Map(texts.map((text) => [listedKey(text), text]));
 const withEnd = (
@@ -193,7 +197,9 @@ const withEnd = (
 /**
  * Two devices' lists as one: every text of both. Whether one has ended merges
  * three ways like anything else. If both ended it, taking it says more than
- * dismissing it.
+ * dismissing it. For the same reason a merge of versions can leave one with
+ * "taken" where what they agree on says "dismissed". That is no new decision,
+ * so it doesn't stand against the other listing the text again since.
  */
 export function joinTexts(
   agreed: readonly ListedText[],
@@ -211,6 +217,8 @@ export function joinTexts(
     const old = was.get(key)?.ended;
     if (there.ended === old) return here;
     if (here.ended === old) return there;
+    if (isSettled(old) && isSettled(there.ended) !== isSettled(here.ended))
+      return isSettled(there.ended) ? here : there;
     return withEnd(there, furthest(there.ended, here.ended));
   });
 }
@@ -257,8 +265,21 @@ export function combineTexts(
         has(agreed.says, text) &&
         !has(other.says, text) &&
         !has(open(other.listed), text)
-      )
+      ) {
         texts.set(key, withEnd(text, furthest(text.ended, "dismissed")));
+        // Dismissing it here as well leaves nobody to list it for. What this
+        // side says can't tell otherwise: of a document that a version deleted,
+        // a merge knows only what was agreed on, not what stood there last.
+        if (text.ended === "dismissed") continue;
+      }
+      // Taken, and still what stands there: listing it again offers nothing.
+      if (
+        text.ended === "taken" &&
+        place !== null &&
+        sameText(text, place) &&
+        has(side.says, text)
+      )
+        texts.set(key, text);
       // One device settled it as what stands there, and the other, which may
       // have relied on the list, has something else there.
       const there = theirs.get(key)?.ended;

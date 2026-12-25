@@ -25,6 +25,7 @@ import {
 } from "../sync/combine/trial-world";
 import {
   changesBetween,
+  nameOf,
   replay,
   type World,
   worldOf,
@@ -41,6 +42,7 @@ import {
   addScene,
   content,
   cut,
+  cutDocument,
   type Edit,
   say,
   tick,
@@ -280,6 +282,22 @@ describe.each([
   });
 });
 
+// Seed 210063 of the trial's rule, with deletions and 900 steps.
+test("a text it wrote over and that was dismissed stays off the list when its document is then deleted", async () => {
+  const it = await Versions.start();
+  // So that what is brought clashes with what the version began with.
+  await it.write(MAIN, say("b1", "older"));
+  await write(it, MAIN, turn(), say("b1", "turn"));
+  await bring(it, MAIN, "v");
+  expect(await it.listed("v")).toEqual([["d1 block:b1", "‹turn›", "‹b1›"]]);
+  await it.settle("v", false);
+  await it.write("v", cutDocument("d1"));
+  await it.write(MAIN, say("b1", "since"));
+  await it.merge("v", MAIN);
+  expect(await it.says(MAIN)).toEqual(but("b1: ‹since›"));
+  expect(await it.listed(MAIN)).toEqual([["d1", "there", "deleted"]]);
+});
+
 test("the agent's prose is marked in both, and each version's mark is its own", async () => {
   const it = await Versions.start();
   await write(it, "v", turn(), say("b1", "turn"));
@@ -493,6 +511,20 @@ test("nor one written over a paragraph that arrived without the log saying so", 
   expect(around(first, start)).toBeNull();
   expect(around(second, known)).toBeNull();
   expect(around(third, known)).not.toBeNull();
+
+  // Nor one that deletes a record another device had taken something from.
+  const drop = made("c4", known, cutDocument("d1"));
+  expect(around(drop, known)).not.toBeNull();
+  const untitled = edited(known, "documents", "d1", tick(), (record) => {
+    const { title: _, ...rest } = record;
+    return rest;
+  });
+  const partial = made("c5", untitled, cutDocument("d1"));
+  const at = known.get(nameOf("documents", "d1"))?.at ?? null;
+  const records = partial.entry.records.map((r) => ({ ...r, before: at }));
+  expect(
+    around({ ...partial, entry: { ...partial.entry, records } }, known),
+  ).toBeNull();
 });
 
 test("the turn's conversation comes along, and what the app keeps for itself doesn't", async () => {

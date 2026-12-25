@@ -861,6 +861,40 @@ test("a text dismissed while its paragraph was gone counts as listed where that 
   }
 });
 
+describe("a text listed again in the version, once Main and it had each settled it,", () => {
+  /** Both list "main", with "version" in place. */
+  const settledApart = async (over: boolean) => {
+    const it = await Versions.start();
+    await it.write("v", say("b1", "version"));
+    await it.write(MAIN, say("b1", "main"));
+    await it.merge("v", MAIN);
+    await it.merge(MAIN, "v");
+    await it.settle(MAIN, true);
+    if (over) await it.write(MAIN, say("b1", "since"));
+    const { change } = await it.settle("v", false);
+    await it.merge("v", MAIN);
+    expect(await it.listed(MAIN)).toEqual([]);
+    await it.undo("v", change);
+    expect(await it.listed("v")).toEqual([
+      ["d1 block:b1", "‹version›", "‹main›"],
+    ]);
+    await it.merge("v", MAIN);
+    return it;
+  };
+  // As seed 210132 of the trial's rule, with deletions and 900 steps.
+  test("is listed in Main, though Main had taken it", async () => {
+    const it = await settledApart(true);
+    expect(await it.listed(MAIN)).toEqual([
+      ["d1 block:b1", "‹since›", "‹main›"],
+    ]);
+  });
+  test("isn't where it stands in Main", async () => {
+    const it = await settledApart(false);
+    expect(await it.says(MAIN)).toContain("b1: ‹main›");
+    expect(await it.listed(MAIN)).toEqual([]);
+  });
+});
+
 test("a listed text stays listed when taking it is done again, but its paragraph was written over", async () => {
   const it = await Versions.start();
   await it.write("v", say("b1", "version"));

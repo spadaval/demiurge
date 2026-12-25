@@ -954,8 +954,11 @@ async function run(
       const since = done[side].slice(first);
       const [asBefore, asMade] = (since[0] as Done).cut;
       // Doing it again goes back to right before it was undone, with what the
-      // writer had cut by then.
-      const cut = again ? new Map([...asMade, ...target.cut[0]]) : asBefore;
+      // writer had taken off the list by then. That is all it leaves settled.
+      const settled = [...target.cut[0]].filter(
+        ([copy]) => !copy.startsWith("placed "),
+      );
+      const cut = again ? new Map([...asMade, ...settled]) : asBefore;
       wentTo(side, before, cut, since.filter(isFirst));
       if (isBrought(root)) stats.broughtUndone++;
     }

@@ -139,12 +139,12 @@ A conflict is a record, so it travels, is recorded and reaches a new device like
 | `texts` | The other texts, oldest first. Each is a `value`, or `gone` for a deletion. `from` names the device and change it came from, or for a merge of two versions the version and the merge, and `ended` says how it was settled: `taken`, `dismissed`, or `gone` for one dismissed while the place itself was deleted |
 | `kept` | The text that was in place when `texts` were last listed, in the same form. What is in place now is the record's to say |
 
-`listConflicts` gives the texts still to settle, and `settleConflict` settles them, by putting one in place or by dismissing them. That marks each text as ended, on every device. Editing the place doesn't. The same words written by another change are another text. If one device takes a text while another dismisses it, the text is taken. If two devices take different texts, that is a new conflict.
+`listConflicts` gives the texts still to settle, and `settleConflict` settles them, by putting one in place or by dismissing them. That marks each text as ended, on every device. Editing the place doesn't. The same words written by another change are another text. If one device takes a text while another dismisses it, the text is taken. If one then lists it again, it is listed on both, except where it still stands in place because it was taken. If two devices take different texts, that is a new conflict.
 
 A settled text is listed again if:
 
 - it was dismissed while the document or passage it is about was deleted, and that is back;
-- it was settled because it stood in place, and another device that hadn't heard has something else there;
+- it was settled because it stood in place, and another device that hadn't heard has something else there. One dismissed isn't, if it is what both last agreed on and the other device wrote over it: nobody wants it then;
 - a later combination leaves the same text of the same change out again.
 
 Now and then one returns for no such reason, which loses nothing. The three-device test counts those and names their seeds, and doesn't fail on them.
