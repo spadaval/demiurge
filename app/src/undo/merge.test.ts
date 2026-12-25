@@ -797,6 +797,14 @@ describe("a text in place whose listing was dismissed there is listed when it go
     await isListed(it);
   });
 
+  test("a restore to before the text was taken from the list", async () => {
+    const { it, after, back } = await merged();
+    await it.settle(MAIN, true);
+    expect((await it.says(MAIN))[0]).toBe("b1: ‹mine›");
+    await back("the world", after);
+    await isListed(it);
+  });
+
   test("undoing a restore, where a third version had brought the text", async () => {
     const it = await Versions.start();
     await it.open("v");

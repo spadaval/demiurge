@@ -759,19 +759,6 @@ async function run(
       cutFrom: removed[other],
       deletedInto: deleted[side],
       deletedFrom: deleted[other],
-      accounted: (text) =>
-        EVERY.some((each) => {
-          const has = copiesIn(now(each));
-          const placed: Copy = `placed ${text}`;
-          const listed: Copy = `listed ${text}`;
-          const third = each !== side && each !== other;
-          return (
-            has.has(placed) ||
-            (third && has.has(listed)) ||
-            removed[each].has(placed) ||
-            removed[each].has(listed)
-          );
-        }),
     });
     joined(side, other, into, change);
     noteDeleted(side, into, (name) => {
@@ -1016,14 +1003,8 @@ function checkMerge(options: {
   /** The records deleted whole from each. */
   readonly deletedInto: ReadonlyMap<string, Deleted>;
   readonly deletedFrom: ReadonlyMap<string, Deleted>;
-  /**
-   * Whether a text is in place in any version, listed in the third one, or
-   * taken out by a writer.
-   */
-  readonly accounted: (text: string) => boolean;
 }): void {
-  const { base, wentBack, into, from, merged, cutInto, cutFrom, accounted } =
-    options;
+  const { base, wentBack, into, from, merged, cutInto, cutFrom } = options;
   const { deletedInto, deletedFrom, sides, reopened } = options;
   const problem = loadProblem(merged);
   if (problem) fail(`the merged world doesn't load: ${problem}`);
@@ -1040,13 +1021,10 @@ function checkMerge(options: {
     [into, sides.into, cutFrom, from, deletedFrom],
     [from, sides.from, cutInto, into, deletedInto],
   ] as const) {
-    // A text that was taken stays off the list in a version that went back to
-    // before that, and wherever it is merged, though it is only in place where
-    // it was taken. That is a known limit (`docs/rebuild/history.md`).
-    const taken = wentBack ? endedAs("taken", against) : new Set();
-    // So is this one. Use as Main sets a base that doesn't say that both had
-    // dismissed a text. If one side undoes that, so that the text is listed
-    // again, the other's old dismissal looks new and ends it once more.
+    // Use as Main sets a base that doesn't say that both had dismissed a text.
+    // If one side undoes that, so that the text is listed again, the other's old
+    // dismissal looks new and ends it once more. That is a known limit
+    // (`docs/rebuild/history.md`).
     const dismissed = endedAs("dismissed", against);
     for (const copy of copiesIn(world))
       if (
@@ -1063,11 +1041,6 @@ function checkMerge(options: {
         !(
           copy.startsWith("listed ") &&
           mayTake(by, `spare ${textOf(copy)}`, side)
-        ) &&
-        !(
-          copy.startsWith("listed ") &&
-          taken.has(textOf(copy)) &&
-          accounted(textOf(copy))
         ) &&
         !(
           copy.startsWith("listed ") &&
