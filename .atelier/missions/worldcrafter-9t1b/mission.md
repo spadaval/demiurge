@@ -97,3 +97,4 @@ The lead decides reversible engineering and layout. Ask Sumeet for the Fold's in
 - 2-jrqt.5: fixed in c941e804e7156f747a26be4760fe6107642cedb0
 - 2-jrqt.6: fixed in c6996446188d2d7efebbe37c9ba6bde5e2c47e8a
 - 3-z0ie.1: fixed in 4e71eacf4b43c7b24031721c8f46c6a4fbc08c60
+- 3-z0ie.2: fixed in 4e71eacf4b43c7b24031721c8f46c6a4fbc08c60
