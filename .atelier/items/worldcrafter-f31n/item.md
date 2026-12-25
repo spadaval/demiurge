@@ -140,3 +140,4 @@ An earlier `check:story-trees` failed on one slow unfold (154 ms) while the mach
 ### Responses
 
 - 1-kqzx.1: fixed in 4cf73a2b56ee866fee60caf061ccfa1874d45f5e
+- 1-kqzx.2: fixed in 4cf73a2b56ee866fee60caf061ccfa1874d45f5e
