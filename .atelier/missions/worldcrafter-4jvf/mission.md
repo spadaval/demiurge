@@ -115,3 +115,4 @@ Sumeet decided on 2026-12-25:
 ## Plan responses
 
 - 1-63w0.1: fixed in 19cd1db8e6a67412d93d9f577dde58de31217277
+- 1-63w0.2: fixed in 19cd1db8e6a67412d93d9f577dde58de31217277
