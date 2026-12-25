@@ -98,3 +98,7 @@ Steps a revert can't undo, which wait for Sumeet:
 No dev server or watch command. Heavy builds don't run on this machine. Reviews are by Gemini 4 Neon, with a fresh Claude Fable thread as the second reader of this plan and wherever the lead wants one.
 
 ## Result
+
+## Plan responses
+
+- 1-ohn3.1: fixed in ab68482bfd73207134c393eb70aa5e7772c824f6
