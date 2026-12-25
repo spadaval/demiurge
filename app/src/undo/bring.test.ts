@@ -660,3 +660,13 @@ test("what is sure to be refused isn't offered", () => {
   expect(offered("undo/1/world/1")).toBe(false);
   expect(offered(`undo/1/${copy}`)).toBe(false);
 });
+
+test("a change from before the version began writes nothing, or lists what it writes over", async () => {
+  const it = await Versions.start();
+  await write(it, MAIN, turn(), say("b1", "turn"));
+  await it.fork("w");
+  expect((await bring(it, MAIN, "w")).outcome).toBe("already");
+  await it.write("w", say("b1", "mine"));
+  expect((await bring(it, MAIN, "w")).listed).toBe(1);
+  expect(await it.listed("w")).toEqual([["d1 block:b1", "‹turn›", "‹mine›"]]);
+});

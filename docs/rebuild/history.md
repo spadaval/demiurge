@@ -83,6 +83,7 @@ A base in doubt has a price, paid so that no text goes unlisted:
 - **It is a merge of three states**, with the construction a merge uses: the source as it was before the change, the source with the change alone, and the open version now. The change goes in place where the two clash, and what it wrote over is listed with the other conflicts.
 - **The change is taken whole and alone.** When others wrote between two of its entries, each part of it is brought onto the parts before it, so what the others wrote stays out unless the change went on to write in it.
 - **It becomes a new change**, `brought/<id>/<the change it was>`, with the same author, label and `why`. `why.fromVersion` and `why.fromChange` say where it came from, and the lists say it in the title: "Edited, from “Darker”". `madeAs` gives back the ID it was made under, which is how the agent's mark and the request behind a text are found for it.
+- **A brought change, brought onward, is the first one again.** The copy's own "before" is what it wrote over, which the change never meant to replace. So `originalOf` follows the link and brings the change from the version it was made in, and `why` names that version too. Bringing it back there is refused: it is already there, or was undone there and Redo is beside it.
 - **Undo works as on any change.** Each of the two has its own undos, undo reports and dismissed marks, so taking one back leaves the other.
 - **The list of conflicts is only added to.** What the change itself had listed in its version stays listed there, and comes with a merge like the rest of that version's list. No text of the open version goes off its list.
 - **Conversations** follow the rule of a merge, for the ones the change belongs to: those it wrote in, the one it names, and the one its agent was answering. Model settings, requests and agent sessions aren't touched.
@@ -92,6 +93,7 @@ It is refused, with the reason and with nothing written, when:
 - it is a start, a switch, a merge, a restore, Use as Main or an older text put back, or undoes one of these or a change brought across. Undoing an ordinary edit can be brought;
 - the app made it for its own records;
 - this device's log can't tell what was there before it, as when another device's changes came in between;
+- it was itself brought from another version, and this device's log doesn't have the change it is a copy of;
 - the result would name something that isn't there, or couldn't be loaded. That is so when it builds on another change that wasn't brought.
 
 **Bringing a change leaves the bases sure, and undoing or redoing that doesn't.** Bringing one is an edit made after the base, and a merge afterwards finds the same text in both versions. Undoing it is another matter once the two have merged. Say a paragraph of version V is brought into Main, Main is merged into V, and the change is undone in Main. By the new base, Main has deleted the paragraph, and the next merge would take it from V, whose own writing it is. So `reaches` in `storage/versions.ts` names it with the undoing of a merge, and the bases set since the change was brought go in doubt.
@@ -101,6 +103,9 @@ Known limits:
 - A paragraph that was brought across and then edited in one of the two is listed at the next merge, because the base has neither. Deleted in one of the two, it comes back.
 - Bringing a deletion makes it the open version's own. Undoing it in the source doesn't take it back here, and a later merge can carry it to the source.
 - Bringing the same change again writes nothing, with one exception: where the open version had some of the same new items in another order, the second time can put them in the change's order.
+- In a world that syncs, the first change made here to a document or record after another device's change to it arrived can't be brought, and neither can a later one to a paragraph that arrived so, until that paragraph has been changed here once. The log that a version is replayed from has only this device's changes. For someone who writes one scene on two devices in turns that is about one change for each scene and each switch, and nearly every change while both write in it at once. In a world that doesn't sync it doesn't happen.
+- When a turn writes something, the writer edits it, and the same turn then deletes it, the turn's draft is brought and not the deletion. Nothing of the open version is lost.
+- A version began with everything its source had, so a change made in the source before that is offered too. Bringing it puts it in place again where the version has changed it since, with that listed, and otherwise writes nothing.
 
 **Worlds from before this.** Versions used to live in Git, inside the browser's storage. Step 13 of the upgrade reads Git's list once and gives a record to each version the log had met: the one that was open, and any switched to since recording began. The other versions, and all checkpoints, are no longer shown, and Versions says so once. If Main was one of those, the version that was open becomes Main. The step deletes nothing.
 
