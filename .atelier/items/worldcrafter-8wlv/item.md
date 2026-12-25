@@ -47,3 +47,7 @@ A written scene now has one page. Details, beside its text, has everything the o
 When a document turns out to be gone, `openDocument` closes its tab as before, or turns it into the page its caller names. A scene's text names the scene's page, so every link to that text ends up there.
 
 `replaceTab` now closes the first tab when the page it turns into has a tab already. Before, the old tab stayed open, and would have jumped back to the scene each time it was pressed.
+
+### Responses
+
+- 1-52x9.1: fixed in cea5edd145338c7ea8cbe3fe20c4d1419ac73b27
