@@ -22,9 +22,9 @@ Build a **from-scratch** multi-era stress-test fixture (original setting, origin
 
 ## Ready for review
 
-- [ ] A completely original, scratch-built multi-era world fixture lives in `app/src/test/` (or `app/scripts/fixtures/`) with 40+ events across backward and forward custom eras (e.g. `Before Tide` / `After Tide`), 20+ actors/entities, 15+ drives, memberships, objects, and a ~10k-char braindump source text—containing **zero** names, places, eras, or plot elements from any private world.
-- [ ] A runnable privacy-check script (`app/scripts/check-private-terms.ts`) reads an optional local denylist outside the repo (`~/.config/demiurge/private-terms.txt`, skipping cleanly when absent) and fails if staged/committed diffs match any listed term.
-- [ ] A runnable eval script (`app/scripts/eval-coauthor.ts`) exercises the real Co-author tools (`write`, `read`, `search`, `editProse`) with **no mocked passes**, reading credentials strictly from env vars (`DEMIURGE_EVAL_API_KEY`, `DEMIURGE_EVAL_BASE_URL`, `DEMIURGE_EVAL_MODEL`; optional `DEMIURGE_EVAL_LOCAL_URL` for `llama.cpp`; **never** reading from a D1/server export) under a `$5` mission spend cap.
+- [x] A completely original, scratch-built multi-era world fixture lives in `app/src/test/` (or `app/scripts/fixtures/`) with 40+ events across backward and forward custom eras (e.g. `Before Tide` / `After Tide`), 20+ actors/entities, 15+ drives, memberships, objects, and a ~10k-char braindump source text—containing **zero** names, places, eras, or plot elements from any private world.
+- [x] A runnable privacy-check script (`app/scripts/check-private-terms.ts`) reads an optional local denylist outside the repo (`~/.config/demiurge/private-terms.txt`, skipping cleanly when absent) and fails if staged/committed diffs match any listed term.
+- [x] A runnable eval script (`app/scripts/eval-coauthor.ts`) exercises the real Co-author tools (`write`, `read`, `search`, `editProse`) with **no mocked passes**, reading credentials strictly from env vars (`DEMIURGE_EVAL_API_KEY`, `DEMIURGE_EVAL_BASE_URL`, `DEMIURGE_EVAL_MODEL`; optional `DEMIURGE_EVAL_LOCAL_URL` for `llama.cpp`; **never** reading from a D1/server export) under a `$5` mission spend cap.
 - [ ] The harness runs `N = 5` trials per case at `temperature: 0` (where supported) on named profiles (primary: Sumeet's co-author model `deepseek/deepseek-v4.1-flash-1214-uncensored`, plus a second fast hosted model; local `llama.cpp` if reachable), reporting mean pass rate, min/max spread, and exact prompt + tool schema character counts for: (a) dating 40 braindump events via `write` scored against the years in the text, (b) atomic multi-record creation with forward `kind:id` refs, (c) **every kind `worldcrafter-kv1y` will tier on demand** (`counts`, `versions`, `candidates`, `readerQuestions`, `deliberateGaps`, containers), and (d) prose edits.
 - [ ] Baseline `N = 5` numbers are recorded in the item report (or `docs/rebuild/`), and `cd app && bun run check` passes without requiring live API keys during unit tests.
 
@@ -32,3 +32,28 @@ Build a **from-scratch** multi-era stress-test fixture (original setting, origin
 
 In: From-scratch multi-era fixture, `app/scripts/check-private-terms.ts`, runnable `N = 5` real-model eval harness, and recorded pre-change baseline numbers.
 Out: Modifying prompts or `write-schema.ts` (`worldcrafter-kv1y`), changing story schema (`worldcrafter-1tm3`, `worldcrafter-jpmc`), headless Chrome timed walkthrough scripts (dropped per plan review), or deriving anything from a private world.
+
+## Report
+
+The pre-change planning prompt measures 9,731 characters. Seven serialized
+tool definitions add 12,833, for 22,564 by the mission's measure. The array
+brackets and commas bring the combined size to 22,572. The individual
+definitions measure 558 for search, 483 for read, 8,753 for write, 1,390
+for editProse, 430 for remove, 269 for check and 950 for run.
+
+The original kiln district fixture has 9,980 characters of notes, 40 events
+from 34 Before Molt through 20 After Molt, 18 actors, four entities, 16
+drives, 16 memberships and five objects. Only the dating case starts empty.
+Offline controls exercise the real runner and storage for all ten cases.
+The CLI declines model-written JavaScript because it lacks the browser
+sandbox. Scoring requires successful direct calls.
+
+The local denylist was absent. Temporary lists exercised both clean and
+matching paths, including a leak removed in a later commit. A budget below
+the first reservation stopped the CLI with zero requests and zero spend.
+
+Pending live credentials, run from `app/` with `DEMIURGE_EVAL_API_KEY`
+and `DEMIURGE_EVAL_SECONDARY_MODEL` set. Use
+`bun scripts/eval-coauthor.ts --trials 5 --cap 5 --out /tmp/coauthor-baseline`
+and record the results here before submission. See
+`docs/rebuild/coauthor-eval.md` for the shared spend ledger and profile settings.
