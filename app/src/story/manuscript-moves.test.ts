@@ -186,6 +186,11 @@ test("drops go where the line shows", () => {
   // A book never goes in anything, and nothing goes beside itself.
   expect(placeContainer(story, book("One"), book("Two"), "end")).toBeNull();
   expect(placeContainer(story, book("One"), book("One"), "after")).toBeNull();
+  // IDs are only unique among records of one kind.
+  const twins = build("One[I(a) One(b)]");
+  expect(
+    placeContainer(twins, chapter("One"), book("One"), "start"),
+  ).toHaveLength(1);
   expect(
     show(run(story, placeScene(story, "a", { beside: "d", drop: "after" }))),
   ).toBe("One[I(b) II() III(c)] Two[V(d a) e] Three[]");

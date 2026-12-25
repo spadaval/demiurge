@@ -134,8 +134,8 @@ describe("a topic with the model", () => {
   test("starting a topic stores it, runs a turn with tool calls, and signs the answer", async () => {
     stub.script(
       toolCalls(
-        { name: "show", args: { ref: "scene:storm-night" } },
-        { name: "readerOrder", args: { before: "storm-night" } },
+        { name: "read", args: { refs: ["scene:storm-night"] } },
+        { name: "read", args: { at: "scene:storm-night" } },
       ),
       reply("Nobody but Mara could have lit it; the log says so."),
     );
@@ -176,8 +176,8 @@ describe("a topic with the model", () => {
       trace: [stepRecordId(session, 1), stepRecordId(session, 2)],
     } satisfies ModelAuthor);
     expect(answer?.calls.map((c) => [c.name, c.ok])).toEqual([
-      ["show", true],
-      ["readerOrder", true],
+      ["read", true],
+      ["read", true],
     ]);
     expect(answer?.calls.every((c) => c.summary !== "")).toBe(true);
 
@@ -245,7 +245,7 @@ describe("a topic with the model", () => {
   test("the next turn carries the conversation, and is signed with its own run", async () => {
     stub.script(
       reply("Mara, by the log."),
-      toolCalls({ name: "show", args: { ref: "actor:mara" } }),
+      toolCalls({ name: "read", args: { refs: ["actor:mara"] } }),
       reply("She was on the stair at midnight."),
     );
     const t = talk();
@@ -270,7 +270,7 @@ describe("a topic with the model", () => {
       requestId: stepRecordId(session, 3),
       trace: [stepRecordId(session, 2), stepRecordId(session, 3)],
     });
-    expect(turns[3]?.calls.map((c) => c.name)).toEqual(["show"]);
+    expect(turns[3]?.calls.map((c) => c.name)).toEqual(["read"]);
     // The third request holds the whole conversation so far.
     const third = stub.received[2];
     if (third === undefined) throw new Error("no third request");
@@ -284,7 +284,7 @@ describe("a topic with the model", () => {
 
   test("a turn records a refused tool call as failed", async () => {
     stub.script(
-      toolCalls({ name: "show", args: { ref: "actor:nobody" } }),
+      toolCalls({ name: "read", args: { refs: ["actor:nobody"] } }),
       reply("There is no such person."),
     );
     const outcome = await value(
@@ -295,7 +295,7 @@ describe("a topic with the model", () => {
       }),
     );
     expect(outcome.log.messages[1]?.calls).toEqual([
-      { name: "show", ok: false, summary: expect.any(String) },
+      { name: "read", ok: false, summary: expect.any(String) },
     ]);
   });
 
@@ -535,7 +535,7 @@ describe("review round 1", () => {
       },
     });
     stub.script(
-      toolCalls({ name: "show", args: { ref: "scene:arrival" } }),
+      toolCalls({ name: "read", args: { refs: ["scene:arrival"] } }),
       reply("Mara arrives."),
     );
     const t = talk();
@@ -565,7 +565,7 @@ describe("review round 1", () => {
       requestId: stepRecordId(session, 2),
       trace: [stepRecordId(session, 1), stepRecordId(session, 2)],
     });
-    expect(reopened.messages[1]?.calls.map((c) => c.name)).toEqual(["show"]);
+    expect(reopened.messages[1]?.calls.map((c) => c.name)).toEqual(["read"]);
     expect(reopened.topic.answered).toBe(1);
     expect(stub.received).toHaveLength(2);
 
@@ -994,8 +994,8 @@ describe("the change log", () => {
   test("a question is the writer's and its turn is the agent's, both linked to the topic and session", async () => {
     stub.script(
       toolCalls({
-        name: "addActor",
-        args: { id: "sel", name: "Sel", kind: "person", notes: "" },
+        name: "write",
+        args: { actors: [{ ref: "actor:sel", name: "Sel", kind: "person" }] },
       }),
       reply("Added Sel."),
     );

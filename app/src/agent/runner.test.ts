@@ -97,9 +97,7 @@ const world = { kind: "world" } as const;
 const messages = (body: JsonObject | undefined) =>
   (body?.messages ?? []) as ChatMessage[];
 const toolResults = (body: JsonObject | undefined) =>
-  messages(body).flatMap((m) =>
-    m.role === "tool" ? [JSON.parse(m.content)] : [],
-  );
+  messages(body).flatMap((m) => (m.role === "tool" ? [m.content] : []));
 const actorIds = async () =>
   (await value(loadStory(storage))).actors.map((a) => a.id);
 
@@ -115,10 +113,10 @@ function wellFormed(body: JsonObject | undefined) {
 }
 
 const addActor = (id: string) => ({
-  name: "addActor",
-  args: { id, name: id, kind: "person", notes: "" },
+  name: "write",
+  args: { actors: [{ ref: `actor:${id}`, name: id, kind: "person" }] },
 });
-const show = { name: "show", args: { ref: "actor:mara" } };
+const show = { name: "read", args: { refs: ["actor:mara"] } };
 
 async function started(options: Parameters<AgentRunner["start"]>[0]) {
   const r = runner();
@@ -232,8 +230,8 @@ describe("guardrails", () => {
     // The step that made the calls holds both, though two runs answered them.
     const { steps } = await value(loadSessionLog(storage, "s"));
     expect(steps[0]?.calls.map((c) => c.call.function.name)).toEqual([
-      "addActor",
-      "addActor",
+      "write",
+      "write",
     ]);
     expect(steps).toHaveLength(2);
     expect(stub.received.every(wellFormed)).toBe(true);
@@ -262,15 +260,9 @@ describe("guardrails", () => {
       error: { code: "declined" },
     });
     expect(await actorIds()).not.toContain("x");
-    expect(toolResults(stub.received[2]).at(-1)).toMatchObject({
-      ok: false,
-      tool: "addActor",
-      error: {
-        kind: "refused",
-        code: "declined",
-        message: "The writer declined this call: Not yet.",
-      },
-    });
+    expect(toolResults(stub.received[2]).at(-1)).toBe(
+      "The writer declined this call: Not yet.",
+    );
 
     // Approved: it runs.
     stub.script(reply("Added y."));
@@ -359,14 +351,11 @@ describe("cancelling", () => {
     expect(cancelled.status).toBe("cancelled");
     expect(await actorIds()).toContain("a");
     expect(await actorIds()).not.toContain("b");
-    const results = cancelled.session.messages.filter((m) => m.role === "tool");
-    expect(results.map((m) => JSON.parse(m.content as string).ok)).toEqual([
-      true,
-      false,
+    const results = cancelled.steps[0]?.calls.map(({ result }) => result);
+    expect(results).toMatchObject([
+      { ok: true },
+      { ok: false, error: { kind: "refused", code: "cancelled" } },
     ]);
-    expect(JSON.parse(results[1]?.content as string)).toMatchObject({
-      error: { kind: "refused", code: "cancelled" },
-    });
     expect(cancelled.steps[0]?.calls).toHaveLength(2);
     stub.script(reply("Ok."));
     await value(r.send("s", "Go on."));
@@ -383,14 +372,12 @@ describe("tools", () => {
     const offered = (
       stub.received[0]?.tools as { function: { name: string } }[]
     ).map((t) => t.function.name);
-    expect(offered).toContain("readerOrder");
-    expect(offered).not.toContain("addActor");
+    expect(offered).toEqual(["search", "read", "check"]);
     const [edit, query] = toolResults(stub.received[1]);
-    expect(edit).toMatchObject({
-      ok: false,
-      error: { kind: "unknown_tool" },
-    });
-    expect(query).toMatchObject({ ok: true, kind: "query" });
+    expect(edit).toBe(
+      "write is not a tool of this session. The tools are search, read, check.",
+    );
+    expect(query).toContain("name: Mara");
     expect(await actorIds()).not.toContain("z");
   });
 
@@ -400,14 +387,7 @@ describe("tools", () => {
     await value(r.send("s", "Write."));
     expect(stub.received[0]?.tools).toBeUndefined();
     expect(toolResults(stub.received[1])).toEqual([
-      expect.objectContaining({
-        ok: false,
-        error: {
-          kind: "unknown_tool",
-          message:
-            "show is not a tool of this session. This session offers no tools.",
-        },
-      }),
+      "read is not a tool of this session. This session offers no tools.",
     ]);
   });
 
@@ -437,7 +417,7 @@ describe("tools", () => {
   test("sends broken arguments back as {} and tells the model what was wrong", async () => {
     const r = await started({ id: "s", role: "plan", scope: world });
     stub.script(
-      toolCalls({ name: "addActor", args: '{"id": "q", "name": ' }),
+      toolCalls({ name: "write", args: '{"actors": [{"ref": ' }),
       reply("Sorry."),
     );
     await value(r.send("s", "Add q."));
@@ -445,12 +425,8 @@ describe("tools", () => {
       (m): m is ToolCallMessage => m.role === "assistant" && "tool_calls" in m,
     );
     expect(turn?.tool_calls[0]?.function.arguments).toBe("{}");
-    expect(toolResults(stub.received[1])[0]).toMatchObject({
-      ok: false,
-      error: { kind: "invalid_arguments" },
-    });
-    expect(toolResults(stub.received[1])[0].error.message).toContain(
-      "not valid JSON",
+    expect(toolResults(stub.received[1])[0]).toMatch(
+      /^Nothing was saved[\s\S]*not valid JSON/,
     );
     // The step keeps what the model wrote.
     const { steps } = await value(loadSessionLog(storage, "s"));
@@ -458,78 +434,158 @@ describe("tools", () => {
     expect(
       recorded?.ok === true &&
         recorded.completion.toolCalls[0]?.function.arguments,
-    ).toBe('{"id": "q", "name": ');
+    ).toBe('{"actors": [{"ref": ');
   });
 
-  test("organizes the World Wiki: a nested folder, a place filed in it, moved, linked and looked up", async () => {
+  test("a session from before the six tools opens, is told of the change and goes on", async () => {
+    const { TOOL_MECHANICS } = await import("./prompt");
+    const old =
+      "Your prompt.\n\nPut things down with addActor and addOpenQuestion.";
+    const r = await started({
+      id: "s",
+      role: "plan",
+      scope: world,
+      systemPrompt: old,
+    });
+    // What an old session's conversation holds: a call to a tool now gone.
+    const record = (await value(
+      storage.agentRecords.load("s/session"),
+    )) as unknown as { data: { messages: unknown[] } };
+    record.data.messages.push(
+      { role: "user", content: "Add Nell." },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: "old",
+            type: "function",
+            function: { name: "addActor", arguments: '{"id":"nell"}' },
+          },
+        ],
+      },
+      { role: "tool", tool_call_id: "old", content: '{"ok":true}' },
+      { role: "assistant", content: "Added." },
+    );
+    await value(
+      storage.batch([{ kind: "saveAgentRecord", record: record as never }]),
+    );
+
+    // It asks for an old tool first, is told which there are, and uses one.
+    stub.script(
+      toolCalls({ name: "addActor", args: { id: "tom", name: "Tom" } }),
+      toolCalls(addActor("tom")),
+      reply("Added Tom."),
+    );
+    expect((await value(r.send("s", "Add Tom."))).status).toBe("done");
+    const [sent] = messages(stub.received[0]);
+    expect(sent?.content).toStartWith(old);
+    expect(sent?.content).toContain("# Your tools have changed");
+    expect(messages(stub.received[0])).toHaveLength(6);
+    expect(toolResults(stub.received[1]).at(-1)).toContain(
+      "addActor is not a tool of this session. The tools are search, read, write, editProse, remove, check.",
+    );
+    expect(await actorIds()).toContain("tom");
+    expect(stub.received.every(wellFormed)).toBe(true);
+    // The writer's own prompt stays as they left it.
+    const { session } = await value(loadSessionLog(storage, "s"));
+    expect(session.systemPrompt).toBe(old);
+    expect(TOOL_MECHANICS).not.toContain("addActor");
+  });
+
+  test("writes a connected set in one call, with one report and one change", async () => {
     const r = await started({ id: "s", role: "plan", scope: world });
     stub.script(
-      toolCalls(
-        {
-          name: "addFolder",
-          args: { id: "coast", name: "Coast", parentId: "starter-places" },
+      toolCalls({
+        name: "write",
+        args: {
+          scenes: [
+            {
+              ref: "scene:cove",
+              title: "The cove",
+              after: "scene:arrival",
+              plants: ["entity:smugglers-cove"],
+            },
+          ],
+          entities: [
+            {
+              ref: "entity:smugglers-cove",
+              name: "Smugglers' Cove",
+              kind: "place",
+              folder: "folder:coves",
+            },
+          ],
+          folders: [
+            { ref: "folder:coves", name: "Coves", parent: "folder:coast" },
+            { ref: "folder:coast", name: "Coast" },
+          ],
         },
-        {
-          name: "addFolder",
-          args: { id: "coves", name: "Coves", parentId: "coast" },
-        },
-        {
-          name: "addEntity",
-          args: {
-            id: "smugglers-cove",
-            name: "Smugglers' Cove",
-            kind: "place",
-            notes: "",
-            folderId: "coves",
-          },
-        },
-      ),
-      toolCalls(
-        { name: "moveFolder", args: { id: "coves", parentId: null } },
-        {
-          name: "setArticleDocument",
-          args: { ref: "entity:smugglers-cove", documentId: "doc-cove" },
-        },
-        {
-          name: "setSceneLinks",
-          args: {
-            id: "arrival",
-            how: "plants",
-            refs: ["entity:smugglers-cove"],
-          },
-        },
-      ),
-      toolCalls(
-        { name: "backlinks", args: { ref: "entity:smugglers-cove" } },
-        { name: "show", args: { ref: "entity:smugglers-cove" } },
-      ),
-      reply("Filed the cove and found where it appears."),
+      }),
+      toolCalls({ name: "read", args: { refs: ["entity:smugglers-cove"] } }),
+      reply("Filed the cove and planted it."),
     );
     const outcome = await value(r.send("s", "Organize the coast."));
-    expect(outcome).toMatchObject({ status: "done" });
-    expect(stub.received.every(wellFormed)).toBe(true);
-    // Each request carries every tool result so far: eight, all succeeded.
-    const results = toolResults(stub.received[3]);
-    expect(results.map((result) => result.ok)).toEqual(Array(8).fill(true));
-    const [backlinks, show] = results.slice(-2);
-    expect(backlinks.data.scenes).toEqual([
-      {
-        id: "arrival",
-        title: "Arrival",
-        index: 0,
-        documentId: "doc-arrival",
-        links: ["plants"],
-      },
-    ]);
-    expect(show.lines).toContain("folder: Coves (coves)");
-    expect(show.lines).toContain("article document: doc-cove");
-    const story = await value(loadStory(storage));
-    expect(story.folders.find((f) => f.id === "coves")).toMatchObject({
-      parentId: null,
-    });
-    expect(story.entities.find((e) => e.id === "smugglers-cove")).toMatchObject(
-      { folderId: "coves", documentId: "doc-cove" },
+    expect(outcome.status).toBe("done");
+    const [wrote, read] = toolResults(stub.received[2]);
+    expect(wrote).toStartWith(
+      "Created folder:coast, folder:coves, entity:smugglers-cove, scene:cove.",
     );
+    expect(read).toContain('folder: folder:coves ("Coves")');
+    expect(read).toContain("scene:cove");
+    const story = await value(loadStory(storage));
+    expect(story.scenes.map(({ id }) => id).slice(0, 2)).toEqual([
+      "arrival",
+      "cove",
+    ]);
+    // The records, the session and the step were saved together, once.
+    const entries = await value(storage.history.entries("agent-run:s/1"));
+    const wrotes = entries.filter(({ records }) =>
+      records.some(({ key }) => key === "scene/cove"),
+    );
+    expect(wrotes).toHaveLength(1);
+    expect(wrotes[0]?.records.map(({ key }) => key)).toEqual(
+      expect.arrayContaining([
+        "folder/coast",
+        "folder/coves",
+        "entity/smugglers-cove",
+      ]),
+    );
+    expect(
+      wrotes[0]?.links.filter(
+        ({ collection }) => collection === "agentRecords",
+      ),
+    ).not.toEqual([]);
+  });
+
+  test("a call with one mistake saves nothing, and says how to put it right", async () => {
+    const r = await started({ id: "s", role: "plan", scope: world });
+    const before = await value(loadStory(storage));
+    stub.script(
+      toolCalls({
+        name: "write",
+        args: {
+          actors: [{ ref: "actor:nell", name: "Nell", kind: "person" }],
+          facts: [
+            {
+              ref: "fact:lamp",
+              text: "It is hers.",
+              about: ["actor:marra"],
+            },
+          ],
+        },
+      }),
+      reply("Sorry."),
+    );
+    await value(r.send("s", "Add Nell."));
+    expect(await value(loadStory(storage))).toEqual(before);
+    expect(toolResults(stub.received[1])[0]).toBe(
+      'Nothing was saved. Put these right and call again:\n- facts[0].about[0]: actor:marra does not exist. Add it in the same call, or correct the ref. Did you mean actor:mara ("Mara")?',
+    );
+    expect(
+      (await value(storage.history.entries("agent-run:s/1"))).flatMap(
+        ({ records }) => records.filter(({ key }) => key.startsWith("actor/")),
+      ),
+    ).toEqual([]);
   });
 
   test("reports each step and call as it is saved", async () => {

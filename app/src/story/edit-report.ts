@@ -72,6 +72,8 @@ export function changedRef(
         return { kind: "event", id: command.id };
       case "updateActor":
         return { kind: "actor", id: command.id };
+      case "setArticleMetadata":
+        return command.ref;
       case "updateDrive":
         return { kind: "drive", id: command.id };
       case "addDriveTurn":
@@ -195,19 +197,23 @@ function newTimelineMessages(
 }
 
 /**
- * The versions and knowledge an edit removed besides the record it named,
+ * The versions and knowledge an edit removed besides the records it named,
  * since removing one record can take them with it.
  */
 function alsoRemoved(
   before: Story,
   after: Story,
-  command: StoryCommand,
+  commands: readonly StoryCommand[],
 ): string[] {
+  const has = (type: StoryCommand["type"]) =>
+    commands.some((command) => command.type === type);
   const named = (kind: "version" | "knowledge", id: string) =>
-    (command.type === "removeVersion" && kind === "version") ||
-    (command.type === "removeKnowledge" && kind === "knowledge")
-      ? command.id === id
-      : false;
+    commands.some(
+      (command) =>
+        ((command.type === "removeVersion" && kind === "version") ||
+          (command.type === "removeKnowledge" && kind === "knowledge")) &&
+        command.id === id,
+    );
   const gone = (
     kind: "version" | "knowledge",
     was: readonly { id: string }[],
@@ -219,18 +225,17 @@ function alsoRemoved(
   // A participant removed on its own isn't news; one that went with its
   // event, actor, object or entity is.
   const key = (p: Participant) => JSON.stringify(PARTICIPANT_KEY(p));
-  const participants =
-    command.type === "removeParticipant"
-      ? []
-      : before.participants
-          .filter((p) => !after.participants.some((q) => key(q) === key(p)))
-          .map(
-            (p) =>
-              `${formatRef(p.who)} in ${formatRef({ kind: "event", id: p.event })}`,
-          );
+  const participants = has("removeParticipant")
+    ? []
+    : before.participants
+        .filter((p) => !after.participants.some((q) => key(q) === key(p)))
+        .map(
+          (p) =>
+            `${formatRef(p.who)} in ${formatRef({ kind: "event", id: p.event })}`,
+        );
   // A count's value goes with its event, unless the count itself was named.
   const values =
-    command.type === "removeCount" || command.type === "setCount"
+    has("removeCount") || has("setCount")
       ? []
       : before.counts.flatMap((c) => {
           const kept = after.counts.find((x) => x.id === c.id);
@@ -244,15 +249,14 @@ function alsoRemoved(
                 );
         });
   // A membership removed on its own isn't news either.
-  const memberships =
-    command.type === "removeMembership"
-      ? []
-      : before.memberships
-          .filter((m) => !after.memberships.some((n) => n.id === m.id))
-          .map(
-            (m) =>
-              `the membership ${m.id} of ${formatRef({ kind: "actor", id: m.member })} in ${formatRef({ kind: "actor", id: m.group })}`,
-          );
+  const memberships = has("removeMembership")
+    ? []
+    : before.memberships
+        .filter((m) => !after.memberships.some((n) => n.id === m.id))
+        .map(
+          (m) =>
+            `the membership ${m.id} of ${formatRef({ kind: "actor", id: m.member })} in ${formatRef({ kind: "actor", id: m.group })}`,
+        );
   return [
     ...gone("version", before.versions, after.versions),
     ...gone("knowledge", before.knowledge, after.knowledge),
@@ -478,10 +482,85 @@ export function editReport(
   return {
     timelineProblems: newTimelineMessages(before, after, problems),
     contradictions: addedProblems(before, after),
-    alsoRemoved: alsoRemoved(before, after, command),
+    alsoRemoved: alsoRemoved(before, after, [command]),
     droppedLinks: droppedLinks(before, after, command),
     crossedLinks: crossedLinks(before, after),
     stale: staleText(before, after, command, prose, batch),
+  };
+}
+
+type CountNote = Extract<StaleText, { kind: "countNote" }>;
+
+/** What a set of edits, saved as one, did besides what it was told. */
+export type EditSetReport = Omit<EditReport, "droppedLinks" | "stale"> & {
+  /** Text that may still state what any of them changed, likeliest first. */
+  suspects: Suspect[];
+  countNotes: CountNote[];
+};
+
+/**
+ * `editReport` for commands saved together: each contradiction and suspect
+ * once, as the whole set leaves the story. `written` are the refs the set
+ * made or changed. Their records say what was just meant, so they aren't
+ * suspected, but the prose of a scene among them still is.
+ */
+export function editSetReport(
+  before: Story,
+  after: Story,
+  commands: readonly StoryCommand[],
+  { prose, written }: { prose: readonly Prose[]; written: ReadonlySet<string> },
+): EditSetReport {
+  const batch = { ...NO_BATCH, created: written };
+  const suspects = new Map<string, Suspect>();
+  const countNotes: CountNote[] = [];
+  const traced = new Set<string>();
+  for (const command of commands) {
+    // One record changed by several commands is traced once.
+    const ref = changedRef(before, after, command);
+    if (ref !== undefined && !refExists(before, ref)) continue;
+    const key =
+      command.type === "setCount"
+        ? JSON.stringify([command.id, command.at])
+        : ref && formatRef(ref);
+    if (key === undefined || traced.has(key)) continue;
+    const stale = staleText(before, after, command, prose, batch);
+    if (stale === null) continue;
+    traced.add(key);
+    if (stale.kind === "countNote") {
+      countNotes.push(stale);
+      continue;
+    }
+    for (const found of stale.suspects) {
+      const { target } = found;
+      const at = JSON.stringify(
+        target.kind === "record"
+          ? formatRef(target.ref)
+          : [target.scene, target.line],
+      );
+      const known = suspects.get(at);
+      suspects.set(
+        at,
+        known === undefined
+          ? found
+          : {
+              ...known,
+              score: Math.max(known.score, found.score),
+              reasons: [...new Set([...known.reasons, ...found.reasons])],
+            },
+      );
+    }
+  }
+  return {
+    timelineProblems: newTimelineMessages(
+      before,
+      after,
+      timelineProblems(compileChronology(after.timeline, [])),
+    ),
+    contradictions: addedProblems(before, after),
+    alsoRemoved: alsoRemoved(before, after, commands),
+    crossedLinks: crossedLinks(before, after),
+    suspects: [...suspects.values()].sort((a, b) => b.score - a.score),
+    countNotes,
   };
 }
 

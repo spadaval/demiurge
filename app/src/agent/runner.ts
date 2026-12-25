@@ -47,15 +47,14 @@ import { recordedAs, rootStorage } from "../storage/origin";
 import type { StorageAdapter } from "../storage/types";
 import { loadStory } from "../story/store";
 import type { Story } from "../story/story";
+import type { StoryToolResult, StoryToolRun } from "../story/tools";
 import {
-  executeStoryToolCall,
-  STORY_TOOLS,
-  type StoryToolResult,
-  type StoryToolRun,
-  storyTool,
-  storyToolDefinitions,
-  storyToolResultContent,
-} from "../story/tools";
+  CO_AUTHOR_TOOLS,
+  coAuthorToolDefinition,
+  isEdit,
+  runCoAuthorTool,
+  toolTurnContent,
+} from "./co-author-tools";
 import {
   type AgentScope,
   buildContextPacket,
@@ -71,15 +70,8 @@ import {
   type ToolAccess,
   toolAccess,
 } from "./profiles";
-import { defaultSystemPrompt } from "./prompt";
-import {
-  PROSE_TOOLS,
-  type ProseHost,
-  proseTool,
-  proseToolDefinition,
-  runProseTool,
-  STORED_PROSE,
-} from "./prose-tools";
+import { defaultSystemPrompt, promptForTools } from "./prompt";
+import { type ProseHost, STORED_PROSE } from "./prose-tools";
 import {
   AGENT_RECORD_VERSION,
   type AgentRecordError,
@@ -257,22 +249,15 @@ function offeredTools(access: ToolAccess): {
   definitions: ToolDefinition[];
   names: ReadonlySet<string>;
 } {
-  const offers = ({ kind }: { kind: string }) =>
-    access === "all" || (access === "queries" && kind === "query");
-  const names = STORY_TOOLS.filter(offers).map((tool) => tool.name);
-  const prose = PROSE_TOOLS.filter(offers);
+  const offered = CO_AUTHOR_TOOLS.filter(
+    ({ kind }) =>
+      access === "all" || (access === "queries" && kind === "query"),
+  );
   return {
-    definitions: [
-      ...(names.length === 0 ? [] : storyToolDefinitions(names)),
-      ...prose.map(proseToolDefinition),
-    ],
-    names: new Set([...names, ...prose.map(({ name }) => name)]),
+    definitions: offered.map(coAuthorToolDefinition),
+    names: new Set(offered.map(({ name }) => name)),
   };
 }
-
-/** Whether a tool changes the story or its prose. */
-const edits = (name: string) =>
-  storyTool(name)?.kind === "mutation" || proseTool(name)?.kind === "edit";
 
 const refusedCall = (
   call: ToolCall,
@@ -442,7 +427,7 @@ function prepareAnswer(
     {
       role: "tool",
       tool_call_id: call.id,
-      content: storyToolResultContent(run.result),
+      content: toolTurnContent(run.result),
     },
   ];
   const next: AgentSession = {
@@ -456,7 +441,9 @@ function prepareAnswer(
   if (run.prose)
     next.shownProse = {
       ...session.shownProse,
-      [run.prose.documentId]: run.prose.shown,
+      ...Object.fromEntries(
+        run.prose.map(({ documentId, shown }) => [documentId, shown]),
+      ),
     };
   const updated: AgentStep = {
     ...step,
@@ -480,7 +467,7 @@ function prepareAnswer(
       messages.push({
         role: "tool",
         tool_call_id: other.id,
-        content: storyToolResultContent(result),
+        content: toolTurnContent(result),
       });
       updated.calls.push({
         call: other,
@@ -737,7 +724,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       session.messages.push({
         role: "tool",
         tool_call_id: call.id,
-        content: storyToolResultContent(answer),
+        content: toolTurnContent(answer),
       });
       const at = now();
       step.calls.push({
@@ -838,7 +825,11 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
           {
             kind: "chat",
             // A copy: the session goes on growing, the request must not.
-            messages: [...session.messages],
+            messages: session.messages.map((message) =>
+              message.role === "system" && offered.names.size > 0
+                ? { ...message, content: promptForTools(message.content) }
+                : message,
+            ),
             tools: offered.definitions,
           },
           {
@@ -922,7 +913,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         onEvent?.({ kind: "step", step });
         const editing = calls.some(
           (call) =>
-            offered.names.has(call.function.name) && edits(call.function.name),
+            offered.names.has(call.function.name) && isEdit(call.function.name),
         );
         if (session.approveMutations && editing) return stop("approval");
         continue;
@@ -947,7 +938,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       if (
         waiting.some(
           (call) =>
-            offered.names.has(call.function.name) && edits(call.function.name),
+            offered.names.has(call.function.name) && isEdit(call.function.name),
         ) &&
         (!turn || !atomicStep(session, step, turn))
       ) {
@@ -994,16 +985,14 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         const { name } = call.function;
         const ran = !offered.names.has(name)
           ? ok(notOffered(call, offered.names))
-          : proseTool(name)
-            ? await runProseTool({
-                storage: recorded(session),
-                host: options.prose ?? STORED_PROSE,
-                session,
-                call: actual,
-                now,
-                log,
-              })
-            : await executeStoryToolCall(recorded(session), actual, at, log);
+          : await runCoAuthorTool({
+              storage: recorded(session),
+              host: options.prose ?? STORED_PROSE,
+              session,
+              call: actual,
+              now,
+              log,
+            });
         if (ran.isErr()) return err(ran.error);
         const answer =
           prepared ?? prepareAnswer(session, step, call, at, now(), ran.value);

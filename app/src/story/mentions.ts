@@ -162,6 +162,16 @@ function sortedByMatch(texts: readonly Text[], mentions: Mention[]): Mention[] {
 }
 
 /** Every record's free text, records in `TOUCH_KINDS` order. */
+const articleTexts = (article: {
+  readonly name: string;
+  readonly notes: string;
+  readonly summary?: string;
+}) => ({
+  name: article.name,
+  summary: article.summary ?? "",
+  notes: article.notes,
+});
+
 export function storyTexts(story: Story): Text[] {
   story = activeStory(story);
   const texts: Text[] = [];
@@ -171,7 +181,7 @@ export function storyTexts(story: Story): Text[] {
     }
   };
   for (const a of story.actors) {
-    add({ kind: "actor", id: a.id }, { name: a.name, notes: a.notes });
+    add({ kind: "actor", id: a.id }, articleTexts(a));
   }
   for (const d of story.drives) {
     add(
@@ -208,10 +218,10 @@ export function storyTexts(story: Story): Text[] {
     add({ kind: "version", id: v.id }, { text: v.text });
   }
   for (const o of story.objects) {
-    add({ kind: "object", id: o.id }, { name: o.name, notes: o.notes });
+    add({ kind: "object", id: o.id }, articleTexts(o));
   }
   for (const e of story.entities) {
-    add({ kind: "entity", id: e.id }, { name: e.name, notes: e.notes });
+    add({ kind: "entity", id: e.id }, articleTexts(e));
   }
   for (const c of story.counts) {
     add(

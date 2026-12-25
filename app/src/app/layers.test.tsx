@@ -393,8 +393,10 @@ test("the apparatus follows the bible when the agent changes it", async () => {
           id: "call-1",
           type: "function",
           function: {
-            name: "setSceneViewpoint",
-            arguments: JSON.stringify({ id: "scene-4-2", actor: "kesh" }),
+            name: "write",
+            arguments: JSON.stringify({
+              scenes: [{ ref: "scene:scene-4-2", viewpoint: "actor:kesh" }],
+            }),
           },
         },
       ],

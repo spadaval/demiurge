@@ -42,39 +42,39 @@ const WRITERS = " Typed a moment before.";
 const steps = [
   streamedToolCalls(
     {
-      name: "updateActor",
+      name: "write",
       args: {
-        id: "mara",
-        name: "Marah",
-        notes: `Keeper now. ${"Saltlight".repeat(12)}`,
+        actors: [
+          {
+            ref: "actor:mara",
+            name: "Marah",
+            notes: `Keeper now. ${"Saltlight".repeat(12)}`,
+          },
+        ],
+        scenes: [{ ref: "scene:arrival", title: "Landfall" }],
       },
     },
-    { name: "updateScene", args: { id: "arrival", title: "Landfall" } },
-    { name: "readProse", args: { of: "scene:arrival" } },
-    { name: "readProse", args: { of: "actor:mara" } },
+    { name: "read", args: { refs: ["scene:arrival", "actor:mara"] } },
   ),
   streamedToolCalls(
     {
       name: "editProse",
       args: {
-        of: "scene:arrival",
+        ref: "scene:arrival",
         request: "Please change it.",
         replace: [{ block: "b_arr1", text: AGENTS }],
         insert: [{ after: "b_arr2", text: ADDED }],
-        delete: [],
       },
     },
     {
       name: "editProse",
       args: {
-        of: "actor:mara",
+        ref: "actor:mara",
         request: "Please change it.",
         replace: [
           { block: "m1", text: "She keeps the lamp." },
           { block: "m2", text: "She has kept it for ten years." },
         ],
-        insert: [],
-        delete: [],
       },
     },
   ),
@@ -85,7 +85,7 @@ const stub = async (request: Request) => {
   if (!new URL(request.url).pathname.startsWith("/v1/")) return null;
   const body = (await request.json()) as { messages: { role: string }[] };
   const answered = body.messages.filter(({ role }) => role === "tool").length;
-  const step = answered === 0 ? 0 : answered === 4 ? 1 : 2;
+  const step = answered === 0 ? 0 : answered === 2 ? 1 : 2;
   return (steps[step] as (typeof steps)[number])(body as unknown as JsonObject);
 };
 

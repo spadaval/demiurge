@@ -16,14 +16,11 @@ import {
   sameTree,
   withoutScenes,
   withTree,
-} from "~/story/arrangement";
-import type { StoryCommand } from "~/story/commands";
-import {
-  applyContainerCommand,
-  type ContainerCommand,
-} from "~/story/containers";
-import type { Story } from "~/story/story";
-import { activeStory, canonicalStory } from "~/story/trash";
+} from "./arrangement";
+import type { StoryCommand } from "./commands";
+import { applyContainerCommand, type ContainerCommand } from "./containers";
+import type { Story } from "./story";
+import { activeStory, canonicalStory } from "./trash";
 
 export type Direction = "up" | "down";
 export interface Unit {
@@ -148,7 +145,7 @@ export function placeContainer(
   target: Unit | null,
   drop: Drop,
 ): StoryCommand[] | null {
-  if (target?.id === unit.id) return null;
+  if (target && is(unit)(target)) return null;
   if (drop === "start" || drop === "end") {
     if (target && (target.kind !== "book" || unit.kind !== "chapter"))
       return null;

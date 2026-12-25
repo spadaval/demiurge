@@ -32,7 +32,9 @@ const call = (name: string, args: object): ToolCall => ({
   type: "function",
   function: { name, arguments: JSON.stringify(args) },
 });
-const rename = call("updateActor", { id: "ivo", name: "Suggested" });
+const rename = call("write", {
+  actors: [{ ref: "actor:ivo", name: "Suggested" }],
+});
 const answer = (...toolCalls: ToolCall[]): Completion => ({
   text: toolCalls.length ? "" : "Done",
   toolCalls,
@@ -262,7 +264,9 @@ test("an unrelated execution ID, step, session or call cannot authorize a mutati
       ...step,
       response: {
         ok: true,
-        completion: answer(call("updateActor", { id: "ivo", name: "Other" })),
+        completion: answer(
+          call("write", { actors: [{ ref: "actor:ivo", name: "Other" }] }),
+        ),
       },
     },
   ]) {
@@ -299,7 +303,7 @@ test("an unrelated execution ID, step, session or call cannot authorize a mutati
 
 test("a failed agent removal rolls back its held editor, and retry commits it once", async () => {
   const storage = createMemoryStorage();
-  await paused(storage, call("removeActor", { id: "ivo" }));
+  await paused(storage, call("remove", { refs: ["actor:ivo"] }));
   const stages: string[] = [];
   registerTrashGuard(storage, () => {
     stages.push("hold");
@@ -325,9 +329,9 @@ test("a mixed turn resumes between two mutations, preserving call IDs and prior 
   const storage = createMemoryStorage();
   await paused(
     storage,
-    call("show", { ref: "actor:ivo" }),
+    call("read", { refs: ["actor:ivo"] }),
     rename,
-    call("updateActor", { id: "ivo", notes: "Added" }),
+    call("write", { actors: [{ ref: "actor:ivo", notes: "Added" }] }),
   );
   let calls = 0;
   const run = await value(
