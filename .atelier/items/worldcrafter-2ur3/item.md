@@ -17,6 +17,14 @@ created_at: 2026-12-25T12:37:44.600Z
 
 ## Goal
 
+The headless-Chrome checks stop filling `/tmp`. `app/scripts/chrome.ts` makes a profile folder for each run (`mkdtempSync(join(tmpdir(), "demiurge-chrome-"))`, about 171 MB each) and nothing removes it. On 2026-12-25 34 of them held 5.8 GB of a 7.5 GB `/tmp`, and `bun run check:versions` failed for want of space until it was run with `TMPDIR=/var/tmp`.
+
 ## Ready for review
 
+- [ ] A check removes its profile folder when it ends, whether it passes, fails or is interrupted.
+- [ ] A run that finds profile folders left by a killed run, older than a day, removes them or says how.
+- [ ] `cd app && bun run check` passes, and one headless-Chrome check was run and left no folder behind.
+
 ## Scope
+
+In: `app/scripts/chrome.ts` and the scripts that start Chrome through it. worldcrafter-x09s added a warning there when `/tmp` is nearly full; keep it or replace it.
