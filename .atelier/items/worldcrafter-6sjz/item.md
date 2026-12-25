@@ -34,3 +34,5 @@ The lead writes this list once worldcrafter-9xrl has landed. It owes the mission
 In: the places `architecture.md` ("Where `main` means Main") lists as following the role, the role itself and how it syncs, where the model settings live, and the dialog's action.
 
 Out: changing the ID `main`, any stored key, upgrade step 13, or how a backup from before the role is read.
+
+Added on 2026-12-25: worldcrafter-qmmy left one known loss that needs the overwrite. A listed text goes off the list when the same words are listed twice, **Use this version as Main** has run more than once, and the two versions settled one copy differently (seed 1600006 of `bun scripts/merge-trial.ts`, mix `dismissals`, 900 steps; the steps are in worldcrafter-qmmy's Report under "Known limits"). When the overwrite goes, the trial's Use as Main step goes with it or becomes the move of the name, and this item shows that seed and a sweep of `dismissals` pass. `withSettledByBoth` in `app/src/undo/agreed.ts` exists only for the overwrite and goes too, if nothing else needs it.

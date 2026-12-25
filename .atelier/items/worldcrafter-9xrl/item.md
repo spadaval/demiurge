@@ -41,3 +41,9 @@ The lead of worldcrafter-mtnr completes the list above once worldcrafter-qmmy an
 - `base` is not synced. worldcrafter-6sjz removes it.
 - A `checkout` entry says which version a device has open. A device that receives one doesn't act on it.
 - The fourth line above, about **Use this version as Main**, becomes worldcrafter-6sjz's once Main is a name.
+
+Added on 2026-12-25, after worldcrafter-qmmy landed (`architecture.md`, "Where a base is kept"; decision 4, "As built"):
+
+- The list of bases carries `inDoubt` for each base and `startInDoubt` for the version, and the states of bases in doubt travel with the sure ones.
+- What another device sends already puts the open version's bases in doubt unless it is all ordinary edits, undone edits and merges (`reachOfReceived`, and one line in `writeSync`). Once every version syncs, that has to hold for every version a pull writes to, open or not, and for undoing another device's change.
+- Two devices that put the same base in doubt, or merge the same pair while apart, must end with the same list. Where they can't, the list of the one that syncs second stands and its bases are in doubt.

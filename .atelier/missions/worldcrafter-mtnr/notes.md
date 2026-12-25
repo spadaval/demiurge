@@ -28,3 +28,17 @@ Ruling: build it in worldcrafter-qmmy. If the sweep on the built rule still find
 - `3-2yt8.5` and the blind spot in `3-2yt8.3` (fix): the trial's check excused both. A check that lets a loss through is why three rounds each found one by hand.
 
 Round 4 checks these fixes. A new loss found then that needs a restore or a whole-world undo, its own undo and a dismissal chained together becomes an item of the mission and does not hold the merge: three rounds have shown that this corner has no end a review can reach, the trial is the tool for it, and the merge is a button a writer chooses to press, with Undo and History behind it.
+
+## 2026-12-25: worldcrafter-qmmy merged at `95e3d84e`
+
+Four review rounds, and a fresh second reader on rounds 1 and 3. Round 4 was a conditional approval with one more reproduced loss, fixed before the merge. What the next items should take from it:
+
+- Every loss was a path nobody had listed. The cure each time was one function that every path must call (`doubtBases`, `listAgain`), with doubt as the default.
+- The trial found what its check allowed it to find. Three of its allowances excused real losses and are gone. A new step in the trial needs its check read as closely as the code.
+- The second reader, told to break the merge with scratch tests on real storage, found what the recorded reviewer and the trial did not: sync, and a version started from the past.
+
+Left open, with the item that owns it:
+
+- Seed 1600006 (a listed copy goes off the list after Use as Main twice): worldcrafter-6sjz, which removes the overwrite.
+- `inDoubt`, `startInDoubt` and doubt from another device across every version: worldcrafter-9xrl.
+- Nothing thins bases. Each merge keeps 3.7 MB at day 290 of the `measure:history` world. worldcrafter-ey04 (snapshot thinning, waiting on Sumeet) is where a rule for them would go.
