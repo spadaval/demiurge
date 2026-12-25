@@ -4,7 +4,7 @@
  * DevTools protocol. Run `bun run build` first.
  */
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, statfsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -132,6 +132,13 @@ const KEEPER = `
 
 /** Opens `url` in its own Chrome with an empty profile. */
 export async function openChrome(url: string, window: string) {
+  // Chrome gives a page little storage on a full disk, and a save in the app
+  // then fails without saying why.
+  const { bavail, bsize } = statfsSync(tmpdir());
+  if (bavail * bsize < 2 * 1024 ** 3)
+    console.error(
+      `${tmpdir()} has under 2 GB free. If a page fails to save, set TMPDIR to a folder with more.`,
+    );
   const profile = mkdtempSync(join(tmpdir(), "demiurge-chrome-"));
   const keeper = spawn(
     "sh",

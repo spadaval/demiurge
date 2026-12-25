@@ -23,21 +23,21 @@ A writer can take one change out of a version and bring it into another: one age
 
 ## Ready for review
 
-- [ ] One change made in a version can be brought into the open version: one agent turn of several, whole, however many entries it has. The function that does it can be called without the dialog, since an agent landing its work would call it.
-- [ ] In the target it is one new change with an ID of its own, the same author and request, and a link to the version and change it came from. History lists it with its author and request, and says where it came from.
-- [ ] One Undo takes back that change alone and keeps what was written since. Undoing it leaves the source's change, its undo reports and its dismissed marks as they were, and the other way round.
-- [ ] It is a merge of three states (decision 6): the source before the change, the source after it, and the target now, through the construction `mergeVersion` uses in `app/src/undo/merge.ts`. The change brought in wins a clash, and the target's text is listed with the conflicts sync and merges list.
-- [ ] Tests cover: the change touches parts the target left alone; a part the target edited; a part the target deleted; paragraphs added where the target added others; scenes added to the scene order; a turn of several entries. In each, every text is in place or listed.
-- [ ] Bringing the same change twice loses nothing and lists nothing twice.
-- [ ] After a change was brought across, merging the two versions in each direction lists no text of that change again and loses none. A test covers it.
-- [ ] The Report says, with the trial as evidence, whether bringing a change across leaves the pair's bases sure. Decision 4 puts a new kind of change in doubt until it is shown safe; undoing one follows the same answer.
-- [ ] A change that can't be brought is refused with its reason, and nothing changes: a start, a switch of version, a merge, a restore or another whole-world change; a change whose state before it this device can't work out; and one whose result the app couldn't load (`combinedProblem`), as when it needs another change that wasn't brought.
-- [ ] Prose an agent wrote in the change is marked as the agent's in the target too.
-- [ ] Conversations follow `gainedTalk` as in a merge. Model settings, requests and agent sessions are untouched.
-- [ ] The merge trial gains the step: it brings single changes across between merges, undoes some, and every text is in place or listed. A sweep of about 10 minutes is in the Report, with seeds, and a short run stays in `bun run check`.
-- [ ] The action is where a version's changes can be seen while another version is open, by `DESIGN.md`. If no such list exists yet, the Versions dialog gets the smallest one that serves.
-- [ ] `docs/rebuild/history.md`, `docs/glossary.md` and `PRODUCT.md` say what bringing one change across does.
-- [ ] `cd app && bun run check`, `bun run build` and `bun run check:versions` pass.
+- [x] One change made in a version can be brought into the open version: one agent turn of several, whole, however many entries it has. The function that does it can be called without the dialog, since an agent landing its work would call it.
+- [x] In the target it is one new change with an ID of its own, the same author and request, and a link to the version and change it came from. History lists it with its author and request, and says where it came from.
+- [x] One Undo takes back that change alone and keeps what was written since. Undoing it leaves the source's change, its undo reports and its dismissed marks as they were, and the other way round.
+- [x] It is a merge of three states (decision 6): the source before the change, the source after it, and the target now, through the construction `mergeVersion` uses in `app/src/undo/merge.ts`. The change brought in wins a clash, and the target's text is listed with the conflicts sync and merges list.
+- [x] Tests cover: the change touches parts the target left alone; a part the target edited; a part the target deleted; paragraphs added where the target added others; scenes added to the scene order; a turn of several entries. In each, every text is in place or listed.
+- [x] Bringing the same change twice loses nothing and lists nothing twice.
+- [x] After a change was brought across, merging the two versions in each direction lists no text of that change again and loses none. A test covers it.
+- [x] The Report says, with the trial as evidence, whether bringing a change across leaves the pair's bases sure. Decision 4 puts a new kind of change in doubt until it is shown safe; undoing one follows the same answer.
+- [x] A change that can't be brought is refused with its reason, and nothing changes: a start, a switch of version, a merge, a restore or another whole-world change; a change whose state before it this device can't work out; and one whose result the app couldn't load (`combinedProblem`), as when it needs another change that wasn't brought.
+- [x] Prose an agent wrote in the change is marked as the agent's in the target too.
+- [x] Conversations follow `gainedTalk` as in a merge. Model settings, requests and agent sessions are untouched.
+- [x] The merge trial gains the step: it brings single changes across between merges, undoes some, and every text is in place or listed. A sweep of about 10 minutes is in the Report, with seeds, and a short run stays in `bun run check`.
+- [x] The action is where a version's changes can be seen while another version is open, by `DESIGN.md`. If no such list exists yet, the Versions dialog gets the smallest one that serves.
+- [x] `docs/rebuild/history.md`, `docs/glossary.md` and `PRODUCT.md` say what bringing one change across does.
+- [x] `cd app && bun run check`, `bun run build` and `bun run check:versions` pass.
 
 ## Scope
 
@@ -48,3 +48,48 @@ Out: agents that run beside the writer or on a server, and bringing a change acr
 Read the mission's `notes.md` first: worldcrafter-qmmy took four review rounds, each of which found a text lost through a path the code had not listed. What it settled is in decision 4 and in `architecture.md` ("Where a base is kept"): one function decides (`doubtBases`, `listAgain`), every path calls it, and the trial's check must not excuse a text that was in place.
 
 worldcrafter-kdz0 of mission worldcrafter-9t1b rebuilds the history screens and may be in progress. Keep the change to `app/src/app/versions-dialog.tsx` and the history pages small, and merge `master` in before submitting.
+
+## Report
+
+A writer can open Versions, choose a version that isn't open, open one of its changes and press **Bring into “Main”**. The change arrives whole, says who made it and which version it is from, and has its own Undo. Code can do the same by calling `bringChange(storage, { version, change })` in `app/src/undo/bring.ts`. Any version can be the source, not only the one the open version was started from.
+
+**Two departures from the item**
+
+- **Undoing does not follow the same answer as bringing.** Bringing a change leaves the pair's bases sure. Undoing or redoing one puts in doubt every base set since it was brought, as undoing a merge does. Without that, text is lost: bring a paragraph of V into Main, merge Main into V, undo the change in Main and merge again, and V loses the paragraph it wrote. The app's one rule for this is `reaches` in `app/src/storage/versions.ts`.
+  - Evidence: with undoing treated as safe, `bun scripts/merge-trial.ts rule 1 150 900` loses a text at seed 11, and four tests of `bring.test.ts` fail. With the rule in place neither happens.
+- **It doesn't ask first.** `DESIGN.md` asks only before a change to the whole world, and this one has an Undo beside it.
+
+**Sweep** (`bun scripts/merge-trial.ts`, about 10 minutes with two runs at a time, nothing lost)
+
+| Where | Seeds | Steps | Mix |
+|---|---|---|---|
+| rule | 10000 to 10449, 70000 to 70249 | 900 | all |
+| rule | 20000 to 20449 | 900 | deletions |
+| rule | 30000 to 30249 | 900 | restores |
+| rule | 50000 to 50299 | 900 | dismissals |
+| IndexedDB | 60000 to 60109 | 240 | all |
+| IndexedDB | 61000 to 61039 | 240 | deletions |
+| IndexedDB | 62000 to 62039 | 240 | restores |
+| IndexedDB | 63000 to 63039 | 240 | dismissals |
+
+A run of the rule brings 13 to 21 single changes across. 70000 and the dismissals ran after the last change to the trial's bookkeeping, and the others before it. No rule of the app changed after any run in the table.
+
+**What the trial found on the way**
+
+- In the app: a turn that ended by saving something unchanged could not be found, and its undo doubted more bases than it had to. A brought change also copied its source's listings into the open version, where a later merge took them off again. It no longer does.
+- In the trial's own checks, which reviewers should look at:
+  - A listing about a scene that the change deletes counts as kept while it waits for the scene.
+  - Bringing the same change twice may write one thing: a list in another order, with the same items.
+  - A redo of a merge remembers what the writer had dismissed after the merge.
+  - The first and last touch listed texts and orders only. None excuses a text that was in place.
+
+**Known limits,** also in `docs/rebuild/history.md`
+
+- A brought paragraph that is then edited in one version is listed at the next merge. Deleted in one, it comes back.
+- Bringing a deletion makes it the open version's own, so undoing it in the source doesn't undo it here.
+- Brought typing is titled "Edited, from “Main”", not "Typing".
+- A row of typing made of several changes has one button for each.
+
+**Checks.** `bun run check` (6,108 tests), `bun run build` and `bun run check:versions` pass. `check:versions` first failed at 1400 pixels, because `/tmp` on this machine had 1.6 GB free and Chrome then gives a page too little storage. It passes with `TMPDIR=/var/tmp`, and `app/scripts/chrome.ts` now warns about it; that warning was added after the `bun run check` above, and types, lint and `check:versions` ran again with it. Old `/tmp/demiurge-chrome-*` folders from 23 December take part of that space. I left them, since I didn't make them.
+
+`origin/master` was still at `89b3ce1a` when this was submitted, so there was nothing to merge in.
