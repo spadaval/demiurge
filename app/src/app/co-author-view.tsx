@@ -103,8 +103,26 @@ function Sidebar() {
   const { showing, fresh } = useStore(coAuthor.state);
   const raised = useStore(talk.topics).filter(isRaised).length;
   const isList = showing === null;
+  const aside = useRef<HTMLElement>(null);
+  const was = useRef(showing);
+  // What had the focus went with the conversation or the list it was in. It
+  // goes to the conversation opened, or back to the row it was opened from,
+  // and not to a message box, which would bring up a phone's keyboard.
+  useEffect(() => {
+    const left = was.current;
+    was.current = showing;
+    if (left === showing || document.activeElement !== document.body) return;
+    aside.current
+      ?.querySelector<HTMLElement>(
+        showing === null
+          ? `[data-conversation="${CSS.escape(left ?? "")}"]`
+          : ".thread-scroll",
+      )
+      ?.focus({ preventScroll: showing !== null });
+  }, [showing]);
   return (
     <aside
+      ref={aside}
       id="co-author"
       className="co-author"
       aria-label="Co-author"
@@ -116,7 +134,14 @@ function Sidebar() {
         )
           return;
         event.preventDefault();
-        focusThePage();
+        // Out of a message to the conversation, whose head is one Tab back
+        // however long it is, and out of anything else to the page.
+        const messages = (event.target as Element).closest<HTMLElement>(
+          ".thread-scroll",
+        );
+        if (messages && messages !== event.target)
+          messages.focus({ preventScroll: true });
+        else focusThePage();
       }}
     >
       <header className="co-author-head">
@@ -424,6 +449,7 @@ const Row = memo(function Row({
         <button
           type="button"
           className="conversation-open"
+          data-conversation={topic.id}
           onClick={() => coAuthor.show(topic.id)}
         >
           <span className="conversation-title">{topic.title}</span>
@@ -493,7 +519,7 @@ function Thread({ id, view }: { id: string; view: TopicView | undefined }) {
       {topic && <ThreadHead topic={topic} running={running !== undefined} />}
       <div className="co-author-body">
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the arrow keys have to reach it */}
-        <div className="co-author-scroll" ref={body} tabIndex={0}>
+        <div className="co-author-scroll thread-scroll" ref={body} tabIndex={0}>
           <div className="thread">
             {first > 0 && (
               <button
@@ -543,17 +569,22 @@ function useEarlier(body: RefObject<HTMLDivElement | null>, count: number) {
     if (known > 0 && count > known) setFromEnd(fromEnd + count - known);
   }
   const first = Math.max(0, count - fromEnd);
-  const height = useRef<number | null>(null);
+  const kept = useRef<{ message: Element; top: number } | null>(null);
   const earlier = useCallback(() => {
-    height.current = body.current?.scrollHeight ?? null;
+    const message = body.current?.querySelector(".turns > li");
+    if (message)
+      kept.current = { message, top: message.getBoundingClientRect().top };
     setFromEnd((now) => now + MESSAGES);
   }, [body]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once the older ones are drawn
   useLayoutEffect(() => {
     const box = body.current;
-    if (box && height.current !== null)
-      box.scrollTop += box.scrollHeight - height.current;
-    height.current = null;
+    // By how far it moved, not by how much was added: the browser may have
+    // moved the view along already.
+    if (box && kept.current)
+      box.scrollTop +=
+        kept.current.message.getBoundingClientRect().top - kept.current.top;
+    kept.current = null;
   }, [first, body]);
   useEffect(() => {
     const box = body.current;

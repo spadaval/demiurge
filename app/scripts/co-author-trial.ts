@@ -164,10 +164,11 @@ const FOCUSED = `(() => {
   if (!it || !it.closest(".co-author")) return null;
   const style = getComputedStyle(it);
   const box = it.getBoundingClientRect();
+  const view = (it.parentElement.closest(".co-author-scroll") ?? document.documentElement).getBoundingClientRect();
   return {
     name: (it.getAttribute("aria-label") ?? it.textContent ?? "").trim().slice(0, 40),
-    seen: style.outlineStyle !== "none" || it.matches("textarea"),
-    inWindow: box.bottom > 0 && box.top < innerHeight,
+    seen: style.outlineStyle !== "none" || getComputedStyle(it, "::after").outlineStyle !== "none" || it.matches("textarea"),
+    inWindow: box.bottom > view.top && box.top < view.bottom,
   };
 })()`;
 /** Tab until what is named has the focus, checking each stop on the way. */
@@ -339,6 +340,16 @@ try {
     `document.querySelector(".subject").dataset.pinned !== undefined`,
     "the pin",
   );
+  // Up among the messages, far enough for older ones to be drawn.
+  const turns = `document.querySelectorAll(".turns > li").length`;
+  const before = (await page.evaluate(turns)) as number;
+  for (let i = 0; i < 80 && (await page.evaluate(turns)) === before; i++) {
+    await tabTo("", SHIFT);
+    await sleep(30);
+  }
+  expect("older messages should come", (await page.evaluate(turns)) !== before);
+  await tabTo("What was sent", SHIFT);
+  await key(page, "Escape");
   await tabTo("Back to all conversations", SHIFT);
   await enter();
   await page.until(`!!document.querySelector(".conversations")`, "the list");

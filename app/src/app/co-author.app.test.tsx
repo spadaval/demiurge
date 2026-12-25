@@ -2168,6 +2168,26 @@ test("the key opens it with the caret in the box, and closes it from inside", as
   expect(page().contains(document.activeElement)).toBe(true);
 });
 
+test("the focus stays in the co-author from the list to a conversation and back", async () => {
+  await render(sceneOf("arrival"));
+  await click(query(".co-author-show"));
+  stub.script(streamed(["No."]));
+  await say("Is this too quiet?");
+  await click(control("Back to all conversations"));
+  const row = () => query<HTMLButtonElement>(".conversation-open");
+  expect(document.activeElement).toBe(row());
+  await click(row());
+  const messages = query<HTMLElement>(".thread-scroll");
+  expect(document.activeElement).toBe(messages);
+  // Escape in a message goes to the messages, and from there to the page.
+  const sent = messages?.querySelector<HTMLElement>("button");
+  act(() => sent?.focus());
+  await press({ key: "Escape" }, sent ?? undefined);
+  expect(document.activeElement).toBe(messages);
+  await press({ key: "Escape" }, messages ?? undefined);
+  expect(page().contains(document.activeElement)).toBe(true);
+});
+
 test("a screen reader is told what it does and how it ended, and none of the reply", async () => {
   await render(sceneOf("arrival"));
   await click(query(".co-author-show"));
