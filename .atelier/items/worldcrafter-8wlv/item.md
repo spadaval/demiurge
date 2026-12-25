@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-8wlv
 title: Move a scene's details into its side column, and drop the Scene details page
-status: changes_requested
+status: in_review
 mission: null
 labels: []
 priority: medium
