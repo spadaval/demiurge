@@ -86,9 +86,9 @@ export const restoreWorld = (
       talk: () => [],
       // The version no longer holds what a merge after the moment brought.
       bases: ({ active, versions }) => {
-        const of = { after: moment.version === active ? moment.seq : -1 };
-        return versions.some((version) => withoutBases(version, of, active, 0))
-          ? [{ kind: "dropBases", of }]
+        const after = moment.version === active ? moment.seq : -1;
+        return versions.some((held) => withoutBases(held, after, active, 0))
+          ? [{ kind: "dropBases", after }]
           : [];
       },
     },
@@ -127,15 +127,15 @@ export const makeMain = (
       // The two agree, as after a merge. What another version's merge brought
       // into Main is overwritten.
       bases: ({ active, versions, sources }, now, change) => {
-        const of = { after: -1 };
+        const after = -1;
         const writes: BatchWrite[] = [];
         if (
           versions.some(
             (version) =>
-              version.id !== id && withoutBases(version, of, active, 0),
+              version.id !== id && withoutBases(version, after, active, 0),
           )
         )
-          writes.push({ kind: "dropBases", of, except: id });
+          writes.push({ kind: "dropBases", after, except: id });
         // The state is Main's and not the version's: a passage that names text
         // that is gone isn't copied, nor are the version's conflicts. In the
         // base, they would look deleted by Main.

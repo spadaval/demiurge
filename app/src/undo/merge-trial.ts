@@ -18,7 +18,6 @@ import {
   baseOf,
   MAIN,
   type MergeBase,
-  type StaleBases,
   type WorldVersion,
   withBase,
   withoutBases,
@@ -53,7 +52,7 @@ import {
   worldOf,
 } from "../sync/combine/world";
 import { combineVersions, mergeProblem, mergeVersion } from "./merge";
-import { undoChange } from "./undo";
+import { rootOf, undoChange } from "./undo";
 import { makeMain, mergeable, restoreWorld } from "./world";
 
 type Side = 0 | 1;
@@ -112,8 +111,8 @@ function rulePair(start: World): Pair {
     });
     worlds[side] = next;
   };
-  const drop = (side: Side, of: StaleBases) => {
-    const left = withoutBases(details, of, SIDES[side], 1);
+  const drop = (side: Side, after: number) => {
+    const left = withoutBases(details, after, SIDES[side], 1);
     if (left) details = left.version;
   };
   const setBase = (side: Side, change: string, state: World) => {
@@ -138,7 +137,9 @@ function rulePair(start: World): Pair {
       const next = undoEntry(worlds[side], entry, at);
       if (loadProblem(next, worlds[side]) !== null) return null;
       if (changesBetween(worlds[side], next).length === 0) return null;
-      drop(side, { change: change.replace(/^(undo\/\d+\/)+/, "") });
+      const root = rootOf(change);
+      const first = logs[side].find((made) => made.change === root)?.seq ?? 0;
+      if (!isEdit(root)) drop(side, first - 1);
       const undo = undoOf(change, own);
       save(side, next, at, undo);
       return undo;
@@ -148,7 +149,7 @@ function rulePair(start: World): Pair {
         (to === null ? undefined : after.get(to)) ?? start,
         worlds[side],
       );
-      drop(side, { after: logs[side].find((e) => e.change === to)?.seq ?? 0 });
+      drop(side, logs[side].find((e) => e.change === to)?.seq ?? 0);
       save(side, next, at, `restore-${at}`);
       return `restore-${at}`;
     },
@@ -187,6 +188,9 @@ function withConflicts(world: World, now: World): World {
     if (isConflictKey(held.key)) next.set(name, held);
   return next;
 }
+
+/** Whether a change is a writer's, and not one of the whole world. */
+const isEdit = (change: string) => /^c\d+$/.test(change);
 
 /** Whether the last undo of `change` stands. */
 function isUndone(change: string, log: readonly HistoryEntry[]): boolean {
@@ -325,20 +329,27 @@ const copiesIn = (world: World): ReadonlySet<Copy> => {
   ]);
 };
 
+/** What a side's writer had cut, as of some moment. */
+type Cut = ReadonlySet<Copy>;
+
 /** A change a side has. */
 interface Done {
   readonly change: string;
-  /** Of a merge: the texts it brought, and what the writer had cut by then. */
-  readonly merge?: {
-    readonly brought: ReadonlySet<Copy>;
-    readonly removed: ReadonlySet<Copy>;
-  };
+  /** What the writer had cut before the change, and right after it. */
+  readonly cut: readonly [before: Cut, after: Cut];
+  /** Of a merge: the texts it brought. */
+  readonly brought?: ReadonlySet<Copy>;
 }
+
+/** Not the undoing of one, which has what the first one brought. */
+const isFirst = ({ change }: Done) => rootOf(change) === change;
 
 async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
   const stats = { edits: 0, merges: 0, undone: 0, first: 0, listing: 0 };
   /** The texts each side's writer took out, on purpose. */
   const removed: [Set<Copy>, Set<Copy>] = [new Set(), new Set()];
+  /** The texts each side's writer wrote. */
+  const wrote: [Set<string>, Set<string>] = [new Set(), new Set()];
   const done: [Done[], Done[]] = [[], []];
   let [main, version] = await pair.worlds();
   const now = (side: Side) => (side === 0 ? main : version);
@@ -357,19 +368,18 @@ async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
   const joined = (side: Side, before: World, change: string) => {
     const had = copiesIn(before);
     const has = textsIn(now(side));
-    done[side].push({
-      change,
-      merge: {
-        brought: new Set([...copiesIn(now(side))].filter((c) => !had.has(c))),
-        removed: new Set(removed[side]),
-      },
-    });
+    const cut = new Set(removed[side]);
     // One that a merge took from its place and listed wasn't taken out.
     note(
       side,
       before,
       new Set([...had].filter((copy) => has.has(textOf(copy)))),
     );
+    done[side].push({
+      change,
+      cut: [cut, new Set(removed[side])],
+      brought: new Set([...copiesIn(now(side))].filter((c) => !had.has(c))),
+    });
   };
   const merge = async (side: Side, at: number) => {
     const [into, from] = [now(side), now(other(side))];
@@ -393,25 +403,50 @@ async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
       fail("the same merge, made twice, wrote something the second time");
   };
   /**
-   * Notes that `merges` were taken back. What they brought was never cut by
-   * this side's writer, so the next merge has to bring it again.
+   * Notes that a side went back to when its writer had cut `cut`, past
+   * `since`. Its writer cut nothing of the other's by that, however the text
+   * had come: by one of those merges, or by undoing an earlier way back. So
+   * the next merge has to bring it again, and never take it from the other.
    */
-  const tookBack = (side: Side, before: World, merges: readonly Done[]) => {
-    const found = merges.flatMap(({ merge }) => merge ?? []);
-    note(side, before, new Set(found.flatMap(({ brought }) => [...brought])));
+  const wentTo = (
+    side: Side,
+    before: World,
+    cut: Cut,
+    since: readonly Done[],
+  ) => {
+    const merges = since.flatMap(({ brought }) => (brought ? [brought] : []));
+    const theirs = (copy: Copy) =>
+      wrote[other(side)].has(textOf(copy)) && !cut.has(copy);
+    note(
+      side,
+      before,
+      new Set([
+        ...merges.flatMap((brought) => [...brought]),
+        ...[...copiesIn(before)].filter(theirs),
+      ]),
+    );
     const is = copiesIn(now(side));
-    for (const copy of found[0]?.removed ?? [])
-      if (!is.has(copy)) removed[side].add(copy);
-    if (found.length > 0) stats.undone++;
+    for (const copy of cut) if (!is.has(copy)) removed[side].add(copy);
+    if (merges.length > 0) stats.undone++;
   };
   const undo = async (side: Side, target: Done | undefined, at: number) => {
     if (!target) return;
     const before = now(side);
+    const had = new Set(removed[side]);
     const change = await pair.undo(side, target.change, at);
     if (change === null) return;
     await read();
-    tookBack(side, before, [target]);
-    done[side].push({ ...target, change });
+    const root = rootOf(change);
+    if (isEdit(root)) note(side, before, new Set());
+    else {
+      const first = done[side].findIndex((made) => made.change === root);
+      // An undo that is undone in turn does the change again.
+      const again = (change.match(/undo\//g)?.length ?? 0) % 2 === 0;
+      const since = done[side].slice(first);
+      const cut = (since[0] as Done).cut[again ? 1 : 0];
+      wentTo(side, before, cut, since.filter(isFirst));
+    }
+    done[side].push({ ...target, change, cut: [had, new Set(removed[side])] });
   };
 
   const last = steps.at(-1)?.id ?? 0;
@@ -429,7 +464,7 @@ async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
       await undo(
         side,
         choose(
-          done[side].filter((d) => d.merge),
+          done[side].filter((d) => d.brought),
           pick[0],
         ),
         at,
@@ -444,15 +479,21 @@ async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
     } else if (act === "restore") {
       const to = choose(recent, pick[0]);
       if (!to) continue;
+      const cut = new Set(removed[side]);
       const change = await pair.restore(side, to.change, at);
       await read();
       const since = done[side].slice(done[side].indexOf(to) + 1);
-      tookBack(
-        side,
-        before,
-        since.filter((made) => !made.change.startsWith("undo/")),
-      );
-      done[side].push({ change });
+      wentTo(side, before, to.cut[1], since.filter(isFirst));
+      // What was cut since then is no longer cut. An undo leaves that be, and
+      // a restore leaves a conflict settled.
+      for (const copy of removed[side])
+        if (
+          copy.startsWith("placed ") &&
+          wrote[other(side)].has(textOf(copy)) &&
+          !to.cut[1].has(copy)
+        )
+          removed[side].delete(copy);
+      done[side].push({ change, cut: [cut, new Set(removed[side])] });
     } else if (act in WRITES && !TALK.has(act)) {
       const own = { device: { landed: [], unsent: [] }, past: [] };
       const next = WRITES[act as keyof typeof WRITES](before, step, at, own);
@@ -464,8 +505,13 @@ async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
       await pair.write(side, next, at, change);
       await read();
       stats.edits++;
-      done[side].push({ change });
+      const had = textsIn(before);
+      for (const text of textsIn(now(side)))
+        if (!had.has(text) && !wrote[other(side)].has(text))
+          wrote[side].add(text);
+      const cut = new Set(removed[side]);
       note(side, before, new Set());
+      done[side].push({ change, cut: [cut, new Set(removed[side])] });
     }
   }
   const at = 1000 + (last + 10) * 10;

@@ -1,7 +1,7 @@
 import type { ResultAsync } from "neverthrow";
 import type { ChangeOrigin, HistoryReader, WorldState } from "./change-log";
 import type { SyncStore } from "./sync-store";
-import type { StaleBases, VersionStore, WorldHistory } from "./versions";
+import type { VersionStore, WorldHistory } from "./versions";
 
 /**
  * Any value that survives a JSON round trip. Document content is stored as
@@ -346,10 +346,13 @@ export type BatchWrite =
       readonly change: string;
       readonly state: WorldState;
     }
-  /** Drops the bases `of` names, but for those of version `except`. */
+  /**
+   * Drops the bases that may not hold once the open version lost what changes
+   * after entry `after` gave it (`withoutBases`), but for those of `except`.
+   */
   | {
       readonly kind: "dropBases";
-      readonly of: StaleBases;
+      readonly after: number;
       readonly except?: string;
     };
 

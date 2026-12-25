@@ -388,9 +388,9 @@ export function dropBases(
   tx: IDBTransaction,
   abort: Abort,
   {
-    of,
+    after,
     except,
-  }: Pick<Extract<BatchWrite, { kind: "dropBases" }>, "of" | "except">,
+  }: Pick<Extract<BatchWrite, { kind: "dropBases" }>, "after" | "except">,
 ): void {
   const meta = tx.objectStore(META);
   const versions = meta.getAll(within(DETAILS));
@@ -398,7 +398,7 @@ export function dropBases(
   whenAll([versions, active.request], abort, () => {
     for (const version of versions.result as WorldVersion[]) {
       if (version.id === except) continue;
-      const left = withoutBases(version, of, active.read(), Date.now());
+      const left = withoutBases(version, after, active.read(), Date.now());
       if (left === null) continue;
       meta.put(left.version, [DETAILS, version.id]);
       for (const { change } of left.dropped) {

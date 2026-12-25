@@ -72,13 +72,6 @@ export interface MergeBase {
 export const baseOf = ({ bases = [] }: WorldVersion): MergeBase | undefined =>
   bases.filter(({ dropped }) => !dropped).at(-1);
 
-/** Bases that stop counting, of those set by merges into the open version. */
-export type StaleBases =
-  /** The merge that was undone, or done again. */
-  | { readonly change: string }
-  /** All merges after this `seq`: the version went back to before them. */
-  | { readonly after: number };
-
 /** `version` with a base added; its state is stored in the same step. */
 export const withBase = (
   version: WorldVersion,
@@ -95,12 +88,18 @@ export const withBase = (
 });
 
 /**
- * `version` with the first base that `of` names dropped, and every later one,
- * which were made on top of it. Null when that changes nothing.
+ * `version` without the bases that may no longer hold, now that version
+ * `active` lost what changes after entry `after` had given it, by a restore,
+ * an undo or an undo of one. Null when that changes nothing.
+ *
+ * They are the first merge into `active` since then and every later one of the
+ * list, which were made on top of it. Once a merge into `active` has been
+ * taken back, its text can come again without a merge, as when a restore is
+ * undone. A base the other way then counts on that text too, so it also goes.
  */
 export function withoutBases(
   version: WorldVersion,
-  of: StaleBases,
+  after: number,
   active: string,
   now: number,
 ): {
@@ -109,10 +108,13 @@ export function withoutBases(
   readonly dropped: readonly MergeBase[];
 } | null {
   const { bases = [] } = version;
+  const takenBack = bases.findIndex(
+    ({ into, dropped }) => into === active && dropped,
+  );
   const first = bases.findIndex(
-    ({ change, into, seq }) =>
-      into === active &&
-      ("change" in of ? change === of.change : seq > of.after),
+    ({ into, seq }, index) =>
+      seq > after &&
+      (into === active || (takenBack !== -1 && takenBack < index)),
   );
   if (first === -1) return null;
   const dropped = bases.slice(first).filter((base) => !base.dropped);

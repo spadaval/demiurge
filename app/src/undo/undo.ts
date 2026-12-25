@@ -168,6 +168,9 @@ export const wholeId = (id: string) => `world/${id}`;
 export const isWhole = (change: string) =>
   /^(undo\/\d+\/)*world\//.test(change);
 
+/** The change that `change` takes back or does again, or else itself. */
+export const rootOf = (change: string) => change.replace(/^(undo\/\d+\/)+/, "");
+
 /** Whether a change is taken back now, and by which change. */
 export interface UndoState {
   /** The latest change that took it back, whether or not it still is. */
@@ -1082,11 +1085,15 @@ export function undoChange(
         change,
         stayed: stayed.map(({ older: _, ...part }) => part),
       };
-      // A merge that is undone, even in part, leaves no base (`merge.ts`).
-      const { active, versions } = await take(current.versions.list());
-      const of = { change: change.replace(/^(undo\/\d+\/)+/, "") };
-      if (versions.some((held) => withoutBases(held, of, active, now)))
-        writes.push({ kind: "dropBases", of });
+      // What a merge brought can go with it, even in part: when the merge is
+      // undone, and when a restore is done again. So no base since then holds.
+      if (isWhole(change)) {
+        const [first] = await take(current.history.entries(rootOf(change)));
+        const after = first ? first.seq - 1 : -1;
+        const { active, versions } = await take(current.versions.list());
+        if (versions.some((held) => withoutBases(held, after, active, now)))
+          writes.push({ kind: "dropBases", after });
+      }
       if (stayed.length > 0)
         writes.push({
           kind: "saveAgentRecord",

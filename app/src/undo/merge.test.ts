@@ -518,6 +518,77 @@ test("using one version as Main takes back what another had brought there", asyn
   expect((await it.says(MAIN))[0]).toBe("b1: ‹version›");
 });
 
+describe("a text the version brought, taken from Main by", () => {
+  /** Main has b3 from its own writer, and then b1 from the version. */
+  async function merged() {
+    const it = await Versions.start();
+    const seq = await it.write(MAIN, say("b3", "main"));
+    await it.write("v", say("b1", "version"));
+    const { change } = await it.merge("v", MAIN);
+    const { last } = await value(it.storage.sync.place());
+    const back = async (to: number) => {
+      await it.open(MAIN);
+      return value(restoreWorld(it.storage, { version: MAIN, seq: to }));
+    };
+    return { it, change, before: () => back(seq), after: () => back(last) };
+  }
+  /** It is gone from Main, but nobody cut it: the version keeps it. */
+  async function isKept(it: Versions) {
+    expect((await it.says(MAIN))[0]).toBe("b1: ‹b1›");
+    await it.merge(MAIN, "v");
+    expect((await it.says("v"))[0]).toBe("b1: ‹version›");
+    await it.merge("v", MAIN);
+    expect((await it.says(MAIN))[0]).toBe("b1: ‹version›");
+  }
+
+  // The merge while Main has it again, in each direction.
+  for (const [from, into] of [
+    ["v", MAIN],
+    [MAIN, "v"],
+  ] as const) {
+    test(`a restore done again, after merging ${from} into ${into}`, async () => {
+      const { it, before } = await merged();
+      const undone = await it.undo(MAIN, (await before()).change);
+      expect((await it.says(MAIN))[0]).toBe("b1: ‹version›");
+      await it.merge(from, into);
+      await it.undo(MAIN, undone.change);
+      await isKept(it);
+    });
+
+    test(`undoing a restore forward, after merging ${from} into ${into}`, async () => {
+      const { it, before, after } = await merged();
+      await before();
+      const { change } = await after();
+      await it.merge(from, into);
+      await it.undo(MAIN, change);
+      await isKept(it);
+    });
+
+    test(`a restore, after doing the merge again and merging ${from} into ${into}`, async () => {
+      const { it, change } = await merged();
+      const undone = await it.undo(MAIN, change);
+      const { last } = await value(it.storage.sync.place());
+      await it.undo(MAIN, undone.change);
+      await it.merge(from, into);
+      await it.open(MAIN);
+      await value(restoreWorld(it.storage, { version: MAIN, seq: last }));
+      await isKept(it);
+    });
+
+    test(`Use as Main done again, after merging ${from} into ${into}`, async () => {
+      const it = await Versions.start();
+      await it.fork("w");
+      await it.write("v", say("b1", "version"));
+      await it.merge("v", MAIN);
+      const { change } = await value(makeMain(it.storage, "w"));
+      const undone = await it.undo(MAIN, change);
+      await it.merge(from, into);
+      await it.undo(MAIN, undone.change);
+      await isKept(it);
+    });
+  }
+});
+
 test("only a version and the one it was started from can be merged", async () => {
   const it = await Versions.start();
   await it.fork("w");
@@ -582,7 +653,7 @@ test("a backup without a merge is read by the build before this one", async () =
     JSON.parse(await value(exportWorld(it.storage, { history: true })));
   expect((await versionOf()).version).toBe(8);
   await it.write("v", say("b1", "version"));
-  await it.merge("v", MAIN);
+  const { change } = await it.merge("v", MAIN);
   const file = await versionOf();
   expect(file.version).toBe(9);
   // A base whose state is missing would merge from the wrong place.
@@ -590,6 +661,11 @@ test("a backup without a merge is read by the build before this one", async () =
   expect(readWorldFile(JSON.stringify(file)).isErr()).toBe(true);
   const { versions } = await value(it.storage.versions.list());
   expect(versions.map(baseOf)).toMatchObject([undefined, { into: MAIN }]);
+  // Undone, it leaves no state, but the list still names it.
+  await it.undo(MAIN, change);
+  const later = await versionOf();
+  expect(later.history.bases).toBeUndefined();
+  expect(later.version).toBe(9);
 });
 
 test("a merge that fails halfway leaves neither its changes nor its base", async () => {
