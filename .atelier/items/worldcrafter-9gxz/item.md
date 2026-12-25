@@ -18,6 +18,20 @@ created_at: 2026-12-25T02:49:40.356Z
 
 ## Goal
 
+A message to the co-author says what it is about, so one conversation can follow the writer from page to page and still be listed on every page it was about (decision 4). worldcrafter-f31n builds the sidebar on this, and changes nothing in how it is stored.
+
+It is apart from worldcrafter-2tw1 because it has its own risk. Today's build stops syncing when it pulls a topic of a later version or a subject of a kind it doesn't know. `architecture.md` ("Conversations and sync") says what it lets through.
+
 ## Ready for review
 
+- [ ] A message can carry a subject of its own. One without it is about its topic's subject, so every message from before keeps its meaning.
+- [ ] The co-author is given the context of the subject of the message it answers, and earlier messages keep the context they were sent with. A test asks about two pages in one conversation.
+- [ ] There is one function that lists the conversations about a page, by topic and by message.
+- [ ] Sync, a backup and going back to an earlier moment keep the subject. When two devices replied in one conversation, both keep theirs.
+- [ ] `master` as it was before this item pulls such a conversation, goes on syncing, and answers in it. This is tried with that build itself and not by reading its code.
+- [ ] `docs/rebuild/talk-pages.md` describes it, and no longer says that the Worker checks scopes.
+- [ ] `cd app && bun run check`, `bun run build` and `bun run check:sync` pass.
+
 ## Scope
+
+In: the message record, the context it is answered with, the listing, sync, and their documentation. Out: anything the writer sees. Following and pinning are worldcrafter-f31n's.
