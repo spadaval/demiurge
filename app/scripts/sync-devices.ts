@@ -38,18 +38,43 @@ export function syncServer() {
   return { bucket, answer };
 }
 
+/** An answer that waits until `release` is called. `asked` resolves before. */
+export function held(reply: Reply) {
+  const asked = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  return {
+    asked: asked.promise,
+    release: () => released.resolve(),
+    reply: (async (body) => {
+      asked.resolve();
+      await released.promise;
+      return reply(body);
+    }) satisfies Reply,
+  };
+}
+
+/** What lets a page on another device's origin ask the model. */
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "*",
+};
+
 /** A model that says what is queued, and keeps what it was asked. */
 export function stubModel() {
   const replies: Reply[] = [];
   const asked: string[] = [];
   const answer = async (request: Request) => {
     if (!new URL(request.url).pathname.startsWith("/v1/")) return null;
+    if (request.method === "OPTIONS")
+      return new Response(null, { status: 204, headers: CORS });
     const body = (await request.json()) as JsonObject;
     asked.push(quoted(body));
-    return (
+    const response =
       (await replies.shift()?.(body)) ??
-      new Response("nothing to say", { status: 500 })
-    );
+      new Response("nothing to say", { status: 500 });
+    for (const [name, value] of Object.entries(CORS))
+      response.headers.set(name, value);
+    return response;
   };
   return {
     answer,
