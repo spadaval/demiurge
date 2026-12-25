@@ -57,6 +57,7 @@ In order:
 1. **Enabler: the tools.** worldcrafter-ref9. The story agent that runs Discussions today gets them first, so they are used and tested before anything else changes.
    Then worldcrafter-saek adds the script tool to them. Nothing else waits for it.
 2. **Walking skeleton: the agent.** worldcrafter-2tw1. One conversation on `pi-durable`, with the new tools, kept in the world.
+   Then worldcrafter-9gxz: each message can say what it is about, which the sidebar needs.
 3. **The sidebar.** worldcrafter-f31n. Following, pinned, Discuss, live progress, taking a turn back, and the layout for the two screens.
 
    **Stop here for Sumeet.** He uses the sidebar on both screens and says to go on before worldcrafter-qltf deletes anything and before worldcrafter-kdz0 is built in its frame.
@@ -95,3 +96,5 @@ The lead decides reversible engineering and layout. Ask Sumeet for the Fold's in
 - 2-jrqt.4: fixed in ed7a6645a2cfa0757e4470686934e0f6d3c2b29c
 - 2-jrqt.5: fixed in c941e804e7156f747a26be4760fe6107642cedb0
 - 2-jrqt.6: fixed in c6996446188d2d7efebbe37c9ba6bde5e2c47e8a
+- 3-z0ie.1: fixed in 4e71eacf4b43c7b24031721c8f46c6a4fbc08c60
+- 3-z0ie.2: fixed in 4e71eacf4b43c7b24031721c8f46c6a4fbc08c60
