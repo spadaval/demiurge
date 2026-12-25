@@ -230,9 +230,13 @@ export function Beats({
       const slotted = box.querySelector<HTMLElement>(
         `[data-ghost="${CSS.escape(item.id)}"]`,
       );
-      // Controls that wait for the pointer show over what is below.
+      // Controls that wait for the pointer show over what is below. A menu
+      // alone is beside the sentence, and has no line to leave out.
       const waiting =
-        item.id !== active && !coarse && card.hasAttribute("data-written")
+        item.id !== active &&
+        !coarse &&
+        card.hasAttribute("data-written") &&
+        !card.hasAttribute("data-bare")
           ? (card.querySelector<HTMLElement>(
               ".beat-controls:not(:has(.beat-progress))",
             )?.offsetHeight ?? 0)
@@ -548,7 +552,11 @@ export function Beats({
       if (key === "Enter" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
         const id = item.kind === "new" ? await saveNew() : item.id;
-        if (id !== null && !busy) await draft(id);
+        if (id === null) return;
+        // Text that is there is changed to match, and never drafted over.
+        if (hasText(beatAnchoredBlocks(controller.state.get(), id)))
+          await saveEdit();
+        else if (!busy) await draft(id);
       } else if (key === "Enter" && !event.shiftKey) {
         event.preventDefault();
         if (item.kind === "beat") {
@@ -622,6 +630,10 @@ export function Beats({
       });
     };
     const written = textOf(item).length > 0;
+    const asked = note?.beatId === item.id ? note.text : "";
+    const again = (text: string) => {
+      if (text.trim() !== "" && !busy) void draft(item.id, text);
+    };
     const branch = saved ? draftsOf(state, item.id) : undefined;
     const version = branch
       ? branch.versions.findIndex((v) => v.id === branch.activeVersionId)
@@ -639,6 +651,9 @@ export function Beats({
     // Changed again since, it is the writer's own.
     const told =
       telling && saved && telling.to === beatBrief(saved) ? telling : null;
+    /** Nothing but the menu is left to stand under its sentence. */
+    const bare =
+      written && !writing && !told && (branch?.versions.length ?? 0) < 2;
     const replaced = branch && work.matched[branch.activeVersionId];
     const seen = () => {
       if (!branch) return;
@@ -677,6 +692,7 @@ export function Beats({
         data-on={on || undefined}
         data-near={caretBeat === item.id || undefined}
         data-written={written || undefined}
+        data-bare={bare || undefined}
         data-work={
           [open && "beat", work.beatId === item.id && "drafting"]
             .filter(Boolean)
@@ -830,15 +846,15 @@ export function Beats({
                   Stop
                 </button>
               </>
-            ) : told ? null : (
+            ) : told || written ? null : (
               <button
                 type="button"
-                className={written ? undefined : "beat-draft"}
+                className="beat-draft"
                 aria-disabled={busy}
                 title={busy ? "Other text is being written" : undefined}
                 onClick={() => !busy && void draft(item.id)}
               >
-                {written ? "Redraft" : "Draft"}
+                Draft
               </button>
             )}
             <MenuButton
@@ -875,30 +891,43 @@ export function Beats({
           </div>
         )}
         {saved && written && on && !readOnly && !writing && (
-          <textarea
-            className="beat-note"
-            aria-label="Note for the next draft"
-            rows={1}
-            placeholder="Add a note…"
-            value={note?.beatId === item.id ? note.text : ""}
-            onChange={(event) =>
-              slot.state.set({
-                ...slot.state.get(),
-                note: { beatId: item.id, text: event.target.value },
-              })
-            }
-            onKeyDown={(event) => {
-              if (
-                event.key !== "Enter" ||
-                event.shiftKey ||
-                event.nativeEvent.isComposing
-              )
-                return;
-              event.preventDefault();
-              const text = event.currentTarget.value;
-              if (text.trim() !== "" && !busy) void draft(item.id, text);
-            }}
-          />
+          <>
+            <textarea
+              className="beat-note"
+              aria-label="What another draft should do differently"
+              rows={1}
+              placeholder="Ask for another draft…"
+              enterKeyHint="send"
+              value={asked}
+              onChange={(event) =>
+                slot.state.set({
+                  ...slot.state.get(),
+                  note: { beatId: item.id, text: event.target.value },
+                })
+              }
+              onKeyDown={(event) => {
+                if (
+                  event.key !== "Enter" ||
+                  event.shiftKey ||
+                  event.nativeEvent.isComposing
+                )
+                  return;
+                event.preventDefault();
+                again(event.currentTarget.value);
+              }}
+            />
+            {asked.trim() !== "" && (
+              <button
+                type="button"
+                className="text-action beat-again"
+                aria-disabled={busy}
+                title={busy ? "Other text is being written" : undefined}
+                onClick={() => again(asked)}
+              >
+                Draft again
+              </button>
+            )}
+          </>
         )}
       </div>
     );

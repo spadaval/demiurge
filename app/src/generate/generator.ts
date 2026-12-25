@@ -272,11 +272,13 @@ export interface Generator {
    * Puts new output from `requestId`, sent as stored, in place of a ready
    * segment, whose text stays one step away as an alternative. By default it sends the request that made the segment, as
    * `segmentRequest` shows it: retargeted, and the retargeted revision
-   * stored first, if the profile has changed since.
+   * stored first, if the profile has changed since. `other` may name a stored
+   * request to send in its place, or read the one that made the segment and
+   * say what to assemble instead, or null to send that one after all.
    */
   regenerate(
     segmentId: string,
-    requestId?: string,
+    other?: string | ((made: ContextRequest) => PrepareInput | null),
   ): ResultAsync<GenerationResult, GenerateError>;
   /**
    * Stores the writer's edit of request `parentId` as a revision and sends
@@ -1010,16 +1012,26 @@ export function createGenerator(options: GeneratorOptions): Generator {
             .map((record) => ({ record, retargeted: false })),
         target,
       ),
-    regenerate(segmentId, requestId) {
+    regenerate(segmentId, other) {
       const refused = refuse();
       if (refused) return errAsync(refused);
       const ready = readySegment(segmentId);
       if (ready.isErr()) return errAsync(ready.error);
       return sendWith(
         () =>
-          requestId
-            ? load(requestId).map((record) => ({ record, retargeted: false }))
-            : requestIdOf(segmentId).andThen(sendable),
+          typeof other === "string"
+            ? load(other).map((record) => ({ record, retargeted: false }))
+            : requestIdOf(segmentId)
+                .andThen(load)
+                .andThen((made): ResultAsync<Sendable, GenerateError> => {
+                  const instead = other?.(made) ?? null;
+                  return instead
+                    ? prepare(instead).map((record) => ({
+                        record,
+                        retargeted: false,
+                      }))
+                    : sendable(made.id);
+                }),
         { kind: "replace", segmentId },
       );
     },
