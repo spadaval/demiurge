@@ -60,6 +60,15 @@ A version and the one it came from have one list of bases between them, oldest f
 
 Then that base and every later one in the list go, and the one before them is the base again. Going back to an older base can list a text a second time, or put the brought-in version's text in place with the other listed. It never loses a text.
 
+**When in doubt, a base goes** (lead, 2026-12-24, after two review rounds of worldcrafter-qmmy each found a way to keep a base that no longer held). Keeping a base that doesn't hold loses text without listing it. Dropping one that did hold only lists a text again. So the rule is written once, in one function that every path calls, and it drops unless the change is known to be safe:
+
+- A base belongs to a pair, and it counts only while **both** versions still stand on it. A change in either version can end it, not only one in the version the merge changed.
+- **An ordinary edit, and the undo of an ordinary change, keep bases.** They are changes since the base, and the next merge carries them.
+- **Every other change drops them:** a world restore, from this version's past or from another version; a document's restore; **Use this version as Main**; and the undo or redo of any of those or of a merge. It drops the bases of every pair the changed version belongs to, as parent or as child, that were set after the moment the change reaches back to. Where that moment isn't known, or the change removes something the moment itself held (a passage closed by a restore), it drops all of them.
+- A kind of change added later drops bases until someone shows it is safe.
+
+A dropped base stays in the list marked `dropped`, without its state, so that a later undo can tell which bases came after it.
+
 **Use this version as Main, while it still overwrites,** sets the base as a merge does, since afterwards the two versions agree. worldcrafter-6sjz removes the overwrite.
 
 The list is kept with the version's details, which worldcrafter-9xrl syncs. If two devices merge the same pair while apart, the list of the one that syncs second stands. The other merge's text is in the version, and the next merge may list some of it again.
