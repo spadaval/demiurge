@@ -77,5 +77,6 @@ In `app/src/story/write.ts` (`placeHeading`, lines 1210–1220), moving a chapte
 ## Finding 5: Useful: `services.ts` unsaved-article-draft guard for `editProse` has no test
 
 Recommendation: defer
+Dropped by c932b11b-bcb7-4e7a-bc88-f7e897f0783c: Taken into worldcrafter-00g1, which lists it
 
 As noted in the item report, the new `starting !== undefined && isArticleSubject(starting) && articleDrafts.unsaved(starting)` check in `app/src/app/services.ts:156-158` is untested. Adding an integration test exercising `editProse` starting an article while an unsaved first draft exists in `articleDrafts` would protect that glue against regression.
