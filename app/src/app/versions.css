@@ -136,6 +136,19 @@
   font: 500 var(--text-lg) / 1.4 var(--font-prose);
 }
 
+/* The "⋯" shares the name's line; the buttons take the next. */
+.versions-head:has(.icon-button) > h2 {
+  flex-basis: calc(100% - 64px);
+}
+
+.versions-head:has(.icon-button) > .actions {
+  display: contents;
+}
+
+.versions-head .button {
+  order: 1;
+}
+
 .versions-status {
   font-size: var(--text-sm);
   color: var(--ink-3);
@@ -366,19 +379,6 @@
 
   .versions-dialog > :is(.versions-alert, .versions-output) {
     padding-inline: 16px;
-  }
-
-  /* The "⋯" shares the name's line; the buttons take the next. */
-  .versions-head:has(.icon-button) > h2 {
-    flex-basis: calc(100% - 64px);
-  }
-
-  .versions-head:has(.icon-button) > .actions {
-    display: contents;
-  }
-
-  .versions-head .button {
-    order: 1;
   }
 }
 

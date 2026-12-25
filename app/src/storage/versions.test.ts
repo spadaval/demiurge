@@ -7,7 +7,12 @@ import { type ChangeOrigin, stateOf, type WorldState } from "./change-log";
 import { openIndexedDbStorage } from "./indexeddb";
 import { createMemoryStorage } from "./memory";
 import type { JsonValue, StorageAdapter } from "./types";
-import { versionProblem } from "./versions";
+import {
+  displayWorldlineName,
+  openWorldlineName,
+  versionProblem,
+  worldlineName,
+} from "./versions";
 import {
   exportWorld,
   importWorld,
@@ -154,6 +159,44 @@ test("a switch is refused once anything was written since it was asked for", asy
   expect(words(await it.live())).toEqual(["a: Written since"]);
 });
 
+test("Main is shown as Prime, and is stored as it was", async () => {
+  const { storage, ...it } = on(await open());
+  await it.fork("v");
+  const { versions, active } = await it.list();
+  expect(versions.map(displayWorldlineName)).toEqual(["Prime", "Version v"]);
+  expect(versions.map(({ name }) => name)).toEqual(["Main", "Version v"]);
+  expect(openWorldlineName({ versions, active })).toBe("Prime");
+  expect(openWorldlineName({ versions, active: "v" })).toBe("Version v");
+  // Only the default under its default name: another one keeps its own.
+  expect(displayWorldlineName({ id: "v", name: "Main" })).toBe("Main");
+  expect(displayWorldlineName({ id: "main", name: "Dawn" })).toBe("Dawn");
+  storage.close();
+});
+
+test("no other worldline is named Prime or Main while the default is", async () => {
+  const { storage, ...it } = on(await open());
+  await it.fork("v");
+  for (const name of ["Prime", "Main", "  prime ", "MAIN"]) {
+    const made = await storage.versions.create({
+      id: "w",
+      name,
+      from: { version: "main" },
+    });
+    const renamed = await storage.versions.edit("v", { name });
+    for (const refused of [made, renamed])
+      expect(versionProblem(refused._unsafeUnwrapErr())).toContain(
+        "Choose another name",
+      );
+  }
+  const { versions } = await it.list();
+  expect(versions.map(({ name }) => name)).toEqual(["Main", "Version v"]);
+  (await storage.versions.edit("v", { name: "Prime suspect" }))._unsafeUnwrap();
+  // Once the default goes by another name, both are free.
+  const moved = versions.map((each) => ({ ...each, name: "Dawn" }));
+  expect(worldlineName(" Prime ", moved)).toBe("Prime");
+  storage.close();
+});
+
 test("Main keeps its name, and the open version can't be archived", async () => {
   const { storage, ...it } = on(await open());
   await it.fork("v");
@@ -161,7 +204,7 @@ test("Main keeps its name, and the open version can't be archived", async () => 
     const edited = await storage.versions.edit(id, change);
     return edited.isErr() ? versionProblem(edited.error) : null;
   };
-  expect(await problem("main", { name: "Other" })).toContain("Main");
+  expect(await problem("main", { name: "Other" })).toContain("Prime");
   expect(await problem("v", { name: "  " })).toContain("characters");
   expect(await problem("gone", { name: "x" })).toContain("no longer");
   expect(await problem("v", { archived: true })).toBeNull();

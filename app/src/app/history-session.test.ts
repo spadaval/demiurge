@@ -157,8 +157,8 @@ test("using a version as Main from inside it opens Main and says so", async () =
     },
   });
   const session = await openHistory(storage, "writer");
-  expect(session).toMatchObject({ active: "main", name: "Main" });
-  expect(session.notice).toContain("Main now says");
+  expect(session).toMatchObject({ active: "main", name: "Prime" });
+  expect(session.notice).toContain("Prime now says");
   expect(session.warning).toBeUndefined();
   expect(await saved()).toBe("In the other");
   const [change] = (

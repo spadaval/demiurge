@@ -25,7 +25,7 @@ import {
 } from "~/storage/change-log";
 import { describeStorageError } from "~/storage/describe";
 import type { JsonValue, StorageAdapter, StorageError } from "~/storage/types";
-import { madeAs } from "~/storage/versions";
+import { displayWorldlineName, madeAs } from "~/storage/versions";
 import { restoreList, samePart } from "~/undo/plan";
 import { isContentPart, type Moment, undoState } from "~/undo/undo";
 import { type ComparedText, compareText } from "./compare-text";
@@ -116,17 +116,17 @@ const COMMANDS: Readonly<Record<string, string>> = {
   putBack: "Put back an older text",
   restoreText: "Restored an earlier text",
   restoreParagraph: "Put back an earlier paragraph",
-  switchVersion: "Switched the world to another version",
+  switchVersion: "Switched to another worldline",
   restoreVersion: "Restored a checkpoint of the world",
-  adoptVersion: "Adopted a version of the world",
+  adoptVersion: "Adopted another worldline",
   restoreActivity: "Restored an earlier state of the world",
-  createVersion: "Started a version of the world",
+  createVersion: "Started a worldline",
   restoreWorld: "Took the world back to an earlier moment",
-  useAsMain: "Used another version as Main",
-  mergeVersion: "Brought in another version's changes",
+  useAsMain: "Used another worldline as Prime",
+  mergeVersion: "Brought in another worldline's changes",
 };
 
-/** Versions by ID, for what says it came from one. */
+/** What worldlines are called, by ID, for what says it came from one. */
 export type VersionNames = ReadonlyMap<string, string>;
 
 /** The names those changes need. Most lists need none, and read nothing. */
@@ -140,7 +140,11 @@ export async function loadVersionNames(
     .list()
     .map(
       (list) =>
-        new Map(list.versions.map(({ id, name }) => [id, name] as const)),
+        new Map(
+          list.versions.map(
+            (version) => [version.id, displayWorldlineName(version)] as const,
+          ),
+        ),
     );
 }
 
@@ -152,7 +156,7 @@ export function changeTitle(
   const { fromVersion } = change.why;
   if (fromVersion === undefined) return madeTitle(change);
   const name = versions.get(fromVersion);
-  return `${madeTitle(change)}, from ${name === undefined ? "another version" : `“${name}”`}`;
+  return `${madeTitle(change)}, from ${name === undefined ? "another worldline" : `“${name}”`}`;
 }
 
 /**

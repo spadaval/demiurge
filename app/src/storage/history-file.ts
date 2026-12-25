@@ -213,16 +213,16 @@ export function checkHistory(
       invalid(join(path, at), reason);
     const ids = new Set(versions.map(({ id }) => id));
     if (ids.size < versions.length)
-      return problem("versions", "two versions have one ID");
-    if (!ids.has(MAIN)) return problem("versions", "Main is missing");
-    if (!ids.has(active)) return problem("active", "not one of the versions");
+      return problem("versions", "two worldlines have one ID");
+    if (!ids.has(MAIN)) return problem("versions", "Prime is missing");
+    if (!ids.has(active)) return problem("active", "not one of the worldlines");
     const bases = new Set((history.bases ?? []).map(({ change }) => change));
     if (bases.size < (history.bases?.length ?? 0))
       return problem("bases", "two states for one merge");
     for (const [i, { bases: merges = [] }] of versions.entries())
       for (const { change, into } of merges) {
         const at = `versions[${i}].bases`;
-        if (!ids.has(into)) return problem(at, "a merge into no version");
+        if (!ids.has(into)) return problem(at, "a merge into no worldline");
         // Each is one version's, so this also refuses a merge named twice.
         if (!bases.delete(change)) return problem(at, "its state is missing");
       }

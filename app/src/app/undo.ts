@@ -380,7 +380,7 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
       case "blocked":
         return error.message;
       case "no_change":
-        return "This version of the world has no record of that change.";
+        return "This worldline has no record of that change.";
       case "invalid_story":
         return `The story couldn't be read, so nothing was changed. ${error.message}`;
       case "refused":
@@ -607,8 +607,8 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
         () => makeMainInWorkspace(workspace, storage, id, options),
         ({ outcome }) =>
           outcome === "already"
-            ? "Main says the same as that version already."
-            : "Main now says what that version does. Undo is beside this change.",
+            ? "Prime says the same as that worldline already."
+            : "Prime now says what that worldline does. Undo is beside this change.",
         async () => {},
       );
       // Only what the next one says it counts depends on this.
@@ -642,7 +642,7 @@ const broughtIn = ({ outcome, listed }: Merged, said: string) =>
         said,
         listed === 0
           ? null
-          : `${listed === 1 ? "One thing was" : `${listed} things were`} changed in both versions: choose under Settings, Worlds.`,
+          : `${listed === 1 ? "One thing was" : `${listed} things were`} changed in both worldlines: choose under Settings, Worlds.`,
         "Undo is beside this change.",
       ]
         .filter(Boolean)

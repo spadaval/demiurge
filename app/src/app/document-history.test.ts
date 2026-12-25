@@ -150,7 +150,7 @@ describe("the list of changes", () => {
       why: { session: "s", fromVersion: "main", fromChange: "agent-run:s/2" },
     });
     const [row] = (await rows()).rows;
-    expect(row?.title).toBe("Edited, from “Main”");
+    expect(row?.title).toBe("Edited, from “Prime”");
     expect(row && behindChange({ ...row, id: row.key })).toEqual({
       kind: "agent",
       session: "s",
@@ -159,10 +159,10 @@ describe("the list of changes", () => {
     const { wordings } = (
       await loadParagraph(storage, "d", "a", 1)
     )._unsafeUnwrap();
-    expect(wordings[0]?.title).toBe("Edited, from “Main”");
+    expect(wordings[0]?.title).toBe("Edited, from “Prime”");
     const why = { fromVersion: "gone", fromChange: "c" };
     expect(changeTitle({ who: "writer", label: null, burst: null, why })).toBe(
-      "Edited, from another version",
+      "Edited, from another worldline",
     );
   });
 

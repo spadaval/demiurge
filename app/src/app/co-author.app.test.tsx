@@ -1496,7 +1496,7 @@ test("whitespace cannot send, and leaving the browser with words unsent asks fir
   const unload = new Event("beforeunload", { cancelable: true });
   target.dispatchEvent(unload);
   expect(unload.defaultPrevented).toBe(true);
-  expect(preventDeparture(services, "switching versions")).toContain(
+  expect(preventDeparture(services, "switching worldlines")).toContain(
     "unsent messages",
   );
   remove();
@@ -2290,7 +2290,7 @@ const unfinished = () =>
         (part) => row.querySelector(part)?.textContent ?? "",
       ),
     );
-const held = () => preventDeparture(services, "switching versions");
+const held = () => preventDeparture(services, "switching worldlines");
 
 /** Edits what the co-author is told of the world for the next message. */
 async function editSent(id: string) {

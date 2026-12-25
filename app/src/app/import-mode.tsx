@@ -295,7 +295,7 @@ function describeHistory(history: WorldHistory | null): string {
     (sum, log) => sum + log.changes.length,
     0,
   );
-  return `With the history of ${versions === 1 ? "its one version" : `all ${versions} versions`}: ${changes.toLocaleString("en-GB")} ${changes === 1 ? "change" : "changes"}.`;
+  return `With the history of ${versions === 1 ? "its one worldline" : `all ${versions} worldlines`}: ${changes.toLocaleString("en-GB")} ${changes === 1 ? "change" : "changes"}.`;
 }
 
 const INVENTORY_LABELS: Record<CollectionName, string> = {

@@ -283,7 +283,7 @@ export function createWriting({
             state.set({
               kind: "error",
               message:
-                "The version changed. Reopen this world to read its writing.",
+                "The worldline changed. Reopen this world to read its writing.",
             });
           } else if (result.isErr()) {
             state.set({
@@ -348,7 +348,8 @@ export function createWriting({
       clear();
       state.set({
         kind: "error",
-        message: "The version changed. Reopen this world to read its writing.",
+        message:
+          "The worldline changed. Reopen this world to read its writing.",
       });
       return;
     }

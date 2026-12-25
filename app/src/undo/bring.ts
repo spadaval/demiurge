@@ -255,16 +255,16 @@ export function bringProblem(
   // What names nothing in either version is no worse for being brought.
   const lost = [...is].filter((link) => !was.has(link) && !there.has(link));
   if (lost.some((link) => had.has(targetOf(link))))
-    return "This version still uses something that change takes out, so nothing was changed.";
+    return "This worldline still uses something that change takes out, so nothing was changed.";
   const owned = ownedIn(merged);
   const loose = [...ownedIn(after)].some(
     (name) => merged.has(name) && !into.has(name) && !owned.has(name),
   );
   if (lost.length > 0 || loose)
-    return "That change builds on something this version doesn't have, so nothing was changed. Bring in the change that made it first.";
+    return "That change builds on something this worldline doesn't have, so nothing was changed. Bring in the change that made it first.";
   return (
     problem &&
-    `With that change, this version would hold something Demiurge can't open, so nothing was changed. It may build on a change that isn't here. (${problem})`
+    `With that change, this worldline would hold something Demiurge can't open, so nothing was changed. It may build on a change that isn't here. (${problem})`
   );
 }
 
@@ -359,7 +359,7 @@ async function kindProblem(
   { who, label }: HistoryChange,
 ): Promise<string | null> {
   if (entries.some(({ kind }) => kind !== "edit"))
-    return "That is where a version was started or opened, and not a change to bring in.";
+    return "That is where a worldline was started or opened, and not a change to bring in.";
   if (who === "app")
     return "Demiurge made that change to keep its own records, so there is nothing to bring in.";
   const root = rootOf(change);
@@ -396,8 +396,8 @@ async function originalOf(
     const { undone } = await take(undoState(storage, change));
     throw blocked(
       undone
-        ? "That change was made in this version and undone here. Use Redo beside it instead."
-        : "That change was made in this version, so it is already here.",
+        ? "That change was made in this worldline and undone here. Use Redo beside it instead."
+        : "That change was made in this worldline, so it is already here.",
     );
   }
   if (source && change !== undefined) {
@@ -408,7 +408,7 @@ async function originalOf(
       return { from: { version: source.id, change }, source, entries, made };
   }
   throw blocked(
-    "That change was brought from another version, and this device's history doesn't have it there, so nothing was brought in.",
+    "That change was brought from another worldline, and this device's history doesn't have it there, so nothing was brought in.",
   );
 }
 
@@ -479,9 +479,9 @@ export function bringChange(
         return tried;
       const list = await take(versions.list());
       const chosen = list.versions.find(({ id }) => id === asked.version);
-      if (!chosen) throw blocked("That version isn't there any more.");
+      if (!chosen) throw blocked("That worldline isn't there any more.");
       if (chosen.id === list.active)
-        throw blocked("That change was made in the version that is open.");
+        throw blocked("That change was made in the worldline that is open.");
       const found = await take(
         loadLogged(current, asked.change, asked.version),
       );

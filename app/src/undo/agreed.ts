@@ -1,6 +1,6 @@
 /**
  * What a merge starts from when some of its bases are in doubt
- * (docs/rebuild/history.md, "Versions"): what all of them say alike. A part
+ * (docs/rebuild/history.md, "Worldlines"): what all of them say alike. A part
  * they differ on isn't in it, so the merge takes it for one that both versions
  * wrote. If both have it, the one brought in goes in place and the other is
  * listed. If one has it, it stays.

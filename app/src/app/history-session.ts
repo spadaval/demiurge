@@ -1,5 +1,10 @@
 import type { StorageAdapter, StorageError } from "~/storage/types";
-import { MAIN, type VersionPlace, versionProblem } from "~/storage/versions";
+import {
+  MAIN,
+  openWorldlineName,
+  type VersionPlace,
+  versionProblem,
+} from "~/storage/versions";
 import type { UndoError } from "~/undo/undo";
 import { countFromHere, makeMain } from "~/undo/world";
 import type { KeyValueStore } from "~/workspace/tabs";
@@ -10,6 +15,7 @@ import { describeStorageError } from "./environment";
 export interface HistorySession {
   /** Its ID. */
   readonly active: string;
+  /** What it is called on screen (`displayWorldlineName`). */
   readonly name: string;
   /** The ID its tabs are kept under (`draftTabs`). */
   readonly tabs: string;
@@ -45,8 +51,8 @@ class Stopped extends Error {
   constructor(why: string, switched = false) {
     super(
       switched
-        ? `This is Main, as it was. ${why}`
-        : `The version wasn't switched. ${why}`,
+        ? `This is Prime, as it was. ${why}`
+        : `The worldline wasn't switched. ${why}`,
     );
   }
 }
@@ -56,10 +62,10 @@ const problemOf = (error: StorageError | UndoError): string => {
     case "invalid_story":
       return error.message;
     case "refused":
-      return "The story in that version couldn't be read.";
+      return "The story in that worldline couldn't be read.";
     case "no_change":
     case "unheld":
-      return "The version couldn't be read.";
+      return "The worldline couldn't be read.";
     default:
       return versionProblem(error) ?? describeStorageError(error);
   }
@@ -68,7 +74,7 @@ const problemOf = (error: StorageError | UndoError): string => {
 function readTicket(raw: string | null, worldId: string): VersionTicket {
   const handoff = raw === null ? null : JSON.parse(raw);
   if (handoff === null)
-    throw new Stopped("Only the tab that asked can switch versions.");
+    throw new Stopped("Only the tab that asked can switch worldlines.");
   // A handoff made before world management could only refer to default.
   if ((handoff.worldId ?? "default") !== worldId)
     throw new Stopped("This switch belongs to another world.");
@@ -79,7 +85,7 @@ function readTicket(raw: string | null, worldId: string): VersionTicket {
     typeof ticket.place !== "object"
   )
     throw new Stopped(
-      "Demiurge was updated since you chose this. Open Versions and try again.",
+      "Demiurge was updated since you chose this. Open Worldlines and try again.",
     );
   return ticket as VersionTicket;
 }
@@ -98,8 +104,8 @@ async function follow(
   if (used.isErr()) throw new Stopped(problemOf(used.error), true);
   await countFromHere(storage, id);
   return used.value.outcome === "already"
-    ? "Main says the same as that version already."
-    : "Main now says what that version does. Versions can undo it.";
+    ? "Prime says the same as that worldline already."
+    : "Prime now says what that worldline does. Worldlines can undo it.";
 }
 
 /**
@@ -134,15 +140,15 @@ export async function openHistory(
   if (list.isErr())
     return {
       active: MAIN,
-      name: "Main",
+      name: "Prime",
       tabs: MAIN,
-      warning: `Versions couldn't be read. ${describeStorageError(list.error)}`,
+      warning: `Worldlines couldn't be read. ${describeStorageError(list.error)}`,
     };
   const { active, versions } = list.value;
   const version = versions.find(({ id }) => id === active);
   return {
     active,
-    name: version?.name ?? "Main",
+    name: openWorldlineName(list.value),
     // It keeps the tabs it had under the ID from before it was Main.
     tabs: version?.was?.id ?? active,
     ...(notice === undefined ? {} : { notice }),
