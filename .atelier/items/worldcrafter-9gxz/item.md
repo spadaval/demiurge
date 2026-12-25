@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-9gxz
 title: Record what each message to the co-author is about, in a shape today's build still syncs
-status: in_review
+status: approved
 mission: worldcrafter-9t1b
 labels: []
 priority: high
