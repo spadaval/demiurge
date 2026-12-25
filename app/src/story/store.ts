@@ -1134,15 +1134,6 @@ export function executeStoryPlan<E extends { readonly kind: string } = never>(
   },
 ): ResultAsync<StoryExecuted, E | StoryStoreError> {
   type Failure = E | StoryStoreError;
-  const closers: PreparedRemoval[] = [];
-  let preparing: ResultAsync<void, StoryStoreError> = okAsync(undefined);
-  for (const command of removals)
-    preparing = preparing.andThen(() =>
-      prepareRemoval(storage, command).map((next) => {
-        closers.push(next);
-        return undefined;
-      }),
-    );
   const save = (story: Story): ResultAsync<StoryExecuted, Failure> =>
     plan(story)
       .mapErr((error): Failure => error)
@@ -1165,24 +1156,48 @@ export function executeStoryPlan<E extends { readonly kind: string } = never>(
             .mapErr((error): Failure => error);
         }),
       );
+  return withRemovals<StoryExecuted, E>(storage, removals, () =>
+    serialised(
+      storage,
+      () =>
+        loadNow(storage)
+          .mapErr((error): Failure => error)
+          .andThen(save),
+      onThrow,
+    ),
+  );
+}
+
+/**
+ * Closes the editors of what `removals` take away, runs `work`, and lets go of
+ * them as it went. Closing one saves every open editor first, so nothing may
+ * hold an editor by now: a write under held ones (`Workspace.writeOutside`)
+ * goes inside `work`.
+ */
+export function withRemovals<T, E extends { readonly kind: string } = never>(
+  storage: StorageAdapter,
+  removals: readonly StoryCommand[],
+  work: () => ResultAsync<T, E | StoryStoreError>,
+): ResultAsync<T, E | StoryStoreError> {
+  type Failure = E | StoryStoreError;
+  const closers: PreparedRemoval[] = [];
+  let preparing: ResultAsync<void, StoryStoreError> = okAsync(undefined);
+  for (const command of removals)
+    preparing = preparing.andThen(() =>
+      prepareRemoval(storage, command).map((next) => {
+        closers.push(next);
+        return undefined;
+      }),
+    );
   return preparing
     .mapErr((error): Failure => error)
-    .andThen(() =>
-      serialised(
-        storage,
-        () =>
-          loadNow(storage)
-            .mapErr((error): Failure => error)
-            .andThen(save),
-        onThrow,
-      ),
-    )
+    .andThen(work)
     .orElse((error) =>
       ResultAsync.fromSafePromise(
         (async () => {
           for (const close of [...closers].reverse()) await close.rollback();
         })(),
-      ).andThen(() => errAsync<StoryExecuted, Failure>(error)),
+      ).andThen(() => errAsync<T, Failure>(error)),
     )
     .andThen((result) =>
       ResultAsync.fromSafePromise(

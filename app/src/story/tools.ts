@@ -204,7 +204,22 @@ export type StoryToolResult =
       /** Linked scenes whose prose couldn't be read to look for those. */
       proseNotRead?: ProseNotRead[];
     }
+  /** What a script did, as one edit (`agent/script.ts`). */
+  | {
+      ok: true;
+      tool: string;
+      kind: "run";
+      lines: string[];
+      /** What it did to records, all told; null for none. */
+      write: WriteResult | null;
+      /** Each text it wrote in. */
+      prose: ProseResult[];
+      proseNotRead?: never;
+    }
   | { ok: false; tool: string; error: StoryToolRefusal };
+
+export type ProseResult = Extract<StoryToolResult, { kind: "prose" }>;
+export type WriteResult = Extract<StoryToolResult, { kind: "write" }>;
 
 /**
  * A result as the text of a tool turn: its JSON, whole. A prose edit's blocks

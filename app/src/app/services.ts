@@ -153,9 +153,9 @@ export async function createAppServices(
             ready: (documents) =>
               undo.ready(documents) ??
               ([...documents].some((id) => articleDrafts.pending(id)) ||
-              (starting !== undefined &&
-                isArticleSubject(starting) &&
-                articleDrafts.unsaved(starting))
+              starting?.some(
+                (ref) => isArticleSubject(ref) && articleDrafts.unsaved(ref),
+              )
                 ? "The article's first text is still being saved. Try again once it is."
                 : null),
           })
