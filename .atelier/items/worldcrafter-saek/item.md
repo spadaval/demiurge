@@ -72,3 +72,4 @@ Both models wrote working scripts from the first one on, so the tool's descripti
 ### Responses
 
 - 1-47ds.1: fixed in fc3e89e45a5219a679f1fd02e83c66825beea189
+- 1-47ds.2: fixed in fc3e89e45a5219a679f1fd02e83c66825beea189
