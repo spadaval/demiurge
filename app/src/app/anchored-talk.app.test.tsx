@@ -481,9 +481,11 @@ test("a topic the model raised about a record shows on it and in the list", asyn
   await render("/inbox");
   await until(() => query(".conversation-row") !== null, "the list");
   expect(text(".conversation-title")).toBe("Does she still want this?");
-  expect(text(".conversation-about")).toBe(
-    "Keep the lamp lit · raised by Planner",
-  );
+  expect(
+    [...(query(".conversation-about")?.children ?? [])].map(
+      (part) => part.textContent,
+    ),
+  ).toEqual(["Keep the lamp lit", "raised by Planner", "just now"]);
 
   act(() => root?.unmount());
   container?.remove();

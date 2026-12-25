@@ -425,7 +425,13 @@ async function dragTab(source: HTMLElement, target: HTMLElement) {
 
 test("dragging a tab reorders the strip and keeps what is typed to the co-author", async () => {
   const workspace = await open(await storageWithDocuments(), keyValue());
-  const { view, services } = await render(workspace, "/doc/doc1");
+  // Without a model there is no message box to type in.
+  const settings = keyValue();
+  settings.setItem(
+    "worldcrafter:w1:backend-profile",
+    JSON.stringify(SAVED_PROFILE),
+  );
+  const { view, services } = await render(workspace, "/doc/doc1", settings);
   await act(async () => workspace.commands.keepTab("doc1"));
   const id = services.coAuthor.state.get().fresh;
   await act(async () => {
