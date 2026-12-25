@@ -5,7 +5,7 @@ id: worldcrafter-4jvf
 title: "World-State Engine & Visual Rework: Obsidian & Bone, Fractal Timeline, Scroll-Driven Dossier, Co-Author Relief"
 status: open
 labels: []
-lead: null
+lead: mcp:launch:f1e573ab7c00bb0f19e03b026201b27c2d3f51c1fc4b00e9bf67c03cd74a5bd8
 planners:
 - 78fca7ae-022c-4500-9d90-92a5a94aa764
 ready: null
