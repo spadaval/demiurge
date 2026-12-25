@@ -851,12 +851,18 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       const messages = asKept(given);
       const last = lastRequest(steps);
       // The page closed after the answer was kept and before the library
-      // heard of it.
-      if (
-        last?.response.ok &&
-        sameMessages(sentMessages(last).slice(1), messages)
-      )
-        return replyOf(last, messages);
+      // heard of it. What the writer has added since goes with the results of
+      // its calls; an answer without any is asked for again.
+      if (last?.response.ok) {
+        const sent = sentMessages(last).slice(1);
+        const since = messages.slice(sent.length);
+        if (
+          sameMessages(sent, messages.slice(0, sent.length)) &&
+          since.every(({ role }) => role === "user") &&
+          (since.length === 0 || stepCalls(last).length > 0)
+        )
+          return replyOf(last, messages);
+      }
       if (signal?.aborted) {
         void conversation?.stop();
         await untilAborted(stopped);
