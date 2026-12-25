@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-f31n
 title: Put the co-author in a sidebar beside any page, following it or pinned to a subject
-status: in_review
+status: approved
 mission: worldcrafter-9t1b
 labels: []
 priority: high
