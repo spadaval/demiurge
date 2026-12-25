@@ -99,3 +99,4 @@ Discussions run on `pi-durable` 1.11.0, and everything they say, ask and change 
 ### Responses
 
 - 1-ity8.1: fixed in ceec6ee6ed4d07a0c349cce65a8280352eaef09a
+- 1-ity8.2: fixed in ceec6ee6ed4d07a0c349cce65a8280352eaef09a
