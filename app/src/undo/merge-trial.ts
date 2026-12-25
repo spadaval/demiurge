@@ -17,13 +17,13 @@ import type { HistoryEntry, RecordChange } from "../storage/change-log";
 import { recordedAs } from "../storage/origin";
 import type { StorageAdapter } from "../storage/types";
 import {
-  baseOf,
+  basesOf,
+  doubted,
   MAIN,
   type MergeBase,
   type VersionList,
   type WorldVersion,
   withBase,
-  withoutBases,
 } from "../storage/versions";
 import {
   type Ended,
@@ -60,7 +60,8 @@ import {
   type World,
   worldOf,
 } from "../sync/combine/world";
-import { endBases, type Reach, reachOfRestore } from "./bases";
+import { agreedBase } from "./agreed";
+import { doubtBases, type Reach, reachOfRestore } from "./bases";
 import { combineVersions, mergeProblem, mergeVersion } from "./merge";
 import { readingsBack } from "./passages";
 import {
@@ -150,20 +151,21 @@ function modelled(start: World): Kept {
     });
     worlds[side] = next;
   };
-  /** Which bases go is the app's own rule. */
-  const end = (side: Side, reach: Reach) => {
+  /** Which bases are in doubt is the app's own rule. */
+  const doubt = (side: Side, reach: Reach) => {
     const list: VersionList = {
       active: SIDES[side],
       versions,
       moments: [],
       dropped: null,
       sources: { [SIDES[1]]: SIDES[0], [SIDES[2]]: SIDES[1] },
+      starts: { [SIDES[1]]: 0, [SIDES[2]]: 0 },
     };
-    for (const write of endBases(list, reach))
-      if (write.kind === "dropBases")
+    for (const write of doubtBases(list, reach))
+      if (write.kind === "doubtBases")
         versions = versions.map((version) =>
           write.versions.includes(version.id)
-            ? (withoutBases(version, write.after, 1)?.version ?? version)
+            ? (doubted(version, write.after, 0, 1) ?? version)
             : version,
         );
   };
@@ -175,8 +177,12 @@ function modelled(start: World): Kept {
     states.set(change, state);
   };
   const base = (child: Child) => {
-    const last = baseOf(versions[child] as WorldVersion);
-    return last ? (states.get(last.change) as World) : start;
+    const bases = basesOf(versions[child] as WorldVersion);
+    return agreedBase(
+      bases.map((base) =>
+        base === "start" ? start : (states.get(base.change) as World),
+      ),
+    );
   };
   /** Where a change stands in the log; null when it wrote nothing. */
   const seqOf = (side: Side, change: string) =>
@@ -207,7 +213,10 @@ function modelled(start: World): Kept {
       if (changesBetween(worlds[side], next).length === 0) return null;
       const root = rootOf(change);
       const first = seqOf(side, root);
-      end(side, isEdit(root) ? "edit" : first === null ? "unknown" : first - 1);
+      doubt(
+        side,
+        isEdit(root) ? "edit" : first === null ? "unknown" : first - 1,
+      );
       const undo = undoOf(change, own);
       save(side, next, at, undo);
       return undo;
@@ -216,7 +225,7 @@ function modelled(start: World): Kept {
       const [then, seq] = [after[of].get(to), seqOf(of, to)];
       if (!then || seq === null) return null;
       const next = withConflicts(then, worlds[side]);
-      end(side, of === side ? seq : "unknown");
+      doubt(side, of === side ? seq : "unknown");
       save(side, next, at, `restore-${at}`);
       return `restore-${at}`;
     },
@@ -235,7 +244,7 @@ function modelled(start: World): Kept {
         const [current, after] = [json(now, name), json(next, name)];
         return { collection, key, current, next: after };
       });
-      end(
+      doubt(
         side,
         reachOfRestore(seqOf(side, to), records, (...of) =>
           json(then, nameOf(...of)),
@@ -260,7 +269,10 @@ function modelled(start: World): Kept {
       });
       const problem = mergeProblem(merged, into, from);
       if (problem) fail(`the merge was refused: ${problem}`);
-      if (changesBetween(began, from).length > 0)
+      if (
+        basesOf(versions[child] as WorldVersion).length !== 1 ||
+        changesBetween(began, from).length > 0
+      )
         setBase(child, side, change, from);
       save(side, merged, at, change);
       return change;
@@ -268,7 +280,7 @@ function modelled(start: World): Kept {
     async makeMain(from, at) {
       const change = `main-${at}`;
       const agreed = base(1);
-      end(0, "unknown");
+      doubt(0, "unknown");
       if (from === 1)
         setBase(1, 0, change, withConflicts(worlds[from], agreed));
       save(0, withConflicts(worlds[from], worlds[0]), at, change);
@@ -380,8 +392,10 @@ export async function stored(
   return {
     worlds: async () => [await state(0), await state(1), await state(2)],
     async base(child) {
-      const found = await value(versions.base(SIDES[child]));
-      return found ? worldOf(mergeable(found)) : fail("a base is gone");
+      const found = await value(versions.bases(SIDES[child]));
+      return found
+        ? agreedBase(found.map((state) => worldOf(mergeable(state))))
+        : fail("a base is gone");
     },
     async write(side, next, _, change) {
       await open(side);
@@ -457,6 +471,8 @@ export interface MergeStats {
   first: number;
   /** The first merges that listed any. */
   listing: number;
+  /** Conflicts open in Main at the end, settled ones left out. */
+  open: number;
 }
 
 const TALK: ReadonlySet<string> = new Set(["reply", "answer", "topic"]);
@@ -482,8 +498,30 @@ const copiesIn = (world: World): ReadonlySet<Copy> => {
   ]);
 };
 
-/** What a side's writer had cut, as of some moment. */
-type Cut = ReadonlySet<Copy>;
+/**
+ * The other sides something was taken out by, before a merge took it out
+ * here: the one whose writer did it, and any it came through. None where this
+ * side's own writer did.
+ */
+type Through = ReadonlySet<Side>;
+const OWN: Through = new Set();
+
+/** What was taken out of a side, as of some moment. */
+type Cut = ReadonlyMap<Copy, Through>;
+
+/**
+ * Whether merging a side that lacks `what` may take it from `side`. Not where
+ * it went from `side` first: that has it again, so its writer went back on it.
+ */
+const mayTake = <T>(by: ReadonlyMap<T, Through>, what: T, side: Side) =>
+  by.get(what)?.has(side) === false;
+
+/** `through`, once `to` says what `from` did. */
+const passed = (through: Through, from: Side, to: Side): Through => {
+  const next = new Set(through).add(from);
+  next.delete(to);
+  return next;
+};
 
 /** A change a side has. */
 interface Done {
@@ -498,18 +536,27 @@ interface Done {
 const isFirst = ({ change }: Done) => rootOf(change) === change;
 
 async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
-  const stats = { edits: 0, merges: 0, undone: 0, first: 0, listing: 0 };
-  /** The texts each side's writer took out, on purpose. */
-  const removed = each(() => new Set<Copy>());
+  const stats = {
+    edits: 0,
+    merges: 0,
+    undone: 0,
+    first: 0,
+    listing: 0,
+    open: 0,
+  };
+  /** The texts taken out of each side on purpose. */
+  const removed = each(() => new Map<Copy, Through>());
   /** The records each side's writer deleted whole, or a merge did for one. */
-  const deleted = each(() => new Set<string>());
+  const deleted = each(() => new Map<string, Through>());
   const noteDeleted = (
     side: Side,
     before: World,
-    by: (name: string) => boolean = () => true,
+    by: (name: string) => Through | undefined = () => OWN,
   ) => {
-    for (const name of before.keys())
-      if (!now(side).has(name) && by(name)) deleted[side].add(name);
+    for (const name of before.keys()) {
+      const through = now(side).has(name) ? undefined : by(name);
+      if (through) deleted[side].set(name, through);
+    }
     for (const name of now(side).keys()) deleted[side].delete(name);
   };
   /** The texts each side's writer put there: typed, or took from a conflict. */
@@ -529,27 +576,39 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
     worlds = await pair.worlds();
   };
   /** Notes what went from a side that said `before`, but for `given`. */
-  const note = (side: Side, before: World, given: ReadonlySet<Copy>) => {
+  const note = (
+    side: Side,
+    before: World,
+    given: ReadonlySet<Copy>,
+    through: (copy: Copy) => Through = () => OWN,
+  ) => {
     const [was, is] = [copiesIn(before), copiesIn(now(side))];
     for (const copy of was)
-      if (!is.has(copy) && !given.has(copy)) removed[side].add(copy);
+      if (!is.has(copy) && !given.has(copy))
+        removed[side].set(copy, through(copy));
     for (const copy of is) removed[side].delete(copy);
   };
 
   /** Notes a change that `changed`, as a merge, brought the other's texts. */
-  const joined = (side: Side, before: World, change: string) => {
+  const joined = (side: Side, other: Side, before: World, change: string) => {
     const had = copiesIn(before);
     const has = textsIn(now(side));
-    const cut = new Set(removed[side]);
-    // One that a merge took from its place and listed wasn't taken out.
-    note(
-      side,
-      before,
-      new Set([...had].filter((copy) => has.has(textOf(copy)))),
+    const cut = new Map(removed[side]);
+    // One that a merge took from its place and listed wasn't taken out. One
+    // that was listed before is there still, whoever took it from its place.
+    const isListed = (copy: Copy) =>
+      has.has(textOf(copy)) &&
+      !(
+        copy.startsWith("placed ") &&
+        had.has(`listed ${textOf(copy)}`) &&
+        mayTake(removed[other], copy, side)
+      );
+    note(side, before, new Set([...had].filter(isListed)), (copy) =>
+      passed(removed[other].get(copy) ?? OWN, other, side),
     );
     done[side].push({
       change,
-      cut: [cut, new Set(removed[side])],
+      cut: [cut, new Map(removed[side])],
       brought: new Set([...copiesIn(now(side))].filter((c) => !had.has(c))),
     });
   };
@@ -567,6 +626,7 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
       into,
       from,
       merged,
+      sides: { into: side, from: other },
       cutInto: removed[side],
       cutFrom: removed[other],
       deletedInto: deleted[side],
@@ -585,8 +645,11 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
           );
         }),
     });
-    joined(side, into, change);
-    noteDeleted(side, into, (name) => deleted[other].has(name));
+    joined(side, other, into, change);
+    noteDeleted(side, into, (name) => {
+      const through = deleted[other].get(name);
+      return through && passed(through, other, side);
+    });
     if (stats.merges++ === 0) {
       stats.first = openIn(merged);
       stats.listing = stats.first > 0 ? 1 : 0;
@@ -620,20 +683,26 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
       ]),
     );
     const is = copiesIn(now(side));
-    for (const copy of cut) if (!is.has(copy)) removed[side].add(copy);
+    for (const [copy, through] of cut)
+      if (!is.has(copy)) removed[side].set(copy, through);
     wentBack = true;
-    noteDeleted(side, before, () => false);
+    noteDeleted(side, before, () => undefined);
     if (merges.length > 0) stats.undone++;
   };
+  /** What `from` had cut, for `to` that now says the same. */
+  const cutOf = (from: Side, to: Side, cut: Cut): Cut =>
+    new Map(
+      [...cut].map(([copy, through]) => [copy, passed(through, from, to)]),
+    );
   const undo = async (side: Side, target: Done | undefined, at: number) => {
     if (!target) return;
     const before = now(side);
-    const had = new Set(removed[side]);
+    const had = new Map(removed[side]);
     const change = await pair.undo(side, target.change, at);
     if (change === null) return;
     await read();
     const root = rootOf(change);
-    noteDeleted(side, before, () => isEdit(root));
+    noteDeleted(side, before, () => (isEdit(root) ? OWN : undefined));
     if (isEdit(root)) note(side, before, new Set());
     else {
       const first = done[side].findIndex((made) => made.change === root);
@@ -643,7 +712,7 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
       const cut = (since[0] as Done).cut[again ? 1 : 0];
       wentTo(side, before, cut, since.filter(isFirst));
     }
-    done[side].push({ ...target, change, cut: [had, new Set(removed[side])] });
+    done[side].push({ ...target, change, cut: [had, new Map(removed[side])] });
   };
 
   const last = steps.at(-1)?.id ?? 0;
@@ -673,14 +742,14 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
       if (!meeting || pick[1] % 3 !== 0) continue;
       const from = pick[2] % 2 === 0 ? 1 : 2;
       const was = now(0);
-      const cut = new Set(removed[0]);
+      const cut = new Map(removed[0]);
       const change = await pair.makeMain(from, at);
       await read();
       const had = copiesIn(was);
-      wentTo(0, was, removed[from], []);
+      wentTo(0, was, cutOf(from, 0, removed[from]), []);
       done[0].push({
         change,
-        cut: [cut, new Set(removed[0])],
+        cut: [cut, new Map(removed[0])],
         brought: new Set([...copiesIn(now(0))].filter((c) => !had.has(c))),
       });
     } else if (act === "restore" || act === "arrive") {
@@ -691,8 +760,9 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
       if (of !== side && (!meeting || pick[2] % 3 !== 0)) continue;
       const to = choose(done[of].slice(-PAST), pick[0]);
       if (!to) continue;
-      const cut = new Set(removed[side]);
-      const then = new Set(to.cut[1]);
+      const cut = new Map(removed[side]);
+      const then =
+        of === side ? new Map(to.cut[1]) : cutOf(of, side, to.cut[1]);
       const change = await pair.restore(side, of, to.change, at);
       if (change === null) continue;
       await read();
@@ -701,14 +771,14 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
       wentTo(side, before, then, since.filter(isFirst));
       // What was cut since then is no longer cut. An undo leaves that be, and
       // a restore leaves a conflict settled.
-      for (const copy of removed[side])
+      for (const copy of removed[side].keys())
         if (
           copy.startsWith("placed ") &&
           isTheirs(side, copy) &&
           !then.has(copy)
         )
           removed[side].delete(copy);
-      done[side].push({ change, cut: [cut, new Set(removed[side])] });
+      done[side].push({ change, cut: [cut, new Map(removed[side])] });
     } else if (act === "pull") {
       const to = choose(recent, pick[0]);
       const documents = [...before.values()].filter(
@@ -716,13 +786,13 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
       );
       const document = choose(documents, pick[1])?.key;
       if (!to || !document || !meeting) continue;
-      const cut = new Set(removed[side]);
+      const cut = new Map(removed[side]);
       const change = await pair.restoreDocument(side, to.change, document, at);
       if (change === null) continue;
       await read();
       const since = done[side].slice(done[side].indexOf(to) + 1);
       wentTo(side, before, to.cut[1], since.filter(isFirst));
-      done[side].push({ change, cut: [cut, new Set(removed[side])] });
+      done[side].push({ change, cut: [cut, new Map(removed[side])] });
     } else if (act in WRITES && !TALK.has(act)) {
       const own = { device: { landed: [], unsent: [] }, past: [] };
       const next = WRITES[act as keyof typeof WRITES](before, step, at, own);
@@ -742,10 +812,10 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
           !began.has(textOf(copy))
         )
           wrote[side].add(textOf(copy));
-      const cut = new Set(removed[side]);
+      const cut = new Map(removed[side]);
       note(side, before, new Set());
       noteDeleted(side, before);
-      done[side].push({ change, cut: [cut, new Set(removed[side])] });
+      done[side].push({ change, cut: [cut, new Map(removed[side])] });
     }
   }
   const at = 1000 + (last + 10) * 10;
@@ -758,6 +828,7 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
     ] as const
   ).entries())
     await merge(side, other, at + nth * 10);
+  stats.open = openIn(now(0));
   return stats;
 }
 
@@ -790,12 +861,13 @@ function checkMerge(options: {
   readonly into: World;
   readonly from: World;
   readonly merged: World;
-  /** What each one's writer took out. */
+  readonly sides: { readonly into: Side; readonly from: Side };
+  /** What was taken out of each. */
   readonly cutInto: Cut;
   readonly cutFrom: Cut;
-  /** The records each one's writer deleted whole, whatever they said. */
-  readonly deletedInto: ReadonlySet<string>;
-  readonly deletedFrom: ReadonlySet<string>;
+  /** The records deleted whole from each, whatever they said. */
+  readonly deletedInto: ReadonlyMap<string, Through>;
+  readonly deletedFrom: ReadonlyMap<string, Through>;
   /**
    * Whether a text is in place in any version, listed in the third one, or
    * taken out by a writer.
@@ -804,7 +876,7 @@ function checkMerge(options: {
 }): void {
   const { base, wentBack, into, from, merged, cutInto, cutFrom, accounted } =
     options;
-  const { deletedInto, deletedFrom } = options;
+  const { deletedInto, deletedFrom, sides } = options;
   const problem = loadProblem(merged);
   if (problem) fail(`the merged world doesn't load: ${problem}`);
   const [ours, theirs, now] = [into, from, merged].map(textsIn) as [
@@ -816,9 +888,9 @@ function checkMerge(options: {
   // Only the other version's writer can have taken it out. One that is listed
   // is also refused by writing over it where it stood there, and one that
   // stands by dismissing it where a merge had listed it.
-  for (const [world, by, against, whole] of [
-    [into, cutFrom, from, deletedFrom],
-    [from, cutInto, into, deletedInto],
+  for (const [world, side, by, against, whole] of [
+    [into, sides.into, cutFrom, from, deletedFrom],
+    [from, sides.from, cutInto, into, deletedInto],
   ] as const) {
     // From an older base, a dismissal that one side has stands, though the
     // other had taken it back. And a text that was taken stays off the list
@@ -830,11 +902,13 @@ function checkMerge(options: {
     for (const copy of copiesIn(world))
       if (
         gone(textOf(copy)) &&
-        !by.has(`listed ${textOf(copy)}`) &&
-        !by.has(`placed ${textOf(copy)}`) &&
+        !mayTake(by, `listed ${textOf(copy)}`, side) &&
+        !mayTake(by, `placed ${textOf(copy)}`, side) &&
         !(
           copy.startsWith("placed ") &&
-          placesOf(world, textOf(copy)).every((name) => whole.has(name))
+          placesOf(world, textOf(copy)).every((name) =>
+            mayTake(whole, name, side),
+          )
         ) &&
         !(
           copy.startsWith("listed ") &&

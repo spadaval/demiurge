@@ -6,6 +6,8 @@
  * with the version brought in as the device that combines. What both started
  * from is what the two last had in common: what the newer one began with, or
  * the version that the last merge between them brought in, as it was then.
+ * Where one of them has gone back since, it is what several such states say
+ * alike (`agreed.ts`).
  */
 import type { ResultAsync } from "neverthrow";
 import {
@@ -30,6 +32,7 @@ import {
   type World,
   worldOf,
 } from "../sync/combine/world";
+import { agreedBase } from "./agreed";
 import type { ReachingLabel } from "./bases";
 import type { RecordName, RecordPlan } from "./plan";
 import {
@@ -172,8 +175,8 @@ export function mergeVersion(
       const pair = mergePair(list, id);
       if ("problem" in pair) throw blocked(pair.problem);
       const { child, from } = pair;
-      const base = await take(current.versions.base(child.id));
-      if (base === null)
+      const bases = await take(current.versions.bases(child.id));
+      if (bases === null)
         throw blocked(
           (await take(current.sync.state()))?.log
             ? "This world's history is still arriving. Try again in a moment."
@@ -184,7 +187,7 @@ export function mergeVersion(
       if (live === null || theirs === null)
         throw new Error("a version has no records");
 
-      const began = worldOf(mergeable(base));
+      const began = agreedBase(bases.map((base) => worldOf(mergeable(base))));
       const brought = mergeable(theirs);
       const [into, other] = [worldOf(mergeable(live)), worldOf(brought)];
       const merged = combineVersions({
@@ -214,8 +217,8 @@ export function mergeVersion(
       ))
         writes.push({ kind: "saveTalkRecord", record });
       const wrote = writes.length > 0;
-      // With nothing new in the other version, the base is what it was.
-      if (changesBetween(began, other).length > 0)
+      // With nothing new in the other version, a sure base is what it was.
+      if (bases.length !== 1 || changesBetween(began, other).length > 0)
         writes.push({
           kind: "saveBase",
           version: child.id,

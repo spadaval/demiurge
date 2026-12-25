@@ -49,11 +49,11 @@ import {
   createVersion,
   createVersions,
   dismissDropped,
-  dropBases,
+  doubtBases,
   nameMoment,
   openVersion,
   readArchive,
-  readBase,
+  readBases,
   readVersion,
   readVersions,
   restoreArchive,
@@ -838,8 +838,8 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
               case "saveBase":
                 saveBase(tx, abort, write);
                 break;
-              case "dropBases":
-                dropBases(tx, abort, write);
+              case "doubtBases":
+                doubtBases(tx, abort, write);
                 break;
             }
           }
@@ -920,7 +920,7 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
           "readonly",
           readVersion(id),
         ),
-      base: (id) => readHistory(readBase(id)),
+      bases: (id) => readHistory(readBases(id)),
       create: (options) => writeVersions(createVersion(options)),
       edit: (id, change) => writeVersions(changeVersion(id, change)),
       name: (moment) => writeVersions(nameMoment(moment)),

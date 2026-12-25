@@ -8,7 +8,7 @@ import { MODEL_SETTINGS_KEY, type WorldState } from "../storage/change-log";
 import { recordedAs } from "../storage/origin";
 import { TRIAL_STORAGES } from "../storage/trial-storage";
 import type { StorageAdapter } from "../storage/types";
-import { baseOf, MAIN } from "../storage/versions";
+import { basesOf, MAIN } from "../storage/versions";
 import { exportWorld, importWorld, readWorldFile } from "../storage/world-file";
 import {
   fetchLog,
@@ -130,6 +130,12 @@ class Versions {
         ...conflict.texts.map(wordsIn),
       ],
     );
+  }
+
+  /** Whether `id` has a text, in place or listed in an open conflict. */
+  async has(id: string, text: string): Promise<boolean> {
+    const found = [await this.says(id), await this.says(id, "d2")];
+    return JSON.stringify([found, await this.listed(id)]).includes(`‹${text}›`);
   }
 
   /** Takes the first listed text of the one conflict, or keeps what is there. */
@@ -307,7 +313,7 @@ describe.each([
     expect(await it.listed(into)).toEqual([]);
   });
 
-  test("undoing it keeps what was written since, and merging again gives the first result", async () => {
+  test("undoing it keeps what was written since, and merging again gives the first text in place", async () => {
     const it = await Versions.start();
     await it.write(into, say("b1", "into"));
     await it.write(from, say("b1", "from"), say("b2", "from"));
@@ -316,12 +322,16 @@ describe.each([
     await it.write(into, say("b3", "since"));
     expect((await it.undo(into, first.change)).stayed).toEqual([]);
     expect(await it.says(into)).toEqual(but("b1: ‹into›", "b3: ‹since›"));
-    expect(await it.bases()).toMatchObject([{ dropped: true }]);
+    expect(await it.bases()).toMatchObject([{ inDoubt: true }]);
     await it.merge(from, into);
     expect(await it.says(into)).toEqual(
       says.map((line) => (line.startsWith("b3") ? "b3: ‹since›" : line)),
     );
-    expect(await it.listed(into)).toEqual(listed);
+    // The base is in doubt, so what the merge writes over is listed too.
+    expect(await it.listed(into)).toEqual([
+      ...listed,
+      ["d1 block:b2", "‹from›", "‹b2›"],
+    ]);
   });
 
   test("an older merge undone while a newer one stands takes both bases", async () => {
@@ -333,8 +343,8 @@ describe.each([
     await it.undo(into, older.change);
     expect(await it.says(into)).toEqual(but("b2: ‹second›"));
     expect(await it.bases()).toMatchObject([
-      { dropped: true },
-      { dropped: true },
+      { inDoubt: true },
+      { inDoubt: true },
     ]);
     await it.merge(from, into);
     expect(await it.says(into)).toEqual(but("b1: ‹first›", "b2: ‹second›"));
@@ -369,7 +379,7 @@ describe.each([
     const { last } = await value(it.storage.sync.place());
     await it.write(into, say("b1", "later"));
     await value(restoreWorld(it.storage, { version: into, seq: last }));
-    expect((await it.bases()).map(({ dropped }) => dropped)).toEqual([
+    expect((await it.bases()).map(({ inDoubt }) => inDoubt)).toEqual([
       true,
       undefined,
     ]);
@@ -401,8 +411,8 @@ describe.each([
       messageAt(3, "").id,
       "talk1/topic",
     ]);
-    const base = await value(storage.versions.base("v"));
-    expect(base).toMatchObject({ talkRecords: [], agentRecords: [] });
+    const base = await value(storage.versions.bases("v"));
+    expect(base).toMatchObject([{ talkRecords: [], agentRecords: [] }]);
   });
 
   test("one the app couldn't load is refused, and nothing changes", async () => {
@@ -448,13 +458,13 @@ describe.each([
     await rename("second");
     await it.merge(from, into);
     await rename("third");
-    expect(await value(storage.versions.base("v"))).not.toBeNull();
+    expect(await value(storage.versions.bases("v"))).not.toBeNull();
     const text = await value(exportWorld(storage, { history: true }));
     const copy = new Versions(await TRIAL_STORAGES.IndexedDB.open());
     await value(importWorld(copy.storage, text));
     expect(await copy.bases()).toEqual(await it.bases());
-    expect(await value(copy.storage.versions.base("v"))).toEqual(
-      await value(storage.versions.base("v")),
+    expect(await value(copy.storage.versions.bases("v"))).toEqual(
+      await value(storage.versions.bases("v")),
     );
     for (const each of [it, copy]) {
       await each.write(into, say("b1", "newer"));
@@ -555,9 +565,9 @@ describe("a text the version brought, taken from Main by", () => {
   async function isKept(it: Versions) {
     expect((await it.says(MAIN))[0]).toBe("b1: ‹b1›");
     await it.merge(MAIN, "v");
-    expect((await it.says("v"))[0]).toBe("b1: ‹version›");
+    expect(await it.has("v", "version")).toBe(true);
     await it.merge("v", MAIN);
-    expect((await it.says(MAIN))[0]).toBe("b1: ‹version›");
+    expect(await it.has(MAIN, "version")).toBe(true);
   }
 
   // The merge while Main has it again, in each direction.
@@ -646,7 +656,7 @@ describe("a text Main has from a version without a merge between them", () => {
       const { it, change } = await start();
       await it.undo(MAIN, change);
       await it.merge(MAIN, "v");
-      expect((await it.says("v"))[0]).toBe("b1: ‹from v›");
+      expect(await it.has("v", "from v")).toBe(true);
     });
 
     test(`stays in the version when Main goes back to before ${name}`, async () => {
@@ -654,12 +664,12 @@ describe("a text Main has from a version without a merge between them", () => {
       await value(restoreWorld(it.storage, before));
       expect((await it.says(MAIN))[0]).toBe("b1: ‹b1›");
       await it.merge(MAIN, "v");
-      expect((await it.says("v"))[0]).toBe("b1: ‹from v›");
+      expect(await it.has("v", "from v")).toBe(true);
     });
   }
 });
 
-test("a document's restore drops the bases since its moment, and so does its undo", async () => {
+test("a document's restore puts the bases since its moment in doubt, and so does its undo", async () => {
   const it = await Versions.start();
   const { device, last: seq } = await value(it.storage.sync.place());
   const moment = { document: "d1", entry: { device, seq } };
@@ -676,8 +686,9 @@ test("a document's restore drops the bases since its moment, and so does its und
   );
   expect((await it.says(MAIN))[0]).toBe("b1: ‹b1›");
   await it.merge(MAIN, "v");
-  expect((await it.says("v"))[0]).toBe("b1: ‹version›");
+  expect(await it.has("v", "version")).toBe(true);
   await it.merge("v", MAIN);
+  if ((await it.listed(MAIN)).length > 0) await it.settle(MAIN, true);
   const { change } = await value(restoreMoment(it.storage, moment));
   const undone = await it.undo(MAIN, change);
   expect((await it.says(MAIN))[0]).toBe("b1: ‹version›");
@@ -685,7 +696,7 @@ test("a document's restore drops the bases since its moment, and so does its und
   await it.undo(MAIN, undone.change);
   expect((await it.says(MAIN))[0]).toBe("b1: ‹b1›");
   await it.merge(MAIN, "v");
-  expect((await it.says("v"))[0]).toBe("b1: ‹version›");
+  expect(await it.has("v", "version")).toBe(true);
 });
 
 test("an ordinary edit and its undo keep the base", async () => {
@@ -696,22 +707,20 @@ test("an ordinary edit and its undo keep the base", async () => {
   const [edit] = (await value(it.storage.history.changes())).changes;
   const undone = await it.undo(MAIN, edit?.id ?? null);
   await it.undo(MAIN, undone.change);
-  expect((await it.bases()).map(({ dropped }) => dropped)).toEqual([undefined]);
+  expect((await it.bases()).map(({ inDoubt }) => inDoubt)).toEqual([undefined]);
   // So the newer text goes in place, and the older one isn't listed.
   await it.merge(MAIN, "v");
   expect((await it.says("v"))[0]).toBe("b1: ‹main›");
   expect(await it.listed("v")).toEqual([]);
 });
 
-// Known to fail: dropping the base makes the version's copy of Main's own
-// change look like the version's, so the merge does it to Main again. Which
-// base should count instead is open (worldcrafter-qmmy, decision 4).
+// By the base before that merge, the change would look like the version's.
 describe("what Main got back by a restore, after the version took the change", () => {
   for (const [name, edit] of [
     ["deleted", cut("b2")],
     ["replaced", say("b2", "newer")],
   ] as const)
-    test.failing(`a paragraph Main had ${name} isn't lost`, async () => {
+    test(`a paragraph Main had ${name} isn't lost`, async () => {
       const it = await Versions.start();
       const seq = await it.write(MAIN, say("b1", "early"));
       await it.write(MAIN, edit);
@@ -721,9 +730,62 @@ describe("what Main got back by a restore, after the version took the change", (
       expect(await it.says(MAIN)).toContain("b2: ‹b2›");
 
       await it.merge("v", MAIN);
-      const found = [await it.says(MAIN), await it.listed(MAIN)];
-      expect(JSON.stringify(found)).toContain("‹b2›");
+      expect(await it.has(MAIN, "b2")).toBe(true);
     });
+});
+
+describe("Main goes back to before a version was started", () => {
+  /** Main wrote "newer" and a paragraph, and `w` was started after that. */
+  async function started() {
+    const it = await Versions.start();
+    const { device, last: seq } = await value(it.storage.sync.place());
+    await it.write(MAIN, say("b2", "newer"), add("n", "added"));
+    await it.fork("w");
+    return { it, moment: { device, seq } };
+  }
+  for (const [what, back] of [
+    [
+      "the world",
+      (it: Versions, { seq }: { seq: number }) =>
+        restoreWorld(it.storage, { version: MAIN, seq }),
+    ],
+    [
+      "a document",
+      (it: Versions, entry: { device: string; seq: number }) =>
+        restoreMoment(it.storage, { document: "d1", entry }),
+    ],
+  ] as const)
+    for (const [from, into] of [
+      ["w", MAIN],
+      [MAIN, "w"],
+    ] as const)
+      test(`by a restore of ${what}, and merging ${from} into ${into} loses nothing`, async () => {
+        const { it, moment } = await started();
+        await it.open(MAIN);
+        await value(back(it, moment));
+        expect(await it.has(MAIN, "newer")).toBe(false);
+        expect(await value(it.storage.versions.bases("w"))).toEqual([]);
+
+        await it.merge(from, into);
+        for (const text of ["newer", "added", "b2"])
+          expect(await it.has(into, text)).toBe(true);
+        // They agree again, so the next merge goes by that one alone.
+        expect(await value(it.storage.versions.bases("w"))).toHaveLength(1);
+        await it.merge(into, from);
+        for (const text of ["newer", "added", "b2"])
+          expect(await it.has(from, text)).toBe(true);
+        expect(await it.has(into, "added")).toBe(true);
+      });
+
+  test("a backup keeps that its start is in doubt", async () => {
+    const { it, moment } = await started();
+    await it.open(MAIN);
+    await value(restoreWorld(it.storage, { version: MAIN, seq: moment.seq }));
+    const text = await value(exportWorld(it.storage, { history: true }));
+    const copy = await TRIAL_STORAGES.IndexedDB.open();
+    await value(importWorld(copy, text));
+    expect(await value(copy.versions.bases("w"))).toEqual([]);
+  });
 });
 
 test.each([
@@ -789,11 +851,11 @@ test("a rebase of the merge leaves its base as it was", async () => {
   await it.fork("v");
   await it.write("v", say("b1", "version"));
   const merged = await it.merge("v", MAIN);
-  const base = await value(a.storage.versions.base("v"));
+  const base = await value(a.storage.versions.bases("v"));
   await write(b.storage, say("b2", "elsewhere"));
   await value(syncWorld(b));
   await value(syncWorld(a));
-  expect(await value(a.storage.versions.base("v"))).toEqual(base);
+  expect(await value(a.storage.versions.bases("v"))).toEqual(base);
   expect((await it.says(MAIN)).slice(0, 2)).toEqual([
     "b1: ‹version›",
     "b2: ‹elsewhere›",
@@ -826,11 +888,14 @@ test("a backup without a merge is read by the build before this one", async () =
   file.history.bases = [];
   expect(readWorldFile(JSON.stringify(file)).isErr()).toBe(true);
   const { versions } = await value(it.storage.versions.list());
-  expect(versions.map(baseOf)).toMatchObject([undefined, { into: MAIN }]);
-  // Undone, it leaves no state, but the list still names it.
+  expect(versions.map((each) => basesOf(each))).toMatchObject([
+    ["start"],
+    [{ into: MAIN }],
+  ]);
+  // Undone, its base is in doubt and still kept.
   await it.undo(MAIN, change);
   const later = await versionOf();
-  expect(later.history.bases).toBeUndefined();
+  expect(later.history.bases).toHaveLength(1);
   expect(later.version).toBe(9);
 });
 

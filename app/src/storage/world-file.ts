@@ -107,9 +107,10 @@ export function worldFileVersion(
   records: WorldRecords,
   history: WorldHistory | null = null,
 ) {
-  // A merge that was undone leaves no state, and is still in the list.
   if (history)
-    return history.versions.some(({ bases }) => bases)
+    return history.versions.some(
+      ({ bases, startInDoubt }) => bases || startInDoubt,
+    )
       ? WORLD_FILE_VERSION
       : RECORDED;
   if (records.treeRecords.length > 0) return 7;

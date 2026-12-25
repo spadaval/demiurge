@@ -51,8 +51,11 @@ try {
 }
 const sum = (name: keyof MergeStats) =>
   runs.reduce((total, run) => total + run[name], 0);
-const first = runs.map((run) => run.first).sort((a, b) => a - b);
-const at = (part: number) => first[Math.floor((first.length - 1) * part)];
+const spread = (name: keyof MergeStats) => {
+  const all = runs.map((run) => run[name]).sort((a, b) => a - b);
+  const at = (part: number) => all[Math.floor((all.length - 1) * part)];
+  return `median ${at(0.5)}, 90th percentile ${at(0.9)}, most ${at(1)}`;
+};
 console.log(
   `${on}, seeds ${from} to ${from + count - 1}, ${length} steps each${mix ? `, ${mix}` : ""}: ` +
     `nothing lost, in ${((performance.now() - started) / 1000).toFixed(1)} s`,
@@ -60,6 +63,5 @@ console.log(
 console.log(
   `${Math.round(sum("edits") / count)} edits and ${(sum("merges") / count).toFixed(1)} merges in a run; ${sum("undone")} merges taken back`,
 );
-console.log(
-  `open conflicts after a run's first merge: median ${at(0.5)}, 90th percentile ${at(0.9)}, most ${at(1)}`,
-);
+console.log(`open conflicts after a run's first merge: ${spread("first")}`);
+console.log(`open conflicts in Main at a run's end: ${spread("open")}`);

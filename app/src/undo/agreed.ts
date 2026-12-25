@@ -1,0 +1,129 @@
+/**
+ * What a merge starts from when some of its bases are in doubt
+ * (docs/rebuild/history.md, "Versions"): what all of them say alike. A part
+ * they differ on isn't in it, so the merge takes it for one that both versions
+ * wrote. If both have it, the one brought in goes in place and the other is
+ * listed. If one has it, it stays.
+ */
+import type { JsonValue } from "../storage/types";
+import {
+  type Held,
+  isTime,
+  nameOf,
+  namesIn,
+  type Parts,
+  type RecordName,
+  same,
+  type World,
+} from "../sync/combine/world";
+
+/** What `states` say alike: nothing at all when there are none. */
+export function agreedBase([first, ...rest]: readonly World[]): World {
+  return rest.reduce(agreeOn, first ?? new Map());
+}
+
+const SCENE_ORDER: RecordName = nameOf("storyRecords", "sceneOrder");
+const sceneName = (id: string) =>
+  nameOf("storyRecords", `scene/${encodeURIComponent(id)}`);
+
+function agreeOn(a: World, b: World): World {
+  const agreed = new Map<RecordName, Held>();
+  for (const [name, held] of a) {
+    const other = b.get(name);
+    if (other === undefined) continue;
+    const parts =
+      name === SCENE_ORDER
+        ? agreedOrder(held.parts, other.parts)
+        : agreedParts(held.parts, other.parts);
+    if (parts)
+      agreed.set(name, parts === held.parts ? held : { ...held, parts });
+  }
+  // A scene they differ on has no place in the order either.
+  const order = agreed.get(SCENE_ORDER);
+  const scenes = namesIn(order?.parts.get("data"));
+  if (order && scenes) {
+    const data = scenes.filter((id) => agreed.has(sceneName(id)));
+    if (data.length < scenes.length)
+      agreed.set(SCENE_ORDER, {
+        ...order,
+        parts: new Map(order.parts).set("data", data),
+      });
+  }
+  return agreed;
+}
+
+const both = (a: readonly string[], b: readonly string[]) => {
+  const has = new Set(b);
+  return a.filter((id) => has.has(id));
+};
+
+function agreedOrder(a: Parts, b: Parts): Parts | null {
+  const [one, other] = [namesIn(a.get("data")), namesIn(b.get("data"))];
+  return one && other ? new Map(a).set("data", both(one, other)) : null;
+}
+
+/**
+ * The part each item of a list is, by the list. Null for a part that is no
+ * list of items.
+ */
+function itemsOf(part: string): string | null {
+  if (part === "order" || part.startsWith("children:")) return "block:";
+  if (part === "beats") return "beat:";
+  if (part === "branches") return "branch:";
+  return part.startsWith("versions:")
+    ? `version:${part.slice("versions:".length)}/`
+    : null;
+}
+
+/** How a record's content was taken apart, as `shapeOf` in `merge.ts`. */
+const shapeOf = (parts: Parts) =>
+  ["content", "order", "beats", "branches", "data"].find((part) =>
+    parts.has(part),
+  );
+
+/** Null when they can't be compared part by part, and don't say the same. */
+function agreedParts(a: Parts, b: Parts): Parts | null {
+  if (a === b) return a;
+  const shape = shapeOf(a);
+  if (shape !== shapeOf(b)) return null;
+  if (
+    (shape === "content" || shape === "data") &&
+    !same(a.get(shape), b.get(shape))
+  )
+    return null;
+  const parts = new Map<string, JsonValue>();
+  /** An ID that is an AI segment in one and a paragraph in the other. */
+  const isMixed = (part: string) => {
+    if (!part.startsWith("block:")) return false;
+    const list = part.replace("block:", "children:");
+    return a.has(list) !== b.has(list);
+  };
+  for (const [part, value] of a) {
+    if (itemsOf(part) !== null) continue;
+    const other = b.get(part);
+    if (other === undefined || isMixed(part)) continue;
+    // Never compared, and `joinRecord` wants one.
+    if (isTime(part) || same(value, other)) parts.set(part, value);
+    else if (isMarkers(a, part)) {
+      // What each tree hid: a list that is only added to.
+      const [one, two] = [namesIn(value), namesIn(other)];
+      if (one && two) parts.set(part, both(one, two));
+    }
+  }
+  // A list has the items that all of the bases have and say alike, in the
+  // order of the oldest.
+  for (const [part, value] of a) {
+    const item = itemsOf(part);
+    const [one, other] = [namesIn(value), namesIn(b.get(part))];
+    if (item === null || !one || !other) continue;
+    parts.set(
+      part,
+      both(one, other).filter((id) => parts.has(item + id)),
+    );
+  }
+  return parts;
+}
+
+const isMarkers = (parts: Parts, part: string) =>
+  part === "data:nodes" &&
+  ["removed", "pruned"].includes(String(parts.get("field:kind")));

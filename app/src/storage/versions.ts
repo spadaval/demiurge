@@ -41,9 +41,11 @@ export interface WorldVersion {
   readonly was?: { readonly id: string; readonly name: string };
   /**
    * The merges between it and the version it was started from, in either
-   * direction, oldest first (`baseOf`). Absent when there were none.
+   * direction, oldest first (`basesOf`). Absent when there were none.
    */
   readonly bases?: readonly MergeBase[];
+  /** What it began with is in doubt too, as `MergeBase.inDoubt` says. */
+  readonly startInDoubt?: true;
 }
 
 /**
@@ -59,18 +61,25 @@ export interface MergeBase {
   /** Where the log stood: the merge's entry has this `seq`, if it has one. */
   readonly seq: number;
   /**
-   * It counts no longer, and its state is gone. It stays in the list because
-   * the merge may be undone only now, and then the later ones go too.
+   * One of the two may not stand on it any more (`undo/bases.ts`). It never
+   * counts alone again, and is compared with the others (`undo/agreed.ts`).
    */
-  readonly dropped?: true;
+  readonly inDoubt?: true;
 }
 
 /**
- * The merge whose state a version and the one it was started from last had in
- * common; undefined when that is what the version began with.
+ * What the next merge of a version and the one it was started from goes by:
+ * the newest base that is sure, or what the version began with, and every one
+ * in doubt after it. None at all when even the start is in doubt.
  */
-export const baseOf = ({ bases = [] }: WorldVersion): MergeBase | undefined =>
-  bases.filter(({ dropped }) => !dropped).at(-1);
+export function basesOf({
+  bases = [],
+  startInDoubt,
+}: WorldVersion): readonly (MergeBase | "start")[] {
+  const sure = bases.map(({ inDoubt }) => !inDoubt).lastIndexOf(true);
+  if (sure !== -1) return bases.slice(sure);
+  return startInDoubt ? [] : ["start", ...bases];
+}
 
 /** `version` with a base added; its state is stored in the same step. */
 export const withBase = (
@@ -88,32 +97,28 @@ export const withBase = (
 });
 
 /**
- * `version` without the bases set after entry `after`. Null when that changes
- * nothing. `undo/bases.ts` says when they stop counting.
+ * `version` with every base set after entry `after` in doubt. `start` is the
+ * entry it began with. Null when that changes nothing.
  */
-export function withoutBases(
+export function doubted(
   version: WorldVersion,
   after: number,
+  start: number,
   now: number,
-): {
-  readonly version: WorldVersion;
-  /** Those whose state goes. */
-  readonly dropped: readonly MergeBase[];
-} | null {
-  const { bases = [] } = version;
-  const first = bases.findIndex(({ seq }) => seq > after);
-  if (first === -1) return null;
-  const dropped = bases.slice(first).filter((base) => !base.dropped);
-  if (dropped.length === 0) return null;
+): WorldVersion | null {
+  const { bases = [], startInDoubt } = version;
+  const isNew = ({ seq, inDoubt }: MergeBase) => seq > after && !inDoubt;
+  const begins = start > after && !startInDoubt;
+  if (!begins && !bases.some(isNew)) return null;
   return {
-    version: {
-      ...version,
-      bases: bases.map((base, index) =>
-        index < first ? base : { ...base, dropped: true },
+    ...version,
+    ...(version.bases && {
+      bases: bases.map((base) =>
+        isNew(base) ? { ...base, inDoubt: true } : base,
       ),
-      updatedAt: now,
-    },
-    dropped,
+    }),
+    ...(begins ? { startInDoubt: true } : {}),
+    updatedAt: now,
   };
 }
 
@@ -168,6 +173,8 @@ export interface VersionList {
    * doesn't have what it began with (`sourceOf`), and Main always is.
    */
   readonly sources: Readonly<Record<string, string>>;
+  /** The entry each of those began with, by its `seq`. */
+  readonly starts: Readonly<Record<string, number>>;
 }
 
 /** What the log stood at when a switch was asked for (`LogPlace`). */
@@ -180,11 +187,11 @@ export interface VersionStore {
   /** A version as it is now, open or not; null when there is none. */
   state(id: string): ResultAsync<WorldState | null, StorageError>;
   /**
-   * What a version and the one it was started from last had in common
-   * (`WorldVersion.bases`); null when that isn't stored. A batch sets and
-   * drops them, in one step with the change they are about.
+   * The states that say what a version and the one it was started from last
+   * had in common (`basesOf`); null when one isn't stored. A batch sets them
+   * and puts them in doubt, in one step with the change that does.
    */
-  base(id: string): ResultAsync<WorldState | null, StorageError>;
+  bases(id: string): ResultAsync<readonly WorldState[] | null, StorageError>;
   /**
    * Starts a version from another as it is now, or as it was right after
    * entry `seq`. The open version stays open.
@@ -283,6 +290,7 @@ export const listVersions = (
   moments: readonly NamedMoment[],
   dropped: DroppedVersions | null,
   sources: Readonly<Record<string, string>> = {},
+  starts: Readonly<Record<string, number>> = {},
 ): VersionList => ({
   active,
   versions: [...versions].sort(
@@ -294,6 +302,7 @@ export const listVersions = (
   moments: [...moments].sort((a, b) => b.at - a.at || b.seq - a.seq),
   dropped,
   sources,
+  starts,
 });
 
 /** What Git kept of a version, as far as anything still reads it. */

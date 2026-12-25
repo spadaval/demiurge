@@ -135,7 +135,7 @@ export function batchContext(writes: readonly BatchWrite[]): FailureContext {
       return { operation: "delete", collection: "timelines", id: first.id };
     // They belong to Versions and to no collection.
     case "saveBase":
-    case "dropBases":
+    case "doubtBases":
       return { operation: "save" };
   }
 }

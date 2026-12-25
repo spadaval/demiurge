@@ -1,14 +1,15 @@
 /**
- * Which bases of merges still count after a change (docs/rebuild/history.md,
+ * Which bases of merges are in doubt after a change (docs/rebuild/history.md,
  * "Versions"). Every change here that isn't an ordinary edit asks this file,
- * and it drops a base unless the change is known to be safe. Without the
- * newest base a merge lists a text again. With one that no longer holds, it
- * takes a text from both versions and lists nothing.
+ * and it doubts a base unless the change is known to be safe. No single state
+ * is right once a version went back: by the newer base, what a merge had
+ * brought looks deleted, and by the older one, what the other version had
+ * taken in looks like its own change. Either would take a text from both.
  */
 import type { LoggedCollectionName } from "../storage/change-log";
 import { splitRecord } from "../storage/change-log";
 import type { BatchWrite, StorageAdapter } from "../storage/types";
-import { type VersionList, withoutBases } from "../storage/versions";
+import { doubted, type VersionList } from "../storage/versions";
 import { undoable } from "./plan";
 
 /**
@@ -50,26 +51,27 @@ export async function reachOfUndo(
 }
 
 /**
- * The write that drops the bases a change of the open version ends: those of
- * every pair it is in, as the version that was started or as the one it was
- * started from, set since the moment the change reaches back to. Which of the
- * two a merge had changed makes no difference: both have to stand on a base.
+ * The write that puts in doubt the bases a change of the open version may
+ * have ended: those of every pair it is in, as the version that was started or
+ * as the one it was started from, set since the moment the change reaches back
+ * to. Which of the two a merge had changed makes no difference: both have to
+ * stand on a base.
  */
-export function endBases(
-  { active, versions, sources }: VersionList,
+export function doubtBases(
+  { active, versions, sources, starts }: VersionList,
   reach: Reach,
 ): BatchWrite[] {
   if (reach === "edit") return [];
   const after = reach === "unknown" ? -1 : reach;
-  const ended = versions.filter(
+  const pairs = versions.filter(
     (version) =>
       // One whose source isn't known may be of any pair.
       (version.id === active || (sources[version.id] ?? active) === active) &&
-      withoutBases(version, after, 0),
+      doubted(version, after, starts[version.id] ?? 0, 0),
   );
-  return ended.length === 0
+  return pairs.length === 0
     ? []
-    : [{ kind: "dropBases", versions: ended.map(({ id }) => id), after }];
+    : [{ kind: "doubtBases", versions: pairs.map(({ id }) => id), after }];
 }
 
 /** A record that a change writes. */

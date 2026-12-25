@@ -74,7 +74,7 @@ import { parseTreeRecord } from "../trees/records";
 import { treeQueue } from "../trees/store";
 import { worldQueue } from "../world/store";
 import {
-  endBases,
+  doubtBases,
   type Reach,
   type ReachingLabel,
   reachOfRestore,
@@ -1108,7 +1108,7 @@ export function undoChange(
         stayed: stayed.map(({ older: _, ...part }) => part),
       };
       writes.push(
-        ...endBases(
+        ...doubtBases(
           await take(current.versions.list()),
           await reachOfUndo(current, rootOf(change)),
         ),
@@ -1291,7 +1291,7 @@ function rewrite(
       const { writes, written } = await writesOf(plan, world, now);
       if (writes.length === 0) return already;
       writes.push(
-        ...endBases(
+        ...doubtBases(
           await take(current.versions.list()),
           await reach(current, plan.records),
         ),

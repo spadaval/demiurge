@@ -166,13 +166,14 @@ const version = shape<WorldVersion>(
     bases: optional(
       arrayOf(
         shape(
-          { change: string, into: string, seq, dropped: optional(boolean) },
-          ["dropped"],
+          { change: string, into: string, seq, inDoubt: optional(boolean) },
+          ["inDoubt"],
         ),
       ),
     ),
+    startInDoubt: optional(boolean),
   },
-  ["was", "bases"],
+  ["was", "bases", "startInDoubt"],
 );
 
 const envelope = shape<WorldHistory>(
@@ -219,10 +220,9 @@ export function checkHistory(
     if (bases.size < (history.bases?.length ?? 0))
       return problem("bases", "two states for one merge");
     for (const [i, { bases: merges = [] }] of versions.entries())
-      for (const { change, into, dropped } of merges) {
+      for (const { change, into } of merges) {
         const at = `versions[${i}].bases`;
         if (!ids.has(into)) return problem(at, "a merge into no version");
-        if (dropped) continue;
         // Each is one version's, so this also refuses a merge named twice.
         if (!bases.delete(change)) return problem(at, "its state is missing");
       }

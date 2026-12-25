@@ -45,10 +45,11 @@ import { placeOf, putState } from "./indexeddb-sync";
 import { documentsIn } from "./sync-store";
 import type { BatchWrite, WorldRecords } from "./types";
 import {
-  baseOf,
+  basesOf,
   carryCatalog,
   cleanName,
   type DroppedVersions,
+  doubted,
   editVersion,
   type GitRefs,
   type LogArchive,
@@ -67,7 +68,6 @@ import {
   type WorldHistory,
   type WorldVersion,
   withBase,
-  withoutBases,
 } from "./versions";
 
 type Run<T> = (tx: IDBTransaction, abort: Abort) => () => T;
@@ -169,11 +169,14 @@ export const readVersions: Run<VersionList> = (tx, abort) => {
   const moments = meta.getAll(within(MOMENT));
   const dropped = meta.get(DROPPED);
   const sources: Record<string, string> = {};
+  const starts: Record<string, number> = {};
   onSuccess(dropped, abort, () => {
     for (const { id } of versions.result as WorldVersion[])
       firstStart(tx, abort, id, (start) => {
         const source = sourceOf(start);
-        if (source !== null) sources[id] = source;
+        if (!start || source === null) return;
+        sources[id] = source;
+        starts[id] = start.seq;
       });
   });
   return () =>
@@ -183,6 +186,7 @@ export const readVersions: Run<VersionList> = (tx, abort) => {
       moments.result,
       dropped.result ?? null,
       sources,
+      starts,
     );
 };
 
@@ -212,27 +216,40 @@ function firstStart(
   });
 }
 
-/** `VersionStore.base`. */
-export const readBase =
-  (version: string): Run<WorldState | null> =>
+/** `VersionStore.bases`. */
+export const readBases =
+  (version: string): Run<readonly WorldState[] | null> =>
   (tx, abort) => {
     const meta = tx.objectStore(META);
     const states = tx.objectStore(STATES);
-    let found: IDBRequest | undefined;
+    let found: (IDBRequest | null)[] | null = null;
     const details = meta.get([DETAILS, version]);
     onSuccess(details, abort, () => {
-      const last = details.result && baseOf(details.result as WorldVersion);
-      if (!last)
-        return firstStart(tx, abort, version, (start) => {
-          if (start && sourceOf(start) !== null)
-            found = states.getAll(within(start.device, start.seq));
-        });
-      const held = meta.get([BASE, last.change]);
-      onSuccess(held, abort, () => {
-        if (held.result) found = states.getAll(within(BASE, last.change));
-      });
+      if (!details.result) return;
+      const bases = basesOf(details.result as WorldVersion);
+      const rows: (IDBRequest | null)[] = bases.map(() => null);
+      found = rows;
+      for (const [index, base] of bases.entries()) {
+        if (base === "start")
+          firstStart(tx, abort, version, (start) => {
+            if (start && sourceOf(start) !== null)
+              rows[index] = states.getAll(within(start.device, start.seq));
+          });
+        else {
+          const held = meta.get([BASE, base.change]);
+          onSuccess(held, abort, () => {
+            if (held.result)
+              rows[index] = states.getAll(within(BASE, base.change));
+          });
+        }
+      }
     });
-    return () => (found ? stateOfRows(found.result) : null);
+    return () => {
+      const all = found?.flatMap((rows) =>
+        rows ? [stateOfRows(rows.result)] : [],
+      );
+      return all && all.length === found?.length ? all : null;
+    };
   };
 
 /** What a version that isn't open holds; null when there is no such version. */
@@ -383,29 +400,25 @@ export function saveBase(
   });
 }
 
-/** The `dropBases` of a batch. */
-export function dropBases(
+/** The `doubtBases` of a batch. */
+export function doubtBases(
   tx: IDBTransaction,
   abort: Abort,
   {
     versions,
     after,
-  }: Pick<Extract<BatchWrite, { kind: "dropBases" }>, "versions" | "after">,
+  }: Pick<Extract<BatchWrite, { kind: "doubtBases" }>, "versions" | "after">,
 ): void {
   const meta = tx.objectStore(META);
-  for (const id of versions) {
-    const held = meta.get([DETAILS, id]);
-    onSuccess(held, abort, () => {
-      if (!held.result) throw new VersionProblem(NO_VERSION);
-      const left = withoutBases(held.result, after, Date.now());
-      if (left === null) return;
-      meta.put(left.version, [DETAILS, id]);
-      for (const { change } of left.dropped) {
-        meta.delete([BASE, change]);
-        tx.objectStore(STATES).delete(within(BASE, change));
-      }
+  for (const id of versions)
+    firstStart(tx, abort, id, (start) => {
+      const held = meta.get([DETAILS, id]);
+      onSuccess(held, abort, () => {
+        if (!held.result) throw new VersionProblem(NO_VERSION);
+        const next = doubted(held.result, after, start?.seq ?? 0, Date.now());
+        if (next) meta.put(next, [DETAILS, id]);
+      });
     });
-  }
 }
 
 export const nameMoment =

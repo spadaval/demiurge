@@ -601,7 +601,7 @@ export function createMemoryStorage(): StorageAdapter {
               history.one();
               break;
             // The one version has never merged.
-            case "dropBases":
+            case "doubtBases":
               break;
           }
         };
@@ -671,7 +671,7 @@ export function createMemoryStorage(): StorageAdapter {
     versions: {
       list: () => read(() => history.list()),
       state: (id) => read(() => (id === MEMORY_VERSION ? live() : null)),
-      base: () => read(() => null),
+      bases: () => read(() => null),
       create: () => run({ operation: "save" }, () => history.one()),
       edit: (id, change) =>
         run({ operation: "save" }, () => {

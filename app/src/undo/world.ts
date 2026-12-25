@@ -29,6 +29,7 @@ import { MAIN, type VersionList } from "../storage/versions";
 import { storyFromRecords } from "../story/store";
 import { trashedDocuments } from "../story/trash";
 import { isConflictKey, unitOfConflict } from "../sync/combine/conflicts";
+import { stateOfWorld, worldOf as worldIn } from "../sync/combine/world";
 import {
   messageRecord,
   messageRecordId,
@@ -37,7 +38,8 @@ import {
   type Topic,
   topicRecord,
 } from "../talk/records";
-import { endBases, type ReachingLabel, reachOfRestore } from "./bases";
+import { agreedBase } from "./agreed";
+import { doubtBases, type ReachingLabel, reachOfRestore } from "./bases";
 import { readingsBack } from "./passages";
 import {
   type RecordName,
@@ -95,7 +97,7 @@ export const restoreWorld = (
           ),
         );
         const seq = moment.version === list.active ? moment.seq : null;
-        return endBases(
+        return doubtBases(
           list,
           reachOfRestore(seq, records.values(), (...of) =>
             held.get(recordName(...of)),
@@ -129,8 +131,9 @@ export const makeMain = (
         const name = versions.find((version) => version.id === id)?.name;
         const state = await take(current.versions.state(id));
         if (state === null || name === undefined) return null;
-        const base = await take(current.versions.base(id));
-        const agreed = (base?.annotations ?? []).filter((record) =>
+        const bases = (await take(current.versions.bases(id))) ?? [];
+        const base = agreedBase(bases.map((each) => worldIn(mergeable(each))));
+        const agreed = stateOfWorld(base).annotations.filter((record) =>
           isConflictKey(record.id),
         );
         return { ...state, from: { id, name }, agreed };
@@ -142,7 +145,7 @@ export const makeMain = (
       // says now.
       bases(list, { records, change, then: { agreed } }) {
         const versions = list.versions.filter((version) => version.id !== id);
-        const writes = endBases({ ...list, versions }, "unknown");
+        const writes = doubtBases({ ...list, versions }, "unknown");
         // The state is Main's and not the version's: a passage that names text
         // that is gone isn't copied, and in the base it would look deleted by
         // Main. Conflicts stay as they are in both, so what the two last had

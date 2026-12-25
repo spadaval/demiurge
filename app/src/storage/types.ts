@@ -346,9 +346,9 @@ export type BatchWrite =
       readonly change: string;
       readonly state: WorldState;
     }
-  /** Drops the bases of `versions` set after entry `after` (`undo/bases.ts`). */
+  /** Puts the bases of `versions` set after entry `after` in doubt. */
   | {
-      readonly kind: "dropBases";
+      readonly kind: "doubtBases";
       readonly versions: readonly string[];
       readonly after: number;
     };
