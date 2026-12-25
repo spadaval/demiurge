@@ -29,7 +29,13 @@ import { storyContradictions } from "~/story/contradictions";
 import documentsFile from "~/story/fixtures/lighthouse.documents.json";
 import { saveStory } from "~/story/store";
 import { parseStory, type Story } from "~/story/story";
-import { listTopics, loadTopic, saveTalk } from "~/talk/records";
+import {
+  listTopics,
+  loadTopic,
+  saveTalk,
+  type Topic,
+  topicRecord,
+} from "~/talk/records";
 import { createTalk } from "~/talk/talk";
 import { showHalf } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
@@ -272,7 +278,9 @@ test("conversations the model raised are counted at the head of the page and mar
   await render("/overview");
   const open = query(".co-author-show");
   expect(open?.getAttribute("aria-label")).toBe("Co-author, 1 raised");
-  expect(open?.querySelector(".count")?.textContent).toBe("1");
+  // Marked, and not a number: the one beside Discuss counts something else.
+  expect(open?.querySelector(".raised-mark")).not.toBeNull();
+  expect(open?.textContent).toBe("Co-author");
   // What the world contradicts itself about is counted on its own.
   await showHalf(document, "World");
   expect(
@@ -476,26 +484,29 @@ test("a failed turn shows its error in the turn, and Try again answers it", asyn
   });
 });
 
-test("without a model, Send says so and keeps what the writer wrote", async () => {
+test("without a model there is a way to set one up, and no box to write in", async () => {
   const { topic } = await raise("The log and the storm disagree");
-  await render(`/topic/${topic.id}`, keyValueStore());
-  await until(() => query(".composer") !== null, "the composer");
-  await type(query<HTMLTextAreaElement>(".composer textarea"), "Which is it?");
-  await click(send());
-  await until(() => query(".co-author-problem") !== null, "the error");
-  expect(text(".co-author-problem")).toContain("No model is set up");
-  expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
-    "Which is it?",
-  );
-  expect(stub.received).toEqual([]);
+  await render("/overview", keyValueStore());
+  await click(query(".co-author-show"));
+  expect(query(".co-author .composer")).toBeNull();
+  expect(query(".co-author .button-primary")).toBeNull();
+  // What it says is there once, and doesn't speak of a box that isn't.
+  expect(queryAll(".co-author a")).toHaveLength(1);
+  expect(text(".co-author")).not.toContain("message box");
+  await act(async () => services.coAuthor.show(topic.id));
+  await until(() => turns().length === 1, "the conversation");
+  expect(query(".co-author .composer")).toBeNull();
+  expect(control("Set up a model", ".needs-model")).not.toBeNull();
 });
 
-test("Talk links straight to agent setup and keeps the unsent message", async () => {
+test("setting up a model is one press away, and keeps the unsent message", async () => {
   const { topic } = await raise("The log and the storm disagree");
   const router = await render(`/topic/${topic.id}`, keyValueStore());
-  await until(() => query(".composer") !== null);
-  await type(query<HTMLTextAreaElement>(".composer textarea"), "Which is it?");
-  await click(control("Set up a model", ".composer"));
+  await until(() => query(".needs-model") !== null);
+  await act(async () =>
+    services.talk.setUnsent(topic.id, { text: "Which is it?" }),
+  );
+  await click(control("Set up a model", ".needs-model"));
   await until(() => router.state.location.pathname === "/settings");
   expect(router.state.location.search).toEqual({ section: "defaults" });
   await act(async () => {
@@ -510,7 +521,7 @@ test("Talk links straight to agent setup and keeps the unsent message", async ()
     "Which is it?",
   );
   expect(control("What is sent", ".composer")).not.toBeNull();
-  expect(control("Set up a model", ".composer")).toBeNull();
+  expect(query(".needs-model")).toBeNull();
 });
 
 test("unsent writing survives going to another page and to another conversation", async () => {
@@ -619,7 +630,7 @@ test("going away and back during a turn shows the writer's message once", async 
   await click(send());
   await until(() => query(".doing") !== null, "the running turn");
   await click(control("Back to all conversations"));
-  expect(text(".conversation-about")).toBe("Working…");
+  expect(text(".conversation-about")).toBe("Thinking…");
   await act(() => router.navigate({ to: "/trash" }));
   await click(query(".conversation-open"));
   await until(
@@ -767,8 +778,8 @@ test("what was sent for a turn opens over the conversation", async () => {
     stream: true,
   });
   const writerMessage = chat(0).at(-1)?.content ?? "";
-  expect(writerMessage).toStartWith(sentPart("Context packet"));
-  expect(sentPart("Context packet")).not.toBe("");
+  expect(writerMessage).toStartWith(sentPart("From your world"));
+  expect(sentPart("From your world")).not.toBe("");
 
   // Its tool calls, as made.
   const calls = queryAll(".co-author-slip .slip-trace > li");
@@ -841,7 +852,7 @@ test("what is sent next opens from the message box, whose Send sends its edits",
 
   // A sampler for this session and an edited packet, sent with the message.
   await type(sampler(), '{ "temperature": 0.9 }');
-  await type(slipField("Context packet"), "Only the storm matters.");
+  await type(slipField("From your world"), "Only the storm matters.");
   expect(send()?.disabled).toBe(false);
   stub.script(streamed(["Ivo kept the log."]));
   await click(send());
@@ -861,7 +872,7 @@ test("what is sent next opens from the message box, whose Send sends its edits",
     "the edits to be sent",
   );
   expect(JSON.parse(sampler()?.value ?? "null")).toEqual({ temperature: 0.9 });
-  expect(slipField("Context packet")?.value).not.toBe(
+  expect(slipField("From your world")?.value).not.toBe(
     "Only the storm matters.",
   );
   // "This session" saved no profile default.
@@ -995,7 +1006,7 @@ async function editAsDefault(prompt: string, context: string) {
       (input) => input.parentElement?.textContent === "Profile default",
     ) ?? null,
   );
-  await type(slipField("Context packet"), context);
+  await type(slipField("From your world"), context);
 }
 
 test("an instruction added after the topic's part is kept in the profile default", async () => {
@@ -1125,7 +1136,7 @@ test("a refused profile default sends nothing, and the message and edits can be 
     "Who lit it?",
   );
   expect(slipField("System prompt")?.value).toBe(`${prompt}\n\nBe brief.`);
-  expect(slipField("Context packet")?.value).toBe("Only the storm matters.");
+  expect(slipField("From your world")?.value).toBe("Only the storm matters.");
 
   // Sent again once the browser stores it: one message, with the edits.
   refuse.on = false;
@@ -1152,7 +1163,7 @@ test("a refused profile default sends nothing, and the message and edits can be 
     "And Ivo?",
   );
   expect(slipField("System prompt")?.value).toBe(`${next}\n\nName names.`);
-  expect(slipField("Context packet")?.value).toBe("Only the log matters.");
+  expect(slipField("From your world")?.value).toBe("Only the log matters.");
 
   refuse.on = false;
   stub.script(streamed(["He kept the log."]));
@@ -2127,6 +2138,55 @@ test("a pinned conversation stays on its page's subject until it is unpinned", a
   await click(control("Pin", ".composer"));
   await act(() => router.navigate({ to: "/overview" }));
   expect(named()).toBe("Pinned to Ivo");
+  // Taken off, it is about the whole world, which has nothing to pin.
+  await click(control("Take Ivo off this message"));
+  expect(named()).toBe("About The whole world");
+  expect(control("Pin", ".composer")).toBeNull();
+  await act(() => router.navigate({ to: sceneOf("arrival") }));
+  expect(named()).toBe("About 1.1 Arrival");
+});
+
+test("a new conversation taken off its subject is about the world", async () => {
+  await render("/overview");
+  await act(async () =>
+    services.coAuthor.discuss({ kind: "scene", scene: "arrival" }),
+  );
+  expect(named()).toBe("Pinned to 1.1 Arrival");
+  await click(control("Take 1.1 Arrival off this message"));
+  expect(named()).toBe("About The whole world");
+  stub.script(streamed(["Three."]));
+  await say("How many scenes are there?");
+  expect((await listTopics(storage))._unsafeUnwrap()[0]?.scope).toEqual({
+    kind: "world",
+  });
+});
+
+test("each group of conversations has the last one written in first", async () => {
+  const topics = [];
+  for (const title of ["Old", "Middle", "New"])
+    topics.push((await raise(title)).topic);
+  const [old, middle, fresh] = topics as [Topic, Topic, Topic];
+  // Written in again, the oldest comes first.
+  for (const [topic, updatedAt] of [
+    [old, 3000],
+    [fresh, 2000],
+    [middle, 1000],
+  ] as const)
+    (
+      await storage.batch([
+        {
+          kind: "saveTalkRecord",
+          record: topicRecord({ ...topic, updatedAt }),
+        },
+      ])
+    )._unsafeUnwrap();
+  await render("/overview");
+  await click(query(".co-author-show"));
+  expect(queryAll(".conversation-title").map((e) => e.textContent)).toEqual([
+    "Old",
+    "New",
+    "Middle",
+  ]);
 });
 
 test("the sidebar, its conversation and its pin are the same after a reload", async () => {

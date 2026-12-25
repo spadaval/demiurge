@@ -148,7 +148,7 @@ A passage whose words have gone still appears at the scene's end in the Notes la
 The message box names what the next message is about (`app/src/app/co-author.ts`). A new conversation follows the writer, and Discuss opens one that is pinned.
 
 - **Following.** The topic's scope is the world, and each message carries `about`: the page that was open. A page that is none of the world's things, such as Home, a folder or Trash, means the world, and so does a page the writer took off.
-- **Pinned.** The topic's scope is its subject, so its messages carry no `about`. Pinning a conversation that has begun leaves the topic's scope, and its messages say what they are about.
+- **Pinned.** The topic's scope is its subject, so its messages carry no `about`. Pinning a conversation that has begun leaves the topic's scope, and its messages say what they are about. × takes the subject off: a new conversation is then about the world, and one that has begun follows from the next page on.
 - **The subject is settled once, when the writer presses Send** (`settle`). The page is read then, and so is the Scratchpad's text, which is held nowhere before that. If the writer edited what is sent, the message stays about the page they edited it for.
 - **The Scratchpad.** Following the writer onto it names it like any page, and leaving it again takes it out. An empty one has nothing to send, so the message is about the world.
 - **Where it is kept.** Whether a conversation follows or is pinned, which one is shown and whether the sidebar is open are kept in this browser (`worldcrafter:<world>:co-author`). None of it is in the world, a backup or sync.

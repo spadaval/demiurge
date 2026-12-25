@@ -400,19 +400,19 @@ describe("the next turn's context", () => {
     const first = await composeNext(session, "Look.");
     const { view, base } = first;
     const assembled = packetText(base.packet);
-    expect((field(view, "Context packet") as HTMLTextAreaElement).value).toBe(
+    expect((field(view, "From your world") as HTMLTextAreaElement).value).toBe(
       assembled,
     );
     expect(view.textContent).toContain(
       "Edits apply to the next turn only and are kept with it as a revision.",
     );
     const sections = [
-      ...view.querySelectorAll('[aria-label="Context sections"] li'),
+      ...view.querySelectorAll('[aria-label="What is in it"] li'),
     ].map((li) => li.textContent);
-    expect(sections[0]).toMatch(/^Premise · 1 line$/);
+    expect(sections[0]).toMatch(/^Premise1 line$/);
 
     const edited = `${assembled}\n\n## The writer adds\n\nThe lamp is out.`;
-    type(field(view, "Context packet"), edited);
+    type(field(view, "From your world"), edited);
     expect(foldLine(view, "context")).toContain("edited");
     stub.script(reply("Noted."), reply("Again."));
     await first.send();
@@ -424,7 +424,7 @@ describe("the next turn's context", () => {
     const after = (await value(loadSessionLog(storage, "s"))).session;
     const second = await composeNext(after, "And now?");
     expect(
-      (field(second.view, "Context packet") as HTMLTextAreaElement).value,
+      (field(second.view, "From your world") as HTMLTextAreaElement).value,
     ).toBe(assembled);
     await second.send();
     expect(messages(stub.received[1])[3]?.content).toBe(
@@ -505,7 +505,7 @@ describe("a past turn", () => {
     expect(view.querySelector(".request-slip-title")?.textContent).toBe(
       "Turn 1",
     );
-    expect(view.textContent).toContain(`Stub model · chat · ${target.url}`);
+    expect(view.textContent).toContain(`Sent as chat to ${target.url}`);
     expect(foldLine(view, "system")).toContain("as sent");
     expect(foldLine(view, "parameters")).toContain("as sent");
 

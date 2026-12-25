@@ -1,11 +1,34 @@
-/* What an agent's turn changed: a quiet line, and every thing by name. */
+/* What an agent's turn changed: how much, what can be done about it, and
+   every thing by name. The line over it parts it from what was said. */
 .run-change {
-  margin-top: 8px;
   font: 400 var(--text-xs) / 1.5 var(--font-apparatus);
   color: var(--ink-3);
 }
 
-.run-change-line,
+.said + .run-change {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.run-change-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+}
+
+.run-change-count {
+  margin-right: auto;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.run-change-head > .run-change-line {
+  flex-basis: 100%;
+}
+
 .run-change-actions {
   display: flex;
   flex-wrap: wrap;
@@ -15,7 +38,7 @@
 
 /* The rows' fill hangs outside the words, as everywhere in a list. */
 .changed-things {
-  margin: 0 -8px 4px;
+  margin: 4px -8px 0;
   padding: 0;
   font-size: var(--text-sm);
   list-style: none;
@@ -70,9 +93,22 @@ li[data-did="removed"] .changed-name {
   font-size: var(--text-xs);
 }
 
-/* In line with the names over it. */
-.changed-more {
-  padding-left: 24px;
+/* What wasn't there before is found at a glance down the list. */
+li[data-did="added"] .changed-did {
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: rgb(255 255 255 / 0.1);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.changed-things > li > .changed-more {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.changed-things > li > .changed-more:hover {
+  color: var(--ink);
 }
 
 /* Busy, or no use now; it keeps its focus. */
@@ -205,8 +241,17 @@ p.run-change-older,
     min-height: 44px;
   }
 
-  .run-change-line,
+  .run-change-head,
   .run-change-actions {
     align-items: center;
+  }
+
+  /* Its word, and not its target, ends where the list does. */
+  .run-change-head .text-action {
+    justify-content: flex-end;
+  }
+
+  .said + .run-change {
+    padding-top: 0;
   }
 }

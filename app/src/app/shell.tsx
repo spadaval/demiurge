@@ -321,7 +321,9 @@ function CoAuthorButton() {
       {works ? (
         <span className="doing-mark" aria-hidden="true" />
       ) : (
-        raised > 0 && <span className="count">{raised}</span>
+        // The mark the conversation has in the list. A number would read as
+        // the one beside Discuss does, which counts something else.
+        raised > 0 && <span className="raised-mark" aria-hidden="true" />
       )}
     </button>
   );
@@ -577,13 +579,13 @@ function TabStrip({ onMessage }: { onMessage: SetMessage }) {
   // Documents whose last close failed with unsaved changes.
   const failedCloses = useRef(new Set<string>());
   const titleOf = (id: string) => {
-    if (id === SCRATCHPAD_TAB) return "World Scratchpad";
+    if (id === SCRATCHPAD_TAB) return "Scratchpad";
     if (id === OVERVIEW_TAB) return worldName;
     if (id === TRASH_TAB) return "Trash";
     const history = historyOfTab(id);
     if (history !== null) {
       const name = isScratchpadId(history.documentId)
-        ? "World Scratchpad"
+        ? "Scratchpad"
         : nameOf(history.documentId);
       const what = history.block === undefined ? "History" : "Paragraph";
       return name === undefined ? what : `${what}: ${name || "Untitled"}`;

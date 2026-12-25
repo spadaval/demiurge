@@ -72,9 +72,7 @@ function SlipHead({
         ) : null}
       </div>
       {target ? (
-        <p className="context-viewer-target">
-          {target.profileLabel} · {target.endpoint} · <code>{target.url}</code>
-        </p>
+        <p className="context-viewer-target">{target.profileLabel}</p>
       ) : null}
       {children}
     </header>
@@ -97,19 +95,34 @@ export function closeOnEscape(onClose: () => void) {
   };
 }
 
-/** The packet's sections, one line each: the agent's breakdown. */
+/** Where it goes, for whoever sets up the model. */
+function Address({ target }: { target: SlipTarget }) {
+  return (
+    <p className="context-viewer-note">
+      Sent as {target.endpoint} to <code>{target.url}</code>
+    </p>
+  );
+}
+
+/** What is in the packet, by its parts, over the text of all of it. */
 function PacketSections({ packet }: { packet: ContextPacket }) {
   return (
-    <ul className="context-viewer-cards" aria-label="Context sections">
+    <ul className="slip-sections" aria-label="What is in it">
       {packet.sections.map((section) => (
         <li key={section.title}>
-          {section.title} · {count(section.lines.length)}{" "}
-          {section.lines.length === 1 ? "line" : "lines"}
+          <span>{section.title}</span>
+          <span>
+            {count(section.lines.length)}{" "}
+            {section.lines.length === 1 ? "line" : "lines"}
+          </span>
         </li>
       ))}
     </ul>
   );
 }
+
+/** The context packet, to the writer. */
+const PACKET = "From your world";
 
 /** The request body without its conversation and tools: the sampler and model. */
 function parametersOf(request: LlmRequest): JsonObject {
@@ -278,25 +291,20 @@ export function AgentTurnSlip({
   const suspects = traceSuspects(trace);
   const failedSteps = steps.filter((step) => !step.response.ok);
   const context = sentContext(run);
+  const target: SlipTarget | null = first
+    ? {
+        profileLabel: profileLabel ?? first.profile,
+        endpoint: first.endpoint,
+        url: first.url,
+      }
+    : null;
   const firstWaiting = trace.find((call) => call.state.kind === "waiting");
   return (
     <section
       className="context-viewer agent-slip"
       aria-label={`${title}: request and tool calls`}
     >
-      <SlipHead
-        title={title}
-        target={
-          first
-            ? {
-                profileLabel: profileLabel ?? first.profile,
-                endpoint: first.endpoint,
-                url: first.url,
-              }
-            : null
-        }
-        onClose={onClose}
-      >
+      <SlipHead title={title} target={target} onClose={onClose}>
         {run.editedContext === undefined ? null : (
           <p className="context-viewer-origin">
             The writer edited this turn's context before it was sent.
@@ -305,7 +313,7 @@ export function AgentTurnSlip({
       </SlipHead>
 
       <div className="context-viewer-fields">
-        {first ? (
+        {first && target ? (
           <>
             <SentPart
               label="System prompt"
@@ -317,13 +325,15 @@ export function AgentTurnSlip({
               kind="parameters"
               value={pretty(parametersOf(first))}
               code
-            />
+            >
+              <Address target={target} />
+            </SentPart>
           </>
         ) : (
           <p className="context-viewer-note">No model call yet.</p>
         )}
         <SentPart
-          label="Context packet"
+          label={PACKET}
           kind="context"
           value={context}
           state={
@@ -594,6 +604,7 @@ export function NextTurnSlip({
                 "the server's default"}
             </span>
           </summary>
+          <Address target={target} />
           <label className="slip-field">
             <span className="context-viewer-part-label">Model name</span>
             <input
@@ -633,9 +644,9 @@ export function NextTurnSlip({
             />
           ) : null}
         </details>
-        <PacketSections packet={base.packet} />
         <Part
-          label="Context packet"
+          label={PACKET}
+          before={<PacketSections packet={base.packet} />}
           kind="context"
           value={draft.context}
           original={original.context}

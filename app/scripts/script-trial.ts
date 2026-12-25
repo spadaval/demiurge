@@ -274,7 +274,7 @@ async function theTurn() {
   await page.send("Input.insertText", { text: "Please change it." });
   await tap(`document.querySelector(".composer .composer-send")`);
   await page.until(
-    `(document.querySelector(".run-change > p:first-child > span")?.textContent ?? "") !== ""`,
+    `(document.querySelector(".run-change-head > [id]")?.textContent ?? "") !== ""`,
     "the line under the turn",
   );
 

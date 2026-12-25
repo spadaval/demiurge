@@ -227,6 +227,19 @@ const beside = (
   ...(query ? { query } : {}),
 });
 
+/** What See changes opened is there to read, and the keyboard goes. */
+const CHANGES_SHOW = `
+  {
+    await wait(100);
+    const view = document.querySelector(".thread-scroll").getBoundingClientRect();
+    const head = document.querySelector(".run-change-head").getBoundingClientRect();
+    const first = document.querySelector(".run-change-records > li").getBoundingClientRect();
+    if (head.top < view.top || first.top + 60 > view.bottom)
+      throw new Error("See changes opened them out of sight");
+    if (document.activeElement.matches("textarea"))
+      throw new Error("the caret stayed in the message box");
+  }`;
+
 /** The co-author beside a page: closed is every other shot. */
 const CO_AUTHOR: readonly Shot[] = [
   { name: "co-author-closed", at: BEATS, everywhere: true },
@@ -246,7 +259,7 @@ const CO_AUTHOR: readonly Shot[] = [
   beside(
     "changes",
     BEATS,
-    `${ASK_FOR} ${DONE} ${press("See changes")} document.querySelector(".run-change").scrollIntoView();`,
+    `${ASK_FOR} ${DONE} ${press("See changes")} ${CHANGES_SHOW}`,
   ),
   beside(
     "undone",

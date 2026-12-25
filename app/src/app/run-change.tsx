@@ -1,9 +1,19 @@
 /**
- * The line under an agent's turn that says what the turn changed, with Show
- * and Undo (DESIGN.md, Topics). It says nothing when nothing changed.
+ * What an agent's turn changed, under the turn: how many things, See changes
+ * and Undo, and each thing by name (DESIGN.md, Co-author). Nothing is there
+ * when nothing changed.
  */
-import { Trash2 } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { ChevronDown, Trash2 } from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { storyNumbers } from "~/story/scene-numbers";
+import type { Story } from "~/story/story";
 import type { TalkMessage } from "~/talk/records";
 import { type TopicView, topicSessionId } from "~/talk/talk";
 import type { ShownPart, ShownRecord, ShownThing } from "~/undo/describe";
@@ -108,22 +118,34 @@ export function RunChange({
   const view = useStore(undo.runs).get(change);
   const note = useStore(undo.notes).get(change);
   const working = useStore(undo.working);
+  const story = useStoryNow();
   const [shown, setShown] = useState(false);
+  const head = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (shown) bringUp(head.current);
+  }, [shown]);
   const id = useId();
   if (!view && note?.kind !== "problem") return null;
   const busy = running || working !== null;
-  // The list says by itself what the line would, as long as all of it holds.
-  const isListed = !!view && !said && !view.undone && view.stays.length === 0;
+  // The count and the list say what the line would, while all of it holds.
+  const isSaid = said !== undefined || (view?.stays.length ?? 0) > 0;
+  const things = view?.shown.things ?? [];
   return (
     <section className="run-change" aria-label={label}>
       {view && (
-        <p className={isListed ? "visually-hidden" : "run-change-line"}>
-          <span id={id}>{lineOf(view, said?.(view.undone))}</span>
-        </p>
-      )}
-      {view && !said && !view.undone && <Things things={view.shown.things} />}
-      {view && (
-        <p className="run-change-line">
+        <p className="run-change-head" ref={head}>
+          {!said && (
+            <span className="run-change-count">
+              {things.length} {things.length === 1 ? "change" : "changes"}
+              {view.undone && ", undone"}
+            </span>
+          )}
+          <span
+            id={id}
+            className={isSaid ? "run-change-line" : "visually-hidden"}
+          >
+            {lineOf(view, said?.(view.undone))}
+          </span>
           <span className="run-change-actions">
             {!said && (
               <button
@@ -131,7 +153,11 @@ export function RunChange({
                 className="text-action"
                 aria-expanded={shown}
                 aria-describedby={id}
-                onClick={() => setShown(!shown)}
+                onClick={(event) => {
+                  // Out of a message box, whose keyboard would cover them.
+                  event.currentTarget.focus({ preventScroll: true });
+                  setShown(!shown);
+                }}
               >
                 {shown ? "Hide changes" : "See changes"}
               </button>
@@ -153,6 +179,9 @@ export function RunChange({
           </span>
         </p>
       )}
+      {view && !said && !view.undone && !shown && (
+        <Things things={things} story={story} />
+      )}
       <output
         className={
           note?.kind === "problem" ? "run-change-problem" : "run-change-note"
@@ -167,10 +196,51 @@ export function RunChange({
           ))}
         </ul>
       )}
-      {view && shown && <RecordChanges records={view.shown.records} />}
+      {view && shown && (
+        <RecordChanges records={view.shown.records} story={story} />
+      )}
     </section>
   );
 }
+
+/** What scrolls around `element`, if anything does. */
+function scrollerOf(element: Element): HTMLElement | null {
+  for (let at = element.parentElement; at; at = at.parentElement)
+    if (/auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
+  return null;
+}
+
+/** Room for the first record under the head, or it counts as out of sight. */
+const FIRST_RECORD = 160;
+
+/**
+ * Puts the head of what was opened, with its Hide and Undo, at the top of
+ * what is in view, unless the first of the changes is in view with it.
+ */
+function bringUp(head: HTMLElement | null) {
+  const box = head && scrollerOf(head);
+  if (!box) return;
+  const [at, view] = [
+    head.getBoundingClientRect(),
+    box.getBoundingClientRect(),
+  ];
+  if (at.top < view.top || at.bottom + FIRST_RECORD > view.bottom)
+    // Short of its edge, so the focus on Hide changes is drawn whole.
+    box.scrollTop += at.top - view.top - 6;
+}
+
+/** A thing as the page calls it: a scene with its number. */
+const numbered = (
+  story: Story | null,
+  opens: ShownThing["opens"],
+  name: string,
+) => {
+  const number =
+    story && opens?.kind === "scene"
+      ? storyNumbers(story).scenes.get(opens.id)
+      : undefined;
+  return number === undefined ? name : `${number} ${name}`;
+};
 
 /** Things listed before the rest are asked for. */
 const THINGS = 6;
@@ -182,16 +252,22 @@ const DID_IT = {
 } as const;
 
 /** Everything the turn touched, by name. Pressing one opens its page. */
-function Things({ things }: { things: readonly ShownThing[] }) {
+function Things({
+  things,
+  story,
+}: {
+  things: readonly ShownThing[];
+  story: Story | null;
+}) {
   const { workspace } = useServices();
-  const story = useStoryNow();
   const [all, setAll] = useState(false);
   // One more is no longer than the line that would offer it.
   const shown =
     all || things.length <= THINGS + 1 ? things : things.slice(0, THINGS);
   return (
     <ul className="changed-things" aria-label="What it changed">
-      {shown.map(({ key, name, kind, did, opens }) => {
+      {shown.map(({ key, name: own, kind, did, opens }) => {
+        const name = numbered(story, opens, own);
         const tab = opens && tabOfThing(story, opens);
         const inside = (
           <>
@@ -222,10 +298,13 @@ function Things({ things }: { things: readonly ShownThing[] }) {
       })}
       {shown.length < things.length && (
         <li>
-          <button type="button" onClick={() => setAll(true)}>
-            <span className="changed-more">
-              {things.length - shown.length} more
-            </span>
+          <button
+            type="button"
+            className="changed-more"
+            onClick={() => setAll(true)}
+          >
+            <ChevronDown size={16} aria-hidden="true" />
+            Show {things.length - shown.length} more
           </button>
         </li>
       )}
@@ -238,8 +317,11 @@ const RECORDS = 40;
 
 export function RecordChanges({
   records,
+  story = null,
 }: {
   records: readonly ShownRecord[];
+  /** The world they are in, which numbers its scenes; null for another. */
+  story?: Story | null;
 }) {
   const [count, setCount] = useState(RECORDS);
   const left = records.length - count;
@@ -247,7 +329,7 @@ export function RecordChanges({
     <>
       <ul className="run-change-records" aria-label="Before and after">
         {records.slice(0, count).map((record) => (
-          <RecordChange key={record.key} record={record} />
+          <RecordChange key={record.key} record={record} story={story} />
         ))}
       </ul>
       {left > 0 && (
@@ -357,12 +439,20 @@ async function copy(text: string): Promise<boolean> {
 
 const DID = { added: "Added", removed: "Removed", changed: null } as const;
 
-function RecordChange({ record }: { record: ShownRecord }) {
+function RecordChange({
+  record,
+  story,
+}: {
+  record: ShownRecord;
+  story: Story | null;
+}) {
   const did = DID[record.did];
   return (
     <li>
       <p>
-        <span className="run-change-name">{record.name}</span>
+        <span className="run-change-name">
+          {numbered(story, record.opens, record.name)}
+        </span>
         <span className="run-change-kind">
           {record.kind}
           {did && ` · ${did}`}

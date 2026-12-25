@@ -87,7 +87,7 @@ export interface CoAuthor {
   follow(id: string): void;
   /** Keeps `id` on what its box names now. */
   pin(id: string): void;
-  /** Takes the open page off, or puts it back. */
+  /** Takes off what its box names, or puts the open page back. */
   setPage(id: string, on: boolean): void;
   /** Sends what is typed, beginning the conversation if it is a new one. */
   say(id: string, message: string): Promise<boolean>;
@@ -396,6 +396,7 @@ export function createCoAuthor(input: {
       );
     },
     setPage(id, on) {
+      if (!on && talk.drafts.get().has(id)) talk.rescope(id, { kind: "world" });
       setAim(id, on ? FOLLOW : { kind: "follow", without: tabNow() });
     },
     say(id, message) {

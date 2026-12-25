@@ -148,7 +148,7 @@ function Sidebar() {
         <h2>Co-author</h2>
         <button
           type="button"
-          className="icon-button"
+          className="icon-button co-author-all"
           aria-label={
             raised > 0
               ? `All conversations, ${raised} raised by the co-author`
@@ -224,6 +224,7 @@ function Conversations({ fresh }: { fresh: string }) {
   const unsent = useStore(talk.unsent);
   const running = useStore(talk.running);
   const slip = useStore(talk.slips).get(fresh);
+  const needsModel = useNeedsModel();
   const story = useStoryNow();
   const readProblem = useStore(bible.error);
   const problem = useStore(talk.problem) ?? readProblem;
@@ -240,9 +241,11 @@ function Conversations({ fresh }: { fresh: string }) {
       : [],
   );
   const isOpen = (topic: Topic) => topic.status === "open";
-  const about = topics.filter((topic) => on.has(topic) && isOpen(topic));
-  const rest = topics.filter((topic) => !on.has(topic) && isOpen(topic));
-  const closed = topics.filter((topic) => !isOpen(topic));
+  // By the date each row shows, in every group.
+  const newest = [...topics].sort((a, b) => lastAt(b) - lastAt(a));
+  const about = newest.filter((topic) => on.has(topic) && isOpen(topic));
+  const rest = newest.filter((topic) => !on.has(topic) && isOpen(topic));
+  const closed = newest.filter((topic) => !isOpen(topic));
   const left = [...drafts.keys()].filter(
     (id) =>
       id !== fresh && !running.has(id) && (unsent.get(id)?.text ?? "") !== "",
@@ -298,19 +301,22 @@ function Conversations({ fresh }: { fresh: string }) {
               <Listed topics={closed} story={story} />
             </details>
           )}
-          {topics.length === 0 && left.length === 0 && !problem && (
-            <div className="co-author-empty">
-              <p>
-                Ask about the page you are on, or say what to change in the
-                world and it is changed. You can take back what it did in one
-                step.
-              </p>
-              <p>
-                It reads what the message box names, and looks up the rest of
-                the world itself.
-              </p>
-            </div>
-          )}
+          {topics.length === 0 &&
+            left.length === 0 &&
+            !problem &&
+            !needsModel && (
+              <div className="co-author-empty">
+                <p>
+                  Ask about the page you are on, or say what to change in the
+                  world and it is changed. You can take back what it did in one
+                  step.
+                </p>
+                <p>
+                  It reads what the message box names, and looks up the rest of
+                  the world itself.
+                </p>
+              </div>
+            )}
         </div>
         {slip?.kind === "next" && <NextSlip id={fresh} />}
       </div>
@@ -394,6 +400,9 @@ function Unsent({ id }: { id: string }) {
   );
 }
 
+/** When a conversation last went on, or was closed. */
+const lastAt = (topic: Topic) => topic.closedAt ?? topic.updatedAt;
+
 const Row = memo(function Row({
   topic,
   story,
@@ -405,7 +414,7 @@ const Row = memo(function Row({
   isNamed: boolean;
 }) {
   const { talk, coAuthor } = useServices();
-  const works = useStore(talk.running).has(topic.id);
+  const doing = useStore(talk.running).get(topic.id)?.doing;
   const itemsFor = useObjectMenu();
   const menu = useMenu();
   const target = { kind: "topic", id: topic.id } as const;
@@ -416,17 +425,13 @@ const Row = memo(function Row({
       at: "row",
       ...(canRename ? { rename: rename.start } : {}),
     });
-  const about = works
-    ? "Working…"
-    : [
-        isNamed ? null : subjectName(story, topic.scope),
-        topic.startedBy.kind === "model"
-          ? `raised by ${topic.startedBy.profile}`
-          : null,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-  const at = topic.closedAt ?? topic.updatedAt;
+  const about = [
+    isNamed ? null : subjectName(story, topic.scope),
+    topic.startedBy.kind === "model"
+      ? `raised by ${topic.startedBy.profile}`
+      : null,
+  ].filter((part) => part !== null);
+  const at = lastAt(topic);
   const context = menu.context(topic.title, items);
   const { onKeyDown, ...row } = useRow<HTMLLIElement>(
     target,
@@ -453,15 +458,24 @@ const Row = memo(function Row({
           onClick={() => coAuthor.show(topic.id)}
         >
           <span className="conversation-title">{topic.title}</span>
-          {about && <span className="conversation-about">{about}</span>}
+          <span className="conversation-about">
+            {doing ?? (
+              <>
+                {about.map((part) => (
+                  <span key={part}>{part}</span>
+                ))}
+                <time
+                  dateTime={new Date(at).toISOString()}
+                  title={TIME.format(at)}
+                >
+                  {when(at)}
+                </time>
+              </>
+            )}
+          </span>
         </button>
       )}
-      <span className="conversation-end">
-        <time dateTime={new Date(at).toISOString()} title={TIME.format(at)}>
-          {when(at)}
-        </time>
-        <MenuButton label={`Actions for ${topic.title}`} items={items} />
-      </span>
+      <MenuButton label={`Actions for ${topic.title}`} items={items} />
       {menu.node}
     </li>
   );
@@ -541,6 +555,7 @@ function Thread({ id, view }: { id: string; view: TopicView | undefined }) {
               />
             ) : null}
             {running && <RunningView turn={running} shown={messages.length} />}
+            {running && !slip && <Doing id={id} />}
           </div>
         </div>
         {slip?.kind === "turn" && (
@@ -616,16 +631,25 @@ function useStaysAtEnd(
     const onScroll = () => {
       atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
     };
+    // What a press opens is read from where it opens, not from its end.
+    const onClick = (event: Event) => {
+      if ((event.target as Element).closest("button, summary"))
+        atEnd.current = false;
+    };
     toEnd();
     box.addEventListener("scroll", onScroll, { passive: true });
-    if (typeof ResizeObserver === "undefined")
-      return () => box.removeEventListener("scroll", onScroll);
+    box.addEventListener("click", onClick, { capture: true });
+    const forget = () => {
+      box.removeEventListener("scroll", onScroll);
+      box.removeEventListener("click", onClick, { capture: true });
+    };
+    if (typeof ResizeObserver === "undefined") return forget;
     // The text grows, and the box shrinks under a phone's keyboard.
     const observer = new ResizeObserver(toEnd);
     observer.observe(box);
     if (box.firstElementChild) observer.observe(box.firstElementChild);
     return () => {
-      box.removeEventListener("scroll", onScroll);
+      forget();
       observer.disconnect();
     };
   }, [body]);
@@ -739,6 +763,8 @@ function Closed({ topic }: { topic: Topic }) {
 // ---------------------------------------------------------------- The turns
 
 const NO_CALLS: readonly CallSoFar[] = [];
+/** Between two answers, long enough to say when the second one came. */
+const A_WHILE = 60 * 60 * 1000;
 
 /** The model that wrote a message, by the name the writer gave it. */
 const voiceOf = (message: TalkMessage | undefined) =>
@@ -761,6 +787,7 @@ function Turns({
   const runs = useTopicRuns(view, shown);
   const story = useStoryNow();
   const answered = new Set(shown.map((message) => runs.of(message)));
+  let timed = Number.NEGATIVE_INFINITY;
   let last: TopicScope =
     before?.author.kind === "human" ? subjectOf(topic, before) : topic.scope;
   const isRunning = running !== undefined;
@@ -772,6 +799,11 @@ function Turns({
         const moved = isWriter && !sameScope(of, last);
         if (isWriter) last = of;
         const change = runs.of(message);
+        // The time is news after a while, and at the end.
+        const isTimed =
+          !isWriter &&
+          (message === shown.at(-1) || message.createdAt - timed > A_WHILE);
+        if (!isWriter) timed = message.createdAt;
         return (
           <Turn
             key={message.id}
@@ -781,6 +813,7 @@ function Turns({
             change={change}
             calls={(change && runs.calls.get(change)) || NO_CALLS}
             isNewVoice={voiceOf(message) !== voiceOf(shown[i - 2])}
+            isTimed={isTimed}
             running={isRunning}
             story={story}
           />
@@ -804,6 +837,7 @@ const Turn = memo(function Turn({
   change,
   calls,
   isNewVoice,
+  isTimed,
   running,
   story,
 }: {
@@ -816,6 +850,8 @@ const Turn = memo(function Turn({
   calls: readonly CallSoFar[];
   /** Another model than wrote the answer before it. */
   isNewVoice: boolean;
+  /** Its foot says when it was. */
+  isTimed: boolean;
   running: boolean;
   story: Story | null;
 }) {
@@ -839,6 +875,7 @@ const Turn = memo(function Turn({
         message={message}
         author={author}
         isNewVoice={isNewVoice}
+        isTimed={isTimed}
       />
     </li>
   );
@@ -894,21 +931,25 @@ function TurnFoot({
   message,
   author,
   isNewVoice,
+  isTimed,
 }: {
   id: string;
   message: TalkMessage;
   author: ModelAuthor;
   isNewVoice: boolean;
+  isTimed: boolean;
 }) {
   const { talk } = useServices();
   const slip = useStore(talk.slips).get(id);
   const isOpen = slip?.kind === "turn" && slip.message === message.index;
   return (
-    <p className="turn-foot">
+    <p className="turn-foot" title={TIME.format(message.createdAt)}>
       {isNewVoice && <span>{author.profile}</span>}
-      <time dateTime={new Date(message.createdAt).toISOString()}>
-        {TIME.format(message.createdAt)}
-      </time>
+      {isTimed && (
+        <time dateTime={new Date(message.createdAt).toISOString()}>
+          {TIME.format(message.createdAt)}
+        </time>
+      )}
       {author.requestId !== null && (
         <button
           type="button"
@@ -1151,18 +1192,20 @@ function Failure({ id }: { id: string }) {
   );
 }
 
-/** One line for what it does now, always in sight, with Stop. */
+/**
+ * One line for what it does now, with Stop. It stands under the turn it is
+ * about, and at the edge of the conversation while that turn is out of sight.
+ */
 function Doing({ id }: { id: string }) {
   const { talk } = useServices();
   const turn = useStore(talk.running).get(id);
   if (!turn) return null;
   return (
     <div className="doing">
-      <span className="doing-mark" aria-hidden="true" />
-      <p title={turn.doing}>{turn.doing}</p>
+      <p>{turn.doing}</p>
       <button
         type="button"
-        className="button button-ghost button-small"
+        className="button button-small"
         onClick={() => talk.stop(id)}
       >
         <Square size={12} fill="currentColor" aria-hidden="true" />
@@ -1179,6 +1222,7 @@ function SubjectChip({ id }: { id: string }) {
   const { mode, of, page, off, held } = useSubject(id);
   const name = subjectName(story, of);
   const isPinned = mode === "pinned";
+  const isWorld = of.kind === "world";
   return (
     <span className="subject" data-pinned={isPinned || undefined}>
       <span
@@ -1200,7 +1244,7 @@ function SubjectChip({ id }: { id: string }) {
           </span>
           {name}
         </span>
-        {!isPinned && !held && page !== null && !off && of.kind !== "world" && (
+        {!held && !isWorld && (
           <button
             type="button"
             aria-label={`Take ${name} off this message`}
@@ -1222,7 +1266,8 @@ function SubjectChip({ id }: { id: string }) {
           Add this page
         </button>
       )}
-      {!held && !off && (
+      {/* About the whole world, it is that on every page already. */}
+      {!held && (isPinned || !isWorld) && (
         <button
           type="button"
           className="icon-button"
@@ -1246,9 +1291,34 @@ function SubjectChip({ id }: { id: string }) {
   );
 }
 
-function Composer({ id, view }: { id: string; view: TopicView | undefined }) {
-  const { talk, coAuthor, models } = useServices();
-  const needsModel = useStore(models.agent) === null;
+/** Whether there is no model yet that could answer. */
+function useNeedsModel(): boolean {
+  const { talk, models } = useServices();
+  return useStore(models.agent) === null && !talk.readOnly;
+}
+
+/** Where the message box will be, until there is a model to write to. */
+function NeedsModel({ id }: { id: string }) {
+  return (
+    <footer className="co-author-foot needs-model">
+      <Failure id={id} />
+      <p>
+        With a model set up, the co-author answers questions about your world
+        and changes it for you.
+      </p>
+      <Link className="button" to="/settings" search={{ section: "defaults" }}>
+        Set up a model
+      </Link>
+    </footer>
+  );
+}
+
+function Composer(props: { id: string; view: TopicView | undefined }) {
+  return useNeedsModel() ? <NeedsModel id={props.id} /> : <Box {...props} />;
+}
+
+function Box({ id, view }: { id: string; view: TopicView | undefined }) {
+  const { talk, coAuthor } = useServices();
   const failed = useStore(talk.errors).has(id);
   const running = useStore(talk.running).has(id);
   const text = useStore(talk.unsent).get(id)?.text ?? "";
@@ -1293,7 +1363,8 @@ function Composer({ id, view }: { id: string; view: TopicView | undefined }) {
   return (
     <footer className="co-author-foot">
       <Failure id={id} />
-      <Doing id={id} />
+      {/* What is sent covers the turn it would stand under. */}
+      {slip && <Doing id={id} />}
       {draft && mode === "pinned" && <PassageQuote scope={draft} />}
       <form
         ref={form}
@@ -1334,40 +1405,26 @@ function Composer({ id, view }: { id: string; view: TopicView | undefined }) {
                   Discard
                 </button>
               )}
-              {!needsModel && (
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label={
-                    isEdited ? "What is sent, edited" : "What is sent"
-                  }
-                  title={isEdited ? "What is sent (edited)" : "What is sent"}
-                  aria-expanded={slip?.kind === "next"}
-                  data-edited={isEdited || undefined}
-                  onClick={() =>
-                    talk.showSlip(
-                      id,
-                      slip?.kind === "next" ? null : { kind: "next" },
-                    )
-                  }
-                >
-                  <ReceiptText size={16} aria-hidden="true" />
-                </button>
-              )}
+              <button
+                type="button"
+                className="button button-ghost button-small composer-sent"
+                aria-label={isEdited ? "What is sent, edited" : undefined}
+                aria-expanded={slip?.kind === "next"}
+                data-edited={isEdited || undefined}
+                onClick={() =>
+                  talk.showSlip(
+                    id,
+                    slip?.kind === "next" ? null : { kind: "next" },
+                  )
+                }
+              >
+                <ReceiptText size={16} aria-hidden="true" />
+                What is sent
+              </button>
             </>
           }
         >
-          {needsModel && !talk.readOnly ? (
-            <Link
-              className="button button-primary button-small"
-              to="/settings"
-              search={{ section: "defaults" }}
-            >
-              Set up a model
-            </Link>
-          ) : (
-            <SubjectChip id={id} />
-          )}
+          <SubjectChip id={id} />
         </ComposerBox>
       </form>
     </footer>

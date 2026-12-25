@@ -92,7 +92,7 @@ const stub = async (request: Request) => {
 
 const PROSE = ".prose[contenteditable=true]";
 
-const LINE = `document.querySelector(".run-change > p:first-child > span")?.textContent ?? ""`;
+const LINE = `document.querySelector(".run-change-head > [id]")?.textContent ?? ""`;
 const button = (name: string) =>
   `[...document.querySelectorAll(".run-change button")].find((b) => b.offsetWidth > 0 && b.textContent === ${quoted(name)})`;
 const SHOWN = `document.querySelector(${quoted(PROSE)})?.textContent ?? ""`;

@@ -206,6 +206,29 @@
   color: var(--ink-3);
 }
 
+/* What a part is made of, said and not pressed. */
+.slip-sections {
+  margin: 0 0 8px;
+  padding: 0 0 0 20px;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+  list-style: none;
+}
+
+.slip-sections > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.context-viewer-part > .context-viewer-note {
+  margin-top: 0;
+}
+
+.context-viewer-part > .context-viewer-note:has(+ .context-viewer-sent) {
+  margin-left: 20px;
+}
+
 .context-viewer-sent {
   max-height: 16lh;
   margin: 0 0 8px 20px;

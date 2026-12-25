@@ -179,7 +179,7 @@ test("nothing in what a turn sent is set in vermilion", () => {
 
 test("conversations wrap long names, and a finger always has a row's menu", () => {
   expect(coarse(".button", "min-height")).toBe("44px");
-  expect(coarse(".conversation-end > .icon-button", "opacity")).toBe("1");
+  expect(coarse(".conversation-row > .icon-button", "opacity")).toBe("1");
   expect(rule(".conversation-title")?.getPropertyValue("overflow-wrap")).toBe(
     "anywhere",
   );

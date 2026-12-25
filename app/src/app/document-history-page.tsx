@@ -76,7 +76,7 @@ function useSubject(documentId: string) {
   const exists = scratchpad || documents.some(({ id }) => id === documentId);
   const trashed = story !== null && trashedDocuments(story).has(documentId);
   return {
-    name: scratchpad ? "World Scratchpad" : nameOf(documentId),
+    name: scratchpad ? "Scratchpad" : nameOf(documentId),
     exists,
     trashed,
     /** No record names it, so its title is its own. */

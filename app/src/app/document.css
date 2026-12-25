@@ -1547,24 +1547,20 @@ div.writing-quote {
   }
 
   .ai-segment-foot {
-    margin-inline: -10px;
-    padding-inline: 10px;
+    margin-inline: -8px;
+    padding-inline: 8px;
   }
 
   /* Short of the screen's edges on both sides, so they match. */
   .prose .ai-segment {
-    margin-inline: -12px;
-    padding-inline: 12px;
+    margin-inline: -8px;
+    padding-inline: 8px;
   }
 
   .document-toolbar {
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 4px;
     padding-inline: 12px 4px;
-  }
-
-  .document-facts .writing-count {
-    display: none;
   }
 
   .document-toolbar .segmented {
@@ -1582,6 +1578,13 @@ div.writing-quote {
 
   .tool {
     padding-inline: 16px;
+  }
+}
+
+/* Beside the views and three tools a finger wide, the count has no room. */
+@container pane (max-width: 440px) {
+  .document-facts .writing-count {
+    display: none;
   }
 }
 

@@ -129,7 +129,7 @@ test("gives people and events their names, not their IDs", async () => {
   expect(shown?.summary).toBe("1 article and 1 fact");
   const fact = shown?.records.find(({ kind }) => kind === "Fact");
   expect(fact?.parts[0]?.after).toBe(
-    "Text: They are siblings.\nAbout: Mara\nIvo",
+    "Text: They are siblings.\nAbout: Mara, Ivo",
   );
   expect(shown?.records.find(({ kind }) => kind === "Trash")).toMatchObject({
     name: "Ivo",
@@ -184,14 +184,14 @@ test("lists each thing once, new ones first, with its page to open", async () =>
     {
       key: "actor/mara",
       name: "Mara Vance",
-      kind: "Character",
+      kind: "Person",
       did: "changed",
       opens: { kind: "actor", id: "mara" },
     },
     {
       key: "actor/ivo",
       name: "Ivo",
-      kind: "Character",
+      kind: "Person",
       did: "removed",
       opens: null,
     },

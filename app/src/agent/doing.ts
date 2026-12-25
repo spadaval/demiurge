@@ -140,7 +140,7 @@ type Kind = Ref["kind"] | ContainerKind;
 const KINDS: Readonly<
   Record<Kind, { one: string; many: string; named: boolean }>
 > = {
-  actor: { one: "a character", many: "characters", named: true },
+  actor: { one: "a person", many: "people", named: true },
   entity: { one: "an article", many: "articles", named: true },
   object: { one: "an object", many: "objects", named: true },
   book: { one: "a book", many: "books", named: true },
@@ -153,8 +153,8 @@ const KINDS: Readonly<
   fact: { one: "a fact", many: "facts", named: false },
   version: { one: "an account", many: "accounts", named: false },
   knowledge: {
-    one: "what a character knows",
-    many: "things characters know",
+    one: "what a person knows",
+    many: "things people know",
     named: false,
   },
   openQuestion: {
@@ -266,8 +266,11 @@ interface Named {
 
 const NAMED = 3;
 
-/** "Mara Vance, Orrin Pell, a fact and 4 more". */
-function together(records: readonly Named[]): string {
+/**
+ * "Mara Vance, Orrin Pell, a fact and 4 more", or with one `named` "Mara
+ * Vance and 6 more". One over that is named too: it is as short as "1 more".
+ */
+function together(records: readonly Named[], named = NAMED): string {
   const [first] = records;
   // Alone, what has only its text is worth quoting.
   if (first && records.length === 1 && first.name && !KINDS[first.kind].named)
@@ -282,7 +285,7 @@ function together(records: readonly Named[]): string {
       text: of === 1 ? KINDS[kind].one : `${of} ${KINDS[kind].many}`,
       of,
     });
-  const shown = said.length <= NAMED + 1 ? said : said.slice(0, NAMED);
+  const shown = said.length <= named + 1 ? said : said.slice(0, named);
   const rest = said
     .slice(shown.length)
     .reduce((total, { of }) => total + of, 0);
@@ -303,25 +306,54 @@ const deed = (now: string, done: string, looked = false): Deed => ({
   looked,
 });
 
+/** Records as each half of a deed names them: one is glanced at, one read. */
+interface Said {
+  readonly now: string;
+  readonly done: string;
+  /** What `now` says after another part, where names would be too many. */
+  readonly after?: string;
+}
+const both = (records: readonly Named[]): Said => ({
+  now: together(records, 1),
+  done: together(records),
+  ...(records.length > 1 ? { after: `${records.length} others` } : {}),
+});
+const same = (text: string): Said => ({ now: text, done: text });
+/** The parts that say something, with `between` them; null for none. */
+function joined(parts: readonly Said[], between: string): Said | null {
+  const said = parts.filter(({ done }) => done !== "");
+  if (said.length < 2) return said[0] ?? null;
+  return {
+    now: said.map(({ now }) => now).join(between),
+    done: said.map(({ done }) => done).join(between),
+  };
+}
+
 /** "Adding A and changing B", of the parts that have something in them. */
 function inOne(
-  parts: readonly (readonly [now: string, done: string, of: string])[],
+  parts: readonly (readonly [now: string, done: string, of: Said | null])[],
 ) {
-  const said = parts.filter(([, , of]) => of !== "");
-  const line = (word: 0 | 1) =>
-    said
-      .map((part, i) => {
-        const text = `${part[word]} ${part[2]}`;
-        return i === 0 ? text : text.charAt(0).toLowerCase() + text.slice(1);
-      })
-      .join(", and ");
-  return said.length === 0 ? null : { now: line(0), done: line(1) };
+  const said = parts.flatMap(([now, done, of]) =>
+    of && of.done !== "" ? [{ now, done, of }] : [],
+  );
+  const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+  if (said.length === 0) return null;
+  return {
+    now: said
+      .map(({ now, of }, i) =>
+        i === 0 ? `${now} ${of.now}` : `${lower(now)} ${of.after ?? of.now}`,
+      )
+      .join(", and "),
+    done: said
+      .map(({ done, of }, i) => `${i === 0 ? done : lower(done)} ${of.done}`)
+      .join(", and "),
+  };
 }
 
 /** What `search` looks through, by the kind it is told. */
 const LOOKED: Readonly<Partial<Record<Kind, string>>> = {
   readerQuestion: "the questions for the reader",
-  knowledge: "what characters know",
+  knowledge: "what people know",
   candidate: "the possible answers",
   entity: "the articles",
 };
@@ -385,11 +417,11 @@ export function createTeller(story: () => Story | null) {
         : []),
     ];
     const said = inOne([
-      ["Adding", "Added", together(added)],
+      ["Adding", "Added", both(added)],
       [
         "Changing",
         "Changed",
-        [together(changed), ...story].filter((part) => part !== "").join(", "),
+        joined([both(changed), ...story.map(same)], ", "),
       ],
     ]);
     return said && deed(said.now, said.done);
@@ -445,7 +477,6 @@ export function createTeller(story: () => Story | null) {
         const refs = listOf(args.refs);
         const at = textOf(args.at);
         const what = [
-          together(named(args.refs)),
           ...(refs.includes("world") ? ["the premise"] : []),
           ...(at === ""
             ? []
@@ -454,9 +485,11 @@ export function createTeller(story: () => Story | null) {
                   ? "what each scene tells the reader"
                   : `what the reader knows before ${find(at, "scene")?.name ?? "a scene"}`,
               ]),
-        ].filter((part) => part !== "");
-        const said = what.join(" and ") || "the world";
-        return deed(`Reading ${said}`, `Read ${said}`, true);
+        ];
+        const said =
+          joined([both(named(args.refs)), ...what.map(same)], " and ") ??
+          same("the world");
+        return deed(`Reading ${said.now}`, `Read ${said.done}`, true);
       }
       case "write":
         return write(args, whole) ?? deed("Making changes", "Made changes");
@@ -467,18 +500,18 @@ export function createTeller(story: () => Story | null) {
       }
       case "remove": {
         const said = inOne([
-          ["Removing", "Removed", together(named(args.refs))],
-          ["Bringing back", "Brought back", together(named(args.restore))],
+          ["Removing", "Removed", both(named(args.refs))],
+          ["Bringing back", "Brought back", both(named(args.restore))],
         ]);
         return said
           ? deed(said.now, said.done)
           : deed("Removing something", "Removed something");
       }
       case "check": {
-        const what = together(named(args.refs)) || "the world";
+        const what = joined([both(named(args.refs))], "") ?? same("the world");
         return deed(
-          `Checking ${what} for contradictions`,
-          `Checked ${what} for contradictions`,
+          `Checking ${what.now} for contradictions`,
+          `Checked ${what.done} for contradictions`,
           true,
         );
       }

@@ -139,7 +139,9 @@ async function until(condition: () => boolean, what: string) {
 const texts = (selector: string) =>
   [...container.querySelectorAll(selector)].map((e) => e.textContent ?? "");
 /** What it says it changed: read out only, while the list shows as much. */
-const line = () => texts(".run-change > p:first-child > span")[0] ?? "";
+const line = () => texts(".run-change-head > [id]")[0] ?? "";
+/** What it says of that at a glance. */
+const count = () => texts(".run-change-count")[0] ?? "";
 /** The things it touched, by name, and what became of each. */
 const things = () =>
   [...container.querySelectorAll(".changed-things li")].map((row) =>
@@ -200,27 +202,33 @@ test("a turn that changed something says what, shows it, and takes it back", asy
   await until(() => line() !== "", "the line");
   expect(line()).toBe("Changed 1 article and 1 scene.");
   expect(things()).toEqual([
-    ["Landfall", "Changed"],
+    ["1.1 Landfall", "Changed"],
     ["Marah", "Changed"],
   ]);
   expect(buttons()).toEqual(["See changes", "Undo"]);
 
+  expect(count()).toBe("2 changes");
+
   await press("See changes");
+  // Each with what it said, in place of the names alone.
+  expect(things()).toEqual([]);
   const records = texts(".run-change-records > li");
   expect(records).toHaveLength(2);
   const article = records.find((r) => r.startsWith("Marah"));
-  expect(article).toContain("Character");
+  expect(article).toContain("Person");
   expect(article).toMatch(/Name.*Before.*Mara.*After.*Marah/);
   expect(article).toMatch(/Notes.*After.*Keeper now\./);
-  expect(records.find((r) => r.startsWith("Landfall"))).toMatch(
+  expect(records.find((r) => r.startsWith("1.1 Landfall"))).toMatch(
     /Title.*Before.*Arrival.*After.*Landfall/,
   );
   await press("Hide changes");
   expect(texts(".run-change-records")).toEqual([]);
+  expect(things()).toHaveLength(2);
 
   await press("Undo");
   await until(() => buttons().includes("Redo"), "the undo");
   expect(line()).toBe("Undid the changes to 1 article and 1 scene.");
+  expect(count()).toBe("2 changes, undone");
   expect(await story()).toEqual(before);
   // What the app shows is read again.
   const { bible } = services;
@@ -697,9 +705,9 @@ test("one Undo takes back a turn of many records and prose, and keeps what the w
   expect((await story()).actors).toHaveLength(before.actors.length + 30);
   expect((await story()).trash).toHaveLength(1);
   expect(things().slice(0, 3)).toEqual([
-    ["Landfall", "Changed"],
-    ["Dark water", "Changed"],
-    ["Confession", "Changed"],
+    ["1.1 Landfall", "Changed"],
+    ["1.2 Dark water", "Changed"],
+    ["1.1 Confession", "Changed"],
   ]);
 
   // The writer goes on: names, an article of the turn's, and prose, in its
@@ -764,7 +772,7 @@ test("a thing a turn changed opens beside the conversation, which stays", async 
     );
   await click(thing("Marah"));
   expect(workspace.tabs.get().active).toBe("sheet:world/actor:mara");
-  await click(thing("Landfall"));
+  await click(thing("1.1 Landfall"));
   expect(workspace.tabs.get().active).toBe("doc-arrival");
   expect(coAuthor.state.get()).toEqual(showing);
   expect(`/topic/${showing.showing}`).toBe(path);

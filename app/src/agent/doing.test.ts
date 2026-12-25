@@ -147,14 +147,27 @@ describe("while the model is still writing the call", () => {
   });
 });
 
-test("many names are three and the rest counted", () => {
+test("many names are one and the rest counted, and three once it is done", () => {
   const actors = Array.from({ length: 9 }, (_, i) => ({
     ref: `actor:n${i}`,
     name: `Name ${i}`,
   }));
-  expect(now("write", { actors })).toBe(
-    "Adding Name 0, Name 1, Name 2 and 6 more",
+  const told = teller().tell(call("write", { actors }));
+  expect(told?.now).toBe("Adding Name 0 and 8 more");
+  expect(told?.done).toBe("Added Name 0, Name 1, Name 2 and 6 more");
+  expect(now("write", { actors: actors.slice(0, 2) })).toBe(
+    "Adding Name 0 and Name 1",
   );
+  // After another part there is room for a number only.
+  expect(
+    now("write", {
+      actors: [
+        ...actors,
+        { ref: "actor:mara", notes: "x" },
+        { ref: "actor:ivo", notes: "x" },
+      ],
+    }),
+  ).toBe("Adding Name 0 and 8 more, and changing 2 others");
 });
 
 test("what a turn made is known by name to its later calls", () => {

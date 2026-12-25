@@ -7,6 +7,7 @@
  */
 import type { HistoryEntry, LoggedCollectionName } from "../storage/change-log";
 import type { JsonValue, StoredDocument } from "../storage/types";
+import { isScratchpadId } from "../story/scratchpad-id";
 import { WORLD_ENTITY_KIND_WORDS, type WorldEntityKind } from "../story/story";
 import { sceneOfEvent, WORLD_FRAME } from "../time/timeline";
 import { changedRecords, type Stayed, samePart } from "./plan";
@@ -24,9 +25,11 @@ export interface ShownPart {
 export interface ShownRecord {
   readonly key: string;
   readonly name: string;
-  /** "Character", "Scene", "Fact". */
+  /** "Person", "Scene", "Fact". */
   readonly kind: string;
   readonly did: "added" | "removed" | "changed";
+  /** What it is of, when that has a page. */
+  readonly opens: ShownThing["opens"];
   readonly parts: readonly ShownPart[];
 }
 
@@ -85,15 +88,30 @@ const GROUPS = {
   openQuestion: ["open question", "open questions"],
   readerQuestion: ["reader question", "reader questions"],
   version: ["account of an event", "accounts of events"],
-  membership: ["membership", "memberships"],
+  membership: ["place in a group", "places in groups"],
   count: ["quantity", "quantities"],
   folder: ["folder", "folders"],
   tree: ["story tree", "story trees"],
-  other: ["other record", "other records"],
+  // Of these a world has one, or none a writer would count.
+  order: "the order of the scenes",
+  story: "what the story is",
+  time: "story time",
+  gap: "what is left open on purpose",
+  alias: "merged articles",
+  notes: "notes",
+  other: ["other detail", "other details"],
 } as const;
 type Group = keyof typeof GROUPS;
-/** How many groups the line names before the rest become "other records". */
-const NAMED_GROUPS = 4;
+/** The record kinds that are not called what their group is. */
+const GROUP_OF: Readonly<Record<string, Group>> = {
+  sceneOrder: "order",
+  worldMetadata: "story",
+  timeline: "time",
+  frame: "time",
+  correspondence: "time",
+  follow: "time",
+  deliberateGap: "gap",
+};
 
 const KINDS: Readonly<Record<string, string>> = {
   object: "Object",
@@ -107,7 +125,7 @@ const KINDS: Readonly<Record<string, string>> = {
   openQuestion: "Open question",
   readerQuestion: "Reader question",
   version: "Account of an event",
-  membership: "Membership",
+  membership: "Place in a group",
   count: "Quantity",
   folder: "Folder",
   story: "Story",
@@ -143,6 +161,7 @@ const LABELS: Readonly<Record<string, string>> = {
   parentId: "Inside",
   actors: "Who is in it",
   aliases: "Other names",
+  label: "Name",
   holdsBack: "Holds back",
 };
 /** Fields that say nothing to a reader, or say it somewhere else. */
@@ -205,6 +224,7 @@ function createNaming({ rows, documents }: Names) {
     return depth > 2 ? "" : row(value.kind, value.id);
   };
   const document = (id: string) => {
+    if (isScratchpadId(id)) return "Scratchpad";
     for (const candidate of rows.values())
       if (ownsDocument(candidate, id)) return nameOf(candidate);
     return documents.get(id)?.title || "Untitled";
@@ -263,7 +283,7 @@ type Naming = ReturnType<typeof createNaming>;
 function kindOf({ kind, data }: StoryRow): string {
   const own = isFields(data) ? data.kind : undefined;
   if (kind === "actor")
-    return own === "organization" ? "Organisation" : "Character";
+    return own === "organization" ? "Organization" : "Person";
   if (kind === "entity")
     return WORLD_ENTITY_KIND_WORDS[own as WorldEntityKind] ?? "Article";
   return KINDS[kind] ?? "Record";
@@ -296,9 +316,12 @@ function say(
   }
   if (Array.isArray(value)) {
     const said = value.map((item) => say(item, names, ids, field));
+    // Of values with parts of their own, one ends where a semicolon is.
+    const isWhole = (item: JsonValue) =>
+      !isFields(item) || typeof item.id === "string";
     return said.length === 0
       ? "None"
-      : said.join(value.some(isFields) ? "\n" : ", ");
+      : said.join(value.every(isWhole) ? ", " : "; ");
   }
   if (typeof value.kind === "string" && typeof value.id === "string")
     return names.ref(value) || "something removed since";
@@ -487,7 +510,8 @@ function createSubjects(names: Names) {
         };
       default:
         return of(
-          kind !== "tree" && kind in GROUPS ? (kind as Group) : "other",
+          GROUP_OF[kind] ??
+            (kind !== "tree" && kind in GROUPS ? (kind as Group) : "other"),
         );
     }
   };
@@ -520,7 +544,7 @@ function createSubjects(names: Names) {
           return document(key);
         case "annotations":
           return documentId === undefined
-            ? { name: "Notes", kind: "Notes", group: "other", id: key }
+            ? { name: "Notes", kind: "Notes", group: "notes", id: key }
             : document(documentId);
         case "treeRecords": {
           const tree = key.split("/")[0] ?? key;
@@ -536,7 +560,7 @@ function createSubjects(names: Names) {
           return {
             name: "Story time",
             kind: "Record",
-            group: "other",
+            group: "time",
             id: key,
           };
       }
@@ -551,28 +575,16 @@ function summarise(subjects: readonly Subject[]): string {
   for (const { group, id } of subjects)
     groups.set(group, (groups.get(group) ?? new Set()).add(id));
   // The order of the scenes goes with the scenes that came or went.
-  if (groups.has("scene")) {
-    const others = groups.get("other");
-    others?.delete("sceneOrder");
-    if (others?.size === 0) groups.delete("other");
-  }
-  const named = (Object.keys(GROUPS) as Group[]).filter(
-    (group) => group !== "other" && groups.has(group),
+  if (groups.has("scene")) groups.delete("order");
+  return LIST.format(
+    (Object.keys(GROUPS) as Group[]).flatMap((group) => {
+      const n = groups.get(group)?.size ?? 0;
+      const said: string | readonly [string, string] = GROUPS[group];
+      if (n === 0) return [];
+      if (typeof said === "string") return [said];
+      return [`${n} ${said[n === 1 ? 0 : 1]}`];
+    }),
   );
-  const shown = named.slice(0, NAMED_GROUPS);
-  const rest =
-    (groups.get("other")?.size ?? 0) +
-    named
-      .slice(NAMED_GROUPS)
-      .reduce((sum, group) => sum + (groups.get(group)?.size ?? 0), 0);
-  const count = (n: number, [one, many]: readonly [string, string]) =>
-    `${n} ${n === 1 ? one : many}`;
-  return LIST.format([
-    ...shown.map((group) => count(groups.get(group)?.size ?? 0, GROUPS[group])),
-    ...(rest > 0
-      ? [count(rest, shown.length > 0 ? GROUPS.other : ["record", "records"])]
-      : []),
-  ]);
 }
 
 /** The things a change touched, each once. */
@@ -765,6 +777,7 @@ export function describeChange(
       name: subject.name,
       kind: subject.kind,
       did: created ? "added" : deleted ? "removed" : "changed",
+      opens: subject.opens ?? null,
       parts: shown,
     });
   }
