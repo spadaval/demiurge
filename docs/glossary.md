@@ -58,7 +58,10 @@ This page covers history, versions and sync only. Words for the story itself (be
 
 **Fork.** Starting a version from another, as it is now or as it was at a moment. The whole world is copied.
 
-**Base.** What two versions last had in common. Today it is `WorldVersion.base`: the last entry of Main that a version has, as a `seq` in one device's log.
+**Base.** What two versions last had in common, as a whole state. At first it is the start of the newer one. After a merge it is the version that was brought in, as it was then.
+
+- *Not a start.* No version said it at that entry, so replay never uses it.
+- *Not `WorldVersion.base`*, which is only the last entry of Main that a version has, as a `seq`. It counts Main's later changes in the question before Use as Main.
 
 **Switch.** Opening another version. Only the open version's records are in the world's stores, so a switch swaps them.
 
@@ -66,7 +69,7 @@ This page covers history, versions and sync only. Words for the story itself (be
 
 **Use this version as Main.** Making Main say what a version says, as one change to Main. Today it replaces: nothing of Main's later work is kept, except conversations.
 
-**Merge.** Combining two versions from their base, so that what each side changed is kept. Demiurge does not merge versions today. [The version model](shaping/version-model.md) proposes it.
+**Merge.** Bringing a version's changes into the one it was started from, or the other way, so that what each side changed since their base is kept. It is one change to the open version. Where both changed a part, the text brought in stays in place and the other becomes a conflict. In the app it is **Bring its changes in**.
 
 ## Sync
 
@@ -90,7 +93,7 @@ This page covers history, versions and sync only. Words for the story itself (be
 
 **Rebase.** Rewriting a device's unsent entries so that they follow what arrived from the server. They keep their names, times and authors.
 
-**Conflict.** A part both devices changed. One text stays in place, and the other is kept in a conflict record and listed until the writer takes it or dismisses it.
+**Conflict.** A part that both devices, or both versions of a merge, changed. One text stays in place, and the other is kept in a conflict record and listed until the writer takes it or dismisses it.
 
 **Deleted record.** In the agreed records and on the server, a deleted record is marked and keeps what it last said, so that a deletion can be combined like any other change. The app itself never sees one.
 

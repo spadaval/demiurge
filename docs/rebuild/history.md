@@ -12,7 +12,7 @@ Every save is kept, so a writer can look at the world as it was at any moment, g
 
 Restoring a moment and using a version as Main are each one change. **Undo** on its row brings back what was there before, and keeps whatever you have written since. Neither takes away a discussion, a stored request or an agent session, because those are what was said and asked, and text may still name them.
 
-Demiurge merges no text. If you want parts of two versions, compare them and carry the parts over by hand.
+**To join two versions that both moved on**, open the one that should gain the other's changes, choose the other under Versions, and press **Bring its changes in…**. It works between a version and the one it was started from, either way. Everything each wrote is kept. Where both changed the same text, the one brought in goes in place and the other is listed under **Settings → Worlds**, where you choose. It is one change with one Undo, and the version you brought in stays as it is. A version from before Demiurge kept what versions began with can't be joined this way, and says so.
 
 The demo is kept in memory and has one version. Changing versions needs the browser's writer lock, so a second tab can only read.
 
@@ -22,7 +22,7 @@ Browser storage can be cleared or evicted, so keep a copy somewhere else. **Sett
 
 **Import JSON…** always makes a separate world. With history, it has every version, every named moment and every change, and undo works on all of them. Without, it starts a history of its own.
 
-A file with history has format version 8. A file without one keeps the number its contents need, 3 to 7, so older builds still read it. `app/src/storage/world-file.ts` says what each number means, and `history-file.ts` checks a history before anything is written. The lookup indexes are left out to keep the file small, and a restore works them out again. If a file's log doesn't lead to its records, as in one edited by hand, the records win and the history goes on from them.
+A file with history has format version 8, or 9 once two versions have been merged, because an older build would refuse what a merge leaves. A file without one keeps the number its contents need, 3 to 7, so older builds still read it. `app/src/storage/world-file.ts` says what each number means, and `history-file.ts` checks a history before anything is written. The lookup indexes are left out to keep the file small, and a restore works them out again. If a file's log doesn't lead to its records, as in one edited by hand, the records win and the history goes on from them.
 
 ## Versions
 
@@ -42,6 +42,23 @@ A file with history has format version 8. A file without one keeps the number it
 - The change has an ID under `world/`. `undoChange` takes it back part by part like any other, except that text in Trash goes back too, because the change moved whole documents in and out of Trash itself.
 - No passage is left naming a block that isn't in its document. `readingsBack` in `undo/passages.ts` closes a passage with no version in the text, by the rule `passagesLost` applies to an agent's edit. After a restore, the alternatives made since are kept. After Use as Main, Main has the version's.
 - Main gains the version's conversations. One Main lacks is added, and one that only went on in the version goes on in Main. One that went on in both is added beside Main's under the version's name, and a new question there starts a session of its own.
+
+**Merging** is `mergeVersion` in `app/src/undo/merge.ts`. It is what sync does for two devices that wrote apart ([Combining](sync.md#combining)), with the version brought in as the device that combines, so its text stays in place where both changed one:
+
+- It changes the open version, in one `edit` with an ID under `world/`, which `undoChange` takes back like the two above. The conflicts are the records sync writes, and the same screen settles them, in a world that doesn't sync too.
+- Conversations are added to as for Use as Main and never combined. Model settings, requests and agent sessions aren't touched.
+- A result the app couldn't load is refused, and nothing is written.
+
+**The base** is what the two versions last had in common. At first it is the start of the newer one. After a merge it is the version that was brought in, as it was then. After Use as Main it is what Main then says.
+
+- The list is `bases` in the record of the version that was started from the other, whichever of the two was changed. Each state is in `historyStates` under `["base", <change>]`. It is not a start: replay never reads it, a rebase leaves it alone, and since its key has no device ID, a new device ID leaves it alone too.
+- A base stops counting when its merge is undone, in part or whole, or when the changed version goes back to a moment before it. Every later one stops counting with it, because it was made on top. Their states are deleted in the same write. They stay in the list, marked `dropped`: a merge can be undone after its base was dropped, and the ones made since have to go then too.
+- An older base can list a text a second time. It never loses one. Doing an undone merge again doesn't bring its base back.
+- Every base that counts is kept, since undoing the last merge needs the one before. [What it costs](#what-it-costs) has the size.
+
+`app/src/undo/merge-trial.ts` runs two versions through random edits, merges, undos and restores, and looks for every text afterwards. `bun run check` makes a short run. After a change to the rule or to which base counts, make long ones with `bun scripts/merge-trial.ts <rule|IndexedDB> <first seed> <seeds> <steps> [deletions]`.
+
+Known limits: a conversation that went on in both versions is copied again when they are merged back and forth, and undoing a merge can leave a conflict listed whose texts now say the same.
 
 **Worlds from before this.** Versions used to live in Git, inside the browser's storage. Step 13 of the upgrade reads Git's list once and gives a record to each version the log had met: the one that was open, and any switched to since recording began. The other versions, and all checkpoints, are no longer shown, and Versions says so once. If Main was one of those, the version that was open becomes Main. The step deletes nothing.
 
