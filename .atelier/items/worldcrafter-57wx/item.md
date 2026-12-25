@@ -19,7 +19,7 @@ created_at: 2026-12-25T05:06:23.360Z
 
 A writer who talks to the co-author a lot doesn't have their device fill up with data nobody reads. `pi-durable`'s own state (`<session>/state/*` in `agentRecords`, `app/src/agent/durable.ts`) takes about 260 MB on a device in a heavy year (measured in worldcrafter-2tw1), and nothing deletes it. It never goes to the server, and it can be made again from the discussion's pieces: `app/src/talk/long.test.ts` deletes it and goes on.
 
-## Done when
+## Ready for review
 
 - [ ] A discussion that has been idle keeps no such state on the device, and going on with it works as before.
 - [ ] Nothing is deleted while a turn is running, unfinished or offering "Try again", in this tab or another.
