@@ -501,6 +501,17 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
   const stats = { edits: 0, merges: 0, undone: 0, first: 0, listing: 0 };
   /** The texts each side's writer took out, on purpose. */
   const removed = each(() => new Set<Copy>());
+  /** The records each side's writer deleted whole, or a merge did for one. */
+  const deleted = each(() => new Set<string>());
+  const noteDeleted = (
+    side: Side,
+    before: World,
+    by: (name: string) => boolean = () => true,
+  ) => {
+    for (const name of before.keys())
+      if (!now(side).has(name) && by(name)) deleted[side].add(name);
+    for (const name of now(side).keys()) deleted[side].delete(name);
+  };
   /** The texts each side's writer put there: typed, or took from a conflict. */
   const wrote = each(() => new Set<string>());
   const isTheirs = (side: Side, copy: Copy) =>
@@ -510,6 +521,9 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
   /** Whether a base may be an older one, since something ended the last. */
   let wentBack = false;
   let worlds = await pair.worlds();
+  // The start is always a base, so what it says is every version's own to
+  // lose (`docs/rebuild/history.md`, the known limits).
+  const began = textsIn(worlds[0]);
   const now = (side: Side) => worlds[side];
   const read = async () => {
     worlds = await pair.worlds();
@@ -555,6 +569,8 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
       merged,
       cutInto: removed[side],
       cutFrom: removed[other],
+      deletedInto: deleted[side],
+      deletedFrom: deleted[other],
       accounted: (text) =>
         EVERY.some((each) => {
           const has = copiesIn(now(each));
@@ -570,6 +586,7 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
         }),
     });
     joined(side, into, change);
+    noteDeleted(side, into, (name) => deleted[other].has(name));
     if (stats.merges++ === 0) {
       stats.first = openIn(merged);
       stats.listing = stats.first > 0 ? 1 : 0;
@@ -605,6 +622,7 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
     const is = copiesIn(now(side));
     for (const copy of cut) if (!is.has(copy)) removed[side].add(copy);
     wentBack = true;
+    noteDeleted(side, before, () => false);
     if (merges.length > 0) stats.undone++;
   };
   const undo = async (side: Side, target: Done | undefined, at: number) => {
@@ -615,6 +633,7 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
     if (change === null) return;
     await read();
     const root = rootOf(change);
+    noteDeleted(side, before, () => isEdit(root));
     if (isEdit(root)) note(side, before, new Set());
     else {
       const first = done[side].findIndex((made) => made.change === root);
@@ -717,10 +736,15 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
       stats.edits++;
       const had = copiesIn(before);
       for (const copy of copiesIn(now(side)))
-        if (copy.startsWith("placed ") && !had.has(copy))
+        if (
+          copy.startsWith("placed ") &&
+          !had.has(copy) &&
+          !began.has(textOf(copy))
+        )
           wrote[side].add(textOf(copy));
       const cut = new Set(removed[side]);
       note(side, before, new Set());
+      noteDeleted(side, before);
       done[side].push({ change, cut: [cut, new Set(removed[side])] });
     }
   }
@@ -752,6 +776,12 @@ const endedAs = (as: Ended, world: World) =>
  */
 const waiting = (world: World) => endedAs("gone", world);
 
+/** The records that have a text in place. */
+const placesOf = (world: World, text: string): string[] =>
+  [...withoutConflicts(world)].flatMap(([name, held]) =>
+    JSON.stringify([...held.parts]).includes(text) ? [name] : [],
+  );
+
 /** What must hold of a merge, whatever the rule says of each part. */
 function checkMerge(options: {
   readonly base: World;
@@ -763,6 +793,9 @@ function checkMerge(options: {
   /** What each one's writer took out. */
   readonly cutInto: Cut;
   readonly cutFrom: Cut;
+  /** The records each one's writer deleted whole, whatever they said. */
+  readonly deletedInto: ReadonlySet<string>;
+  readonly deletedFrom: ReadonlySet<string>;
   /**
    * Whether a text is in place in any version, listed in the third one, or
    * taken out by a writer.
@@ -771,6 +804,7 @@ function checkMerge(options: {
 }): void {
   const { base, wentBack, into, from, merged, cutInto, cutFrom, accounted } =
     options;
+  const { deletedInto, deletedFrom } = options;
   const problem = loadProblem(merged);
   if (problem) fail(`the merged world doesn't load: ${problem}`);
   const [ours, theirs, now] = [into, from, merged].map(textsIn) as [
@@ -782,9 +816,9 @@ function checkMerge(options: {
   // Only the other version's writer can have taken it out. One that is listed
   // is also refused by writing over it where it stood there, and one that
   // stands by dismissing it where a merge had listed it.
-  for (const [world, by, against] of [
-    [into, cutFrom, from],
-    [from, cutInto, into],
+  for (const [world, by, against, whole] of [
+    [into, cutFrom, from, deletedFrom],
+    [from, cutInto, into, deletedInto],
   ] as const) {
     // From an older base, a dismissal that one side has stands, though the
     // other had taken it back. And a text that was taken stays off the list
@@ -798,6 +832,10 @@ function checkMerge(options: {
         gone(textOf(copy)) &&
         !by.has(`listed ${textOf(copy)}`) &&
         !by.has(`placed ${textOf(copy)}`) &&
+        !(
+          copy.startsWith("placed ") &&
+          placesOf(world, textOf(copy)).every((name) => whole.has(name))
+        ) &&
         !(
           copy.startsWith("listed ") &&
           (dismissed.has(textOf(copy)) ||
@@ -834,6 +872,27 @@ function checkMerge(options: {
 }
 
 // ------------------------------------------------------------------ Trials
+
+/** Little but going back and merging: where a base is most often wrong. */
+export const RESTORES: readonly Act[] = [
+  "editBlock",
+  "addBlock",
+  "deleteBlock",
+  "alternative",
+  "alternative",
+  "editScene",
+  "sync",
+  "sync",
+  "sync",
+  "restore",
+  "arrive",
+  "pull",
+  "undo",
+  "undo",
+  "lose",
+  "hear",
+  "settle",
+];
 
 export interface MergeTrialOptions {
   /** A new world's storage; without it, the rule alone is tried. */

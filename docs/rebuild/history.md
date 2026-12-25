@@ -60,7 +60,7 @@ A file with history has format version 8, or 9 once two versions have been merge
 - An older base can list a text a second time. It never loses one. Doing an undone merge again doesn't bring its base back.
 - Every base that counts is kept, since undoing the last merge needs the one before. [What it costs](#what-it-costs) has the size.
 
-`app/src/undo/merge-trial.ts` runs Main, a version of it and a version of that one through random edits, merges, undos and restores, and looks for every text afterwards. `bun run check` makes a short run. After a change to the rule or to which base counts, make long ones with `bun scripts/merge-trial.ts <rule|IndexedDB> <first seed> <seeds> <steps> [deletions]`.
+`app/src/undo/merge-trial.ts` runs Main, a version of it and a version of that one through random edits, merges, undos and restores, and looks for every text afterwards. `bun run check` makes a short run. After a change to the rule or to which base counts, make long ones with `bun scripts/merge-trial.ts <rule|IndexedDB> <first seed> <seeds> <steps> [deletions|restores]`.
 
 Known limits: a conversation that went on in both versions is copied again when they are merged back and forth, and undoing a merge can leave a conflict listed whose texts now say the same. A text that was dismissed, merged, and then listed again by undoing that is dismissed once more by the next merge if a restore or an undo has dropped the base in between. Taking a listed text and then restoring to before that doesn't list it again, and the next merge brings that to the other version, as sync does for two devices.
 
