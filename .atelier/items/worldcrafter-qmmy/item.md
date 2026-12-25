@@ -68,27 +68,55 @@ The trial found three ways to lose a text or hide a conflict. Each is fixed and 
 
 worldcrafter-9xrl syncs the list, so it has to carry the `dropped` entries too.
 
+### After the first review
+
+A second reader found that redoing a restore could lose a text from both versions, unlisted. It reproduced as described, and looking for the cause turned up more cases. Each has a test that failed before its fix.
+
+- **A base outlived the text it counted on.** A base counts only while the version still holds what the merge brought. Undoing or redoing a restore, or Use as Main, can take that away, and only the undo of a merge dropped bases. Now undoing or redoing any whole-world change drops the bases from that change on (`undoChange`, `withoutBases`).
+- **The same with the merge the other way.** Restore Main, undo that, merge Main into the version, redo the restore: that base is not into Main, so dropping only bases into Main would have kept it, and the text was lost. Four of the eight cases tested are of this kind, and one needs no redo of a restore. Once a merge into a version was taken back, bases the other way are dropped as well.
+- **A restore that closes a passage** lost the alternative texts another version had written for it, since an older merge had brought them. It now drops every base into the version.
+- **Use as Main** left conflicts out of its base, so one dismissed and then opened again in the version was dismissed once more. Their base now stays what it was.
+
+**Why the trial missed them:** it took every text that an undo or restore removed for one the writer had cut. It now knows which side put each text there, and what was cut at the moment a side goes back to. With the first rule put back it fails at seed 1, and with only bases into Main dropped it fails at seed 198.
+
+**From the review:** finding 1 is fixed. A backup has file version 9 whenever a version lists a merge, undone or not. Finding 2 stays deferred. This fix doesn't make it matter: an entry-less base has a `seq` one too high, so it is only ever dropped too early, which loses nothing.
+
+**For worldcrafter-9xrl and worldcrafter-giw1:** the rule compares `seq`s of this device's own log. Once `undoChange` can undo another device's restore, that restore's `seq` can't be compared, and all bases into the version have to go.
+
 ### What was run
+
+On the final code, all with nothing lost:
+
+| Trial | Seeds | Steps |
+|---|---|---|
+| Rule | 1 to 500 | 900 |
+| Rule | 80001 to 80060 | 2,600 |
+| Rule, deletions | 81001 to 81500 | 900 |
+| IndexedDB | 601 to 604 | 500 |
+| IndexedDB, deletions | 701 to 703 | 500 |
+| IndexedDB, mostly restores, undos and passages | 1 to 17 and 1001 to 1016 | 300 |
+
+IndexedDB seeds 401 to 410 and 501 to 510 were clean too, before the last fix to Use as Main. The runs below are from before the first review, with the weaker check.
 
 | Trial | Seeds | Steps | Edits a run | Result |
 |---|---|---|---|---|
-| Rule, final code, deletions | 20001 to 20300 | 900 | 155 | nothing lost |
-| Rule, final code | 30001 to 30060 | 2,600 | 725 | nothing lost |
+| Rule, deletions | 20001 to 20300 | 900 | 155 | nothing lost |
+| Rule | 30001 to 30060 | 2,600 | 725 | nothing lost |
 | Rule | 1 to 400 | 2,600 | 695, about 350 a side | nothing lost |
 | Rule, deletions | 2001 to 3000 | 900 | | nothing lost |
 | Rule | 10001 to 10700 | 900 | | nothing lost |
-| IndexedDB, final code | 1 to 8 | 500 | 97 to 209 | nothing lost |
-| IndexedDB, final code, deletions | 101 to 108 | 500 | 88 to 132 | nothing lost |
+| IndexedDB | 1 to 8 | 500 | 97 to 209 | nothing lost |
+| IndexedDB, deletions | 101 to 108 | 500 | 88 to 132 | nothing lost |
 
-The rows without "final code" ran before the last fix to Use as Main. Edits include moves and deletions; a run marked "deletions" does little else than delete what the other version writes in. The first 70% or so of a run is written before the versions first meet. After that they merge many times in both directions, take merges back, restore, and use the version as Main. The rule runs model storage in memory. The IndexedDB runs go through the app's own storage, undo and restore, and also change the device ID.
+Edits include moves and deletions; a run marked "deletions" does little else than delete what the other version writes in. The first 70% or so of a run is written before the versions first meet. After that they merge many times in both directions, take merges back, restore, and use the version as Main. The rule runs model storage in memory. The IndexedDB runs go through the app's own storage, undo and restore, and also change the device ID.
 
 **Conflicts in a typical run:** the first merge leaves a median of 6 open, after roughly 250 edits a side. The 90th percentile is 14 and the most was 21, over seeds 1 to 400 at 2,600 steps.
 
-While writing the trial I also relaxed its check six times (seeds 22, 47, 290, 304, 2040 and 2719), because it was stricter than the rule in `sync.md`. The reviewer should look at those allowances in `app/src/undo/merge-trial.ts`, since a wrong one would hide a loss.
+While writing the trial I also relaxed its check six times (seeds 22, 47, 290, 304, 2040 and 2719), because it was stricter than the rule in `sync.md`. The reviewer should look at those allowances in `app/src/undo/merge-trial.ts`, since a wrong one would hide a loss. The new check has two more allowances: a text the writer took from a conflict counts as theirs to take away again, and the first known limit below.
 
 **Checks:**
 
-- The type check, Biome and all 5,838 tests pass. I ran the three parts of `bun run check` separately, with the tests in two shards, because of this machine's limits. `check` includes a short run of the trial.
+- The type check, Biome and all 5,848 tests pass. I ran the three parts of `bun run check` separately, with the tests in two shards, because of this machine's limits. `check` includes a short run of the trial.
 - `bun run build` passes.
 - `bun run check:versions` passes at 320, 860 and 1400 px. It now also merges Main into the open version and undoes it. I looked at the question at all three widths and at the result at 1400 px.
 
@@ -98,6 +126,9 @@ While writing the trial I also relaxed its check six times (seeds 22, 47, 290, 3
 
 ### Known limits
 
-- A backup with history has file version 9 once a merge has left a base, and older builds refuse it. Without one it stays at 8, which the build before this one still reads.
+- A text that was dismissed, merged, and then listed again by undoing that is dismissed once more by the next merge if a restore or an undo dropped the base in between. The trial found it (IndexedDB, restore-heavy). The writer had dismissed the text once, and History has it, so I left it. A fix would have to keep a base for the conflicts apart from the rest.
+- Taking a listed text and then restoring to before that doesn't list it again, as `sync.md` says of restores. The next merge brings that to the other version.
+- Undoing a merge or a restore can also drop the base of another version merged into the same one since. Its next merge may list some texts again.
+- A backup with history has file version 9 once two versions have been merged, and older builds refuse it. Without a merge it stays at 8, which the build before this one still reads.
 - Doing an undone merge again doesn't bring its base back. The next merge can list a text a second time, but loses none.
 - As the item says: a conversation that went on in both versions is copied again when they are merged back and forth, and undoing a merge can leave a conflict listed whose texts now match.
