@@ -5,7 +5,7 @@ id: worldcrafter-mtnr
 title: "Versions as branches: Main is a label, versions merge, and a change can be applied anywhere"
 status: open
 labels: []
-lead: null
+lead: thread:delegated-task:command%3Amcp%3A1c5f0e53-c09c-4963-a8db-5e3bfa91bbf0%3Adelegate-task%3A7a0c9d88-13f0-4f27-903d-006f14643e30
 planners:
 - mcp:0b466872-98ac-4783-9614-10ec34802f20
 ready: null
