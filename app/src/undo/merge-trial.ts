@@ -925,6 +925,9 @@ function checkMerge(options: {
     ...theirs,
     ...waiting(into),
     ...waiting(from),
+    // With a base in doubt, one that both took out since can be listed again.
+    // It is rare: seeds 210204, 210564 and 210635, with deletions.
+    ...(wentBack ? textsIn(base) : []),
   ]);
   for (const text of now)
     if (!known.has(text))

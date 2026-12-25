@@ -71,7 +71,7 @@ A base in doubt has a price, paid so that no text goes unlisted:
 
 - The next merge lists more. It lists every part that the bases and the two versions differ on, with the older text where only one of them had changed it. Merging, undoing that and merging again lists what the merge writes over.
 - The older text can be the one in place, with the newer listed, since the one brought in always wins.
-- A paragraph deleted on purpose can come back once.
+- A paragraph deleted on purpose can come back once, and so can a listed text that was settled.
 - A text that was dismissed, merged, and then listed again by undoing that is dismissed once more by the next merge.
 
 **Worlds from before this.** Versions used to live in Git, inside the browser's storage. Step 13 of the upgrade reads Git's list once and gives a record to each version the log had met: the one that was open, and any switched to since recording began. The other versions, and all checkpoints, are no longer shown, and Versions says so once. If Main was one of those, the version that was open becomes Main. The step deletes nothing.
