@@ -141,8 +141,10 @@ function modelled(start: World): Kept {
   );
   const save = (side: Side, next: World, at: number, change: string) => {
     const records: RecordChange[] = changesBetween(worlds[side], next);
-    after[side].set(change, next);
-    if (records.length === 0) return;
+    if (records.length === 0) {
+      after[side].set(change, worlds[side]);
+      return;
+    }
     logs[side].push({
       kind: "edit",
       device: "device",
@@ -153,7 +155,14 @@ function modelled(start: World): Kept {
       records,
       links: [],
     });
-    worlds[side] = next;
+    // Storage keeps nothing of what a merge remembers as deleted (`lost`).
+    worlds[side] = new Map(
+      [...next].map(([name, { collection, key, at, parts }]) => [
+        name,
+        { collection, key, at, parts },
+      ]),
+    );
+    after[side].set(change, worlds[side]);
   };
   /** Which bases are in doubt is the app's own rule. */
   const doubt = (side: Side, reach: Reach) => {
@@ -688,10 +697,13 @@ async function run(
     cut: Cut,
     since: readonly Done[],
   ) => {
+    const had = new Map(removed[side]);
     for (const copy of copiesIn(now(side))) removed[side].delete(copy);
     const is = copiesIn(now(side));
+    // What this side's own writer took out too stays theirs.
     for (const [copy, through] of cut)
-      if (!is.has(copy)) removed[side].set(copy, through);
+      if (!is.has(copy) && had.get(copy) !== OWN)
+        removed[side].set(copy, through);
     wentBack = true;
     noteDeleted(side, before, () => undefined);
     if (since.some(({ brought }) => brought)) stats.undone++;
