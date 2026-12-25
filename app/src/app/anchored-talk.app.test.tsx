@@ -1,10 +1,9 @@
 /**
- * Talk anchored where the writer is, in the running app against a stub
- * OpenAI-compatible server: "Talk" in a scene's head row and "Discuss" over
- * selection" in its prose, "Discuss" on a record's detail,
- * each opening a topic in that scope whose turns carry the target's context
- * packet; and the open topics shown back on the scene (Talk notes on the
- * Notes layer) and on the record.
+ * Discuss where the writer is, in the running app against a stub
+ * OpenAI-compatible server: a scene's own, "Discuss" over selected words, a
+ * record's and a chapter's. Each opens the sidebar pinned to that thing, and
+ * its messages carry that thing's context; and what is open about a thing
+ * shows on it, as Talk notes on a scene and as a count and a list elsewhere.
  */
 
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";

@@ -1358,19 +1358,28 @@ export function CoAuthorStatus() {
   const { talk } = useServices();
   const running = useStore(talk.running);
   const [said, say] = useState("");
-  const works = running.size > 0;
-  const line = [...running.values()].at(-1)?.doing ?? "";
-  const worked = useRef(false);
+  const now = [...running.entries()].at(-1);
+  const id = now?.[0] ?? null;
+  const line = now?.[1].doing ?? "";
+  const worked = useRef<string | null>(null);
   useEffect(() => {
-    if (!works) {
-      if (worked.current) say("The co-author is done.");
-      worked.current = false;
+    const before = worked.current;
+    worked.current = id;
+    if (id === null) {
+      if (before === null) return;
+      const isCut =
+        talk.errors.get().has(before) ||
+        talk.views.get().get(before)?.stop != null;
+      say(
+        isCut
+          ? "The co-author stopped before it was done."
+          : "The co-author is done.",
+      );
       return;
     }
-    const timer = setTimeout(() => say(line), worked.current ? SETTLED : 0);
-    worked.current = true;
+    const timer = setTimeout(() => say(line), before === null ? 0 : SETTLED);
     return () => clearTimeout(timer);
-  }, [works, line]);
+  }, [talk, id, line]);
   return (
     <output className="visually-hidden" aria-live="polite">
       {said}

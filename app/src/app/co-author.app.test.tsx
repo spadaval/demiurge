@@ -2023,3 +2023,181 @@ test("a read-only tab lists and shows conversations without a message box", asyn
   expect(query(".composer")).toBeNull();
   expect(stub.received).toHaveLength(0);
 });
+
+// ------------------------------------------------- What a message is about
+
+const named = () => text(".co-author .subject-name");
+const typed = (value: string) =>
+  type(query<HTMLTextAreaElement>(".composer textarea"), value);
+/** The writer's own words in request `index`, with what they were about. */
+const asked = (index: number) =>
+  chat(index)
+    .filter(({ role }) => role === "user")
+    .at(-1)?.content ?? "";
+const press = (init: KeyboardEventInit, on: EventTarget = document.body) =>
+  act(async () => {
+    on.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      }),
+    );
+  });
+const page = () => query(".pane") as HTMLElement;
+
+test("a conversation that follows is about the page open when each message is sent", async () => {
+  const router = await render(sceneOf("arrival"));
+  await click(query(".co-author-show"));
+  expect(named()).toBe("About 1.1 Arrival");
+  await typed("Is this too quiet?");
+
+  // Another page changes the name, and nothing that is typed.
+  await act(() =>
+    router.navigate({ to: "/world", search: { at: "actor:ivo" } }),
+  );
+  expect(named()).toBe("About Ivo");
+  expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
+    "Is this too quiet?",
+  );
+  await act(() => router.navigate({ to: sceneOf("arrival") }));
+  stub.script(streamed(["No."]));
+  await say("Is this too quiet?");
+  expect(asked(0)).toContain("One barrel left.");
+
+  await act(() =>
+    router.navigate({ to: "/world", search: { at: "actor:ivo" } }),
+  );
+  expect(named()).toBe("About Ivo");
+  // What was said keeps what it was about.
+  expect(text(".turn-said")).toContain("1.1 Arrival");
+  stub.script(streamed(["Debt."]));
+  await say("What does he want?");
+  expect(asked(1)).toContain("actor:ivo");
+
+  // Taken off, the message is about the world, on this page only.
+  await click(control("Take Ivo off this message"));
+  expect(named()).toBe("About The whole world");
+  stub.script(streamed(["Three."]));
+  await say("How many scenes are there?");
+  expect(asked(2)).not.toContain("actor:ivo");
+  await click(control("Add Ivo"));
+  expect(named()).toBe("About Ivo");
+  await click(control("Take Ivo off this message"));
+  await act(() => router.navigate({ to: sceneOf("confession") }));
+  expect(named()).toBe("About 1.1 Confession");
+
+  const [topic] = (await listTopics(storage))._unsafeUnwrap();
+  const stored = (await loadTopic(storage, topic?.id ?? ""))._unsafeUnwrap();
+  expect(topic?.scope).toEqual({ kind: "world" });
+  expect(
+    stored.messages
+      .filter(({ author }) => author.kind === "human")
+      .map(({ about }) => about ?? null),
+  ).toEqual([
+    { kind: "scene", scene: "arrival" },
+    { kind: "record", ref: "actor:ivo" },
+    null,
+  ]);
+});
+
+test("a pinned conversation stays on its page's subject until it is unpinned", async () => {
+  const router = await render(sceneOf("arrival"));
+  await click(query(".co-author-show"));
+  await click(control("Pin", ".composer"));
+  expect(named()).toBe("Pinned to 1.1 Arrival");
+  await act(() =>
+    router.navigate({ to: "/world", search: { at: "actor:ivo" } }),
+  );
+  expect(named()).toBe("Pinned to 1.1 Arrival");
+  stub.script(streamed(["No."]));
+  await say("Is this too quiet?");
+  expect(asked(0)).toContain("One barrel left.");
+  expect((await listTopics(storage))._unsafeUnwrap()[0]?.scope).toEqual({
+    kind: "scene",
+    scene: "arrival",
+  });
+
+  await click(control("Pinned", ".composer"));
+  expect(named()).toBe("About Ivo");
+  stub.script(streamed(["Debt."]));
+  await say("What does he want?");
+  expect(asked(1)).toContain("actor:ivo");
+  // And back, now to what the box names.
+  await click(control("Pin", ".composer"));
+  await act(() => router.navigate({ to: "/overview" }));
+  expect(named()).toBe("Pinned to Ivo");
+});
+
+test("the sidebar, its conversation and its pin are the same after a reload", async () => {
+  const keyValue = withProfile();
+  await render(sceneOf("arrival"), keyValue);
+  await click(query(".co-author-show"));
+  await click(control("Pin", ".composer"));
+  stub.script(streamed(["No."]));
+  await say("Is this too quiet?");
+  const { showing } = services.coAuthor.state.get();
+  act(() => root?.unmount());
+  container?.remove();
+  await render("/overview", keyValue);
+  await until(() => turns().length === 2, "the conversation");
+  expect(services.coAuthor.state.get().showing).toBe(showing);
+  expect(named()).toBe("Pinned to 1.1 Arrival");
+  await click(control("Close the co-author"));
+  act(() => root?.unmount());
+  container?.remove();
+  await render("/overview", keyValue);
+  expect(query(".co-author")).toBeNull();
+  expect(query(".co-author-show")).not.toBeNull();
+});
+
+test("the key opens it with the caret in the box, and closes it from inside", async () => {
+  await render(sceneOf("arrival"));
+  await press({ key: "j", ctrlKey: true });
+  const box = () => query<HTMLTextAreaElement>(".composer textarea");
+  await until(() => document.activeElement === box(), "the caret");
+  // Escape goes back to the page and leaves it open.
+  await press({ key: "Escape" }, box() ?? undefined);
+  expect(page().contains(document.activeElement)).toBe(true);
+  expect(query(".co-author")).not.toBeNull();
+  // From the page the key goes back to the box, and from there it closes.
+  await press({ key: "j", metaKey: true });
+  await until(() => document.activeElement === box(), "the caret again");
+  await press({ key: "j", metaKey: true }, box() ?? undefined);
+  expect(query(".co-author")).toBeNull();
+  expect(page().contains(document.activeElement)).toBe(true);
+});
+
+test("a screen reader is told what it does and how it ended, and none of the reply", async () => {
+  await render(sceneOf("arrival"));
+  await click(query(".co-author-show"));
+  const said: string[] = [];
+  const status = [...document.querySelectorAll("output[aria-live]")];
+  const watch = new MutationObserver(() => {
+    for (const each of status)
+      if (each.textContent) said.push(each.textContent);
+  });
+  for (const each of status)
+    watch.observe(each, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  stub.script(
+    streamedToolCalls({ name: "read", args: { refs: ["actor:ivo"] } }),
+    streamed(["He owes ", "the guild ", "a ship."]),
+  );
+  await say("What does he want?");
+  await until(() => said.at(-1) === "The co-author is done.", "the end");
+  expect(said.join()).not.toContain("ship");
+  expect(query('.turns [aria-live], [role="log"]')).toBeNull();
+
+  stub.script(failure(400, "bad request"));
+  await typed("And Mara?");
+  await click(send());
+  await until(
+    () => said.at(-1) === "The co-author stopped before it was done.",
+    "the failure",
+  );
+  watch.disconnect();
+});

@@ -640,3 +640,133 @@ test("History leads from an agent's wording to its turn and conversation", async
   await act(async () => inPage("Conversation")?.click());
   expect(`/topic/${services.coAuthor.state.get().showing}`).toBe(path);
 });
+
+test("one Undo takes back a turn of many records and prose, and keeps what the writer wrote since", async () => {
+  const before = await story();
+  const proseOf = async (id: string) =>
+    (await storage.documents.load(id))._unsafeUnwrap().content;
+  const oldArrival = JSON.stringify(await proseOf("doc-arrival"));
+  await open("/doc/doc-arrival");
+  await until(() => texts(".prose").join().includes("barrel"), "the scene");
+  const crew = Array.from({ length: 30 }, (_, i) => ({
+    ref: `actor:crew-${i}`,
+    name: `Deckhand ${i}`,
+    kind: "person",
+  }));
+  stub.script(
+    streamedToolCalls(readScene, {
+      name: "read",
+      args: { refs: ["scene:confession"] },
+    }),
+    streamedToolCalls(
+      { name: "write", args: { actors: crew } },
+      {
+        name: "write",
+        args: {
+          actors: [
+            { ref: "actor:mara", name: "Marah", notes: "Keeper now." },
+            { ref: "actor:ivo", name: "Ivor" },
+          ],
+          scenes: [
+            { ref: "scene:arrival", title: "Landfall" },
+            { ref: "scene:storm-night", title: "Dark water" },
+          ],
+        },
+      },
+      editScene,
+      {
+        name: "editProse",
+        args: {
+          ref: "scene:confession",
+          request: "make it colder",
+          replace: [{ block: "b_conf1", text: "Ivo said nothing at all." }],
+        },
+      },
+      { name: "remove", args: { refs: ["object:lamp"] } },
+    ),
+    streamed(["Done."]),
+  );
+  await act(async () => {
+    services.coAuthor.begin();
+    await services.coAuthor.say(
+      services.coAuthor.state.get().fresh,
+      "Crew the ship and make the arrival colder. In Confession, make it colder.",
+    );
+  });
+  await until(() => buttons().includes("Undo"), "the turn");
+  expect((await story()).actors).toHaveLength(before.actors.length + 30);
+  expect((await story()).trash).toHaveLength(1);
+  expect(things().slice(0, 3)).toEqual([
+    ["Landfall", "Changed"],
+    ["Dark water", "Changed"],
+    ["Confession", "Changed"],
+  ]);
+
+  // The writer goes on: names, an article of the turn's, and prose, in its
+  // words and in their own.
+  await edit({ type: "updateActor", id: "mara", notes: "Mine now." });
+  await edit({ type: "updateScene", id: "storm-night", title: "My storm" });
+  await edit({ type: "updateActor", id: "crew-7", notes: "Ivo's cousin." });
+  const held = services.workspace.hold("doc-arrival");
+  const { editor } = (await held.session)._unsafeUnwrap();
+  await act(async () => {
+    const at = editor.children.findIndex((block) => block.id === "b_arr3");
+    editor.tf.insertText(" She had my face.", {
+      at: editor.api.end([at]) as never,
+    });
+    const its = editor.children.findIndex((block) => block.id === "b_arr1");
+    editor.tf.insertText(" I counted the oars.", {
+      at: editor.api.end([its]) as never,
+    });
+    await services.workspace.flushAll();
+  });
+
+  await press("Undo");
+  await until(() => buttons().includes("Redo"), "the undo");
+  const after = await story();
+  const named = new Map(after.actors.map((a) => [a.id, a]));
+  expect(named.get("mara")).toMatchObject({ name: "Mara", notes: "Mine now." });
+  expect(named.get("ivo")?.name).toBe("Ivo");
+  expect(after.objects).toEqual(before.objects);
+  expect(after.trash ?? []).toEqual([]);
+  expect(after.scenes.map(({ id, title }) => [id, title])).toEqual([
+    ["arrival", "Arrival"],
+    ["storm-night", "My storm"],
+    ["confession", "Confession"],
+  ]);
+  // Of the thirty, only the one the writer wrote about is still there.
+  expect(
+    after.actors.filter(({ id }) => id.startsWith("crew-")).map((a) => a.id),
+  ).toEqual(["crew-7"]);
+  expect(named.get("crew-7")?.notes).toBe("Ivo's cousin.");
+  const page = texts(".prose").join("\n");
+  expect(page).toContain("She had my face.");
+  expect(page).toContain("I counted the oars.");
+  expect(page).not.toContain(LAST);
+  expect(page).toContain("One barrel left.");
+  expect(oldArrival).not.toContain("my face");
+  expect(JSON.stringify(await proseOf("doc-confession"))).toContain(
+    "I owe them a ship",
+  );
+  // And it says what it left.
+  expect(line()).toContain("stayed");
+  await held.release();
+});
+
+test("a thing a turn changed opens beside the conversation, which stays", async () => {
+  const { path } = await ask(RENAME, RETITLE);
+  await until(() => things().length === 2, "what it changed");
+  const { coAuthor, workspace } = services;
+  const showing = coAuthor.state.get();
+  const thing = (name: string) =>
+    [...container.querySelectorAll<HTMLElement>(".changed-things button")].find(
+      (a) => a.querySelector(".changed-name")?.textContent === name,
+    );
+  await click(thing("Marah"));
+  expect(workspace.tabs.get().active).toBe("sheet:world/actor:mara");
+  await click(thing("Landfall"));
+  expect(workspace.tabs.get().active).toBe("doc-arrival");
+  expect(coAuthor.state.get()).toEqual(showing);
+  expect(`/topic/${showing.showing}`).toBe(path);
+  expect(things()).toHaveLength(2);
+});
