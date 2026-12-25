@@ -4,7 +4,7 @@
  * goes on in a session of its own (decision 10 of mission worldcrafter-ezlm).
  */
 import { expect, test } from "bun:test";
-import { errAsync, okAsync, ResultAsync } from "neverthrow";
+import { errAsync, ok, okAsync, ResultAsync } from "neverthrow";
 import { loadSessionLog, stepRecordId } from "../agent/records";
 import type { Complete } from "../agent/runner";
 import type { Completion } from "../llm/types";
@@ -302,6 +302,57 @@ test("both devices reply while apart, each in its own session, and nothing said 
   // Either can go on, having read all of it.
   expect((await value(talkThere.send(id, "and now?"))).status).toBe("done");
   expect(sent.at(-1)?.slice(0, 6)).toEqual(said);
+});
+
+test("both reply about different things while apart: each message keeps its subject, and an unanswered turn its messages", async () => {
+  const { here, there, talk, talkThere, sent, answers } = await together();
+  const pad = (excerpt: string): TopicScope => ({
+    kind: "scratchpad",
+    choice: "selection",
+    excerpt,
+  });
+  await value(talkThere.send(id, "there?", { about: pad("THERE") }));
+  // Here a message is added to the turn, and then the model can't be reached.
+  let calls = 0;
+  answers(() =>
+    calls++ > 0
+      ? errAsync({ kind: "http", url: "", status: 500, message: "down" })
+      : new ResultAsync(
+          (async () => {
+            await value(talk.add(id, "and here?", pad("ADDED")));
+            return ok(answer("half"));
+          })(),
+        ),
+  );
+  const stopped = await value(talk.send(id, "here?", { about: pad("HERE") }));
+  expect(stopped.status).toBe("stopped");
+  await value(syncWorld(there));
+  await value(syncWorld(here));
+  await value(syncWorld(there));
+  for (const { storage } of [here, there]) {
+    const { messages } = await value(loadTopic(storage, id));
+    expect(messages.map(({ body, about }) => [body, about])).toEqual([
+      ["Why leave?", undefined],
+      ["answer", undefined],
+      ["there?", pad("THERE")],
+      ["answer", undefined],
+      ["here?", pad("HERE")],
+      ["and here?", pad("ADDED")],
+    ]);
+  }
+  // Tried again, the model is told all of it, each with its own context.
+  answers(() => okAsync(answer("whole")));
+  expect((await value(talk.resume(id))).status).toBe("done");
+  const said = sent.at(-1) ?? [];
+  expect(said.slice(0, 4)).toEqual([
+    "(About the whole story)\n\nWhy leave?",
+    "answer",
+    "(About chosen Scratchpad excerpt)\n\nthere?",
+    "answer",
+  ]);
+  expect(said[4]).toMatch(/HERE[\s\S]*# The writer says\n\nhere\?$/);
+  expect(said[5]).toMatch(/ADDED[\s\S]*while you work\n\nand here\?$/);
+  expect(said).toHaveLength(6);
 });
 
 test("a question left unanswered on one device is answered on the other", async () => {

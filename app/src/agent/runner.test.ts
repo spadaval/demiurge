@@ -601,17 +601,23 @@ describe("editing a session", () => {
     );
   });
 
-  test("a context for another scope is refused", async () => {
+  test("a message is sent with the context of what it is about, not of the session", async () => {
     const r = await started({ id: "s", role: "plan", scope: world });
     const packet = await value(
       buildContextPacket(storage, { kind: "scene", scene: "arrival" }),
     );
-    expect(
-      (
-        await r.send("s", "Look.", { context: { packet, text: "x" } })
-      )._unsafeUnwrapErr(),
-    ).toMatchObject({ kind: "not_ready" });
-    expect(stub.received).toHaveLength(0);
+    stub.script(reply("A."));
+    const { session } = await value(
+      r.send("s", "Look.", { context: { packet, text: packetText(packet) } }),
+    );
+    expect(session.scope).toEqual(world);
+    expect(session.runs[0]).toMatchObject({
+      context: { scope: { kind: "scene", scene: "arrival" } },
+    });
+    expect(session.runs[0]?.editedContext).toBeUndefined();
+    expect(messages(stub.received[0])[1]?.content).toContain(
+      "# Context: scene:arrival",
+    );
   });
 
   test("a replay sends an edited context as it was sent", async () => {

@@ -111,6 +111,7 @@ export function Sheet({
   const resolutions = useStore(layerSource.resolutions);
   const storyState = useStore(bible.state);
   const topics = useStore(talk.topics);
+  const subjects = useStore(talk.subjects);
   const documentId = session.documentId;
 
   // The bible's notes change when the bible does; where they sit (on words
@@ -140,8 +141,10 @@ export function Sheet({
     () =>
       sceneId === undefined
         ? []
-        : talkNotes(openTopicsOn(topics, { kind: "scene", scene: sceneId })),
-    [topics, sceneId],
+        : talkNotes(
+            openTopicsOn(topics, subjects, { kind: "scene", scene: sceneId }),
+          ),
+    [topics, subjects, sceneId],
   );
   const fromTalk = useEditorSelector(
     (current) =>

@@ -18,6 +18,7 @@ import type {
   Topic,
   TopicScope,
   TopicScopeKind,
+  TopicSubjects,
 } from "./records";
 
 /**
@@ -229,10 +230,28 @@ export function topicPrompt(
   title: string,
   scope: TopicScope,
 ): string {
-  const about =
-    scope.kind === "world" ? "the story as a whole" : toldScope(story, scope);
-  return topicPromptText(about, title, scope);
+  return topicPromptText(toldSubject(story, scope), title, scope);
 }
+
+const toldSubject = (story: Story, scope: TopicScope): string =>
+  scope.kind === "world" ? "the story as a whole" : toldScope(story, scope);
+
+/** What the model is told of a message that isn't about its topic's scope. */
+export function messageSubjectLines(
+  story: Story,
+  about: TopicScope,
+  topic: TopicScope,
+): string[] {
+  return [
+    `This message is about ${toldSubject(story, about)}. The conversation as a whole is about ${toldSubject(story, topic)}.`,
+    ...(about.kind === "passage"
+      ? ["", "The passage it is about:", "", ...quoted(about.quote)]
+      : []),
+  ];
+}
+
+const quoted = (text: string): string[] =>
+  text.split("\n").map((line) => `> ${line}`.trimEnd());
 
 function topicPromptText(
   about: string,
@@ -249,7 +268,7 @@ function topicPromptText(
       "",
       "The passage the topic is about:",
       "",
-      ...scope.quote.split("\n").map((line) => `> ${line}`.trimEnd()),
+      ...quoted(scope.quote),
     );
   }
   return lines.join("\n");
@@ -369,12 +388,14 @@ export function targetScope(target: TopicTarget): TopicScope | null {
 }
 
 /**
- * Every topic on `target`, open or not, in the order given: the world's,
- * a scene's own and its passages', or a record's. With `story`, a topic on
- * a record since folded into `target` is listed too.
+ * Every topic about `target`, open or not, in the order given: the world's,
+ * a scene's own and its passages', or a record's. A topic is about its own
+ * scope, and about what any message in it is about (`createSubjectReader`). With
+ * `story`, a topic on a record since folded into `target` is listed too.
  */
 export function topicsOn(
   topics: readonly Topic[],
+  subjects: TopicSubjects,
   target: TopicTarget,
   story?: Story,
 ): Topic[] {
@@ -399,16 +420,19 @@ export function topicsOn(
         );
     }
   };
-  return topics.filter((topic) => on(topic.scope));
+  return topics.filter(
+    ({ id, scope }) => on(scope) || subjects.get(id)?.some(on),
+  );
 }
 
 /** The open topics on `target` (`topicsOn`). */
 export function openTopicsOn(
   topics: readonly Topic[],
+  subjects: TopicSubjects,
   target: TopicTarget,
   story?: Story,
 ): Topic[] {
-  return topicsOn(topics, target, story).filter(
+  return topicsOn(topics, subjects, target, story).filter(
     (topic) => topic.status === "open",
   );
 }

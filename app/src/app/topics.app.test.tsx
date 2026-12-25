@@ -273,6 +273,25 @@ test("Discussions counts raised conversations separately from retained contradic
   await until(() => router.state.location.pathname === "/settings");
 });
 
+test("a discussion about the world is listed on the scene one of its messages is about", async () => {
+  const { topic } = await raise("The log and the storm disagree");
+  const about = { kind: "scene", scene: "arrival" } as const;
+  stub.script(streamed(["Neither."]));
+  const sent = await createTalk({
+    storage,
+    model: () => ({
+      binding: { profile: PROFILE, stream: true },
+      label: "Planner",
+    }),
+  }).send(topic.id, "Which is right here?", { about });
+  expect(sent.isOk()).toBe(true);
+  await render("/talk?about=scene%3Aarrival");
+  await until(() => query(".topic-row-title") !== null, "the discussion");
+  expect(queryAll(".topic-row-title").map((e) => e.textContent)).toEqual([
+    "The log and the storm disagree",
+  ]);
+});
+
 test("new topic: write first, send, and the model's turn runs with tool calls, signed", async () => {
   const router = await render("/inbox");
   await startWorldTopic();

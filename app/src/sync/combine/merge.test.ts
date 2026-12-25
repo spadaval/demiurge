@@ -643,6 +643,21 @@ describe("a discussion", () => {
       pendingAt(4, 1),
     );
   });
+  test("this device's turn has a message added to it: both wait, under their new numbers", () => {
+    const waits = pendingAt(4, 2);
+    const { world } = combine(
+      both(say(3, "A"), say(4, "A2")),
+      both(
+        say(3, "B"),
+        say(4, "B2", { pending: { ...waits, first: messageAt(3, "").id } }),
+      ),
+    );
+    expect(bodies(world).slice(2)).toEqual(["3 A", "4 A2", "5 B", "6 B2"]);
+    expect(dataIn(world, "talkRecords", "talk1/topic").pending).toEqual({
+      ...pendingAt(6, 1),
+      first: messageAt(5, "").id,
+    });
+  });
   test("the other device still waits: its question is kept and passed over", () => {
     const { world } = combine(
       say(3, "A", { pending: pendingAt(3, 2) }),

@@ -1,4 +1,8 @@
-/** Payload version boundaries shared by JSON, Git and both sync peers. */
+/**
+ * Payload version boundaries shared by JSON, Git and what a device pulls. The
+ * Worker checks none of them. What a message is about (`TalkMessage.about`)
+ * isn't checked either: a build that can't read it still has the message.
+ */
 
 import { agentScopeProblem, scratchpadScopeMismatch } from "../agent/scope";
 import { topicScopeShapeProblem } from "../talk/records";
