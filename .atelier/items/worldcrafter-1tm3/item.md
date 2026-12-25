@@ -2,13 +2,13 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-1tm3
-title: Add EraConfig, fractal Event hierarchy, Era-grouped World Timeline and docked Event Editor
+title: Add EraConfig, fractal Event parentEventId, registrations, sync cycle rule and write support
 status: open
 mission: worldcrafter-4jvf
 labels: []
 priority: high
 blocked_by:
-- worldcrafter-o645
+- worldcrafter-4c92
 implementers: []
 ready: null
 trivial: null
