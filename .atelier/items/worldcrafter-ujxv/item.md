@@ -64,9 +64,9 @@ For the last two I ran the reduced steps on this item's base with `conflicts.ts`
 
 **What the checks now let through**
 
-- Sync (`checkListed`): a text listed on the server that this device has marked as ended, by the same change, where an entry the server has wrote over that text where it stood. A text this device merely lacks still fails. It could hide a wrong end on a text that someone once wrote over.
-- Merge (`wentWithRecord`): a listed text whose record this side's own writer deleted while the same text stood in it, where the merge keeps the record deleted and the other side had settled every one of those listings.
-- Merge (`noteSettledSince`): undoing a merge now counts a text as taken out if the writer settled one of its listings after that merge and all are off the list now.
+- Sync (`checkListed`): a text listed on the server that this device has marked as taken or dismissed, by the same change, where an entry the server has wrote over that text where it stood. A text this device merely lacks still fails. It could hide a wrong end on a text that someone once wrote over.
+- Merge (`wentWithRecord`): a listed text whose record this side's own writer deleted while the same text stood in it, where the merge keeps the record deleted and the other side had taken or dismissed every one of those listings. A text dismissed while its place was gone, and back on the list since, isn't excused.
+- Merge (`noteSettledSince`): undoing a merge now counts a text as taken out if the writer dismissed one of its listings after that merge and all are off the list now. If they took it, or it still stands in place, only the listing counts as taken out.
 
 **Tests.** `sync.test.ts` has the case of 524823 by name, and `trial.test.ts` its seed. Both fail without the fix. The other three seeds are in `trial.test.ts` and `merge.test.ts`.
 
@@ -94,6 +94,8 @@ For the last two I ran the reduced steps on this item's base with `conflicts.ts`
 | IndexedDB | 720255 | 900 | deletions |
 | IndexedDB | 740018 | 900 | dismissals |
 | IndexedDB | 950000 to 950014 | 240 | deletions |
+
+**After review `1-trd2`.** Both conditions held and are fixed in `cf7ad545`, with the deferred third finding, the same slip in `checkListed`. All four seeds still pass, 720255 and 740018 on IndexedDB too. On the tighter checks nothing was lost in the merge trial's rule (900 steps: deletions 720000 to 720299, 910000 to 910299 and 960000 to 960599, dismissals 740000 to 740299 and 970000 to 970599, restores 980000 to 980199, all 990000 to 990199), nor in sync's rule, seeds 1 to 20,000 with and without deletions. The tables above are from before that commit.
 
 **Checks.** `cd app && bun run check` passes, with 6,126 tests. The headless-Chrome checks were not run, as no page changed.
 
