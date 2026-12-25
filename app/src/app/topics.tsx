@@ -248,6 +248,7 @@ function TopicList({
 export function TalkPage({ subject }: { subject: string }) {
   const { talk, bible } = useServices();
   const topics = useStore(talk.topics);
+  const subjects = useStore(talk.subjects);
   // The subject may have been created, removed or restored since the last
   // discussion. Use the same active story as the page that opened it.
   const current = useStore(bible.state);
@@ -272,7 +273,9 @@ export function TalkPage({ subject }: { subject: string }) {
     );
   }
 
-  const on = world ? topics : topicsOn(topics, target, story ?? undefined);
+  const on = world
+    ? topics
+    : topicsOn(topics, subjects, target, story ?? undefined);
   const open = on.filter((topic) => topic.status === "open");
   const closed = on.filter((topic) => topic.status !== "open");
   const shown = filter === "closed" && closed.length > 0 ? closed : open;

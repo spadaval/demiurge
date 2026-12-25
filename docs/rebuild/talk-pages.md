@@ -4,7 +4,7 @@ Status: built (`worldcrafter-lhh3`, 2026-11-23): topics, turns through the story
 
 ## Idea
 
-Chat is useful, but Demiurge isn't a chatbot. **Every discussion has a subject.** The document is the artifact. The talk page is where you discuss it. Conversation is always *about* something, and it's kept next to the thing it's about.
+Chat is useful, but Demiurge isn't a chatbot. **Every message has a subject.** The document is the artifact. The talk page is where you discuss it. Conversation is always *about* something, and it's kept next to the thing it's about. A discussion starts with a subject, and a message in it can be about something else ([What a message is about](#what-a-message-is-about)).
 
 This replaces the old global chat threads (the old app's `src/lib/state/chat.ts`, now removed), which weren't attached to anything.
 
@@ -90,13 +90,29 @@ type Topic = {
 type TalkMessage = {
   id: string; topic: string; index: number;
   author: TalkAuthor;
+  about?: TopicScope;           // what the writer's message is about, when not the topic's scope
   body: string;                 // markdown
   calls: { name: string; ok: boolean; summary: string }[];
   createdAt: number;
 };
 ```
 
-Chapter and explicit Scratchpad topics and live sessions are version 2. Existing scopes keep version 1, and step and message records remain version 1 in both conversations. Readers accept both topic/session versions and refuse a chapter or Scratchpad scope marked v1. Scratchpad scopes require a nonempty excerpt and an explicit selection or whole-page choice. Topic pending packets and session run packets must retain that same excerpt and choice; JSON, historical restore and both sync peers reject mismatches. World JSON reads v1 through v6. Exports stay v3 for ordinary records, v4 for Scratchpad ownership, v5 for Trash, and require v6 when v2 topic/session logs are present. Sync checks the same boundary on the device; the Worker passes records through without reading them. IndexedDB v9 changes no stores: it fences earlier writers. The existing world writer lease prevents a reader from disconnecting an active v8 writer to upgrade; after the writer closes, v9 preserves its records and v8 cannot reopen it. Every syncing device needs the updated app because an earlier client cannot be trusted to interpret v2 scopes.
+Chapter and explicit Scratchpad topics and live sessions are version 2. Existing scopes keep version 1, and step and message records remain version 1 in both conversations. Readers accept both topic/session versions and refuse a chapter or Scratchpad scope marked v1. Scratchpad scopes require a nonempty excerpt and an explicit selection or whole-page choice. A topic's pending packet must name that same excerpt and choice, and so must the runs of a session kept whole; JSON, historical restore and sync reject mismatches, all on the device. World JSON reads v1 through v6. Exports stay v3 for ordinary records, v4 for Scratchpad ownership, v5 for Trash, and require v6 when v2 topic/session logs are present. The Worker checks none of this: it stores the records it is sent without reading them, and each device checks what it pulls. IndexedDB v9 changes no stores: it fences earlier writers. The existing world writer lease prevents a reader from disconnecting an active v8 writer to upgrade; after the writer closes, v9 preserves its records and v8 cannot reopen it. Every syncing device needs the updated app because an earlier client cannot be trusted to interpret v2 scopes.
+
+### What a message is about
+
+A conversation can follow the writer from page to page. A message of the writer's that is about something other than its topic's scope says so in `about`, in the shape of a topic's scope. One without it is about its topic's scope, as every message from before is (`subjectOf`). Commands take it as `about`: `start`, `send`, `add` and `nextTurn` in `talk/talk.ts`. No page offers the choice yet: `worldcrafter-f31n` builds that.
+
+- **Context.** A message is sent with the context of its own subject, under a line that says what it is about and what the conversation as a whole is about. A passage is quoted there too. Earlier messages keep the context they were sent with. The session's scope stays the topic's.
+- **A message sent during a turn** brings the context of its subject if nothing said before it in that turn was about that.
+- **The Scratchpad.** `about` holds the chosen excerpt, frozen, so every message about the Scratchpad stores and syncs its own copy.
+- **Listing.** `topicsOn` in `talk/scope.ts` lists the discussions about a page: those whose topic is about it, and those with a message about it. `createSubjectReader` reads what the messages are about. For a heavy year of 12,000 messages the first read took 200 ms in Chrome on the development machine. After that it reads only the discussions that changed.
+- **On another device**, a new session takes up what was said without the earlier contexts. In a discussion about several things, each of the writer's messages then starts with a line such as "(About scene:arrival)".
+- **When two devices replied apart**, combining keeps both devices' messages as they are, subjects included ([sync](sync.md)).
+
+**Builds before this go on syncing**, because the subject stands only on the message, where they let a field they don't know through. `pending` can't have it: up to `c84bbb1a` and `e8e2010b`, a build reads the scope in `pending.context.packet` and stops syncing at one it doesn't expect there. So that packet keeps the topic's scope, while its sections and `text` are the message's own. An older build that tries a stopped turn again therefore sends the right page. `scripts/sync-builds-trial.ts` runs both builds on such a discussion. An older build lists the discussion only under its topic's scope. If a turn had a message added about another page and an older build answers it, the model gets the context of the turn's first message only.
+
+`about` can hold a kind of subject that a later build adds. This build then reads the message as one without it, and leaves the record as it is.
 
 A topic's turns run through the story agent runner (`docs/rebuild/story-agent.md`) as one `plan` session per topic, in the agent scope its scope maps to (a passage's model sees its scene, and the passage is quoted in the topic's prompt). A session started on a topic that already has turns (one the model raised) takes them up as its conversation. The full request, tool arguments and results stay in the agent records; a message keeps a reference to them and a one-line summary of each call. A model message is recorded from the run's stored steps, and `answered` says which run it was. **A message sent during a turn** joins it (`Talk.add`): it is stored as a message at once, `pending.messageId` names it, `pending.first` keeps the one the turn began with, and the model sees it with its next results. The one answer that follows is to all of them. If the turn has just ended, the message is sent as the next one.
 

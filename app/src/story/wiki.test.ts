@@ -1011,7 +1011,12 @@ describe("devices that migrate one entry differently", () => {
         scope,
       } as unknown as Parameters<typeof openTopicsOn>[0][number];
       expect(
-        openTopicsOn([topic], { kind: "record", ref: "actor:mara" }, story),
+        openTopicsOn(
+          [topic],
+          new Map(),
+          { kind: "record", ref: "actor:mara" },
+          story,
+        ),
       ).toEqual([topic]);
     }
     const records = async (storage: StorageAdapter) =>

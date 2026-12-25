@@ -4,8 +4,9 @@
  * a build from another commit. People update their devices one at a time, so
  * each build has to live with what the other sends. It guards that both go on
  * syncing, that a discussion either began is read whole and gone on with on
- * the other, that Request shows what was sent or says why it can't, and that
- * a turn left unfinished on one does the other no harm.
+ * the other, that Request shows what was sent or says why it can't, that a
+ * turn left unfinished on one does the other no harm, and that messages which
+ * say what they are about stop neither, answered or not.
  *
  * To build the other commit, copy its `app/` somewhere (`git archive <commit>
  * app | tar -x -C <folder>`), and run `bun install` and `bunx vite build`
@@ -34,7 +35,7 @@ if (!folder) throw new Error("name the folder with the other build's dist/");
 
 const built = await Bun.build({
   entrypoints: [
-    fileURLToPath(new URL("sync-app-trial-page.ts", import.meta.url)),
+    fileURLToPath(new URL("sync-builds-trial-page.ts", import.meta.url)),
   ],
   target: "browser",
   format: "iife",
@@ -161,7 +162,101 @@ try {
   await other.reads(second, "this build's discussion in the other");
   await exchange(other, now, second, "What for?", "For the wrecks.");
 
+  /** Writes in the other build's scene, and waits for it here. */
+  const writes = async (text: string, when: string) => {
+    await other.scene();
+    await other.caret(0);
+    await other.type(` ${text}`);
+    await sleep(1500);
+    await now.scene();
+    const arrived = `${SHOWN}.includes(${quoted(text)})`;
+    for (let i = 0; ; i++) {
+      await Promise.all([other.nudge(), now.nudge()]);
+      await sleep(500);
+      if (
+        (await other.page.evaluate(status("Synced"))) &&
+        (await now.page.evaluate(arrived))
+      )
+        return;
+      expect(i < 20, `what the other build wrote ${when} didn't arrive`);
+    }
+  };
+
+  // One discussion about the world, with messages about a chapter and about
+  // words from the Scratchpad.
+  const PAGES = "What is the story about?";
+  const third: string[] = [];
+  const kinds: (string | null)[] = [];
+  /** What the model has to be told of each subject. */
+  const CHAPTER = ["# Context: chapter:", "Ivo rows in at dusk."];
+  const say = async (
+    text: string,
+    reply: string | null,
+    about?: "chapter" | "scratchpad",
+    excerpt?: string,
+  ) => {
+    if (reply !== null) model.next(reply);
+    const message = { topic: "pages", text, about, excerpt };
+    const ended = await now.page.evaluate(
+      `${inPage}; trial.say(${quoted(`${ours}/v1`)}, ${quoted(message)})`,
+    );
+    expect(
+      ended === (reply === null ? "stopped" : "done"),
+      `“${text}” in this build ended with: ${ended}`,
+    );
+    third.push(text, ...(reply === null ? [] : [reply]));
+    kinds.push(about ?? null, ...(reply === null ? [] : [null]));
+    if (about === "chapter") told(CHAPTER, `about “${text}” here`);
+    if (excerpt) told([excerpt], `about “${text}” here`);
+    // The page hasn't seen it, and syncs what is stored.
+    await now.reload();
+    await now.nudge();
+  };
+  await say(PAGES, "A lamp.");
+  await say("And this chapter?", "An arrival.", "chapter");
+  await say("Does this idea fit?", "Barely.", "scratchpad", "The lamp lies.");
+  await other.openDiscussion(PAGES);
+  await other.reads(third, "messages about pages in the other build");
+  await shot(other, "pages");
+  await writes("Written after those.", "after messages about pages");
+  for (const each of [other, now]) await each.openDiscussion(PAGES);
+  await exchange(other, now, third, "Which idea?", "The lying lamp.");
+  kinds.push(null, null);
+
+  // The same with the last turn stopped: the other build shows it, goes on
+  // syncing, and gives the model that page when it tries again.
+  const stops = [
+    ["Is it too short?", "chapter", undefined, CHAPTER],
+    ["And this one?", "scratchpad", "The light lies.", ["The light lies."]],
+  ] as const;
+  for (const [text, about, excerpt, words] of stops) {
+    const where = `a stopped message about the ${about}`;
+    await say(text, null, about, excerpt);
+    await other.openDiscussion(PAGES);
+    await other.reads(third, where);
+    await writes(`Written during ${third.length}.`, `during ${where}`);
+    for (const each of [other, now]) await each.openDiscussion(PAGES);
+    await shot(other, `pages-stopped-${about}`);
+    model.next("It is fine.");
+    await other.tap("Try again");
+    third.push("It is fine.");
+    kinds.push(null);
+    await other.reads(third, `${where}, answered in the other build`);
+    told([...words, text], `of ${where} in the other build`);
+    await other.nudge();
+    await now.reads(third, `${where}, answered by the other build`);
+  }
+  await exchange(now, other, third, "So it stays?", "It stays.");
+  kinds.push(null, null);
+  const kept = await now.page.evaluate(`${inPage}; trial.abouts("pages")`);
+  expect(
+    quoted(kept) === quoted(kinds),
+    `the messages are about ${quoted(kept)}, not ${quoted(kinds)}`,
+  );
+
   // While a turn is unfinished here, added to, the other build syncs.
+  for (const each of [other, now])
+    await each.openDiscussion("Who wants it dark?");
   const waits = held(
     streamedToolCalls({ name: "search", args: { query: "Ivo" } }),
   );
@@ -231,7 +326,7 @@ try {
     "the finished turn still offers to try again",
   );
   console.log(
-    "Both builds kept one world the same: discussions begun on each were read and gone on with on the other, also while a turn was unfinished.",
+    "Both builds kept one world the same: discussions begun on each were read and gone on with on the other, also while a turn was unfinished, and with messages about a chapter and the Scratchpad.",
   );
 } catch (cause) {
   for (const [index, { page }] of chromes.entries())

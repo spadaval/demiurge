@@ -1,6 +1,6 @@
 /**
- * What a message to the co-author is sent with: the context of what the
- * conversation is about, and what has gone to Trash since the last message.
+ * What a message to the co-author is sent with: the context of what it is
+ * about, and what has gone to Trash since the last message.
  *
  * Trash takes something out of the story, and doesn't end a conversation
  * about it. When the subject itself is gone, or its passage was rewritten,
@@ -20,33 +20,54 @@ import { loadStory } from "../story/store";
 import { type Ref, refExists, resolveRef, type Story } from "../story/story";
 import { activeStory } from "../story/trash";
 import type { TopicScope } from "./records";
-import { agentScope, passageStale, topicScopeProblem } from "./scope";
-
-const SUBJECT_SECTION = "What this conversation is about";
+import {
+  agentScope,
+  messageSubjectLines,
+  passageStale,
+  sameScope,
+  topicScopeProblem,
+} from "./scope";
 
 /** At most this many are named. */
 const NAMED = 30;
 
 /**
- * The context for a message in a topic about `scope`. `before` is what was
- * in Trash at the last message: null when that isn't known, and undefined
- * when there was none.
+ * The context for a message about `subject`, in a topic about `scope`.
+ * `before` is what was in Trash at the last message: null when that isn't
+ * known, and undefined when there was none.
  */
 export function turnContext(
   storage: StorageAdapter,
   scope: TopicScope,
+  subject: TopicScope,
   before: readonly string[] | null | undefined,
 ): ResultAsync<ContextPacket, ContextError> {
+  const own = !sameScope(scope, subject);
+  const of = own ? "message" : "conversation";
+  const title = `What this ${of} is about`;
   return loadStory(storage)
     .mapErr((error): ContextError => error)
     .andThen((story) =>
-      subjectNow(storage, story, scope).andThen((became) =>
+      subjectNow(storage, story, subject, of).andThen((became) =>
         (became === null
-          ? buildContextPacket(storage, agentScope(scope))
+          ? buildContextPacket(storage, agentScope(subject)).map((packet) =>
+              own
+                ? {
+                    ...packet,
+                    sections: [
+                      {
+                        title,
+                        lines: messageSubjectLines(story, subject, scope),
+                      },
+                      ...packet.sections,
+                    ],
+                  }
+                : packet,
+            )
           : okAsync<ContextPacket, ContextError>({
-              scope: agentScope(scope),
+              scope: agentScope(subject),
               sources: [],
-              sections: [{ title: SUBJECT_SECTION, lines: [became] }],
+              sections: [{ title, lines: [became] }],
             })
         ).map((packet): ContextPacket => {
           const trash = (story.trash ?? []).map(
@@ -69,13 +90,14 @@ export function subjectNow(
   storage: StorageAdapter,
   story: Story,
   scope: TopicScope,
+  of: "conversation" | "message" = "conversation",
 ): ResultAsync<string | null, ContextError> {
   if (scope.kind === "scratchpad") return okAsync(null);
   if (topicScopeProblem(activeStory(story), scope) !== undefined)
     return okAsync(goneLine(story, scope));
   if (scope.kind !== "passage") return okAsync(null);
   const scene = story.scenes.find(({ id }) => id === scope.scene);
-  const rewritten = `The passage this conversation quotes now says something else, or is gone from scene:${scope.scene}. Read the scene for what it says now.`;
+  const rewritten = `The passage this ${of} quotes now says something else, or is gone from scene:${scope.scene}. Read the scene for what it says now.`;
   if (scene?.documentId !== scope.documentId) return okAsync(rewritten);
   return storage.documents
     .load(scope.documentId)

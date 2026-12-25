@@ -20,12 +20,42 @@ created_at: 2026-12-24T18:34:03.131Z
 
 The co-author sits in a sidebar beside any page, with a surface and an edge of its own. It follows the writer or is pinned to a subject, says what it is doing in the writer's words ("Adding Orrin Pell", never "Running addActor"), and shows under each turn what changed, with links to the records and one Undo.
 
-Discuss stays on every page, passage and record that has it now, and opens a pinned conversation here. The page of a subject lists its conversations. It owes the mission decisions 4 and 6 and criterion 9. How a message records its subject is worldcrafter-9gxz's, so that today's build goes on syncing.
+Discuss stays on every page, passage and record that has it now, and opens a pinned conversation here. The page of a subject lists its conversations. It owes the mission decisions 4 and 6 and criterion 9. worldcrafter-9gxz settled how a message records its subject and how a page's conversations are listed (`about` and `topicsOn`), and this item changes neither.
+
+`sidebar-mock.png` beside the mission is the direction Sumeet was shown on 2026-12-24. It fixes what is there and in what order, not colours or sizes. For those, `DESIGN.md` is right.
 
 ## Ready for review
 
-The lead writes this list once worldcrafter-9gxz has landed. It has the test of criterion 7 that takes back a turn after later writing. Sumeet gives the Fold's inner size first, and tries the sidebar on both screens before the next items start.
+Working with it:
+
+- [ ] The sidebar opens and closes with a control in the frame and a key, on every page, and stays as it was left when the writer changes page or reloads. The page beside it can be written in while the co-author works.
+- [ ] **Following.** The message box names the open page, and the next message is about it. Changing page changes the name and nothing already said or typed. The writer can take the page off, and the message is then about the world.
+- [ ] **Pinned.** Discuss on a page, a passage, a record, a chapter and a row's menu opens a conversation pinned to that, and says so. Changing page leaves it. The writer can switch between following and pinned.
+- [ ] The Scratchpad's text is sent only with a message whose box names the Scratchpad when it is sent. A test follows the writer onto the Scratchpad and off again, and looks at both requests.
+- [ ] The writer can start a new conversation, and find and open any earlier one: this page's first, then the rest. Those a model raised are still marked and counted. Everything a discussion's page can do now can still be done: rename, resolve, reopen, see and edit what is sent, stop, try again, add a message to a running turn, and keep what is typed but not sent.
+- [ ] Links and saved tabs to discussions from before open the conversation. The old pages are gone unless one still has a use, and the Report says which.
+
+What it says:
+
+- [ ] While it works, one line says what it is doing, with the names of the records, for all six tools and for a script. A test goes through every tool and finds no tool name, ID or field name in what the writer sees.
+- [ ] Under a turn are the records and texts it created, changed and removed, by name. Pressing one opens it, with the conversation still there. One Undo takes back the whole turn.
+- [ ] A test takes back a turn that wrote many records and prose, after the writer has changed some of them, and keeps what the writer wrote (criterion 7).
+
+How it looks:
+
+- [ ] On the full 4K window (3840 by 2160 at 100%) and the Fold's inner display (875 by 971 with touch, and turned on its side), the sidebar and the page beside it look made for that size. With the Fold's keyboard open, the message box and the last lines can still be seen. The Fold's window is a little lower than 971, by the browser's own bars.
+- [ ] `bun run shots` takes both sizes by default, with the sidebar closed, following, pinned, working, after a turn that changed many records, failed, and with a long conversation. The rule that prose never moves is gone from the checks and from `DESIGN.md`. What prose does instead is move once, when the sidebar opens or closes, with the line being read still in sight.
+- [ ] A reviewer who saw none of the work looks at those pictures as a design review, and finds nothing broken or cramped.
+
+And:
+
+- [ ] A conversation of 500 messages opens, and typing in the page beside it while the co-author works, without a delay the writer would notice. The Report gives both times.
+- [ ] It can all be done from the keyboard, and a screen reader is told what the co-author is doing without being told every word.
+- [ ] `DESIGN.md`, `docs/rebuild/talk-pages.md`, `PRODUCT.md` and `AGENTS.md` describe what is there now.
+- [ ] `cd app && bun run check`, `bun run build`, `bun run check:undo`, `bun run check:sync` and `bun run shots` pass.
 
 ## Scope
 
-In: the sidebar, the layout around it on the two screens, removing the rule and check that prose never moves, `DESIGN.md`, `docs/rebuild/talk-pages.md`, what `PRODUCT.md` says of Discussions, and what `AGENTS.md` says of `bun run shots`. Also where discussions a model raised, and their count, are found. Out: Process, page history and the world's history.
+In: the sidebar, the layout around it on the two screens, removing the rule and check that prose never moves, `DESIGN.md`, `docs/rebuild/talk-pages.md`, what `PRODUCT.md` says of Discussions, and what `AGENTS.md` says of `bun run shots`. Also where discussions a model raised, and their count, are found. Out: Process, page history and the world's history. The sidebar's head leaves room for page history, which worldcrafter-kdz0 adds, and shows nothing for it yet.
+
+After it lands the mission stops until Sumeet has tried it on both screens.

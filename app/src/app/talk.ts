@@ -25,12 +25,14 @@ import type { Fetch } from "~/llm/types";
 import type { StorageAdapter } from "~/storage/types";
 import { loadStory } from "~/story/store";
 import type { Story } from "~/story/story";
-import type {
-  ModelAuthor,
-  Topic,
-  TopicScope,
-  TopicStatus,
-  TurnCall,
+import {
+  createSubjectReader,
+  type ModelAuthor,
+  type Topic,
+  type TopicScope,
+  type TopicStatus,
+  type TopicSubjects,
+  type TurnCall,
 } from "~/talk/records";
 import {
   discussionSubject,
@@ -124,6 +126,8 @@ export interface AppTalk {
   readonly defaults: AgentDefaultsStore;
   /** Every stored topic, newest first. */
   readonly topics: Store<readonly Topic[]>;
+  /** What their messages are about, for `topicsOn`. */
+  readonly subjects: Store<TopicSubjects>;
   /** The story bible as last read; null until read or when it can't be. */
   readonly story: Store<Story | null>;
   /** Discussions opened with "New discussion" and not sent yet, by ID: their scope. */
@@ -271,6 +275,8 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     ...(options.now === undefined ? {} : { now: options.now }),
   });
   const topics = createStore<readonly Topic[]>([]);
+  const subjects = createStore<TopicSubjects>(new Map());
+  const readSubjects = createSubjectReader(storage);
   const story = createStore<Story | null>(null);
   const drafts = createStore<ReadonlyMap<string, TopicScope>>(new Map());
   const composers = createStore<ReadonlyMap<string, string>>(new Map());
@@ -498,14 +504,30 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     return true;
   }
 
+  /**
+   * Reads what the messages of `listed` are about. Nothing waits for it: the
+   * first time it reads every message, and the world opens meanwhile.
+   */
+  let subjectsRead: Promise<void> = Promise.resolve();
+  function showSubjects(listed: readonly Topic[]) {
+    subjectsRead = subjectsRead.then(async () => {
+      const read = await readSubjects(listed);
+      if (read.isErr()) problem.set(describeTalkError(read.error));
+      else if (read.value.size > 0 || subjects.get().size > 0)
+        subjects.set(read.value);
+    });
+  }
+
   async function refresh() {
     const since = revision;
     const [listed, read] = await Promise.all([
       talk.list(),
       loadStory(storage).map(activeStory),
     ]);
-    if (listed.isOk())
+    if (listed.isOk()) {
       topics.set(listed.value.map((topic) => withRename(topic, since)));
+      showSubjects(listed.value);
+    }
     if (read.isOk()) story.set(read.value);
     const failure = listed.isErr()
       ? describeTalkError(listed.error)
@@ -700,6 +722,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     readOnly: options.readOnly,
     defaults: options.defaults,
     topics,
+    subjects,
     story,
     drafts,
     composers,

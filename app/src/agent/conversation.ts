@@ -157,10 +157,16 @@ export const runMessage = (run: AgentRun): ChatMessage => ({
   content: `${run.editedContext ?? packetText(run.context)}\n\n# The writer says\n\n${run.message}`,
 });
 
-/** A message sent meanwhile. The turn it joins has its context already. */
-export const joinedMessage = ({ message }: JoinedMessage): ChatMessage => ({
+/**
+ * A message sent meanwhile. It has a context only when it is about something
+ * that the turn it joins has none of.
+ */
+export const joinedMessage = ({
+  message,
+  context,
+}: JoinedMessage): ChatMessage => ({
   role: "user",
-  content: `# The writer adds, while you work\n\n${message}`,
+  content: `${context ? `${packetText(context)}\n\n` : ""}# The writer adds, while you work\n\n${message}`,
 });
 
 /** The calls of a step under the IDs the conversation has for them. */

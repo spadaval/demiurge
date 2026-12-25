@@ -860,22 +860,24 @@ describe("anchored scopes", () => {
       at("record", { kind: "record", ref: "drive:keep-light" }, "open"),
     ];
     expect(
-      openTopicsOn(topics, { kind: "scene", scene: "storm-night" }).map(
-        (t) => t.id,
-      ),
+      openTopicsOn(topics, new Map(), {
+        kind: "scene",
+        scene: "storm-night",
+      }).map((t) => t.id),
     ).toEqual(["scene", "passage"]);
     expect(
-      openTopicsOn(topics, { kind: "record", ref: "drive:keep-light" }).map(
-        (t) => t.id,
-      ),
+      openTopicsOn(topics, new Map(), {
+        kind: "record",
+        ref: "drive:keep-light",
+      }).map((t) => t.id),
     ).toEqual(["record"]);
     // A Talk page lists closed topics too; World Talk, the world's.
     expect(
-      topicsOn(topics, { kind: "scene", scene: "storm-night" }).map(
+      topicsOn(topics, new Map(), { kind: "scene", scene: "storm-night" }).map(
         (t) => t.id,
       ),
     ).toEqual(["scene", "passage", "closed"]);
-    expect(topicsOn(topics, { kind: "world" })).toEqual([]);
+    expect(topicsOn(topics, new Map(), { kind: "world" })).toEqual([]);
     // A Talk page's tab names its target, and reads it back.
     for (const target of [
       { kind: "world" },
