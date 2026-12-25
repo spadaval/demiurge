@@ -85,8 +85,12 @@ export const restoreWorld = (
       keepAlternatives: true,
       talk: () => [],
       // The version no longer holds what a merge after the moment brought.
-      bases: ({ active, versions }) => {
-        const after = moment.version === active ? moment.seq : -1;
+      // Nor what an older one brought, when that was in a passage it closes.
+      bases: ({ active, versions }, now, _, then) => {
+        const after =
+          moment.version === active && !closesPassage(then, now)
+            ? moment.seq
+            : -1;
         return versions.some((held) => withoutBases(held, after, active, 0))
           ? [{ kind: "dropBases", after }]
           : [];
@@ -231,6 +235,7 @@ interface Becoming<Target extends WorldState> {
     list: VersionList,
     now: WorldState,
     change: string,
+    then: Target,
   ): readonly BatchWrite[];
 }
 
@@ -273,7 +278,7 @@ function becomes<Target extends WorldState>(
       for (const record of said)
         writes.push({ kind: "saveTalkRecord", record });
       const wrote = writes.length > 0;
-      writes.push(...bases(list, stateIn(plan.records), change));
+      writes.push(...bases(list, stateIn(plan.records), change, then));
       if (wrote) permit(written, hooks);
       const done: Undone = wrote
         ? { outcome: "undone", change, stayed: [], written }
@@ -362,6 +367,21 @@ function passagesOf(
     if (parts.size > 0)
       was.set(key, joinRecord("annotations", key, now, parts));
   }
+}
+
+/** Whether `now` lacks a passage that `then` had (`passagesOf`). */
+function closesPassage(then: WorldState, now: WorldState): boolean {
+  const passages = new Set(
+    then.documents.map(({ id }) => branchesAnnotationId(id)),
+  );
+  const has = new Map(now.annotations.map((record) => [record.id, record]));
+  return then.annotations.some((record) => {
+    if (!passages.has(record.id)) return false;
+    const left = splitRecord("annotations", has.get(record.id));
+    return [...splitRecord("annotations", record).keys()].some(
+      (part) => part.startsWith("branch:") && !left.has(part),
+    );
+  });
 }
 
 /** What `writesOf` needs to know of a world, when the plan names all it touches. */

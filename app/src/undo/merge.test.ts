@@ -21,10 +21,13 @@ import { writesBetween } from "../sync/combine/stored-trial";
 import { DELETIONS } from "../sync/combine/trial-steps";
 import {
   baseWorld,
+  branch,
+  branchesRecord,
   edited,
   type Json,
   messageAt,
   paragraph,
+  reading,
   sceneRecord,
   topicRecord,
 } from "../sync/combine/trial-world";
@@ -587,6 +590,28 @@ describe("a text the version brought, taken from Main by", () => {
       await isKept(it);
     });
   }
+});
+
+test("a restore that closes a passage leaves the other version its texts", async () => {
+  const it = await Versions.start();
+  // Main offers another text for a paragraph that the version deletes.
+  await it.write(MAIN, (world, at) =>
+    edited(world, "annotations", "passage-branches:d1", at, () => ({
+      ...branchesRecord([branch("r1", [reading("v1", "‹other›", true)], "v1")]),
+      updatedAt: at,
+    })),
+  );
+  await it.write("v", cut("b1"));
+  const other = async (id: string) =>
+    JSON.stringify((await it.state(id)).annotations).includes("‹other›");
+  await it.merge(MAIN, "v");
+  expect(await other("v")).toBe(true);
+  const { last } = await value(it.storage.sync.place());
+  await it.write("v", say("b2", "later"));
+  await value(restoreWorld(it.storage, { version: "v", seq: last }));
+  expect(await other("v")).toBe(false);
+  await it.merge("v", MAIN);
+  expect(await other(MAIN)).toBe(true);
 });
 
 test("only a version and the one it was started from can be merged", async () => {

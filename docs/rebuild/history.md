@@ -52,7 +52,10 @@ A file with history has format version 8, or 9 once two versions have been merge
 **The base** is what the two versions last had in common. At first it is the start of the newer one. After a merge it is the version that was brought in, as it was then. After Use as Main it is what Main then says.
 
 - The list is `bases` in the record of the version that was started from the other, whichever of the two was changed. Each state is in `historyStates` under `["base", <change>]`. It is not a start: replay never reads it, a rebase leaves it alone, and since its key has no device ID, a new device ID leaves it alone too.
-- A base stops counting when its merge is undone, in part or whole, or when the changed version goes back to a moment before it. Every later one stops counting with it, because it was made on top. Their states are deleted in the same write. They stay in the list, marked `dropped`: a merge can be undone after its base was dropped, and the ones made since have to go then too.
+- A base counts only while the version that was changed holds what the merge brought. So a restore drops the bases after its moment, and undoing a merge, a restore or Use as Main, or doing one again, drops those from that change on. Every later one in the list goes too, because it was made on top.
+- Once a merge into a version has been taken back, its text can come again without a merge, as when a restore is undone. From then on a base set by a merge the other way counts on that text as well, and is dropped in the same cases.
+- A restore that closes a passage drops every base of merges into the version, since an older one may have brought the texts in that passage.
+- The state of a dropped base is deleted in the same write. It stays in the list, marked `dropped`, because a merge can be undone after its base was dropped, and the ones made since have to go then too.
 - An older base can list a text a second time. It never loses one. Doing an undone merge again doesn't bring its base back.
 - Every base that counts is kept, since undoing the last merge needs the one before. [What it costs](#what-it-costs) has the size.
 
