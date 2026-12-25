@@ -84,7 +84,7 @@ A base in doubt has a price, paid so that no text goes unlisted:
 - **The change is taken whole and alone.** When others wrote between two of its entries, each part of it is brought onto the parts before it, so what the others wrote stays out unless the change went on to write in it.
 - **It becomes a new change**, `brought/<id>/<the change it was>`, with the same author, label and `why`. `why.fromVersion` and `why.fromChange` say where it came from, and the lists say it in the title: "Edited, from “Darker”". `madeAs` gives back the ID it was made under, which is how the agent's mark and the request behind a text are found for it.
 - **Undo works as on any change.** Each of the two has its own undos, undo reports and dismissed marks, so taking one back leaves the other.
-- **The list of conflicts is only added to.** A text the change itself had listed in its version is listed here too, as the same listing: settling it in one version settles it in the other at the next merge. No text of the open version goes off its list.
+- **The list of conflicts is only added to.** What the change itself had listed in its version stays listed there, and comes with a merge like the rest of that version's list. No text of the open version goes off its list.
 - **Conversations** follow the rule of a merge, for the ones the change belongs to: those it wrote in, the one it names, and the one its agent was answering. Model settings, requests and agent sessions aren't touched.
 
 It is refused, with the reason and with nothing written, when:

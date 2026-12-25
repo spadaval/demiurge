@@ -769,8 +769,6 @@ async function run(
     for (const name of now(side).keys()) deleted[side].delete(name);
   };
   const done = each((): Done[] => []);
-  /** The texts that came listed with a single change, as it had listed them. */
-  const cameListed = new Set<string>();
   /** Whether a version has gone back, which puts bases in doubt. */
   let wentBack = false;
   let worlds = await pair.worlds();
@@ -881,13 +879,6 @@ async function run(
       cutFrom: removed[other],
       deletedInto: deleted[side],
       deletedFrom: deleted[other],
-      isSettled: (text) =>
-        cameListed.has(text) &&
-        removed.some(
-          (cut) =>
-            cut.get(`listed ${text}`) === OWN ||
-            cut.get(`spare ${text}`) === OWN,
-        ),
     });
     joined(side, other, into, change, base);
     noteDeleted(side, into, (name) => {
@@ -986,8 +977,6 @@ async function run(
     }
     stats.brought++;
     checkBring(before, now(side), made.around);
-    for (const { texts } of made.around.lists)
-      for (const text of textsOf(texts)) cameListed.add(text);
     note(side, before, new Set());
     noteDeleted(side, before);
     const had = copiesIn(before);
@@ -1219,16 +1208,6 @@ const spotsOf = (world: World): ReadonlyMap<string, ReadonlySet<string>> => {
   return spots;
 };
 
-/** Whether every open listing of a text in `world` is settled in `other`. */
-function endedThere(world: World, other: World, text: string): boolean {
-  const ended = new Set(
-    listingsOf(other, text).flatMap(({ id, ended }) => (ended ? [id] : [])),
-  );
-  return listingsOf(world, text).every(
-    (listed) => listed.ended || ended.has(listed.id),
-  );
-}
-
 /** Whether two values are lists of the same things in another order. */
 const isReordered = (one: unknown, other: unknown): boolean =>
   Array.isArray(one) &&
@@ -1270,12 +1249,10 @@ function checkBring(into: World, merged: World, around: Around): void {
     ),
   );
   const had = textsIn(into);
-  const listed = new Set(around.lists.flatMap(({ texts }) => textsOf(texts)));
   for (const text of now)
     if (
       !had.has(text) &&
       !waiting(into).has(text) &&
-      !listed.has(text) &&
       !(is.has(text) && placesOf(merged, text).every((name) => wrote.has(name)))
     )
       fail(`${text} came with a change that didn't write it`);
@@ -1296,14 +1273,9 @@ function checkMerge(options: {
   /** The records deleted whole from each. */
   readonly deletedInto: ReadonlyMap<string, Deleted>;
   readonly deletedFrom: ReadonlyMap<string, Deleted>;
-  /**
-   * Whether a text's listing came across with a single change, and a writer
-   * settled it in some version.
-   */
-  readonly isSettled: (text: string) => boolean;
 }): void {
   const { base, wentBack, into, from, merged, cutInto, cutFrom } = options;
-  const { deletedInto, deletedFrom, sides, isSettled } = options;
+  const { deletedInto, deletedFrom, sides } = options;
   const problem = loadProblem(merged);
   if (problem) fail(`the merged world doesn't load: ${problem}`);
   const [ours, theirs, now] = [into, from, merged].map(textsIn) as [
@@ -1338,14 +1310,6 @@ function checkMerge(options: {
         !(
           copy.startsWith("listed ") &&
           settledApart(base, [into, from], textOf(copy))
-        ) &&
-        // A listing that a single change took along can be settled where it
-        // came from, and that can get to a third version before the listing.
-        // It has to be the very same one: a text in place never goes for it.
-        !(
-          copy.startsWith("listed ") &&
-          isSettled(textOf(copy)) &&
-          endedThere(world, world === into ? from : into, textOf(copy))
         )
       )
         fail(`${copy} is lost, and nobody took it out`);

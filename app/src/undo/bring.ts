@@ -6,8 +6,8 @@
  * It is a merge of three states, by the rule of `merge.ts`: the other version
  * as it was before the change, as it was after it, and the open version now.
  * The change goes in place where the two clash, and what it wrote over is
- * listed. What a version lists stays its own: this adds to the open version's
- * list and never takes a text off it.
+ * listed. This only adds to the open version's list. What the change had listed
+ * in its own version stays that version's to settle.
  */
 import type { ResultAsync } from "neverthrow";
 import {
@@ -29,13 +29,11 @@ import {
   type WorldVersion,
 } from "../storage/versions";
 import {
-  type Conflict,
   conflictName,
   conflictRecord,
   isConflictKey,
   joinTexts,
   type ListedText,
-  listedKey,
   readConflict,
   unitOfConflict,
 } from "../sync/combine/conflicts";
@@ -89,8 +87,6 @@ export interface Around {
   readonly after: World;
   /** The version as it was right after the change, with everything in it. */
   readonly last: World;
-  /** The texts the change listed in its version, by conflict. */
-  readonly lists: readonly Conflict[];
 }
 
 const isPlain = ({ key }: { readonly key: string }) => !isConflictKey(key);
@@ -124,24 +120,6 @@ const merge3 = (
     [asEntry(...from.entry, changesBetween(base, from.world))],
   );
 
-/** Of each conflict in `after`, the open texts that weren't open in `before`. */
-function newlyListed(before: World, after: World): Conflict[] {
-  return [...after].flatMap(([name, held]) => {
-    if (isPlain(held) || before.get(name) === held) return [];
-    const conflict = readConflict(held);
-    if (!conflict) return [];
-    const open = new Set(
-      (readConflict(before.get(name))?.texts ?? []).flatMap((text) =>
-        text.ended ? [] : [listedKey(text)],
-      ),
-    );
-    const texts = conflict.texts.filter(
-      (text) => !text.ended && !open.has(listedKey(text)),
-    );
-    return texts.length > 0 ? [{ ...conflict, texts }] : [];
-  });
-}
-
 /**
  * What the change `isOf` tells of did, from `start`, the version as it was
  * right before its first entry. `entries` are the version's from there to the
@@ -161,7 +139,6 @@ export function aroundChange(
   let world = start;
   let after: World | null = null;
   let part: World | null = null;
-  const lists = new Map<RecordName, Conflict>();
   const close = () => {
     if (part === null) return;
     const [was, is] = [plain(part), plain(world)];
@@ -174,8 +151,6 @@ export function aroundChange(
             { world: after, entry: ["change", "before"] },
             { world: is, entry: ["change", "after"] },
           ).world;
-    for (const conflict of newlyListed(part, world))
-      lists.set(conflictName(conflict), conflict);
     part = null;
   };
   for (const entry of entries) {
@@ -191,7 +166,7 @@ export function aroundChange(
     world = replay(world, [{ records }]);
   }
   close();
-  return after && { before, after, last: world, lists: [...lists.values()] };
+  return after && { before, after, last: world };
 }
 
 /** What `mergeable` keeps of a state, for one record's change. */
@@ -224,7 +199,7 @@ export function combineChange(input: BringInput): World {
   );
   const next = new Map(world);
   for (const [name, held] of into) if (!isPlain(held)) next.set(name, held);
-  for (const conflict of [...conflicts, ...around.lists]) {
+  for (const conflict of conflicts) {
     const name = conflictName(conflict);
     const held = readConflict(next.get(name));
     const listed: readonly ListedText[] = held?.texts ?? [];
