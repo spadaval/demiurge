@@ -13,8 +13,15 @@ Read on 2026-12-24 at master `c837dae0`. "Conversations and sync" was read at `0
 - `TOOL_MECHANICS` in `app/src/agent/prompt.ts` teaches the current tools by name.
 - Saved sessions hold calls to the old tools. They have to stay readable, and a conversation that has them can carry on.
 
-- `executeStoryPlan` (on `draft/six-tools`) already saves planned commands, documents and the session's log in one transaction, and prepares removals so open editors close. A script's calls can be tried on `createMemoryStorage` and then saved through it once. `Workspace.writeOutside` holds the open editors of the documents it changes.
-- Assumption: a worker made from a blob in an iframe with `sandbox="allow-scripts"` inherits its content policy and its lack of storage; verified by worldcrafter-ref9's check in the built app.
+## Scripts
+
+What worldcrafter-saek has to fit, read on `draft/six-tools` at `aecbc5a4`:
+
+- **The copy.** `createMemoryStorage` holds the world a script works on. Open editors hold typing that isn't saved yet, so the copy takes their text from `ProseHost.live`, as `read` does. Otherwise an edit is refused as made on old text.
+- **What the calls give.** On that branch `search`, `read` and `check` answer in lines for a model to read. A script needs records in the fields `write` takes, which is new.
+- **The order of the save.** Three parts have to nest one way. First, what the script removes is prepared, which saves and closes editors (`prepareRemoval` in `store.ts`, `prepare` in `app/src/app/trash.ts`). Then `Workspace.writeOutside` holds the open editors of the texts it wrote. Then one batch in the story queue saves commands, documents, their annotations and the session's log. `executeStoryPlan` prepares removals itself, so calling it with removals inside `writeOutside` never ends: preparing saves every open editor, and a held editor's save waits for the hold to end. The preparing has to be split out of it.
+- **Whether the world changed** is checked inside the hold and the queue, against what was copied.
+- Assumption: a worker made from a blob in an iframe with `sandbox="allow-scripts"` inherits its content policy and its lack of storage; verified by the item's check in the built app.
 
 ## The agent
 
@@ -30,7 +37,9 @@ Read on 2026-12-24 at master `c837dae0`. "Conversations and sync" was read at `0
 - A session is one body, sent again whole each time it gains a step, and at most 10 MB compressed.
 - Only the device that wrote a session goes on with it. A reply elsewhere starts a new session from the topic's messages (`docs/rebuild/talk-pages.md`).
 - `app/src/sync/combine/talk.ts` keeps both devices' messages, because a message is never edited. Changing that rule needs the trial sweeps `AGENTS.md` names.
-- What a conversation is about is checked in four places: topic and session versions, world JSON, IndexedDB's version, and the Worker. A subject for each message (decision 4) changes all four, and every syncing device needs the new build first. A new file in `app/migrations/` has to be applied before `master` is pushed.
+- What a conversation is about is checked on the device, in topic and session versions, world JSON, IndexedDB's version, and every pulled talk record (`checkStoredRecord` in `app/src/sync/client.ts`, `discussionVersionProblem` in `app/src/storage/discussion-version.ts`). The Worker checks none of it: it stores what it is sent. `docs/rebuild/talk-pages.md` says otherwise and is wrong.
+- Today's build refuses a whole pull that holds a topic of a later version or an unknown kind of subject, and stops syncing. It lets optional fields it doesn't know through on a message. So a subject for each message (decision 4) is an added field on messages, and a topic keeps today's version with a subject today's build knows. worldcrafter-2tw1 settles that shape and proves it against today's build, and worldcrafter-f31n uses it without changing it.
+- Today's build opens another device's session only if it finds a `session` record and as many `step` records as that says (`isWhole` in `app/src/sync/bodies.ts`). A store kept in pieces has to keep that true, or be told apart from a session by today's build.
 
 ## The past
 

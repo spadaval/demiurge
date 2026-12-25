@@ -55,6 +55,7 @@ All of it looks designed on Sumeet's two screens: a full 4K desktop window, and 
 In order:
 
 1. **Enabler: the tools.** worldcrafter-ref9. The story agent that runs Discussions today gets them first, so they are used and tested before anything else changes.
+   Then worldcrafter-saek adds the script tool to them. Nothing else waits for it.
 2. **Walking skeleton: the agent.** worldcrafter-2tw1. One conversation on `pi-durable`, with the new tools, kept in the world.
 3. **The sidebar.** worldcrafter-f31n. Following, pinned, Discuss, live progress, taking a turn back, and the layout for the two screens.
 

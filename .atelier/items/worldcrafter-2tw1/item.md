@@ -25,6 +25,7 @@ It owes the mission criteria 5 and 6, and the module that alone imports `pi-dura
 - Sessions already on the server, from this device or another, still open.
 - A device on today's build and one on the new build don't damage each other's conversations.
 - A step sends what is new, not the whole conversation again. `bun run measure:requests` is run for one several times longer than the model's window, and the figures in `docs/rebuild/sync.md` are brought up to date.
+- It settles how a message says what it is about (decision 4), in a shape today's build syncs without stopping. `architecture.md` says what that build refuses. worldcrafter-f31n needs it.
 - The item says whether the Worker or the database has to change, since a migration is applied before `master` is pushed.
 
 Today a turn in which the agent moves anything to Trash ends there, and its conversation can't go on, because the conversation may quote what was removed (`src/talk/retry.test.ts`). A co-author asked to "remove Mara and fix her scenes" can't finish. Decide what replaces that rule.

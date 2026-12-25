@@ -25,7 +25,7 @@ A writer can see what happened to a page or the whole world, look at any moment 
 - [ ] This page's history is in the sidebar at the right.
 - [ ] The whole world's history is a tab: changes at the left, what the chosen one touched at the right.
 - [ ] Choosing a record opens its real page as it was at that moment, read-only, with the differences marked.
-- [ ] Restore takes the world back to the moment shown. Undo stays only where one agent turn is taken back.
+- [ ] Restore takes the page, or the whole world, back to the moment shown. Undo stays only where one agent turn is taken back.
 - [ ] An agent's change shows when it was asked for and when it landed, not one span over both ("02:38 to 12:22").
 - [ ] Everything the Versions dialog did with changes and moments is in the new places. The versions themselves move in worldcrafter-swgq.
 - [ ] It looks right full-window at 4K and on the Z Fold 7's inner display.
