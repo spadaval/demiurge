@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-x09s
 title: Bring one change from a version into another, with who made it and why
-status: open
+status: building
 mission: worldcrafter-mtnr
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-qmmy
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A381ff07e-f53b-4441-9948-b2c383a9be56%3Adelegate-task%3Ae9e29874-0cee-4704-8e26-65251c0861ea
 ready: null
 trivial: null
 caused_by: null
