@@ -12,7 +12,8 @@
 export const focusOnOpen = (field: HTMLElement | null) => field?.focus();
 
 /** What focus may be kept in. Outside it, whatever took its place decides. */
-const REGIONS = ".page > *, .document-tools, .review-dock, dialog";
+const REGIONS =
+  ".page > *, .document-tools, .review-dock, .co-author-body, .co-author-foot, dialog";
 const CONTROLS =
   "a[href], button:not(:disabled), summary, [tabindex='0']:not([contenteditable])";
 

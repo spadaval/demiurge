@@ -171,6 +171,8 @@ export interface LiveCall {
   readonly scripts?: ScriptHost;
   /** Aborted when the writer stops the run. */
   readonly signal?: AbortSignal;
+  /** Told of each call a script makes, as it begins. */
+  readonly doing?: (call: ToolCall) => void;
   /**
    * Set when a script makes the call (`./script.ts`), on its own copy of the
    * world. It is told the commands an edit made there.

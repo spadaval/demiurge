@@ -8,6 +8,7 @@ import { activeStory } from "~/story/trash";
 
 import { err, ok, type Result } from "neverthrow";
 import type { AgentDefaultsStore } from "~/agent/defaults";
+import { type CallSoFar, createTeller, type Deed } from "~/agent/doing";
 import { type AgentTurn, sessionTurns } from "~/agent/inspect";
 import type { NextTurnEdits } from "~/agent/next-turn";
 import { loadSessionLog, stepRecordId } from "~/agent/records";
@@ -32,15 +33,8 @@ import {
   type TopicScope,
   type TopicStatus,
   type TopicSubjects,
-  type TurnCall,
 } from "~/talk/records";
-import {
-  discussionSubject,
-  findTopicPrompt,
-  firstMessageTitle,
-  passageStale,
-  sameScope,
-} from "~/talk/scope";
+import { findTopicPrompt, firstMessageTitle, passageStale } from "~/talk/scope";
 import {
   createTalk,
   describeTalkError,
@@ -64,11 +58,14 @@ export interface RunningTurn {
    * which means it has been stored and shows as a turn of its own.
    */
   readonly after: number;
-  /** `Waiting for the model…`, `Running touches…`. */
-  readonly status: string;
+  /** What `message` is about, when that isn't what the conversation is. */
+  readonly about?: TopicScope;
+  /** What it does now: `Reading Mara Vance…` (`agent/doing.ts`). */
+  readonly doing: string;
+  /** What it has done, in the order it did it: `Read Mara Vance`. */
+  readonly steps: readonly string[];
   /** The model's text so far, streamed. */
   readonly text: string;
-  readonly calls: readonly TurnCall[];
 }
 
 /** A topic's unsent writing. */
@@ -87,10 +84,20 @@ const NOTHING_UNSENT: Unsent = { title: "", text: "" };
  */
 export type TopicSlip = { kind: "turn"; message: number } | { kind: "next" };
 
+/** What a message is about, settled when the writer presses Send. */
+export interface MessageSubject {
+  /** What a conversation begun with it is about. */
+  readonly scope: TopicScope;
+  /** What the message is about, when that isn't its conversation's scope. */
+  readonly about?: TopicScope;
+}
+
 /** The next-turn slip's request and the writer's edits of it. */
 export type NextTurn =
   | {
       kind: "ready";
+      /** What the request was read for. */
+      subject: MessageSubject;
       base: NextTurnBase;
       target: SlipTarget;
       draft: NextTurnDraft;
@@ -109,6 +116,12 @@ export interface AppTalkOptions {
   readonly profile: ProfileStore;
   /** What a topic's new agent session starts with (`agent/defaults.ts`). */
   readonly defaults: AgentDefaultsStore;
+  /**
+   * What the message now being sent in `id` is about. It has to look at the
+   * page before it waits for anything, because the writer may go on to
+   * another. Without it a message is about its conversation's scope.
+   */
+  readonly subject?: (id: string) => Promise<Result<MessageSubject, string>>;
   readonly readOnly: boolean;
   readonly fetch?: Fetch;
   readonly now?: () => number;
@@ -130,22 +143,17 @@ export interface AppTalk {
   readonly subjects: Store<TopicSubjects>;
   /** The story bible as last read; null until read or when it can't be. */
   readonly story: Store<Story | null>;
-  /** Discussions opened with "New discussion" and not sent yet, by ID: their scope. */
+  /** Conversations begun and not sent yet, by ID: what each is about. */
   readonly drafts: Store<ReadonlyMap<string, TopicScope>>;
-  /** One in-memory composer per durable subject route. */
-  readonly composers: Store<ReadonlyMap<string, string>>;
   /** Missing topic IDs are distinguished from failed reads. */
   readonly missing: Store<ReadonlySet<string>>;
   readonly readErrors: Store<ReadonlyMap<string, string>>;
   /**
-   * Unsent messages and inline renames, kept for this world session across
-   * tabs. Closing a subject tab preserves its draft; explicit
-   * discard clears it. Never stored.
+   * Unsent messages and inline renames, kept for this world session. Only
+   * discarding one clears it. Never stored.
    */
   readonly unsent: Store<ReadonlyMap<string, Unsent>>;
   setUnsent(id: string, change: Partial<Unsent>): void;
-  /** The discussion whose reply takes focus as its page opens. */
-  readonly replyFocus: WritableStore<string | null>;
   /** Each opened topic as last loaded. */
   readonly views: Store<ReadonlyMap<string, TopicView>>;
   readonly running: Store<ReadonlyMap<string, RunningTurn>>;
@@ -159,16 +167,16 @@ export interface AppTalk {
   open(id: string): Promise<void>;
   /** A topic about `scope`, not stored until its first message; its ID. */
   draft(scope: TopicScope): string;
+  /** Makes a draft about something else, with what is typed in it. */
+  rescope(id: string, scope: TopicScope): void;
   /**
-   * The topic to show for "Talk about this…" on a scene, passage or record:
-   * a topic already drafted about the same thing and not sent yet, so the
-   * writer comes back to what they started, or else a new draft. Its ID.
+   * What the next message is about whatever page is open: the writer edited
+   * the context it was read with. Null while it goes by the page.
    */
-  anchor(scope: TopicScope): string;
-  /**
-   * Forgets a topic's tab: a draft is discarded, and what was typed and not
-   * sent goes with it.
-   */
+  heldSubject(id: string): MessageSubject | null;
+  /** Reads the next turn again, if it is being looked at or was edited. */
+  refreshNext(id: string): Promise<void>;
+  /** Forgets a draft, and what was typed and not sent. */
   discardDraft(id: string): void;
   /** Stores a drafted topic with its first message and runs the model's turn. */
   start(
@@ -228,26 +236,38 @@ function rebase(
   const keep = <K extends "systemPrompt" | "model" | "sampler" | "context">(
     key: K,
   ) => (draft[key] === was[key] ? now[key] : draft[key]);
-  const contextEdited = draft.context !== was.context;
+  const edited = draft.context !== was.context;
   return {
-    base: contextEdited ? { ...after, packet: before.packet } : after,
+    base: edited ? { ...after, packet: before.packet } : after,
     draft: {
       ...draft,
       systemPrompt: keep("systemPrompt"),
       model: keep("model"),
       sampler: keep("sampler"),
-      context: contextEdited ? draft.context : now.context,
+      context: edited ? draft.context : now.context,
     },
   };
 }
 
+const THINKING = "Thinking…";
+const REPLYING = "Writing a reply…";
 const IDLE: RunningTurn = {
   message: null,
   after: 0,
-  status: "Waiting for the model…",
+  doing: THINKING,
+  steps: [],
   text: "",
-  calls: [],
 };
+/**
+ * How long streamed text is gathered before it is shown. Each piece shown
+ * draws the conversation again, beside a page the writer may be typing in.
+ */
+const GATHER = 60;
+
+/** Whether the writer edited the context, which ties it to its subject. */
+const contextEdited = (next: NextTurn | undefined) =>
+  next?.kind === "ready" &&
+  next.draft.context !== nextTurnDraft(next.base).context;
 
 export function createAppTalk(options: AppTalkOptions): AppTalk {
   const topicEdits = createPendingEdits();
@@ -279,7 +299,6 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
   const readSubjects = createSubjectReader(storage);
   const story = createStore<Story | null>(null);
   const drafts = createStore<ReadonlyMap<string, TopicScope>>(new Map());
-  const composers = createStore<ReadonlyMap<string, string>>(new Map());
   const missing = createStore<ReadonlySet<string>>(new Set());
   const readErrors = createStore<ReadonlyMap<string, string>>(new Map());
   const views = createStore<ReadonlyMap<string, TopicView>>(new Map());
@@ -315,22 +334,32 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
    * Reads topic `id`'s next turn again, keeping the writer's edits. A new
    * topic is read with its scope and the title typed so far.
    */
-  async function loadNext(id: string, title?: string): Promise<boolean> {
+  async function loadNext(
+    id: string,
+    sending?: { title?: string | undefined; subject: MessageSubject },
+  ): Promise<boolean> {
     const read = (nextReads.get(id) ?? 0) + 1;
     nextReads.set(id, read);
-    const scope = drafts.get().get(id);
-    const request = await talk.nextTurn(
-      id,
-      scope === undefined
-        ? undefined
-        : {
-            title: title ?? firstMessageTitle(unsent.get().get(id)?.text ?? ""),
-            scope,
-          },
-    );
+    const settled = sending ? ok(sending.subject) : await subjectFor(id);
+    if (nextReads.get(id) !== read) return false;
+    const isDraft = drafts.get().has(id);
+    const request = settled.isErr()
+      ? err({ kind: "invalid_scope" as const, message: settled.error })
+      : await talk.nextTurn(
+          id,
+          isDraft
+            ? {
+                title:
+                  sending?.title ??
+                  firstMessageTitle(unsent.get().get(id)?.text ?? ""),
+                scope: settled.value.scope,
+              }
+            : undefined,
+          settled.value.about,
+        );
     const current = profile.get();
     if (nextReads.get(id) !== read) return false;
-    if (request.isErr() || current === null) {
+    if (settled.isErr() || request.isErr() || current === null) {
       const message = request.isErr()
         ? describeTalkError(request.error)
         : describeTalkError({ kind: "no_model" });
@@ -356,9 +385,12 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       before?.kind === "ready"
         ? rebase(before.base, fresh, before.draft)
         : null;
-    if (rebased && before?.kind === "ready" && scope) {
-      const generated = findTopicPrompt(before.base.systemPrompt, scope);
-      const updated = findTopicPrompt(fresh.systemPrompt, scope);
+    if (rebased && before?.kind === "ready" && isDraft) {
+      const generated = findTopicPrompt(
+        before.base.systemPrompt,
+        before.subject.scope,
+      );
+      const updated = findTopicPrompt(fresh.systemPrompt, settled.value.scope);
       if (
         generated !== null &&
         updated !== null &&
@@ -379,10 +411,31 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       nextTurns,
       id,
       rebased
-        ? { kind: "ready", target, ...rebased }
-        : { kind: "ready", target, base: fresh, draft: nextTurnDraft(fresh) },
+        ? { kind: "ready", subject: settled.value, target, ...rebased }
+        : {
+            kind: "ready",
+            subject: settled.value,
+            target,
+            base: fresh,
+            draft: nextTurnDraft(fresh),
+          },
     );
     return true;
+  }
+
+  function heldSubject(id: string): MessageSubject | null {
+    const next = nextTurns.get().get(id);
+    return next?.kind === "ready" && contextEdited(next) ? next.subject : null;
+  }
+
+  /** What the next message in `id` is about, as the page is now. */
+  async function subjectFor(
+    id: string,
+  ): Promise<Result<MessageSubject, string>> {
+    const held = heldSubject(id);
+    if (held) return ok(held);
+    if (options.subject) return options.subject(id);
+    return ok({ scope: drafts.get().get(id) ?? { kind: "world" } });
   }
 
   /** The next turn's edits to send, or why they can't be sent. */
@@ -397,20 +450,37 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
 
   // Run inside turn's lock. Take only the question that was sent before
   // refreshing a preview so typing during that read belongs to the next turn.
-  async function prepareMessage(id: string, title?: string) {
+  async function prepareMessage(
+    id: string,
+    asked: Promise<Result<MessageSubject, string>>,
+    title?: string,
+  ) {
     setUnsent(id, { text: "" });
-    if (nextTurns.get().has(id) && !(await loadNext(id, title)))
+    const subject = await asked;
+    if (subject.isErr())
+      return err({ kind: "invalid_scope" as const, message: subject.error });
+    const { scope, about } = subject.value;
+    const now = running.get().get(id);
+    if (now && about) setIn(running, id, { ...now, about });
+    if (
+      nextTurns.get().has(id) &&
+      !(await loadNext(id, { title, subject: subject.value }))
+    )
       return err({
         kind: "invalid_scope" as const,
         message:
-          "The discussion request could not be refreshed. Your message and request edits are kept. Try again when its context can be read.",
+          "What is sent could not be read again, so nothing went. Your message and your edits are kept. Try again.",
       });
     const edits = editsFor(id);
     if (edits.isErr())
       return err({ kind: "invalid_scope" as const, message: edits.error });
     return ok({
       submitted: nextTurns.get().get(id),
-      options: edits.value ? { edits: edits.value } : {},
+      scope,
+      options: {
+        ...(about ? { about } : {}),
+        ...(edits.value ? { edits: edits.value } : {}),
+      },
     });
   }
 
@@ -444,7 +514,6 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
   function draft(scope: TopicScope): string {
     const id = newId();
     setIn(drafts, id, structuredClone(scope));
-    setIn(composers, discussionSubject(scope), id);
     return id;
   }
 
@@ -572,53 +641,85 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     setIn(errors, id, undefined);
     const after = views.get().get(id)?.messages.length ?? 0;
     setIn(running, id, { ...IDLE, message, after });
+    const teller = createTeller(story.get);
+    // The calls the model is writing now, as far as they have come.
+    const writing = new Map<number, CallSoFar>();
+    /** The calls being answered, and the last one a script made. */
+    const deeds = new Map<string, Deed | null>();
+    let inner: CallSoFar | null = null;
+    let gathered = "";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const show = (change: Partial<RunningTurn>) => {
+      const now = running.get().get(id);
+      // Stopped, and settled since.
+      if (!now || controllers.get(id) !== controller) return;
+      setIn(running, id, {
+        ...now,
+        ...change,
+        text: (change.text ?? now.text) + gathered,
+      });
+      gathered = "";
+    };
+    const flush = () => {
+      timer = undefined;
+      const call = [...writing.values()].filter(({ name }) => name).at(-1);
+      const told = call && teller.tell(call, false);
+      show({ doing: told ? `${told.now}…` : call ? THINKING : REPLYING });
+    };
     const onEvent = (event: AgentEvent) => {
-      const now = running.get().get(id) ?? { ...IDLE, message, after };
-      switch (event.kind) {
-        case "delta":
-          setIn(running, id, {
-            ...now,
-            status: "Writing…",
-            text: now.text + event.delta.text,
+      if (event.kind === "delta") {
+        gathered += event.delta.text;
+        for (const piece of event.delta.toolCalls) {
+          const call = writing.get(piece.index);
+          writing.set(piece.index, {
+            name: (call?.name ?? "") + (piece.name ?? ""),
+            arguments: (call?.arguments ?? "") + piece.arguments,
           });
-          return;
+        }
+        timer ??= setTimeout(flush, GATHER);
+        return;
+      }
+      clearTimeout(timer);
+      timer = undefined;
+      switch (event.kind) {
         case "step": {
           const { response } = event.step;
-          const calls = response.ok ? response.completion.toolCalls : [];
-          const first = calls[0]?.function.name;
-          setIn(running, id, {
-            ...now,
-            status: first === undefined ? "Writing…" : `Running ${first}…`,
-            text:
-              now.text === "" || first === undefined
-                ? now.text
-                : `${now.text}\n\n`,
-          });
+          const calls = response.ok && response.completion.toolCalls.length > 0;
+          writing.clear();
+          show({});
+          const text = running.get().get(id)?.text ?? "";
+          // What it says after the calls is a paragraph of its own.
+          if (calls && text !== "" && !text.endsWith("\n\n"))
+            show({ text: `${text}\n\n` });
+          return;
+        }
+        case "doing": {
+          const { id: made, function: call } = event.call;
+          const told = teller.tell(call);
+          // What a script's last call made has its name by now.
+          if (inner) teller.learn(inner);
+          if ([...deeds.keys()].some((of) => made.startsWith(`${of}/`)))
+            inner = call;
+          else deeds.set(made, told);
+          show({ doing: told ? `${told.now}…` : THINKING });
           return;
         }
         case "call": {
           const { call, result } = event.call;
-          setIn(running, id, {
-            ...now,
-            status: "Waiting for the model…",
-            calls: [
-              ...now.calls,
-              {
-                name: call.function.name,
-                ok: result.ok,
-                summary: result.ok
-                  ? (result.lines[0] ?? "Done")
-                  : result.error.message,
-              },
-            ],
+          if (result.ok) teller.learn(call.function);
+          if (inner) teller.learn(inner);
+          inner = null;
+          const did = result.ok ? deeds.get(call.id)?.done : undefined;
+          deeds.delete(call.id);
+          const steps = running.get().get(id)?.steps ?? [];
+          show({
+            doing: THINKING,
+            ...(did && steps.at(-1) !== did ? { steps: [...steps, did] } : {}),
           });
           return;
         }
         case "summary":
-          setIn(running, id, {
-            ...now,
-            status: "Summing up the conversation so far…",
-          });
+          show({ doing: "Going over the conversation so far…" });
           return;
       }
     };
@@ -631,6 +732,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       onStored: () => asked.resolve(true),
     });
     asked.resolve(false);
+    clearTimeout(timer);
     controllers.delete(id);
     // Keep Send and Retry locked through reconciliation. Another question
     // here would change the message count used to settle this submission.
@@ -662,13 +764,21 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
   /** Adds a message to the turn running in a topic, or sends it after. */
   async function addToTurn(id: string, message: string): Promise<boolean> {
     const turn = turns.get(id);
+    // As the page is now, however long the question takes to be stored.
+    const asked = subjectFor(id);
     setUnsent(id, { text: "" });
     // The question may still be on its way. If it is refused, both go back.
     if (turn && !(await turn.asked)) {
       restoreQuestion(id, message);
       return false;
     }
-    const added = await talk.add(id, message);
+    const subject = await asked;
+    if (subject.isErr()) {
+      setIn(errors, id, subject.error);
+      restoreQuestion(id, message);
+      return false;
+    }
+    const added = await talk.add(id, message, subject.value.about);
     if (added.isErr()) {
       fail(id, added.error);
       restoreQuestion(id, message);
@@ -676,7 +786,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     }
     if (added.value === null) {
       await turn?.over;
-      return send(id, message);
+      return send(id, message, asked);
     }
     // Another message, or the answer, may be read and shown meanwhile.
     const { index } = added.value;
@@ -689,7 +799,11 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     return true;
   }
 
-  async function send(id: string, message: string): Promise<boolean> {
+  async function send(
+    id: string,
+    message: string,
+    asked = subjectFor(id),
+  ): Promise<boolean> {
     if (running.get().has(id)) return addToTurn(id, message);
     // Not told by the message count: another device's reply can raise it.
     let stored = false;
@@ -697,7 +811,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     const done = await turn(
       id,
       async (run) => {
-        const prepared = await prepareMessage(id);
+        const prepared = await prepareMessage(id, asked);
         if (prepared.isErr()) return err(prepared.error);
         submitted = prepared.value.submitted;
         return talk.send(id, message, {
@@ -725,7 +839,6 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     subjects,
     story,
     drafts,
-    composers,
     missing,
     readErrors,
     views,
@@ -735,36 +848,20 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     refresh,
     open,
     draft,
-    anchor(scope) {
-      const subject = discussionSubject(scope);
-      const id = composers.get().get(subject);
-      const existing = id === undefined ? undefined : drafts.get().get(id);
-      if (id && existing) {
-        if (sameScope(existing, scope)) return id;
-        const typed = unsent.get().get(id);
-        if (
-          typed?.text ||
-          typed?.title ||
-          running.get().has(id) ||
-          nextEdited(nextTurns.get().get(id))
-        ) {
-          setIn(
-            errors,
-            id,
-            existing.kind === "passage" && scope.kind === "passage"
-              ? "Your unfinished discussion still uses the first selection. Send it or choose Discard draft, then select the other passage again."
-              : "This page already has an unfinished discussion. Send it or choose Discard draft before changing what it covers.",
-          );
-          return id;
-        }
-        this.discardDraft(id);
-      }
-      return draft(scope);
+    rescope(id, scope) {
+      if (!drafts.get().has(id) || running.get().has(id)) return;
+      setIn(drafts, id, structuredClone(scope));
+    },
+    heldSubject,
+    async refreshNext(id) {
+      if (
+        slips.get().get(id)?.kind === "next" ||
+        nextEdited(nextTurns.get().get(id))
+      )
+        await loadNext(id);
     },
     discardDraft(id) {
       if (running.get().has(id)) return;
-      for (const [subject, composer] of composers.get())
-        if (composer === id) setIn(composers, subject, undefined);
       setIn(errors, id, undefined);
       setIn(drafts, id, undefined);
       setIn(unsent, id, undefined);
@@ -774,27 +871,25 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     },
     unsent,
     setUnsent,
-    replyFocus: createStore<string | null>(null),
     async start(id, title, message, onStored) {
       if (running.get().has(id)) return false;
-      const scope = drafts.get().get(id);
-      if (scope === undefined) return false;
+      if (!drafts.get().has(id)) return false;
+      const asked = subjectFor(id);
       let submitted = nextTurns.get().get(id);
       let announced = false;
       const announce = () => {
         if (announced) return;
         announced = true;
-        for (const [subject, composer] of composers.get())
-          if (composer === id) setIn(composers, subject, undefined);
         onStored?.();
       };
       // Lock before asynchronous request preparation, including rapid Send.
       const done = await turn(
         id,
         async (run) => {
-          const prepared = await prepareMessage(id, title);
+          const prepared = await prepareMessage(id, asked, title);
           if (prepared.isErr()) return err(prepared.error);
           submitted = prepared.value.submitted;
+          const { scope } = prepared.value;
           return talk.start(
             { id, title, scope, message },
             {
@@ -836,7 +931,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       }
       return done;
     },
-    send,
+    send: (id, message) => send(id, message),
     async resume(id) {
       await turn(id, (run) => talk.resume(id, run));
       if (
@@ -876,7 +971,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
           ) {
             editProblem(
               id,
-              "Finish the title and send or clear unfinished discussion edits before closing this topic.",
+              "Finish the title, and send or clear what you have typed, before closing this conversation.",
             );
             return;
           }
@@ -927,6 +1022,39 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       return passageStale(document.value.content, scope);
     },
   };
+}
+
+/** What a conversation holds that is neither sent nor saved. */
+export interface Unfinished {
+  /** What is typed in its message box. */
+  readonly message: string;
+  /** What is sent with the next message was edited. */
+  readonly isEdited: boolean;
+  /** A new name for it was typed and isn't saved. */
+  readonly isRenamed: boolean;
+}
+
+/**
+ * The conversations that leaving the world would lose something from. The
+ * guards ask this and the co-author's list shows it, so that whatever holds
+ * the writer here can be found, sent and discarded.
+ */
+export function unfinishedTalk({
+  unsent,
+  nextTurns,
+}: Pick<AppTalk, "unsent" | "nextTurns">): ReadonlyMap<string, Unfinished> {
+  const next = nextTurns.get();
+  const typed = unsent.get();
+  const found = new Map<string, Unfinished>();
+  for (const id of new Set([...typed.keys(), ...next.keys()])) {
+    const { text, title, renaming } = typed.get(id) ?? NOTHING_UNSENT;
+    const message = text.trim();
+    const isEdited = nextEdited(next.get(id));
+    const isRenamed = renaming === true || title !== "";
+    if (message !== "" || isEdited || isRenamed)
+      found.set(id, { message, isEdited, isRenamed });
+  }
+  return found;
 }
 
 /** Whether the writer has edited the next turn's request. */

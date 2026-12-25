@@ -7,6 +7,7 @@
  */
 import type { HistoryEntry, LoggedCollectionName } from "../storage/change-log";
 import type { JsonValue, StoredDocument } from "../storage/types";
+import { isScratchpadId } from "../story/scratchpad-id";
 import { WORLD_ENTITY_KIND_WORDS, type WorldEntityKind } from "../story/story";
 import { sceneOfEvent, WORLD_FRAME } from "../time/timeline";
 import { changedRecords, type Stayed, samePart } from "./plan";
@@ -24,16 +25,32 @@ export interface ShownPart {
 export interface ShownRecord {
   readonly key: string;
   readonly name: string;
-  /** "Character", "Scene", "Fact". */
+  /** "Person", "Scene", "Fact". */
   readonly kind: string;
   readonly did: "added" | "removed" | "changed";
+  /** What it is of, when that has a page. */
+  readonly opens: ShownThing["opens"];
   readonly parts: readonly ShownPart[];
+}
+
+/**
+ * One thing a change touched, with all that was written about it: a scene
+ * with its text, its place in time and what it reveals.
+ */
+export interface ShownThing {
+  readonly key: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly did: "added" | "removed" | "changed" | "restored";
+  /** What there is to open; null for one that is gone or has no page. */
+  readonly opens: { readonly kind: string; readonly id: string } | null;
 }
 
 export interface ShownChange {
   /** "4 articles and 2 scenes". */
   readonly summary: string;
   readonly records: readonly ShownRecord[];
+  readonly things: readonly ShownThing[];
 }
 
 /** An older text an undo left out, in words. */
@@ -66,20 +83,41 @@ const GROUPS = {
   book: ["book", "books"],
   event: ["event", "events"],
   fact: ["fact", "facts"],
-  drive: ["drive", "drives"],
-  knowledge: ["knowledge record", "knowledge records"],
+  drive: ["motivation", "motivations"],
+  knowledge: ["piece of knowledge", "pieces of knowledge"],
   openQuestion: ["open question", "open questions"],
   readerQuestion: ["reader question", "reader questions"],
-  version: ["version of an event", "versions of events"],
-  membership: ["membership", "memberships"],
-  count: ["count", "counts"],
+  version: ["account of an event", "accounts of events"],
+  membership: ["place in a group", "places in groups"],
+  count: ["quantity", "quantities"],
   folder: ["folder", "folders"],
   tree: ["story tree", "story trees"],
-  other: ["other record", "other records"],
+  // Of these a world has one, or none a writer would count.
+  order: "the order of the scenes",
+  story: "what the story is",
+  time: "story time",
+  gap: "what is left open on purpose",
+  alias: "merged articles",
+  notes: "notes",
+  other: ["other detail", "other details"],
 } as const;
 type Group = keyof typeof GROUPS;
-/** How many groups the line names before the rest become "other records". */
+/**
+ * A change of up to this many kinds names them all. One of more, such as an
+ * imported world, names the first few and counts the rest.
+ */
+const MANY_GROUPS = 7;
 const NAMED_GROUPS = 4;
+/** The record kinds that are not called what their group is. */
+const GROUP_OF: Readonly<Record<string, Group>> = {
+  sceneOrder: "order",
+  worldMetadata: "story",
+  timeline: "time",
+  frame: "time",
+  correspondence: "time",
+  follow: "time",
+  deliberateGap: "gap",
+};
 
 const KINDS: Readonly<Record<string, string>> = {
   object: "Object",
@@ -88,13 +126,13 @@ const KINDS: Readonly<Record<string, string>> = {
   book: "Book",
   event: "Event",
   fact: "Fact",
-  drive: "Drive",
+  drive: "Motivation",
   knowledge: "Knowledge",
   openQuestion: "Open question",
   readerQuestion: "Reader question",
-  version: "Version of an event",
-  membership: "Membership",
-  count: "Count",
+  version: "Account of an event",
+  membership: "Place in a group",
+  count: "Quantity",
   folder: "Folder",
   story: "Story",
   worldMetadata: "Story",
@@ -129,6 +167,7 @@ const LABELS: Readonly<Record<string, string>> = {
   parentId: "Inside",
   actors: "Who is in it",
   aliases: "Other names",
+  label: "Name",
   holdsBack: "Holds back",
 };
 /** Fields that say nothing to a reader, or say it somewhere else. */
@@ -191,6 +230,7 @@ function createNaming({ rows, documents }: Names) {
     return depth > 2 ? "" : row(value.kind, value.id);
   };
   const document = (id: string) => {
+    if (isScratchpadId(id)) return "Scratchpad";
     for (const candidate of rows.values())
       if (ownsDocument(candidate, id)) return nameOf(candidate);
     return documents.get(id)?.title || "Untitled";
@@ -249,7 +289,7 @@ type Naming = ReturnType<typeof createNaming>;
 function kindOf({ kind, data }: StoryRow): string {
   const own = isFields(data) ? data.kind : undefined;
   if (kind === "actor")
-    return own === "organization" ? "Organisation" : "Character";
+    return own === "organization" ? "Organization" : "Person";
   if (kind === "entity")
     return WORLD_ENTITY_KIND_WORDS[own as WorldEntityKind] ?? "Article";
   return KINDS[kind] ?? "Record";
@@ -282,9 +322,12 @@ function say(
   }
   if (Array.isArray(value)) {
     const said = value.map((item) => say(item, names, ids, field));
+    // Of values with parts of their own, one ends where a semicolon is.
+    const isWhole = (item: JsonValue) =>
+      !isFields(item) || typeof item.id === "string";
     return said.length === 0
       ? "None"
-      : said.join(value.some(isFields) ? "\n" : ", ");
+      : said.join(value.every(isWhole) ? ", " : "; ");
   }
   if (typeof value.kind === "string" && typeof value.id === "string")
     return names.ref(value) || "something removed since";
@@ -363,12 +406,16 @@ function describePart(
   return null;
 }
 
-/** Every field of a record at once, for one that came or went whole. */
+/**
+ * Every field of a record at once, for one that came or went whole. `named`
+ * is what the heading over it says already.
+ */
 function sayWhole(
   collection: LoggedCollectionName,
   kind: string,
   parts: Iterable<readonly [string, JsonValue]>,
   names: Naming,
+  named?: string,
 ): string {
   const all = [...parts];
   const order = all.find(([part]) => part === "order")?.[1];
@@ -383,7 +430,7 @@ function sayWhole(
       const described = describePart(collection, kind, part, names);
       if (described === null || value === null) return [];
       const said = described.say(value);
-      if (said === "" || said === "None") return [];
+      if (said === "" || said === "None" || said.trim() === named) return [];
       return [part === "data" ? said : `${described.label}: ${said}`];
     })
     .join("\n");
@@ -395,7 +442,37 @@ interface Subject {
   /** What it counts as, and which one of those it is; null for neither. */
   readonly group: Group;
   readonly id: string;
+  /** Its page, when it has one. */
+  readonly opens?: ShownThing["opens"];
+  /** What it is, where `kind` says what was done with it. */
+  readonly is?: string;
 }
+
+/** The records with a page. What isn't here belongs to one that is. */
+const PAGES = new Set([
+  "actor",
+  "object",
+  "entity",
+  "book",
+  "chapter",
+  "scene",
+  "folder",
+  "event",
+  "fact",
+  "drive",
+  "knowledge",
+  "openQuestion",
+  "readerQuestion",
+  "version",
+  "count",
+]);
+const pageOf = (id: string): ShownThing["opens"] => {
+  const at = id.indexOf("/");
+  const kind = id.slice(0, Math.max(at, 0));
+  return PAGES.has(kind)
+    ? { kind, id: decodeURIComponent(id.slice(at + 1)) }
+    : null;
+};
 
 function createSubjects(names: Names) {
   const naming = createNaming(names);
@@ -407,6 +484,7 @@ function createSubjects(names: Names) {
       kind: kindOf(row),
       group,
       id: of,
+      opens: pageOf(of),
     });
     switch (kind) {
       case "actor":
@@ -427,14 +505,23 @@ function createSubjects(names: Names) {
         const target = names.rows.get(
           rowId(textOf(data.kind), textOf(data.id)),
         );
-        return {
-          ...(target ? story(target) : of("draft", textOf(data.id))),
-          kind: "Trash",
-        };
+        const what = target
+          ? story(target)
+          : {
+              ...of("draft", rowId("document", textOf(data.id))),
+              kind: "Draft",
+            };
+        return { ...what, kind: "Trash", is: what.kind };
       }
+      case "membership":
+        return {
+          ...of("membership"),
+          opens: { kind: "actor", id: textOf(data.member) },
+        };
       default:
         return of(
-          kind !== "tree" && kind in GROUPS ? (kind as Group) : "other",
+          GROUP_OF[kind] ??
+            (kind !== "tree" && kind in GROUPS ? (kind as Group) : "other"),
         );
     }
   };
@@ -445,7 +532,8 @@ function createSubjects(names: Names) {
       name: naming.document(id),
       kind: "Draft",
       group: "draft",
-      id: `document/${id}`,
+      id: rowId("document", id),
+      opens: { kind: "document", id },
     };
   };
   return {
@@ -466,7 +554,7 @@ function createSubjects(names: Names) {
           return document(key);
         case "annotations":
           return documentId === undefined
-            ? { name: "Notes", kind: "Notes", group: "other", id: key }
+            ? { name: "Notes", kind: "Notes", group: "notes", id: key }
             : document(documentId);
         case "treeRecords": {
           const tree = key.split("/")[0] ?? key;
@@ -475,13 +563,14 @@ function createSubjects(names: Names) {
             kind: "Story tree",
             group: "tree",
             id: tree,
+            opens: { kind: "tree", id: tree },
           };
         }
         default:
           return {
             name: "Story time",
             kind: "Record",
-            group: "other",
+            group: "time",
             id: key,
           };
       }
@@ -496,28 +585,74 @@ function summarise(subjects: readonly Subject[]): string {
   for (const { group, id } of subjects)
     groups.set(group, (groups.get(group) ?? new Set()).add(id));
   // The order of the scenes goes with the scenes that came or went.
-  if (groups.has("scene")) {
-    const others = groups.get("other");
-    others?.delete("sceneOrder");
-    if (others?.size === 0) groups.delete("other");
-  }
-  const named = (Object.keys(GROUPS) as Group[]).filter(
-    (group) => group !== "other" && groups.has(group),
+  if (groups.has("scene")) groups.delete("order");
+  const all = (Object.keys(GROUPS) as Group[]).filter(
+    (group) => (groups.get(group)?.size ?? 0) > 0,
   );
-  const shown = named.slice(0, NAMED_GROUPS);
-  const rest =
-    (groups.get("other")?.size ?? 0) +
-    named
-      .slice(NAMED_GROUPS)
-      .reduce((sum, group) => sum + (groups.get(group)?.size ?? 0), 0);
-  const count = (n: number, [one, many]: readonly [string, string]) =>
-    `${n} ${n === 1 ? one : many}`;
+  const sizeOf = (group: Group) => groups.get(group)?.size ?? 0;
+  const shown = all.length > MANY_GROUPS ? all.slice(0, NAMED_GROUPS) : all;
+  const rest = all
+    .slice(shown.length)
+    .reduce((sum, group) => sum + sizeOf(group), 0);
   return LIST.format([
-    ...shown.map((group) => count(groups.get(group)?.size ?? 0, GROUPS[group])),
-    ...(rest > 0
-      ? [count(rest, shown.length > 0 ? GROUPS.other : ["record", "records"])]
-      : []),
+    ...shown.map((group) => {
+      const n = sizeOf(group);
+      const said: string | readonly [string, string] = GROUPS[group];
+      return typeof said === "string" ? said : `${n} ${said[n === 1 ? 0 : 1]}`;
+    }),
+    ...(rest > 0 ? [`${rest} more`] : []),
   ]);
+}
+
+/** The things a change touched, each once. */
+function thingsOf(
+  touched: readonly {
+    readonly subject: Subject;
+    readonly record: Folded;
+  }[],
+): ShownThing[] {
+  const things = new Map<string, ShownThing>();
+  // The order of the scenes goes with the scenes that came or went.
+  const order = touched.some(({ subject }) => subject.group === "scene");
+  for (const { subject, record } of touched) {
+    const { id } = subject;
+    if (order && id === "sceneOrder") continue;
+    const isItself =
+      record.collection === "storyRecords"
+        ? record.key === id
+        : id === rowId("document", record.key);
+    const isTrash = record.key.startsWith("trash/");
+    const did =
+      isTrash && record.created
+        ? "removed"
+        : isTrash && record.deleted
+          ? "restored"
+          : isItself && record.created
+            ? "added"
+            : isItself && record.deleted
+              ? "removed"
+              : "changed";
+    const known = things.get(id);
+    // Made and then written in, it is still a new one.
+    if (known && known.did !== "changed") continue;
+    things.set(id, {
+      key: id,
+      name: subject.name,
+      kind: subject.is ?? subject.kind,
+      did,
+      opens: did === "removed" ? null : (subject.opens ?? null),
+    });
+  }
+  // What the writer opens first is first: a text or an article, before what
+  // is written about them. Then what is new, before what is only different.
+  const did = { added: 0, restored: 1, changed: 2, removed: 3 } as const;
+  const rank = ({ key, did: how }: ShownThing) =>
+    (/^(scene|document)\//.test(key)
+      ? 0
+      : /^(actor|entity|object|chapter|book)\//.test(key)
+        ? 4
+        : 8) + did[how];
+  return [...things.values()].sort((a, b) => rank(a) - rank(b));
 }
 
 /** A record's parts before the change and after it, over all its entries. */
@@ -602,6 +737,7 @@ export function describeChange(
   const subjects = createSubjects(withLogged(folded, names));
   const counted: Subject[] = [];
   const records: ShownRecord[] = [];
+  const touched: { subject: Subject; record: Folded }[] = [];
   for (const record of folded) {
     const { collection, key, created, deleted, parts } = record;
     const subject = subjects.of(
@@ -621,6 +757,7 @@ export function describeChange(
           return value === undefined ? [] : [[part, value] as const];
         }),
         subjects.naming,
+        subject.name,
       );
       shown.push({
         key: "whole",
@@ -652,15 +789,30 @@ export function describeChange(
       }
     if (shown.length === 0) continue;
     counted.push(subject);
+    touched.push({ subject, record });
     records.push({
       key: `${collection}/${key}`,
       name: subject.name,
       kind: subject.kind,
       did: created ? "added" : deleted ? "removed" : "changed",
+      opens: subject.opens ?? null,
       parts: shown,
     });
   }
-  return records.length === 0 ? null : { summary: summarise(counted), records };
+  if (records.length === 0) return null;
+  const things = thingsOf(touched);
+  // In the order the things are listed in, each with all that is of it.
+  const order = new Map(things.map(({ key }, i) => [key, i]));
+  const at = (i: number) =>
+    order.get(touched[i]?.subject.id ?? "") ?? things.length;
+  return {
+    summary: summarise(counted),
+    records: records
+      .map((record, i) => ({ record, at: at(i) }))
+      .sort((a, b) => a.at - b.at)
+      .map(({ record }) => record),
+    things,
+  };
 }
 
 const WHY: Readonly<Record<Stayed["reason"], string>> = {

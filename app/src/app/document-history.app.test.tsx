@@ -382,7 +382,7 @@ test("the Scratchpad has a history too", async () => {
   await press("History", ".scratchpad .page-head");
   await chooseMenuItem("The whole text");
   await until(() => rows().length === 2, "its history");
-  expect(texts(".history-sheet h1")).toEqual(["History of World Scratchpad"]);
+  expect(texts(".history-sheet h1")).toEqual(["History of Scratchpad"]);
   expect(rows()).toEqual(["Typing", "Created"]);
   await choose(1);
   await press("Restore this text");

@@ -499,13 +499,13 @@ for (const adapter of ["memory", "indexeddb"] as const) {
       });
       if (timing === "before") s.talk.setNextDraft(id, edited);
       expect(await s.appUpdate.leave(() => true)).toBe(false);
-      expect(preventSwitch(s)).toContain("edited Talk request");
+      expect(preventSwitch(s)).toContain("edits to what the co-author is sent");
       expect(s.talk.nextTurns.get().get(id)).toMatchObject({ draft: edited });
     }
     s.talk.setNextDraft(id, nextTurnDraft(next.base));
     expect(preventSwitch(s)).toBeNull();
     s.talk.setUnsent(id, { text: "Unsent question" });
-    expect(preventSwitch(s)).toContain("unsent discussion");
+    expect(preventSwitch(s)).toContain("unsent messages");
     s.talk.discardDraft(id);
     expect(preventSwitch(s)).toBeNull();
     s.appUpdate.setPersistence({
@@ -536,7 +536,7 @@ test("Versions retains an edited next request introduced during flush until expl
     await click(dialog, "Switch");
     await until(() => !dialog.querySelector("progress"));
     expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
-      "edited Talk request",
+      "edits to what the co-author is sent",
     );
     expect(replace.mock.calls).toHaveLength(0);
     flush.mockRestore();

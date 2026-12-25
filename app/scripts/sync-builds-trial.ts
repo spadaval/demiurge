@@ -69,7 +69,7 @@ const told = (words: readonly string[], where: string) => {
       `the model wasn't told “${each}” ${where}`,
     );
 };
-const PAGE = `(document.querySelector(".topic-page")?.innerText ?? "")`;
+const PAGE = `(document.querySelector(".co-author, .topic-page")?.innerText ?? "")`;
 
 try {
   const now = await device(`${ours}/?worlds`);
@@ -246,8 +246,9 @@ try {
     await other.nudge();
     await now.reads(third, `${where}, answered by the other build`);
   }
+  // This build's box names the page that is open, which is the scene.
   await exchange(now, other, third, "So it stays?", "It stays.");
-  kinds.push(null, null);
+  kinds.push("scene", null);
   const kept = await now.page.evaluate(`${inPage}; trial.abouts("pages")`);
   expect(
     quoted(kept) === quoted(kinds),

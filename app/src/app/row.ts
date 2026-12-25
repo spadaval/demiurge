@@ -12,7 +12,8 @@ import { useServices } from "./hooks";
 import { isMac } from "./menu";
 import { type ObjectTarget, objectKey } from "./objects";
 
-const linkOf = (row: Element) => row.querySelector<HTMLElement>("a");
+const linkOf = (row: Element) =>
+  row.querySelector<HTMLElement>("a, .conversation-open");
 
 export function useRow<T extends HTMLElement>(
   target: ObjectTarget | undefined,
@@ -32,7 +33,9 @@ export function useRow<T extends HTMLElement>(
     return () => {
       if (!row?.contains(document.activeElement)) return;
       const list = [
-        ...(row.closest(".page")?.querySelectorAll("[data-object]") ?? []),
+        ...(row
+          .closest(".page, .co-author")
+          ?.querySelectorAll("[data-object]") ?? []),
       ];
       const at = list.indexOf(row);
       const next = [...list.slice(at + 1), ...list.slice(0, at).reverse()];

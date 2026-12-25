@@ -13,9 +13,9 @@ import { parseStory } from "../story/story";
 import { loadTopic, type TopicScope } from "./records";
 import {
   agentScope,
-  discussionSubject,
   parseTarget,
   targetScope,
+  targetText,
   topicsOn,
 } from "./scope";
 import {
@@ -209,8 +209,8 @@ for (const adapter of ["memory", "indexeddb"])
       expect(
         profilePrompt(prompt.replace("Why?", "Changed"), prompt, scope).isErr(),
       ).toBe(true);
-      expect(parseTarget(discussionSubject(scope))).toEqual(scope);
-      const target = parseTarget(discussionSubject(scope));
+      expect(parseTarget(targetText(scope))).toEqual(scope);
+      const target = parseTarget(targetText(scope));
       if (!target) throw Error("missing discussion target");
       expect(targetScope(target)).toEqual(scope);
       expect(agentScope(scope)).toEqual(scope);

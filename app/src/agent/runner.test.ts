@@ -509,8 +509,8 @@ test("reports each step and call as it is saved", async () => {
   stub.script(toolCalls(addActor("e")), reply("Ok."));
   const events: AgentEvent[] = [];
   await value(r.send("s", "Add e.", { onEvent: (e) => events.push(e) }));
-  expect(events.map((e) => e.kind)).toEqual(["step", "call", "step"]);
-  const call = events[1];
+  expect(events.map((e) => e.kind)).toEqual(["step", "doing", "call", "step"]);
+  const call = events[2];
   expect(
     call?.kind === "call" && call.call.changes.map((change) => change.id),
   ).toEqual(["actor/e"]);

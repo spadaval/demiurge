@@ -218,7 +218,6 @@ describe("the World inspector", () => {
       ["Timeline", undefined],
       ["Cast", undefined],
       ["Contradictions", "1"],
-      ["Discussions", undefined],
     ]);
     expect(
       view.querySelector("#sidebar-plan [aria-current='page']")?.textContent,
@@ -228,7 +227,6 @@ describe("the World inspector", () => {
       ["Scene order", undefined],
       ["Open questions", undefined],
       ["Scratchpad", undefined],
-      ["Discussions", undefined],
     ]);
   });
 

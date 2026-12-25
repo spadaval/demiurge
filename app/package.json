@@ -21,6 +21,7 @@
     "check:regenerate": "bun scripts/regenerate-trial.ts",
     "check:settings": "bun scripts/settings-caret.ts",
     "check:story-trees": "bun scripts/story-tree-trial.ts",
+    "check:co-author": "bun scripts/co-author-trial.ts",
     "check:script": "bun scripts/script-trial.ts",
     "check:undo": "bun scripts/undo-trial.ts",
     "check:history": "bun scripts/history-trial.ts",

@@ -71,6 +71,30 @@ test("counts a scene once, whatever of it changed, and names it", async () => {
   ]);
 });
 
+test("shows before and after in the order the things are listed in", async () => {
+  const w = await world();
+  await w.command({ type: "addFact", id: "f", text: "It floods.", about: [] });
+  await w.command({
+    type: "addActor",
+    id: "x",
+    name: "Mara",
+    kind: "person",
+    notes: "",
+  });
+  await w.scene("s", "Arrival", w.agent);
+  const shown = await w.describe();
+  expect(shown?.things.map(({ name }) => name)).toEqual([
+    "Arrival",
+    "Mara",
+    "It floods.",
+  ]);
+  expect([...new Set(shown?.records.map(({ name }) => name))]).toEqual([
+    "Arrival",
+    "Mara",
+    "It floods.",
+  ]);
+});
+
 test("a new scene doesn't count the order of the scenes with it", async () => {
   const w = await world();
   await w.scene("s", "Arrival", w.agent);
@@ -128,9 +152,9 @@ test("gives people and events their names, not their IDs", async () => {
   const shown = await w.describe();
   expect(shown?.summary).toBe("1 article and 1 fact");
   const fact = shown?.records.find(({ kind }) => kind === "Fact");
-  expect(fact?.parts[0]?.after).toBe(
-    "Text: They are siblings.\nAbout: Mara\nIvo",
-  );
+  // Its text is its name, which the heading over this says.
+  expect(fact?.name).toBe("They are siblings.");
+  expect(fact?.parts[0]?.after).toBe("About: Mara, Ivo");
   expect(shown?.records.find(({ kind }) => kind === "Trash")).toMatchObject({
     name: "Ivo",
     did: "added",
@@ -144,4 +168,103 @@ test("what a change did and took back is nothing", async () => {
   await w.command({ type: "updateScene", id: "s", title: "Landfall" });
   await w.command({ type: "updateScene", id: "s", title: "Arrival" });
   expect(await w.describe()).toBeNull();
+});
+
+test("lists each thing once, new ones first, with its page to open", async () => {
+  const w = await world();
+  await w.scene("old", "Arrival");
+  for (const [id, name] of [
+    ["mara", "Mara"],
+    ["ivo", "Ivo"],
+  ] as const)
+    await w.command(
+      { type: "addActor", id, name, kind: "person", notes: "" },
+      w.storage,
+    );
+  await w.command({ type: "updateScene", id: "old", summary: "They land." });
+  await w.command({ type: "updateActor", id: "mara", name: "Mara Vance" });
+  await w.command({ type: "removeActor", id: "ivo" });
+  await w.scene("s", "The stair", w.agent);
+  await w.write({
+    id: "s",
+    title: "The stair",
+    content: [p("s-1", "Down"), p("s-2", "Two")],
+  });
+  expect((await w.describe())?.things).toEqual([
+    {
+      key: "scene/s",
+      name: "The stair",
+      kind: "Scene",
+      did: "added",
+      opens: { kind: "scene", id: "s" },
+    },
+    {
+      key: "scene/old",
+      name: "Arrival",
+      kind: "Scene",
+      did: "changed",
+      opens: { kind: "scene", id: "old" },
+    },
+    {
+      key: "actor/mara",
+      name: "Mara Vance",
+      kind: "Person",
+      did: "changed",
+      opens: { kind: "actor", id: "mara" },
+    },
+    {
+      key: "actor/ivo",
+      name: "Ivo",
+      kind: "Person",
+      did: "removed",
+      opens: null,
+    },
+  ]);
+});
+
+test("names every kind it changed, unless there are too many to read", async () => {
+  const w = await world();
+  const commands: StoryCommand[] = [
+    { type: "addActor", id: "ivo", name: "Ivo", kind: "person", notes: "" },
+    {
+      type: "addActor",
+      id: "crew",
+      name: "The crew",
+      kind: "organization",
+      notes: "",
+    },
+    { type: "addMembership", id: "m", member: "ivo", group: "crew" },
+    { type: "addFact", id: "f", text: "The lamp is out.", about: [] },
+    {
+      type: "addDrive",
+      id: "d",
+      actorId: "ivo",
+      want: "To go home",
+      stakes: "",
+      method: "",
+    },
+  ];
+  for (const command of commands) await w.command(command);
+  const shown = await w.describe();
+  expect(shown?.summary).toBe(
+    "2 articles, 1 fact, 1 motivation and 1 place in a group",
+  );
+  expect(
+    shown?.records.find(({ kind }) => kind === "Place in a group")?.name,
+  ).toBe("Ivo in The crew");
+  expect(shown?.records.map(({ kind }) => kind)).toContain("Organization");
+
+  await w.command({ type: "addFolder", id: "o", name: "Box", parentId: null });
+  await w.command({ type: "addReaderQuestion", id: "r", question: "Who?" });
+  await w.command({
+    type: "addEvent",
+    id: "e",
+    label: "The wreck",
+    summary: "",
+  });
+  expect((await w.describe())?.summary).toStartWith("2 articles, 1 event, ");
+  await w.command({ type: "addCount", id: "c", label: "Oars", notes: "" });
+  expect((await w.describe())?.summary).toBe(
+    "2 articles, 1 event, 1 fact, 1 motivation and 4 more",
+  );
 });

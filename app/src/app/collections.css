@@ -489,12 +489,6 @@
   padding: var(--page-top) var(--margin-width) 96px;
 }
 
-.ledger-empty {
-  margin: 8px 0 0;
-  font-size: var(--text-sm);
-  color: var(--ink-3);
-}
-
 .article-prose {
   grid-column: 2;
   grid-row: 2;

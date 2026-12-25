@@ -18,7 +18,6 @@ import type { StorageAdapter } from "~/storage/types";
 import type { StoryCommand } from "~/story/commands";
 import { containersInOrder } from "~/story/containers";
 import { loadStory } from "~/story/store";
-import { createTalk } from "~/talk/talk";
 import { brokenLinks, namesOf } from "~/test/change-log";
 import {
   chooseMenuItem,
@@ -216,12 +215,7 @@ test("a fresh world: its name, one switch, and only the chosen half's things, wi
   expect(view.querySelector(".rail-heading h2")?.textContent).toBe(
     "Story trees",
   );
-  expect(lenses(view)).toEqual([
-    "Scene order",
-    "Open questions",
-    "Scratchpad",
-    "Discussions",
-  ]);
+  expect(lenses(view)).toEqual(["Scene order", "Open questions", "Scratchpad"]);
   await openMenu(view, "New scene or chapter");
   expect(menuLabels()).toEqual(["New scene", "New chapter", "New book"]);
   await pressKey(required(document.activeElement ?? undefined), "Escape");
@@ -231,12 +225,7 @@ test("a fresh world: its name, one switch, and only the chosen half's things, wi
   await until(() => railLines(view, "World").length > 0, "the tree");
   expect(railLines(view, "World")).toEqual(["Empty folders +"]);
   expect(view.querySelector("#sidebar-trees")).toBeNull();
-  expect(lenses(view)).toEqual([
-    "Timeline",
-    "Cast",
-    "Contradictions",
-    "Discussions",
-  ]);
+  expect(lenses(view)).toEqual(["Timeline", "Cast", "Contradictions"]);
   await openMenu(view, "New article or folder");
   expect(menuLabels()).toContain("New place");
   await pressKey(required(document.activeElement ?? undefined), "Escape");
@@ -414,7 +403,7 @@ test("Story trees fold from their heading, and stay folded for the world", async
   expect([...services.sidebar.get().folded]).toEqual(["trees"]);
 });
 
-test("Discussions, with no count at zero, and the foot's Trash and Settings", async () => {
+test("the foot has Home, Trash and Settings", async () => {
   const { view, router } = await renderWorld();
   const foot = findElement(view, ".rail-foot");
   expect(
@@ -425,71 +414,6 @@ test("Discussions, with no count at zero, and the foot's Trash and Settings", as
   expect(
     findElement(foot, '[aria-label="Settings"]').getAttribute("aria-current"),
   ).toBe("page");
-  const worldTalk = findElement(view, '.rail-places a[href="/talk"]');
-  expect(worldTalk.querySelector(".rail-count")).toBeNull();
-  await click(worldTalk);
-  await until(() => router.state.location.pathname === "/talk");
-  await until(
-    () => worldTalk.getAttribute("aria-current") === "page",
-    "Discussions shown as current",
-  );
-  // A scene's Talk page is not Discussions.
-  await act(() =>
-    router.navigate({ to: "/talk", search: { about: "scene:any" } }),
-  );
-  await until(
-    () => router.state.location.search.about === "scene:any",
-    "a scene's Talk page",
-  );
-  expect(worldTalk.getAttribute("aria-current")).toBeNull();
-  await act(() => router.navigate({ to: "/topics" }));
-  await until(() => worldTalk.getAttribute("aria-current") === "page");
-});
-
-test("Discussions counts model-raised topics and opens its composer and lists", async () => {
-  const storage = createMemoryStorage();
-  const talk = createTalk({ storage, model: () => null });
-  (
-    await talk.raise({
-      title: "Who keeps the light?",
-      scope: { kind: "world" },
-      body: "Two keepers are named.",
-      author: {
-        kind: "model",
-        profile: "Planner",
-        model: "reasoner",
-        session: null,
-        requestId: null,
-        trace: [],
-      },
-    })
-  )._unsafeUnwrap();
-  const { view, router } = await renderWorld({ storage });
-  const links = () =>
-    view.querySelectorAll<HTMLAnchorElement>('.rail a[href="/talk"]');
-  const current = () =>
-    view.querySelectorAll<HTMLAnchorElement>(
-      '.rail-places [aria-current="page"]',
-    );
-  const count = view.querySelector<HTMLElement>(
-    '.rail-places a[href="/talk"] .rail-count',
-  );
-  expect(count?.textContent).toBe("1");
-  expect(links()).toHaveLength(1);
-  expect(count?.closest("a")).toBe(links()[0]);
-  expect(links()[0]?.getAttribute("aria-label")).toBe(
-    "Discussions, 1 raised by model",
-  );
-  for (const about of ["scene:any", "scratchpad"]) {
-    await act(() => router.navigate({ to: "/talk", search: { about } }));
-    await until(() => router.state.location.search.about === about);
-    expect(current()).toHaveLength(0);
-    await click(count as HTMLElement);
-    await until(() => router.state.location.search.about === undefined);
-    expect(router.state.location.pathname).toBe("/talk");
-    expect(current()).toHaveLength(1);
-    expect(current()[0]).toBe(links()[0]);
-  }
 });
 
 test("on a wide screen, ⌘B and the toggles collapse the sidebar, and the page takes its width", async () => {
@@ -1876,7 +1800,7 @@ test("Versions guards a switch, and retries a failed flush", async () => {
   );
   await click(control(dialog, "Switch"));
   await idle();
-  expect(alert()).toContain("unsent discussion drafts");
+  expect(alert()).toContain("unsent messages");
   expect(services.talk.unsent.get().get("topic")?.text).toBe(
     "Keep this message",
   );

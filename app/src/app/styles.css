@@ -85,6 +85,10 @@
   --shadow-dialog: 0 2px 4px rgb(0 0 0 / 0.4), 0 32px 80px rgb(0 0 0 / 0.6);
 
   --rail-width: 272px;
+  /* The co-author, beside the page: a third of a small window, and never so
+     wide that its lines are longer than prose. */
+  --co-author-width: clamp(376px, 26vw, 520px);
+  --co-author-inset: 20px;
   --header-height: 44px;
   /* Every page starts its title and its text at the same left edge: the
      margin. Prose keeps the reading width; lists and records may use the
@@ -108,6 +112,36 @@
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   scrollbar-color: var(--rule-strong) transparent;
+}
+
+/* A window this wide is a big screen at full size, seen from further off:
+   everything is set a step larger, and the page and the co-author take more
+   of the room there is. */
+@media (min-width: 2800px) {
+  :root {
+    --text-xs: 15px;
+    --text-sm: 16px;
+    --text-base: 17px;
+    --text-md: 19px;
+    --text-prose: 21px;
+    --text-lg: 23px;
+    --text-title: 36px;
+    --text-display: 48px;
+    --control: 36px;
+    --control-sm: 32px;
+    --rail-width: 336px;
+    --co-author-width: 640px;
+    --co-author-inset: 32px;
+    --header-height: 52px;
+    --prose-width: 760px;
+    --wide-width: 1200px;
+    --page-top: 80px;
+  }
+
+  .lucide[width="16"] {
+    width: 18px;
+    height: 18px;
+  }
 }
 
 *,

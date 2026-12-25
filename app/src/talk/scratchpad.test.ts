@@ -17,10 +17,10 @@ import { versionsOf } from "../test/versions";
 import { loadTopic, readTopic, topicRecord } from "./records";
 import {
   agentScope,
-  discussionSubject,
   parseTarget,
   sameScope,
   targetScope,
+  targetText,
 } from "./scope";
 import {
   createTalk,
@@ -459,7 +459,7 @@ for (const adapter of ["memory", "indexeddb"])
   });
 
 test("Scratchpad routes and document IDs never supply a discussion excerpt", () => {
-  const target = parseTarget(discussionSubject(scope));
+  const target = parseTarget(targetText(scope));
   expect(target).toEqual({ kind: "scratchpad" });
   expect(target && targetScope(target)).toBeNull();
   expect(parseTarget(SCRATCHPAD_ID)).toBeNull();

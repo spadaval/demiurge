@@ -10,7 +10,6 @@ import {
 import { use, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { storyContradictions } from "~/story/contradictions";
 import { activeStory } from "~/story/trash";
-import { isRaised } from "~/talk/inbox";
 import { activeTab, SCRATCHPAD_TAB, worldTab } from "~/workspace/tabs";
 import { ArticleCreationProblem } from "./article-create";
 import { Chevron } from "./chevron";
@@ -32,13 +31,7 @@ import { Segmented } from "./segmented";
 import type { SidebarMode } from "./sidebar";
 import { StoryTreeList, useStoryTreeRows } from "./story-tree-sidebar";
 import { SyncIcon } from "./sync-settings";
-import {
-  isDiscussionsTab,
-  OVERVIEW_TAB,
-  TRASH_TAB,
-  tabRoute,
-  WORLD_TALK_TAB,
-} from "./tab-routes";
+import { OVERVIEW_TAB, TRASH_TAB, tabRoute } from "./tab-routes";
 import { Emblem, thingIcons, viewIcons } from "./view-icons";
 import { WorldTree } from "./wiki-tree";
 import { WorldSwitcher } from "./world-chooser";
@@ -282,9 +275,8 @@ const COUNTED: ReadonlySet<InspectorView> = new Set([
 
 /** The half's planning pages, which stay in sight under its list. */
 function Lenses({ mode }: { mode: SidebarMode }) {
-  const { bible, talk } = useServices();
+  const { bible } = useServices();
   const state = useStore(bible.state);
-  const raised = useStore(talk.topics).filter(isRaised).length;
   const counts = useMemo(() => {
     if (state.kind !== "ready") return null;
     const story = activeStory(state.story);
@@ -308,15 +300,6 @@ function Lenses({ mode }: { mode: SidebarMode }) {
           label="Scratchpad"
         />
       )}
-      {/* In both halves: a discussion can be about either. */}
-      <LensRow
-        tab={WORLD_TALK_TAB}
-        isCurrent={isDiscussionsTab}
-        icon={thingIcons.discussion}
-        label="Discussions"
-        count={raised}
-        name={raised > 0 ? `Discussions, ${raised} raised by model` : undefined}
-      />
     </ul>
   );
 }

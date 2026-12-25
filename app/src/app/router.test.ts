@@ -12,7 +12,8 @@ for (const [route, search, tab] of [
   [
     "/talk?about=scene%3Aarrival",
     { about: "scene:arrival" },
-    "sheet:talk/scene:arrival",
+    // An address from before the co-author's sidebar, which is no tab.
+    null,
   ],
   ["/settings?section=file", { section: "file" }, null],
   ["/doc/arrival", {}, "arrival"],

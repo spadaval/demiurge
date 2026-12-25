@@ -187,7 +187,7 @@ function answerOf({ result }: StoryToolRun): ScriptAnswer {
 
 /** Answers a script's calls on its copy, and keeps what they did. */
 function answering(
-  { session, call }: LiveCall,
+  { session, call, doing }: LiveCall,
   { storage, documents }: Copy,
   at: number,
   dispatch: Dispatch,
@@ -196,15 +196,17 @@ function answering(
   const seen = { ...session, shownProse: { ...session.shownProse } };
   let made = 0;
   return async (name: string, args: JsonValue): Promise<ScriptAnswer> => {
+    const own: LiveCall["call"] = {
+      id: `${call.id}/${made++}`,
+      type: "function",
+      function: { name, arguments: JSON.stringify(args) },
+    };
+    doing?.(own);
     const ran = await dispatch({
       storage,
       host: STORED_PROSE,
       session: seen,
-      call: {
-        id: `${call.id}/${made++}`,
-        type: "function",
-        function: { name, arguments: JSON.stringify(args) },
-      },
+      call: own,
       now: () => at,
       log: () => [],
       script: {

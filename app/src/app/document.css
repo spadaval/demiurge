@@ -1,9 +1,11 @@
 /*
  * The writing page: a scene's or an article's prose and what surrounds it.
  *
- * One rule shapes it: the prose never moves. Notes, the request slip, the
- * document tools and the selection toolbar are all placed out of its flow,
- * and room they need is kept for them whether they are open or not.
+ * What belongs to the writing doesn't move it: notes, the request slip, the
+ * document tools and the selection toolbar are placed out of its flow, and
+ * room they need is kept whether they are open or not. The co-author's
+ * sidebar is the exception (co-author.css): opening or closing it wraps the
+ * prose again, once, with the line being read kept in sight.
  */
 
 /* ── The frame and the sheet ──────────────────────────────────────────── */
@@ -772,6 +774,8 @@ textarea.title-field:focus-visible {
   position: absolute;
   left: var(--gutter-width);
   right: 16px;
+  /* As wide as what else opens in the column (`.tool`). */
+  max-width: 440px;
   visibility: hidden;
   opacity: 0;
   transition:
@@ -1066,17 +1070,6 @@ textarea.title-field:focus-visible {
 .tool-head > .icon-button:last-child {
   margin-left: auto;
   margin-right: -8px;
-}
-
-.tool-head > .tool-quiet {
-  margin-left: auto;
-  font-size: var(--text-xs);
-  text-decoration: none;
-  color: var(--ink-3);
-}
-
-.tool-head > .tool-quiet + .icon-button {
-  margin-left: 0;
 }
 
 .tool-subhead {
@@ -1537,6 +1530,7 @@ div.writing-quote {
 
   .gloss-note {
     position: static;
+    max-width: none;
     margin-top: 16px;
   }
 
@@ -1553,24 +1547,20 @@ div.writing-quote {
   }
 
   .ai-segment-foot {
-    margin-inline: -10px;
-    padding-inline: 10px;
+    margin-inline: -8px;
+    padding-inline: 8px;
   }
 
   /* Short of the screen's edges on both sides, so they match. */
   .prose .ai-segment {
-    margin-inline: -12px;
-    padding-inline: 12px;
+    margin-inline: -8px;
+    padding-inline: 8px;
   }
 
   .document-toolbar {
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 4px;
     padding-inline: 12px 4px;
-  }
-
-  .document-facts .writing-count {
-    display: none;
   }
 
   .document-toolbar .segmented {
@@ -1588,6 +1578,13 @@ div.writing-quote {
 
   .tool {
     padding-inline: 16px;
+  }
+}
+
+/* Beside the views and three tools a finger wide, the count has no room. */
+@container pane (max-width: 440px) {
+  .document-facts .writing-count {
+    display: none;
   }
 }
 

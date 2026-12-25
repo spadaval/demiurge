@@ -1021,7 +1021,7 @@ test("competing work refuses a removal without counting the removal itself, then
   };
   running.set(new Map([["topic", {}]]));
   expect(await refused()).toBe(
-    "Wait for the answer in the discussion, or stop it, first.",
+    "Wait for the co-author’s answer, or stop it, first.",
   );
   running.set(new Map());
   const talk = services.talk as { hasPendingEdits(): boolean };

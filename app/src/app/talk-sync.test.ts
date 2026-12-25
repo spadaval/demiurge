@@ -114,7 +114,7 @@ test("a message refused because another reply arrived goes back to the composer,
   talk.setNextDraft(id, { ...next.draft, model: "another" });
   reads = 2;
   expect(await talk.send(id, "MINE")).toBe(false);
-  expect(talk.errors.get().get(id)).toContain("This discussion changed");
+  expect(talk.errors.get().get(id)).toContain("This conversation changed");
   expect(unsent()).toBe("MINE");
   expect(talk.nextTurns.get().get(id)).toMatchObject({
     draft: { model: "another" },

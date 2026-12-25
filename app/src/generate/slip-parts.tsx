@@ -15,7 +15,7 @@ export const count = (n: number) => n.toLocaleString("en");
  * One editable part of a request, folded to a line with its size until the
  * writer opens it: the exact text is there to read and edit, not in the way.
  * `state` replaces the fold line's "edited" mark when the edit has more to
- * say (its scope); `children` follow the field.
+ * say (its scope); `before` stands over the field, `children` under it.
  */
 export function Part({
   label,
@@ -25,6 +25,7 @@ export function Part({
   onChange,
   code = false,
   state,
+  before,
   children,
 }: {
   label: string;
@@ -34,6 +35,7 @@ export function Part({
   onChange: (value: string) => void;
   code?: boolean;
   state?: string;
+  before?: ReactNode;
   children?: ReactNode;
 }) {
   const edited = value !== original;
@@ -46,6 +48,7 @@ export function Part({
           {count(value.length)} characters
         </span>
       </summary>
+      {before}
       <textarea
         aria-label={label}
         value={value}
