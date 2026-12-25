@@ -27,11 +27,11 @@ Review `2-ezwz` of worldcrafter-x09s has the steps.
 
 ## Ready for review
 
-- [ ] Each seed is diagnosed: a fault in the app, or the trial's check asking for more than `docs/rebuild/sync.md` ("Combining") says.
-- [ ] A fault in the app is fixed with a test that fails without the fix. If the fix is in `app/src/sync/combine/`, sync's trials run again as `docs/rebuild/sync.md` says, with the seeds in the Report.
-- [ ] Where the check was too strict, it is narrowed, and the Report says exactly what it now lets through. It excuses no text that was in place.
-- [ ] Both seeds pass, and a sweep of about 10 minutes with `deletions` and `dismissals` loses nothing.
-- [ ] `cd app && bun run check` passes.
+- [x] Each seed is diagnosed: a fault in the app, or the trial's check asking for more than `docs/rebuild/sync.md` ("Combining") says.
+- [x] A fault in the app is fixed with a test that fails without the fix. If the fix is in `app/src/sync/combine/`, sync's trials run again as `docs/rebuild/sync.md` says, with the seeds in the Report.
+- [x] Where the check was too strict, it is narrowed, and the Report says exactly what it now lets through. It excuses no text that was in place.
+- [x] Both seeds pass, and a sweep of about 10 minutes with `deletions` and `dismissals` loses nothing.
+- [x] `cd app && bun run check` passes.
 
 ## Scope
 
@@ -40,3 +40,48 @@ In: `app/src/undo/`, the merge trial, and `app/src/sync/combine/conflicts.ts` if
 Two smaller findings of the same reviews can go with it if they are a few lines each: `worldcrafter-x09s/1-k14v.2` (the trial copies more than dismissals from `target.cut[0]` on redo) and `worldcrafter-x09s/2-ezwz.1` (`aroundChange` in `app/src/undo/bring.ts` misses an optional part another device removed when a record is deleted whole in a synced world).
 
 This does not hold the mission's other items.
+
+## Report
+
+**Merging versions now keeps the conflict list right in both cases.** Both seeds showed faults in the app, not checks that asked too much. No check was loosened, and one excuse in the trial is gone.
+
+**Seed 210063: a settled text came back.** A merge compares states. Of a document that a version deleted, it knows only what both began with. It took that for the text standing there last, concluded the version had settled it because it was in place, and listed it again. `combineTexts` now skips that when no change of the version wrote the text (`presumed`, worked out in `app/src/sync/combine/merge.ts`).
+
+My first fix covered only a dismissed text. A fresh seed, 300163, then failed for one that was taken, written over and deleted with its page. The final fix covers both.
+
+**Seed 210132: a listed text was dropped.** Main took a text and the version dismissed it. The merge kept "taken" in Main, while the state it set as the base said "dismissed". When the version listed the text again, Main's old "taken" looked like a newer decision and won. `joinTexts` now lets the listing win when the other side only differs in how it had settled the text. A text that was taken and still stands in place isn't listed beside itself.
+
+**What changed in the trial's checks: only stricter**
+
+- The excuse for a text "taken, then deleted with its page" (`takenThenDeleted`) is removed, as the app no longer lists those. The matching known limit in `docs/rebuild/history.md` now names sync only.
+- A redo remembers only what was taken off the list, not what was cut from the page (`worldcrafter-x09s/1-k14v.2`).
+
+**Also fixed:** `aroundChange` refuses to bring a deletion of a record that another device had taken an optional part from (`worldcrafter-x09s/2-ezwz.1`).
+
+**Tests.** In `bring.test.ts`, a text dismissed, and one taken and written over, before its document is deleted, and the refused deletion. In `merge.test.ts`, a text listed again after both had settled it, and one that still stands in place. With the first version of the fixes taken out, the dismissed, listed-again and refused-deletion tests failed. The "taken" test was added after that and was not run without the fix; seed 300163 is what failed for it. The "still stands in place" test failed until its own fix was in.
+
+**Sweep of merging versions** on the final code, two runs at a time. Nothing lost.
+
+| Where | Seeds | Steps | Mix |
+|---|---|---|---|
+| rule | 300000 to 300699, 210000 to 210299 | 900 | deletions |
+| rule | 320000 to 320499 | 900 | dismissals |
+| rule | 330000 to 330299 | 900 | restores |
+| rule | 310000 to 310299 | 900 | all |
+| IndexedDB | 210063, 210132 | 900 | deletions |
+| IndexedDB | 341000 to 341059 | 240 | deletions |
+| IndexedDB | 343000 to 343059 | 240 | dismissals |
+
+**Sync's trials**, 80 steps each, with and without deletions unless said:
+
+| Where | Seeds | Result |
+|---|---|---|
+| rule | 1 to 20,000 | one failure, seed 18747 with deletions, which fails without this change too |
+| memory | 1 to 1,000 | none failed |
+| IndexedDB | 1 to 200, without deletions | none failed |
+
+The rule's seeds where a dismissed text returns are the same as before this change (4 with deletions, 14 without).
+
+**Not fixed: sync's seed 18747**, an older fault. `bun scripts/combine-trial.ts 18747 1 80 deletions` fails with "was listed for block:e2 of documents/d2", in 12 steps. I have not diagnosed it. It passes if `combineTexts` skips the second half of its loop for a dismissed text that its first `if` has just found nobody wants. An earlier version of this change had that line, and the rule's 20,000 seeds passed both ways with it. I left it out because it changes what `docs/rebuild/sync.md` ("Conflicts") says of a text settled because it stood in place. It deserves an item of its own.
+
+**Checks.** `cd app && bun run check` passes: types, lint and 6,118 tests. The headless-Chrome checks were not run, as no page changed.
