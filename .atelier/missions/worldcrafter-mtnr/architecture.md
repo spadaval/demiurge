@@ -47,6 +47,8 @@ Verified by worldcrafter-qmmy: a version's details row carries the list without 
 
 **Doubt.** `doubtBases` in `app/src/undo/bases.ts` is the one function that decides which bases a change puts in doubt, and every change that isn't an ordinary edit calls it. A label for a new kind of change has to be named there or it doesn't compile. A base in doubt keeps its state and is marked `inDoubt` in the list; a version whose start is in doubt has `startInDoubt`. A backup with history that holds a merge has file version 9.
 
+**One change brought across** (worldcrafter-x09s) is `bringChange` in `app/src/undo/bring.ts`, callable without the dialog. It is an ordinary edit to `doubtBases` and to `goesBack`. Undoing or redoing one isn't: `reaches` in `storage/versions.ts` names it with the undoing of a merge, because after a merge the source version would lose its own text.
+
 **Sync and doubt.** `takeIn` in `app/src/sync/client.ts` works out `reachOfReceived` and passes `live.doubts`, and one line in `writeSync` (`app/src/storage/indexeddb-sync.ts`) applies it. How far another device went back can't be compared with this device's own `seq`s, so all the pair's bases go in doubt. worldcrafter-giw1 and worldcrafter-9xrl keep that line.
 
 ## What a merge writes into

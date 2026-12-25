@@ -27,7 +27,7 @@ This page covers history, versions and sync only. Words for the story itself (be
 **Change.** One thing somebody did: an agent run, a generation, a command, an undo, or a burst of typing. It is every entry with the same change ID, however many saves it took. It carries who made it and why. The change is what the writer sees, and what Undo takes back.
 
 - *Not the same as an entry.* A change has one or many entries.
-- *Not a patch.* A change means something only replayed in its place in the log. It cannot be applied in another order or carried to another version as itself.
+- *Not a patch.* A change means something only replayed in its place in the log. It cannot be applied in another order or carried to another version as itself. Bringing it across makes a new change there.
 
 **Who, why.** Who made a change (`writer`, `agent`, `generation` or `app`) and what asked for it (a request, a session, a discussion, or the change it undoes).
 
@@ -70,6 +70,8 @@ This page covers history, versions and sync only. Words for the story itself (be
 **Use this version as Main.** Making Main say what a version says, as one change to Main. Today it replaces: nothing of Main's later work is kept, except conversations.
 
 **Merge.** Bringing a version's changes into the one it was started from, or the other way, so that what each side changed since their base is kept. It is one change to the open version. Where both changed a part, the text brought in stays in place and the other becomes a conflict. In the app it is **Bring its changes in**.
+
+**Bring one change across.** Making one change of another version in the open one, as a new change with an ID of its own, the same author and request, and a link to the one it came from. It is worked out as a merge is, from the other version before and after that change and the open version now. In the app it is **Bring into**, with the open version's name.
 
 ## Sync
 

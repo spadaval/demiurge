@@ -6,14 +6,25 @@
  * brought looks deleted, and by the older one, what the other version had
  * taken in looks like its own change. Either would take a text from both.
  */
-import type { LoggedCollectionName } from "../storage/change-log";
-import { splitRecord } from "../storage/change-log";
+import { okAsync, type ResultAsync } from "neverthrow";
+import {
+  type HistoryChange,
+  type HistoryEntry,
+  isListed,
+  type LoggedCollectionName,
+  splitRecord,
+} from "../storage/change-log";
 import type { ReceivedEntries } from "../storage/sync-store";
-import type { BatchWrite, StorageAdapter } from "../storage/types";
+import type {
+  BatchWrite,
+  StorageAdapter,
+  StorageError,
+} from "../storage/types";
 import {
   doubted,
   goesBack,
-  REACHING,
+  type REACHING,
+  reaches,
   rootOf,
   type VersionList,
 } from "../storage/versions";
@@ -25,27 +36,54 @@ import { undoable } from "./plan";
  * is all the way.
  *
  * `edit` is an ordinary change, or the undoing of one: it comes after the
- * base, and the next merge carries it to the other version.
+ * base, and the next merge carries it to the other version. Bringing one change
+ * across is an edit too, but undoing that isn't (`reaches`).
  */
 export type Reach = "edit" | "unknown" | number;
 
 /** A new kind of change made like these has to be one of them. */
 export type ReachingLabel = (typeof REACHING)[number];
 
+/** A change, by its entries and by what the log says of who made it and why. */
+export interface Logged {
+  readonly entries: readonly HistoryEntry[];
+  /** Null when nothing it wrote is worth listing (`isListed`). */
+  readonly made: HistoryChange | null;
+}
+
+/** Reads a change of `version`, or of the open one. */
+export function loadLogged(
+  { history }: Pick<StorageAdapter, "history">,
+  change: string,
+  version?: string,
+): ResultAsync<Logged, StorageError> {
+  return history.entries(change, version).andThen((entries) => {
+    // Lists go by the last entry that shows, and the change may have ended with
+    // one that doesn't.
+    const last = entries.filter(isListed).at(-1);
+    if (!last) return okAsync({ entries, made: null });
+    return history
+      .changes({
+        ...(version === undefined ? {} : { version }),
+        before: last.seq + 1,
+        limit: 1,
+      })
+      .map(({ changes: [made] }) => ({
+        entries,
+        made: made?.id === change ? made : null,
+      }));
+  });
+}
+
 /** How far undoing or redoing `root` reaches: `root` is never an undo. */
 export async function reachOfUndo(
-  { history }: Pick<StorageAdapter, "history">,
+  storage: Pick<StorageAdapter, "history">,
   root: string,
 ): Promise<Reach> {
-  const entries = (await history.entries(root)).unwrapOr([]);
-  const [first, last] = [entries[0], entries.at(-1)];
-  if (!first || !last) return "unknown";
-  const page = await history.changes({ before: last.seq + 1, limit: 1 });
-  const made = page.unwrapOr(null)?.changes[0];
-  if (made?.id !== root) return "unknown";
-  return REACHING.some((label) => label === made.label)
-    ? first.seq - 1
-    : "edit";
+  const found = (await loadLogged(storage, root)).unwrapOr(null);
+  const first = found?.entries[0];
+  if (!first || !found.made) return "unknown";
+  return reaches(root, found.made.label) ? first.seq - 1 : "edit";
 }
 
 /**

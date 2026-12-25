@@ -136,10 +136,31 @@ export const REACHING = [
 export const rootOf = (change: string) => change.replace(/^(undo\/\d+\/)+/, "");
 
 /**
+ * Names a change brought from another version (`undo/bring.ts`). It has an ID
+ * of its own each time, and still says which change it was made as, so whatever
+ * finds an agent's run by its change finds this one's too.
+ */
+export const broughtId = (id: string, change: string) =>
+  `brought/${id}/${madeAs(change)}`;
+/** Whether a change was brought from another version. An undo of one wasn't. */
+export const isBrought = (change: string) => change.startsWith("brought/");
+/** The change that a brought one was first made as, or else itself. */
+export const madeAs = (change: string) =>
+  change.replace(/^(brought\/[^/]+\/)+/, "");
+
+/**
+ * Whether undoing or redoing `root` may take a version back past what a merge
+ * brought. A brought change is in both versions without a merge, so undoing it
+ * must not look like deleting what the other version wrote.
+ */
+export const reaches = (root: string, label: string | null): boolean =>
+  isBrought(root) || REACHING.some((one) => one === label);
+
+/**
  * Whether some of `changes` may have taken their version back past a moment
- * that came before them. A merge only adds to a version, though undoing one
- * goes back. `labelOf` gives the label of the change that an undo is of, and
- * undefined when it isn't known.
+ * that came before them. A merge and a brought change only add to a version,
+ * though undoing one goes back. `labelOf` gives the label of the change that an
+ * undo is of, and undefined when it isn't known.
  */
 export const goesBack = (
   changes: readonly Pick<ChangeMade, "id" | "label">[],
@@ -147,9 +168,10 @@ export const goesBack = (
 ): boolean =>
   changes.some(({ id, label }) => {
     const root = rootOf(id);
-    if (root === id && label === "mergeVersion") return false;
+    if (root === id && (label === "mergeVersion" || isBrought(id)))
+      return false;
     const made = root === id ? label : labelOf(root);
-    return made === undefined || REACHING.some((one) => one === made);
+    return made === undefined || reaches(root, made);
   });
 
 /**

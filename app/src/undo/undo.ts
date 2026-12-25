@@ -175,9 +175,12 @@ const undoId = (change: string, nth: number) => `undo/${nth}/${change}`;
 
 /** Names a change that takes the whole world to a moment (`world.ts`). */
 export const wholeId = (id: string) => `world/${id}`;
-/** Whether a change is one of those, or the undoing of one. */
+/**
+ * Whether a change is one of those, or was brought from another version, or is
+ * the undoing of one. Each may have written in Trash.
+ */
 export const isWhole = (change: string) =>
-  /^(undo\/\d+\/)*world\//.test(change);
+  /^(world|brought)\//.test(rootOf(change));
 
 export { rootOf };
 

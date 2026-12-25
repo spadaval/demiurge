@@ -74,5 +74,8 @@ console.log(
 console.log(
   `${Math.round(sum("edits") / count)} edits and ${(sum("merges") / count).toFixed(1)} merges in a run; ${sum("undone")} merges taken back`,
 );
+console.log(
+  `${(sum("brought") / count).toFixed(1)} single changes brought across in a run; ${sum("broughtUndone")} undone or done again, ${sum("refused")} refused`,
+);
 console.log(`open conflicts after a run's first merge: ${spread("first")}`);
 console.log(`open conflicts in Main at a run's end: ${spread("open")}`);

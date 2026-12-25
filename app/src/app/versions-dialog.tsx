@@ -5,7 +5,7 @@
 import { ArrowLeft, Bookmark, Check, Plus, X } from "lucide-react";
 import type { Result } from "neverthrow";
 import { useEffect, useId, useRef, useState } from "react";
-import type { WorldState } from "~/storage/change-log";
+import type { HistoryChange, WorldState } from "~/storage/change-log";
 import type { StorageError } from "~/storage/types";
 import {
   MAIN,
@@ -15,6 +15,7 @@ import {
   versionProblem,
   type WorldVersion,
 } from "~/storage/versions";
+import { isOffered } from "~/undo/bring";
 import type { Names, ShownRecord } from "~/undo/describe";
 import { mergePair } from "~/undo/merge";
 import { COUNTED, mainChangesSince } from "~/undo/world";
@@ -377,6 +378,18 @@ export default function VersionsDialog({
     });
   };
 
+  /** One change doesn't ask first, as nothing with an Undo beside it does. */
+  const bring = ({ id }: HistoryChange) =>
+    run(() =>
+      command(async () => {
+        if (!view) return null;
+        const version = view.selected.id;
+        const change = await undo.bring({ version, change: id });
+        await sync.look();
+        return change;
+      }, view?.list.active),
+    );
+
   const askRestore = (at: At) => {
     if (!view) return;
     const { id } = view.selected;
@@ -700,6 +713,7 @@ export default function VersionsDialog({
                   key={String(view.agentOnly)}
                   view={view}
                   onOpen={(at) => void open(at)}
+                  onBring={(change) => void bring(change)}
                 />
                 {view.next !== null ? (
                   <button
@@ -941,7 +955,15 @@ function Moment({
   );
 }
 
-function Changes({ view, onOpen }: { view: View; onOpen: (at: At) => void }) {
+interface RowActions {
+  readonly view: View;
+  readonly onOpen: (at: At) => void;
+  /** Brings a change of a version that isn't open into the open one. */
+  readonly onBring: (change: HistoryChange) => void;
+}
+
+function Changes(actions: RowActions) {
+  const { view } = actions;
   const [chosen, setChosen] = useState<string | null>(null);
   const named = new Map(
     view.list.moments.map((moment) => [
@@ -982,9 +1004,7 @@ function Changes({ view, onOpen }: { view: View; onOpen: (at: At) => void }) {
                       {span(row.startedAt, row.endedAt)}
                     </span>
                   </button>
-                  {chosen === row.key && (
-                    <Chosen view={view} row={row} onOpen={onOpen} />
-                  )}
+                  {chosen === row.key && <Chosen {...actions} row={row} />}
                 </li>
               );
             })}
@@ -995,18 +1015,20 @@ function Changes({ view, onOpen }: { view: View; onOpen: (at: At) => void }) {
   ));
 }
 
-/** What one row did, taking it back, and the world right after it. */
+/**
+ * What one row did, taking it back or bringing it into the open version, and
+ * the world right after it.
+ */
 function Chosen({
   view,
   row,
   onOpen,
-}: {
-  view: View;
-  row: WorldRow;
-  onOpen: (at: At) => void;
-}) {
+  onBring,
+}: RowActions & { row: WorldRow }) {
   const { bible, undo } = useServices();
-  const live = view.selected.id === view.list.active;
+  const { active, versions } = view.list;
+  const live = view.selected.id === active;
+  const into = versions.find(({ id }) => id === active)?.name ?? "Main";
   const [records, setRecords] = useState<readonly ShownRecord[] | null>(null);
   const [problem, setProblem] = useState("");
   // Undo works on the open version. Elsewhere this only says what was done.
@@ -1035,6 +1057,19 @@ function Chosen({
         >
           See the world then
         </button>
+        {!live &&
+          row.changes.filter(isOffered).map((change) => (
+            <button
+              key={change.id}
+              type="button"
+              className="text-action"
+              onClick={() => onBring(change)}
+            >
+              {row.changes.length === 1
+                ? `Bring into “${into}”`
+                : `Bring ${span(change.startedAt, change.endedAt)} into “${into}”`}
+            </button>
+          ))}
       </div>
       {live &&
         row.changes.map(({ id, startedAt, endedAt }) => (

@@ -289,10 +289,23 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
       )) === "Without the typing",
     );
 
-    // Main's typing comes into it as one change, and goes again.
+    // One change of Main's comes into it, whole and alone, and goes again.
     await tap(version("Main"));
     await idle();
     await laidOut("another version");
+    await enter(row("Typing"));
+    await laidOut("a change that can be brought in");
+    await enter(named("Bring into “Without the typing”"));
+    await idle();
+    await laidOut("one change brought in");
+    expect("Main's typing should be in", (await text()).includes(TYPED));
+    await enter(row("from “Main”"));
+    await tap(named("Undo"));
+    await page.until(`!!(${named("Redo")})`, "the undo");
+    expect("undoing takes it out", !(await text()).includes(TYPED));
+    // All of Main's typing comes in as one change, and goes again.
+    await tap(version("Main"));
+    await idle();
     await enter(named("Bring its changes in…"));
     await page.until(`!!(${named("Bring in")})`, "the question");
     await laidOut("bring in");

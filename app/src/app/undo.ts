@@ -11,6 +11,7 @@ import type { HistoryEntry } from "~/storage/change-log";
 import type { StorageAdapter, StorageError } from "~/storage/types";
 import { storyRecordId } from "~/story/store";
 import type { Conflict, Text } from "~/sync/conflicts";
+import type { ChangeOf } from "~/undo/bring";
 import {
   describeChange,
   describeStay,
@@ -18,6 +19,7 @@ import {
   type ShownChange,
   type ShownStay,
 } from "~/undo/describe";
+import type { Merged } from "~/undo/merge";
 import {
   isListPart,
   type Stayed,
@@ -37,6 +39,7 @@ import {
   type Written,
 } from "~/undo/undo";
 import {
+  bringInWorkspace,
   makeMainInWorkspace,
   mergeInWorkspace,
   type OpenUndoError,
@@ -135,6 +138,8 @@ export interface AppUndo {
   makeMain(id: string): Promise<string | null>;
   /** Brings a version's changes into the open one. The same way. */
   merge(id: string): Promise<string | null>;
+  /** Brings one change of another version into the open one. The same way. */
+  bring(from: ChangeOf): Promise<string | null>;
   /**
    * Puts a conflict's other text in place, or keeps what is there when it is
    * null (`sync/conflicts.ts`). Gives the change it made, or null, and leaves
@@ -614,18 +619,14 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
       run(
         WORLD_KEY,
         () => mergeInWorkspace(workspace, storage, id, options),
-        ({ outcome, listed }) =>
-          outcome === "already"
-            ? "There is nothing new to bring in."
-            : [
-                "Its changes are in.",
-                listed === 0
-                  ? null
-                  : `${listed === 1 ? "One thing was" : `${listed} things were`} changed in both versions: choose under Settings, Worlds.`,
-                "Undo is beside this change.",
-              ]
-                .filter(Boolean)
-                .join(" "),
+        (done) => broughtIn(done, "Its changes are in."),
+        async () => {},
+      ),
+    bring: (from) =>
+      run(
+        WORLD_KEY,
+        () => bringInWorkspace(workspace, storage, from, options),
+        (done) => broughtIn(done, "That change is in."),
         async () => {},
       ),
     forget: (key) => {
@@ -633,6 +634,19 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
     },
   };
 }
+
+const broughtIn = ({ outcome, listed }: Merged, said: string) =>
+  outcome === "already"
+    ? "There is nothing new to bring in."
+    : [
+        said,
+        listed === 0
+          ? null
+          : `${listed === 1 ? "One thing was" : `${listed} things were`} changed in both versions: choose under Settings, Worlds.`,
+        "Undo is beside this change.",
+      ]
+        .filter(Boolean)
+        .join(" ");
 
 /** Tells every view that reads the world what a write from outside did. */
 export async function refreshViews(

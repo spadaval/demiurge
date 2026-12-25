@@ -18,10 +18,13 @@ import { recordedAs } from "../storage/origin";
 import type { StorageAdapter } from "../storage/types";
 import {
   basesOf,
+  broughtId,
   doubted,
   goesBack,
+  isBrought,
   MAIN,
   type MergeBase,
+  reaches,
   type VersionList,
   type WorldVersion,
   withBase,
@@ -59,6 +62,7 @@ import {
   nameOf,
   type RecordName,
   recordOf,
+  replay,
   same,
   stateOfWorld,
   type World,
@@ -66,6 +70,13 @@ import {
 } from "../sync/combine/world";
 import { agreedBase, withSettledByBoth } from "./agreed";
 import { doubtBases, type Reach, reachOfRestore } from "./bases";
+import {
+  type Around,
+  aroundChange,
+  bringChange,
+  bringProblem,
+  combineChange,
+} from "./bring";
 import { combineVersions, mergeProblem, mergeVersion } from "./merge";
 import { readingsBack } from "./passages";
 import {
@@ -120,8 +131,32 @@ interface Kept {
   ): Promise<string | null>;
   /** Brings `from`'s changes into `side`. Gives the merge's change. */
   merge(side: Side, from: Side, at: number): Promise<string>;
+  /**
+   * Brings what `changes` of `from` did into `side`, as if they were one. Null
+   * when the app refuses it, and then nothing has changed.
+   */
+  bring(
+    side: Side,
+    from: Side,
+    changes: readonly string[],
+    at: number,
+  ): Promise<Brought | null>;
   /** Makes Main say what `from` says. */
   makeMain(from: Child, at: number): Promise<string>;
+}
+
+interface Brought {
+  /** Null when there was nothing to write. */
+  readonly change: string | null;
+  /** What several changes, taken as one, did in their version. */
+  readonly around?: Around;
+}
+
+/** What a change did where it was made: its version before and after it. */
+interface Wrote {
+  readonly side: Side;
+  readonly before: World;
+  readonly after: World;
 }
 
 // ------------------------------------------------------------------ The rule
@@ -134,6 +169,8 @@ function modelled(start: World): Kept {
   /** What a side said right after each change. */
   const after = each(() => new Map<string, World>());
   let seq = 0;
+  /** Where a brought change was made, and as which. */
+  const origins = new Map<string, readonly [Side, readonly string[]]>();
   const starts: Record<string, number> = {};
   const begun: [World, World] = [start, start];
   let versions = [MAIN].map(
@@ -282,7 +319,11 @@ function modelled(start: World): Kept {
       const first = seqOf(side, root);
       doubt(
         side,
-        isEdit(root) ? "edit" : first === null ? "unknown" : first - 1,
+        !reaches(root, labelOf(root))
+          ? "edit"
+          : first === null
+            ? "unknown"
+            : first - 1,
       );
       const undo = undoOf(change, own);
       save(side, next, at, undo);
@@ -345,6 +386,40 @@ function modelled(start: World): Kept {
         setBase(child, side, change, from);
       save(side, merged, at, change);
       return change;
+    },
+    async bring(side, other, asked, at) {
+      const [from, changes] = origins.get(asked[0] as string) ?? [other, asked];
+      if (from === side) return null;
+      const all = new Set(changes);
+      const log = logs[from];
+      const places = log.flatMap(({ change }, n) =>
+        all.has(change) ? [n] : [],
+      );
+      const [first, last] = [places[0], places.at(-1)];
+      if (first === undefined || last === undefined) return null;
+      const began = from === 0 ? start : (begun[from - 1] as World);
+      const around = aroundChange(
+        replay(began, log.slice(0, first)),
+        log.slice(first, last + 1),
+        (entry) => all.has(entry.change),
+      );
+      if (!around) return fail("the log doesn't lead to the change");
+      const brought = changes[0] as string;
+      const change = broughtId(`${at}`, brought);
+      const into = worlds[side];
+      const merged = combineChange({
+        around,
+        from: { version: SIDES[from], change: brought },
+        into,
+        intoId: SIDES[side],
+        change,
+        now: at,
+      });
+      if (bringProblem(merged, into, around) !== null) return null;
+      const wrote = changesBetween(into, merged).length > 0;
+      if (wrote) save(side, merged, at, change);
+      origins.set(change, [from, changes]);
+      return { change: wrote ? change : null, around };
     },
     async makeMain(from, at) {
       const change = `main-${at}`;
@@ -421,6 +496,10 @@ const labelOf = (change: string) =>
 
 /** Whether a change is a writer's, and not one of the whole world. */
 const isEdit = (change: string) => /^c\d+$/.test(change);
+
+/** Whether a change can be brought across by itself, by what it is. */
+const isBringable = (change: string) =>
+  isBrought(change) || isEdit(rootOf(change));
 
 /** Whether the last undo of `change` stands. */
 function isUndone(change: string, log: readonly HistoryEntry[]): boolean {
@@ -537,6 +616,20 @@ export async function stored(
       await value(mergeVersion(storage, SIDES[from], hooks));
       return `world/merge-${at}`;
     },
+    async bring(side, from, [change], at) {
+      await open(side);
+      // Each is by itself here: `bring.test.ts` has one with others in between.
+      const source = { version: SIDES[from], change: change as string };
+      const hooks = { now: () => at, newId: () => `${at}` };
+      const done = await bringChange(storage, source, hooks);
+      return done.match(
+        ({ change }) => ({ change }),
+        (error) =>
+          error.kind === "blocked"
+            ? null
+            : fail(`unexpected: ${JSON.stringify(error)}`),
+      );
+    },
     async makeMain(from, at) {
       await open(0);
       const hooks = { now: () => at, newId: () => `main-${at}` };
@@ -554,6 +647,10 @@ export interface MergeStats {
   merges: number;
   /** Merges, and what they brought, taken back by an undo or a restore. */
   undone: number;
+  /** Single changes brought across, refused, and taken back by an undo. */
+  brought: number;
+  refused: number;
+  broughtUndone: number;
   /** Conflicts open after the first merge, which has the most to combine. */
   first: number;
   /** The first merges that listed any. */
@@ -651,6 +748,9 @@ async function run(
     edits: 0,
     merges: 0,
     undone: 0,
+    brought: 0,
+    refused: 0,
+    broughtUndone: 0,
     first: 0,
     listing: 0,
     open: 0,
@@ -678,6 +778,8 @@ async function run(
     for (const name of now(side).keys()) deleted[side].delete(name);
   };
   const done = each((): Done[] => []);
+  /** By change, also by each that brought it. The trial's own record. */
+  const wrote = new Map<string, Wrote>();
   /** Whether a version has gone back, which puts bases in doubt. */
   let wentBack = false;
   let worlds = await pair.worlds();
@@ -841,20 +943,88 @@ async function run(
     const root = rootOf(change);
     if (isEdit(root)) noteDeleted(side, before);
     else noteDeleted(side, before, () => undefined);
-    if (isEdit(root)) note(side, before, new Set());
-    else {
+    if (isEdit(root)) {
+      note(side, before, new Set());
+      wrote.set(change, { side, before, after: now(side) });
+    } else {
       const first = done[side].findIndex((made) => made.change === root);
       // An undo that is undone in turn does the change again.
-      const again = (change.match(/undo\//g)?.length ?? 0) % 2 === 0;
+      const undos = change.slice(0, -root.length).match(/undo\//g);
+      const again = (undos?.length ?? 0) % 2 === 0;
       const since = done[side].slice(first);
-      const cut = (since[0] as Done).cut[again ? 1 : 0];
+      const [asBefore, asMade] = (since[0] as Done).cut;
+      // Doing it again goes back to right before it was undone, with what the
+      // writer had cut by then.
+      const cut = again ? new Map([...asMade, ...target.cut[0]]) : asBefore;
       wentTo(side, before, cut, since.filter(isFirst));
+      if (isBrought(root)) stats.broughtUndone++;
     }
     noteDone(side, {
       ...target,
       change,
       cut: [had, new Map(removed[side])],
     });
+  };
+
+  /**
+   * Brings one change of `other`'s last few, or in the model also two or three
+   * with others between them. To the version it is an edit like its own.
+   */
+  const bring = async (side: Side, other: Side, { pick }: Step, at: number) => {
+    const able = done[other].filter(({ change }) => isBringable(change));
+    const recent = able.slice(-PAST);
+    const first = choose(recent, pick[0]);
+    if (!first) return;
+    const others =
+      pick[2] % 3 === 0 ? recent.filter((_, n) => n % 2 === 0) : [];
+    const changes = isBrought(first.change)
+      ? [first]
+      : [
+          first,
+          ...others.filter((made) => made !== first && !isBrought(made.change)),
+        ];
+    const names = changes.map(({ change }) => change);
+    const [before, from] = [now(side), now(other)];
+    const cut = new Map(removed[side]);
+    const made = await pair.bring(side, other, names, at);
+    await read();
+    if (changesBetween(from, now(other)).length > 0)
+      fail("bringing a change across changed the version it is from");
+    if (!made?.change) {
+      if (changesBetween(before, now(side)).length > 0)
+        fail("a change that wasn't brought wrote something");
+      if (!made) stats.refused++;
+      return;
+    }
+    stats.brought++;
+    const origin = wrote.get(first.change);
+    if (!origin) return fail(`${first.change} was brought, and never written`);
+    if (origin.side === side) fail("a change came back to where it was made");
+    // Several can only be told apart from what came between by the rule itself.
+    const did: Wrote =
+      changes.length > 1 && made.around
+        ? { ...origin, ...made.around }
+        : origin;
+    checkBring(before, now(side), did);
+    wrote.set(made.change, did);
+    note(side, before, new Set());
+    noteDeleted(side, before);
+    const had = copiesIn(before);
+    noteDone(side, {
+      change: made.change,
+      cut: [cut, new Map(removed[side])],
+      brought: new Set([...copiesIn(now(side))].filter((c) => !had.has(c))),
+    });
+    const once = now(side);
+    const twice = await pair.bring(side, other, names, at + 1);
+    await read();
+    // Where this version had some of what the change adds in another order, the
+    // second time can settle on the change's.
+    const more = changesBetween(once, now(side)).flatMap(({ parts }) => parts);
+    if (more.some(({ before, after }) => !isReordered(before, after)))
+      fail("the same change, brought twice, wrote something the second time");
+    if ((twice?.change != null) !== more.length > 0)
+      fail("a change was made that wrote nothing, or the other way round");
   };
 
   const last = steps.at(-1)?.id ?? 0;
@@ -884,7 +1054,12 @@ async function run(
     // Most of a run is written before the versions first meet.
     const meeting = id > 100 + (last - 100) * 0.7;
     const recent = done[side].slice(-PAST);
-    if (act === "sync" || act === "send") {
+    if (act === "send") {
+      // From any other version, also one it can't be merged with.
+      const other = ((side + 1 + (pick[1] % 2)) % 3) as Side;
+      if (other <= started && (meeting || pick[2] % 4 === 0))
+        await bring(side, other, step, at);
+    } else if (act === "sync") {
       // The one in the middle meets both others.
       const other = side === 1 ? (pick[2] % 2 === 0 ? 0 : 2) : 1;
       if (meeting) await merge(side, other, at);
@@ -962,6 +1137,7 @@ async function run(
       const change = `c${id}`;
       await pair.write(side, next, at, change);
       await read();
+      wrote.set(change, { side, before, after: now(side) });
       stats.edits++;
       const cut = new Map(removed[side]);
       note(side, before, new Set());
@@ -1013,7 +1189,7 @@ const takenThenDeleted = (world: World, other: World) =>
   });
 
 /** The records that have a text in place. */
-const placesOf = (world: World, text: string): string[] =>
+const placesOf = (world: World, text: string): RecordName[] =>
   [...withoutConflicts(world)].flatMap(([name, held]) =>
     JSON.stringify([...held.parts]).includes(text) ? [name] : [],
   );
@@ -1047,6 +1223,70 @@ function settledApart(
     was.every(({ id }) => one.get(id) || other.get(id)) &&
     [...one.keys(), ...other.keys()].every((id) => one.get(id) || other.get(id))
   );
+}
+
+/** Of a unit's text, where it is: the record and its part. */
+const spotsOf = (world: World): ReadonlyMap<string, ReadonlySet<string>> => {
+  const spots = new Map<string, Set<string>>();
+  for (const [name, { key, parts }] of world)
+    if (!isConflictKey(key))
+      for (const [part, said] of parts)
+        for (const text of textsOf(said))
+          spots.set(
+            text,
+            (spots.get(text) ?? new Set()).add(`${name} ${part}`),
+          );
+  return spots;
+};
+
+/** Whether two values are lists of the same things in another order. */
+const isReordered = (one: unknown, other: unknown): boolean =>
+  Array.isArray(one) &&
+  Array.isArray(other) &&
+  same([...one].sort(), [...other].sort());
+
+/** What must hold once a single change was brought into `into`. */
+function checkBring(into: World, merged: World, did: Wrote): void {
+  const problem = loadProblem(merged);
+  if (problem) fail(`the world doesn't load with the change: ${problem}`);
+  const [ours, now] = [copiesIn(into), textsIn(merged)];
+  const placed = textsIn(withoutConflicts(merged));
+  const [was, is] = [did.before, did.after].map(spotsOf) as [
+    ReadonlyMap<string, ReadonlySet<string>>,
+    ReadonlyMap<string, ReadonlySet<string>>,
+  ];
+  const spots = spotsOf(into);
+  for (const copy of ours) {
+    const text = textOf(copy);
+    if (now.has(text)) continue;
+    // Listed again once what it is about is back, as after a merge.
+    if (copy.startsWith("listed ") && waiting(merged).has(text)) continue;
+    // The change can only have taken it from where it stood in both. What was
+    // listed stays listed, whatever the change did.
+    const taken =
+      copy.startsWith("placed ") &&
+      !is.has(text) &&
+      [...(spots.get(text) ?? [])].every((spot) => was.get(text)?.has(spot));
+    if (!taken) fail(`${copy} is lost, and the change didn't take it out`);
+  }
+  for (const text of is.keys())
+    if (!was.has(text) && !placed.has(text))
+      fail(`${text} is what the change wrote, and isn't in place`);
+  // And it brings nothing but itself: of what it didn't write, only what is in
+  // a record it did write in.
+  const wrote = new Set(
+    changesBetween(did.before, did.after).map(({ collection, key }) =>
+      nameOf(collection, key),
+    ),
+  );
+  const had = textsIn(into);
+  for (const text of now)
+    if (
+      !had.has(text) &&
+      !waiting(into).has(text) &&
+      !(is.has(text) && placesOf(merged, text).every((name) => wrote.has(name)))
+    )
+      fail(`${text} came with a change that didn't write it`);
 }
 
 /** What must hold of a merge, whatever the rule says of each part. */
@@ -1111,7 +1351,7 @@ function checkMerge(options: {
     ...waiting(into),
     ...waiting(from),
     // With a base in doubt, one that both took out since can be listed again.
-    // It is rare: seeds 210204, 210564 and 210635, with deletions.
+    // It is rare: three seeds of a long sweep with deletions had it.
     ...(wentBack ? textsIn(base) : []),
   ]);
   // Sync's rule offers a text again that one took from the list, though it

@@ -57,6 +57,7 @@ import type {
   StorageError,
   StoredAgentRecord,
 } from "../storage/types";
+import { madeAs } from "../storage/versions";
 import type { StoryToolResult, StoryToolRun } from "../story/tools";
 import {
   CO_AUTHOR_TOOLS,
@@ -355,10 +356,14 @@ export const runOrigin = (session: string, run: number): ChangeOrigin => ({
 });
 const RUN = "agent-run:";
 
-/** The session and run a change ID of `runOrigin`'s names, if it is one. */
+/**
+ * The session and run a change ID of `runOrigin`'s names, if it is one, also
+ * of a change that was brought from another version.
+ */
 export function runOfChange(
-  change: string,
+  id: string,
 ): { session: string; run: number } | null {
+  const change = madeAs(id);
   const at = change.lastIndexOf("/");
   const run = Number(change.slice(at + 1));
   return change.startsWith(RUN) && at > RUN.length && Number.isInteger(run)

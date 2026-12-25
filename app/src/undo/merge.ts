@@ -145,13 +145,21 @@ export function mergeProblem(
 }
 
 /** The open texts each conflict in `world` lists. */
-const openTexts = (world: World) =>
+const openTexts = (world: World): ReadonlyMap<RecordName, number> =>
   new Map(
     [...world].flatMap(([name, held]) => {
       const texts = openConflict(held, world)?.texts.length;
       return texts === undefined ? [] : [[name, texts] as const];
     }),
   );
+
+/** How many conflicts list more open texts in `after` than in `before`. */
+export function listedMore(before: World, after: World): number {
+  const was = openTexts(before);
+  return [...openTexts(after)].filter(
+    ([name, texts]) => texts > (was.get(name) ?? 0),
+  ).length;
+}
 
 /**
  * Brings the changes of version `id` into the open one. One of the two has to
@@ -237,15 +245,12 @@ export function mergeVersion(
           listed: 0,
         };
       permit(written, hooks);
-      const before = openTexts(into);
       const done: Merged = {
         outcome: wrote ? "undone" : "already",
         change: wrote ? change : null,
         stayed: [],
         written,
-        listed: [...openTexts(merged)].filter(
-          ([name, texts]) => texts > (before.get(name) ?? 0),
-        ).length,
+        listed: listedMore(into, merged),
       };
       if (wrote) tried = done;
       await take(
@@ -265,7 +270,10 @@ export function mergeVersion(
 }
 
 /** The records that differ, as what stands and what is to stand. */
-function planBetween(now: World, next: World): Map<RecordName, RecordPlan> {
+export function planBetween(
+  now: World,
+  next: World,
+): Map<RecordName, RecordPlan> {
   const json = (world: World, name: RecordName) => {
     const held = world.get(name);
     return held && recordOf(held);
