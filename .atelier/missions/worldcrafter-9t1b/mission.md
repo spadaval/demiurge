@@ -92,3 +92,4 @@ The lead decides reversible engineering and layout. Ask Sumeet for the Fold's in
 - 1-4ute.1: fixed in e4a901987b0fd4c6f2a7e8b24b35629e371f4d55
 - 1-4ute.2: fixed in 9ce969fde8f0c48f5228b9ef0b0c980d0be75bc0
 - 1-tdi4.1: fixed in 922d4beb50500561319cb4b6ea9f9d62e89085a8
+- 2-jrqt.4: fixed in ed7a6645a2cfa0757e4470686934e0f6d3c2b29c
