@@ -45,6 +45,7 @@ import {
   type HistoryPage,
   type HistoryQuery,
   isLinked,
+  isLocalAgentRecord,
   type KnownVersion,
   type LineSpan,
   type LineStep,
@@ -253,8 +254,14 @@ export function recordWrite(
 ): void {
   const at = Date.now();
   const keys = [...touched].flatMap(([collection, of]) =>
-    [...of].map((key) => ({ collection, key })),
+    [...of]
+      .filter((key) => !isLocalAgentRecord(collection, key))
+      .map((key) => ({ collection, key })),
   );
+  if (keys.length === 0) {
+    write();
+    return;
+  }
   const read = () =>
     keys.map(({ collection, key }) =>
       isLinked(collection, key)

@@ -9,7 +9,7 @@
  * another device started, and no two devices ever write the same one.
  */
 import { err, ok, okAsync, type Result, ResultAsync } from "neverthrow";
-import { isLinked } from "~/storage/change-log";
+import { isLinked, isLocalAgentRecord } from "~/storage/change-log";
 import { failure } from "~/storage/internal";
 import { rootStorage } from "~/storage/origin";
 import { createCommandQueue } from "~/storage/queue";
@@ -44,7 +44,9 @@ export type BodyError =
 
 /** Marks the writer dismissed are about this device's own changes. */
 const travels = (collection: BodyCollection, key: string) =>
-  isLinked(collection, key) && !key.startsWith("agent-marks/");
+  isLinked(collection, key) &&
+  !key.startsWith("agent-marks/") &&
+  !isLocalAgentRecord(collection, key);
 
 const stored = <T>(
   result: ResultAsync<T, StorageError>,

@@ -5,6 +5,7 @@ import {
   type ChangeOrigin,
   diffRecord,
   isLinked,
+  isLocalAgentRecord,
   type LinkChange,
   LOGGED_COLLECTIONS,
   type LoggedCollectionName,
@@ -154,6 +155,7 @@ export function createMemoryStorage(): StorageAdapter {
       const documents = new Map<string, string | undefined>();
       for (const { collection, key, record } of before) {
         const now = maps[collection].get(key);
+        if (isLocalAgentRecord(collection, key)) continue;
         if (isLinked(collection, key)) {
           if (now) links.push({ collection, key });
           else if (record) links.push({ collection, key, deleted: true });
