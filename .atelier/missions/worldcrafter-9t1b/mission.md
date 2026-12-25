@@ -34,7 +34,7 @@ All of it looks designed on Sumeet's two screens: a full 4K desktop window, and 
 
 ## Success criteria
 
-1. **Six tools.** The co-author is offered `search`, `read`, `write`, `editProse`, `remove` and `check`, and no others. A test counts them. Another shows that every story command an agent could give before can still be reached, or is on a list in `docs/rebuild/story-agent.md` with the reason it is not.
+1. **Six tools, and scripts that call them.** The co-author is offered `search`, `read`, `write`, `editProse`, `remove` and `check`, and `run`, which runs a short script that calls those six. There are no others. A test counts them. Another shows that every story command an agent could give before can still be reached, or is on a list in `docs/rebuild/story-agent.md` with the reason it is not.
 2. **One write, many records.** One `write` call creates people with goals, groups and knowledge, events with participants and causes, and scenes that name them, in any order. It is one change in the history. If any part is refused, nothing is written and the answer names the part.
 3. **Models can use them.** Real models that Sumeet uses each turn at least three Scratchpad pages into records through the new tools. The report gives rounds, refused calls and mistakes for each, and what was changed in the tools because of them.
 4. **One loop.** Discuss, Process and the bookkeeping review run on the same agent, built on `pi`. The other loops are deleted, and a search for their entry points finds nothing.
@@ -44,6 +44,7 @@ All of it looks designed on Sumeet's two screens: a full 4K desktop window, and 
 8. **The past is the real app.** Any change in the history opens the app's own pages at that moment, read-only, with differences marked. Restore goes to the moment shown.
 9. **Two screens.** `bun run shots` takes every main page and the sidebar at the 4K window's and the Fold inner display's sizes, and an independent design review of those pictures finds nothing that looks broken or cramped.
 10. `cd app && bun run check`, `bun run build` and the browser checks for the changed pages pass on each item and on assembled master.
+11. **A script is one change, and can reach nothing else.** What a script did lands as one change with one Undo, or not at all if it fails or runs too long. A check in the built app shows that a script can't reach the network, the browser's storage or the page, and that one that never ends is stopped while the app goes on answering.
 
 **For Sumeet to judge:** whether the co-author is good to work with, whether he can tell what happened and go back, and whether it looks right on his desktop and his Fold.
 
@@ -80,6 +81,8 @@ Sumeet decided on 2026-12-24:
 - The two screens above are the only targets.
 - Discussions and Process are replaced underneath, "but we still want the affordances".
 - `pi` runs the agent.
+- A tool that runs code: "Should we just introduce a code-mode tool? That would likely be better than whatever is in there..." It runs in a sandboxed iframe, not on Cloudflare: "I guess the iframe will do for now then."
+- Build it: "Implement both the versioning thing and this tool simplification misison."
 
 The lead decides reversible engineering and layout. Ask Sumeet for the Fold's inner size before worldcrafter-f31n starts, and to try the sidebar once it lands (Scope, 3). Ask him before deleting a world's saved conversations or history, spending on models or using credentials beyond what he gave for the test in criterion 3, and widening the scope. Pushing `master` deploys the live site, so every item leaves the app usable. No dev servers, watches or skipped checks.
 

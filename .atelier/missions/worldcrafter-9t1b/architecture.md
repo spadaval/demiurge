@@ -13,6 +13,9 @@ Read on 2026-12-24 at master `c837dae0`. "Conversations and sync" was read at `0
 - `TOOL_MECHANICS` in `app/src/agent/prompt.ts` teaches the current tools by name.
 - Saved sessions hold calls to the old tools. They have to stay readable, and a conversation that has them can carry on.
 
+- `executeStoryPlan` (on `draft/six-tools`) already saves planned commands, documents and the session's log in one transaction, and prepares removals so open editors close. A script's calls can be tried on `createMemoryStorage` and then saved through it once. `Workspace.writeOutside` holds the open editors of the documents it changes.
+- Assumption: a worker made from a blob in an iframe with `sandbox="allow-scripts"` inherits its content policy and its lack of storage; verified by worldcrafter-ref9's check in the built app.
+
 ## The agent
 
 - `runner.ts` keeps sessions and steps in agent records, one transaction with each edit. `app/src/talk/talk.ts` keeps topics and messages in talk records and refuses a session whose subject differs from its topic's.
@@ -38,3 +41,5 @@ Read on 2026-12-24 at master `c837dae0`. "Conversations and sync" was read at `0
 ## Shared files
 
 `DESIGN.md`, `app/src/app/shell.tsx`, `app/src/app/services.ts` and `app/scripts/shots.ts` are touched by worldcrafter-f31n, worldcrafter-kdz0 and worldcrafter-swgq. Those three run one after another. worldcrafter-qltf also touches `services.ts` and `shell.tsx`, and can run beside worldcrafter-kdz0. Whichever lands second merges `master` first and has that merge reviewed.
+
+Mission worldcrafter-mtnr (planned 2026-12-24) adds actions to `app/src/app/versions-dialog.tsx`, which worldcrafter-swgq deletes, and changes what a version is under worldcrafter-kdz0's screens. Its `architecture.md` names the seam, and its `docs/glossary.md` defines the words. Whichever of the two reaches the dialog second moves the other's actions to the new place.

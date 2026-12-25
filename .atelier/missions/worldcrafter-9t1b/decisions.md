@@ -21,7 +21,18 @@ Building it (local branch `draft/six-tools`) changed the draft in these ways:
 - Drives, versions, knowledge and candidates stay records of their own, not fields of a person or event. A list that is given replaces the old one, so as fields they could be deleted by leaving one out.
 - `remove` can also restore. A deliberate gap is given in `write`, not `check`.
 - `editProse` also starts the text of a scene or article that has none, so the co-author can make a new scene and write it. `docs/rebuild/story-agent.md` left that to the writer; Sumeet decided on 2026-12-24 that it should be a capability. It still quotes the words of the writer's message that ask for the prose, and Undo takes back the scene and its text together.
-- The six definitions are about 5,700 tokens by the app's estimate, or about 2,800 at four characters a token. The limit of 4,000 first written here mixed the two measures up.
+- The six definitions are about 5,950 tokens by the app's estimate, or about 2,900 at four characters a token. The limit of 4,000 first written here mixed the two measures up.
+
+### A seventh tool that runs a script
+
+`write` can only say what records should say. "In every scene where Mara appears before chapter 4, change her title" takes a round of searching, one of reading and one of writing, with every scene passing through the model. Models with a shell wrote loops for this without being told to. Sumeet asked for a code-mode tool on 2026-12-24.
+
+So `run` takes a short script that calls the same six as functions. Choices:
+
+- **Beside the six, not in their place.** Their schemas already describe the arguments, so `run` adds only what a script gets back. A weaker model can go on filling in a schema. The trial in worldcrafter-ref9 runs the same Scratchpad pages both ways. If one way is clearly worse for every model, that way goes.
+- **In the browser, in a worker inside a sandboxed iframe.** The world's storage on the app's origin holds API keys, so the script gets an origin of its own with no storage, and a content policy that allows no connection. An iframe alone could still navigate itself to an address with the world's text in it, and could freeze the page with an endless loop. A worker inside it can do neither, and can be stopped. A JavaScript engine compiled to WebAssembly was the other choice: it is as safe, but adds a large download. Cloudflare's Dynamic Workers need a paid plan and the network. Sumeet chose the iframe for now.
+- **The script never holds the world.** It gets a message port. The app runs each call against its own copy of the world in memory, so everything a script can do is what the six can do.
+- **One change at the end.** What the calls did is saved through the same one-transaction path as `write`. If the writer changed the world meanwhile, the script runs again on the new state instead of being merged. A script that throws, or runs past its time, changes nothing.
 
 ## 2. `pi-durable` runs the agent
 
