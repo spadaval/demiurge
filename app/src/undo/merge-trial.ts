@@ -348,8 +348,10 @@ async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
   const stats = { edits: 0, merges: 0, undone: 0, first: 0, listing: 0 };
   /** The texts each side's writer took out, on purpose. */
   const removed: [Set<Copy>, Set<Copy>] = [new Set(), new Set()];
-  /** The texts each side's writer wrote. */
+  /** The texts each side's writer put there: typed, or took from a conflict. */
   const wrote: [Set<string>, Set<string>] = [new Set(), new Set()];
+  const isTheirs = (side: Side, copy: Copy) =>
+    wrote[other(side)].has(textOf(copy)) && !wrote[side].has(textOf(copy));
   const done: [Done[], Done[]] = [[], []];
   let [main, version] = await pair.worlds();
   const now = (side: Side) => (side === 0 ? main : version);
@@ -415,8 +417,7 @@ async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
     since: readonly Done[],
   ) => {
     const merges = since.flatMap(({ brought }) => (brought ? [brought] : []));
-    const theirs = (copy: Copy) =>
-      wrote[other(side)].has(textOf(copy)) && !cut.has(copy);
+    const theirs = (copy: Copy) => isTheirs(side, copy) && !cut.has(copy);
     note(
       side,
       before,
@@ -489,7 +490,7 @@ async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
       for (const copy of removed[side])
         if (
           copy.startsWith("placed ") &&
-          wrote[other(side)].has(textOf(copy)) &&
+          isTheirs(side, copy) &&
           !to.cut[1].has(copy)
         )
           removed[side].delete(copy);
@@ -505,10 +506,10 @@ async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
       await pair.write(side, next, at, change);
       await read();
       stats.edits++;
-      const had = textsIn(before);
-      for (const text of textsIn(now(side)))
-        if (!had.has(text) && !wrote[other(side)].has(text))
-          wrote[side].add(text);
+      const had = copiesIn(before);
+      for (const copy of copiesIn(now(side)))
+        if (copy.startsWith("placed ") && !had.has(copy))
+          wrote[side].add(textOf(copy));
       const cut = new Set(removed[side]);
       note(side, before, new Set());
       done[side].push({ change, cut: [cut, new Set(removed[side])] });
