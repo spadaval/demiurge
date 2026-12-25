@@ -102,6 +102,12 @@ const GROUPS = {
   other: ["other detail", "other details"],
 } as const;
 type Group = keyof typeof GROUPS;
+/**
+ * A change of up to this many kinds names them all. One of more, such as an
+ * imported world, names the first few and counts the rest.
+ */
+const MANY_GROUPS = 7;
+const NAMED_GROUPS = 4;
 /** The record kinds that are not called what their group is. */
 const GROUP_OF: Readonly<Record<string, Group>> = {
   sceneOrder: "order",
@@ -576,15 +582,22 @@ function summarise(subjects: readonly Subject[]): string {
     groups.set(group, (groups.get(group) ?? new Set()).add(id));
   // The order of the scenes goes with the scenes that came or went.
   if (groups.has("scene")) groups.delete("order");
-  return LIST.format(
-    (Object.keys(GROUPS) as Group[]).flatMap((group) => {
-      const n = groups.get(group)?.size ?? 0;
-      const said: string | readonly [string, string] = GROUPS[group];
-      if (n === 0) return [];
-      if (typeof said === "string") return [said];
-      return [`${n} ${said[n === 1 ? 0 : 1]}`];
-    }),
+  const all = (Object.keys(GROUPS) as Group[]).filter(
+    (group) => (groups.get(group)?.size ?? 0) > 0,
   );
+  const sizeOf = (group: Group) => groups.get(group)?.size ?? 0;
+  const shown = all.length > MANY_GROUPS ? all.slice(0, NAMED_GROUPS) : all;
+  const rest = all
+    .slice(shown.length)
+    .reduce((sum, group) => sum + sizeOf(group), 0);
+  return LIST.format([
+    ...shown.map((group) => {
+      const n = sizeOf(group);
+      const said: string | readonly [string, string] = GROUPS[group];
+      return typeof said === "string" ? said : `${n} ${said[n === 1 ? 0 : 1]}`;
+    }),
+    ...(rest > 0 ? [`${rest} more`] : []),
+  ]);
 }
 
 /** The things a change touched, each once. */

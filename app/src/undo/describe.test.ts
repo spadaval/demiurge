@@ -197,3 +197,50 @@ test("lists each thing once, new ones first, with its page to open", async () =>
     },
   ]);
 });
+
+test("names every kind it changed, unless there are too many to read", async () => {
+  const w = await world();
+  const commands: StoryCommand[] = [
+    { type: "addActor", id: "ivo", name: "Ivo", kind: "person", notes: "" },
+    {
+      type: "addActor",
+      id: "crew",
+      name: "The crew",
+      kind: "organization",
+      notes: "",
+    },
+    { type: "addMembership", id: "m", member: "ivo", group: "crew" },
+    { type: "addFact", id: "f", text: "The lamp is out.", about: [] },
+    {
+      type: "addDrive",
+      id: "d",
+      actorId: "ivo",
+      want: "To go home",
+      stakes: "",
+      method: "",
+    },
+  ];
+  for (const command of commands) await w.command(command);
+  const shown = await w.describe();
+  expect(shown?.summary).toBe(
+    "2 articles, 1 fact, 1 motivation and 1 place in a group",
+  );
+  expect(
+    shown?.records.find(({ kind }) => kind === "Place in a group")?.name,
+  ).toBe("Ivo in The crew");
+  expect(shown?.records.map(({ kind }) => kind)).toContain("Organization");
+
+  await w.command({ type: "addFolder", id: "o", name: "Box", parentId: null });
+  await w.command({ type: "addReaderQuestion", id: "r", question: "Who?" });
+  await w.command({
+    type: "addEvent",
+    id: "e",
+    label: "The wreck",
+    summary: "",
+  });
+  expect((await w.describe())?.summary).toStartWith("2 articles, 1 event, ");
+  await w.command({ type: "addCount", id: "c", label: "Oars", notes: "" });
+  expect((await w.describe())?.summary).toBe(
+    "2 articles, 1 event, 1 fact, 1 motivation and 4 more",
+  );
+});

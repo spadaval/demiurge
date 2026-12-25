@@ -29,6 +29,11 @@
   flex-basis: 100%;
 }
 
+/* What stayed is said under the count and what can be done about it. */
+.run-change-count ~ .run-change-line {
+  order: 1;
+}
+
 .run-change-actions {
   display: flex;
   flex-wrap: wrap;
@@ -247,7 +252,7 @@ p.run-change-older,
   }
 
   /* Its word, and not its target, ends where the list does. */
-  .run-change-head .text-action {
+  .run-change-count ~ .run-change-actions > .text-action {
     justify-content: flex-end;
   }
 
