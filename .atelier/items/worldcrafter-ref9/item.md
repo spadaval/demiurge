@@ -77,3 +77,4 @@ What the models got wrong, and what changed for it:
 
 - 1-8qak.1: fixed in e33e9737b07d168a54bd98c2fa407ed7acc35f8d
 - 1-8qak.2: fixed in 5aec7528f4f24142c67ffcef4f7dbedeb154e137
+- 1-8qak.3: fixed in 55c82b6c55f72aee9c1a5536cd798bf8c3c5da18
