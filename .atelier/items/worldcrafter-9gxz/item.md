@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-9gxz
 title: Record what each message to the co-author is about, in a shape today's build still syncs
-status: open
+status: building
 mission: worldcrafter-9t1b
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-2tw1
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ae314df07-ea5d-4852-b153-f94289e30a54%3Adelegate-task%3A5b11064f-65d0-4887-8a7e-690f67690f83
 ready: null
 trivial: null
 caused_by: null
