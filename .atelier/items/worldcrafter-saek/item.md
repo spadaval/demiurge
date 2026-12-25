@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-saek
 title: Let the co-author run a script that calls its six tools, as one change
-status: open
+status: building
 mission: worldcrafter-9t1b
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-ref9
-implementers: []
+implementers:
+- c932b11b-bcb7-4e7a-bc88-f7e897f0783c
 ready: null
 trivial: null
 caused_by: null
