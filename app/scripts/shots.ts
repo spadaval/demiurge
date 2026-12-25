@@ -960,6 +960,11 @@ const menuOn = async (key) => {
 for (const { name } of screens)
   mkdirSync(join(folder, name), { recursive: true });
 const only = values.only?.split(",");
+const unknown = only?.filter((name) => !SHOTS.some((s) => s.name === name));
+if (unknown?.length)
+  throw new Error(
+    `No page is called ${unknown.join(" or ")}. There are: ${SHOTS.map((s) => s.name).join(", ")}`,
+  );
 const wanted = SHOTS.filter((s) => !only || only.includes(s.name));
 const server = serveApp();
 let failed = false;
