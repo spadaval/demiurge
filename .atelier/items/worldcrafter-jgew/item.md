@@ -49,3 +49,4 @@ A known limit: when a beat's text is part AI text and part the writer's, Regener
 
 - 1-mj5g.1: fixed in 770d0867617df8c37c7a07282c4eccf2514354be
 - 1-mj5g.2: fixed in 54eddcbb3973425d1e12c857816985a722013d11
+- 1-mj5g.3: fixed in aafd6bb5708125cd823fd0ef8481af294053f7ec
