@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-kywx
 title: Put the version model's design page and a glossary of history, versions and sync in docs/
-status: in_review
+status: approved
 mission: worldcrafter-mtnr
 labels: []
 priority: medium
