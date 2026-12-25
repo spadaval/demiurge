@@ -122,6 +122,7 @@ const COMMANDS: Readonly<Record<string, string>> = {
   createVersion: "Started a version of the world",
   restoreWorld: "Took the world back to an earlier moment",
   useAsMain: "Used another version as Main",
+  mergeVersion: "Brought in another version's changes",
 };
 
 /**

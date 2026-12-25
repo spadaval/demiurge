@@ -54,6 +54,7 @@ import type {
   StoredTreeRecord,
   WorldEntry,
 } from "../storage/types";
+import { withoutBases } from "../storage/versions";
 import {
   inStoryQueue,
   storyFromRecords,
@@ -1081,6 +1082,11 @@ export function undoChange(
         change,
         stayed: stayed.map(({ older: _, ...part }) => part),
       };
+      // A merge that is undone, even in part, leaves no base (`merge.ts`).
+      const { active, versions } = await take(current.versions.list());
+      const of = { change: change.replace(/^(undo\/\d+\/)+/, "") };
+      if (versions.some((held) => withoutBases(held, of, active, now)))
+        writes.push({ kind: "dropBases", of });
       if (stayed.length > 0)
         writes.push({
           kind: "saveAgentRecord",

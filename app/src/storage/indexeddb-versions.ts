@@ -43,8 +43,9 @@ import {
 } from "./indexeddb-history";
 import { placeOf, putState } from "./indexeddb-sync";
 import { documentsIn } from "./sync-store";
-import type { WorldRecords } from "./types";
+import type { BatchWrite, WorldRecords } from "./types";
 import {
+  baseOf,
   carryCatalog,
   cleanName,
   type DroppedVersions,
@@ -58,12 +59,15 @@ import {
   type NewMoment,
   NO_MOMENT,
   NO_VERSION,
+  sourceOf,
   type VersionList,
   type VersionPlace,
   VersionProblem,
   type VersionStore,
   type WorldHistory,
   type WorldVersion,
+  withBase,
+  withoutBases,
 } from "./versions";
 
 type Run<T> = (tx: IDBTransaction, abort: Abort) => () => T;
@@ -71,6 +75,7 @@ type Run<T> = (tx: IDBTransaction, abort: Abort) => () => T;
 const DETAILS = "details";
 const MOMENT = "moment";
 const PARKED = "parked";
+const BASE = "base";
 const DROPPED = "dropped";
 const writer = (label: string): ChangeOrigin => ({ who: "writer", label });
 
@@ -157,20 +162,78 @@ function renameToMain(
 
 // ------------------------------------------------------------------ Reading
 
-export const readVersions: Run<VersionList> = (tx) => {
+export const readVersions: Run<VersionList> = (tx, abort) => {
   const meta = tx.objectStore(META);
   const active = askActive(tx);
   const versions = meta.getAll(within(DETAILS));
   const moments = meta.getAll(within(MOMENT));
   const dropped = meta.get(DROPPED);
+  const sources: Record<string, string> = {};
+  onSuccess(dropped, abort, () => {
+    for (const { id } of versions.result as WorldVersion[])
+      firstStart(tx, abort, id, (start) => {
+        const source = sourceOf(start);
+        if (source !== null) sources[id] = source;
+      });
+  });
   return () =>
     listVersions(
       active.read(),
       versions.result,
       moments.result,
       dropped.result ?? null,
+      sources,
     );
 };
+
+/** The entry a version began with, if this device's log has it. */
+function firstStart(
+  tx: IDBTransaction,
+  abort: Abort,
+  version: string,
+  work: (start: HistoryEntry | undefined) => void,
+): void {
+  const meta = tx.objectStore(META);
+  const log = meta.get("log");
+  onSuccess(log, abort, () => {
+    const row = log.result as LogRow;
+    const key = meta.getKey(within("start", row.device, version));
+    onSuccess(key, abort, () => {
+      const seq = (
+        key.result as [string, string, string, number] | undefined
+      )?.[3];
+      // 0 is a start without an entry (`indexeddb-history.ts`).
+      if (!seq) return work(undefined);
+      const entry = tx
+        .objectStore(ENTRIES)
+        .get([deviceAt(lineSpans(row), seq), seq]);
+      onSuccess(entry, abort, () => work(entry.result));
+    });
+  });
+}
+
+/** `VersionStore.base`. */
+export const readBase =
+  (version: string): Run<WorldState | null> =>
+  (tx, abort) => {
+    const meta = tx.objectStore(META);
+    const states = tx.objectStore(STATES);
+    let found: IDBRequest | undefined;
+    const details = meta.get([DETAILS, version]);
+    onSuccess(details, abort, () => {
+      const last = details.result && baseOf(details.result as WorldVersion);
+      if (!last)
+        return firstStart(tx, abort, version, (start) => {
+          if (start && sourceOf(start) !== null)
+            found = states.getAll(within(start.device, start.seq));
+        });
+      const held = meta.get([BASE, last.change]);
+      onSuccess(held, abort, () => {
+        if (held.result) found = states.getAll(within(BASE, last.change));
+      });
+    });
+    return () => (found ? stateOfRows(found.result) : null);
+  };
 
 /** What a version that isn't open holds; null when there is no such version. */
 function stored(
@@ -290,6 +353,62 @@ export const changeVersion =
     return () => undefined;
   };
 
+/** The `saveBase` of a batch, in the transaction that records its change. */
+export function saveBase(
+  tx: IDBTransaction,
+  abort: Abort,
+  {
+    version,
+    change,
+    state,
+  }: Pick<
+    Extract<BatchWrite, { kind: "saveBase" }>,
+    "version" | "change" | "state"
+  >,
+): void {
+  const meta = tx.objectStore(META);
+  const held = meta.get([DETAILS, version]);
+  const log = meta.get("log");
+  const active = askActive(tx);
+  whenAll([held, log, active.request], abort, () => {
+    if (!held.result) throw new VersionProblem(NO_VERSION);
+    // The batch's own entry is added after this, and takes this `seq`.
+    const { next: seq } = log.result as LogRow;
+    meta.put(
+      withBase(held.result, { change, into: active.read(), seq }, Date.now()),
+      [DETAILS, version],
+    );
+    meta.put(true, [BASE, change]);
+    putState(tx.objectStore(STATES), state, BASE, change);
+  });
+}
+
+/** The `dropBases` of a batch. */
+export function dropBases(
+  tx: IDBTransaction,
+  abort: Abort,
+  {
+    of,
+    except,
+  }: Pick<Extract<BatchWrite, { kind: "dropBases" }>, "of" | "except">,
+): void {
+  const meta = tx.objectStore(META);
+  const versions = meta.getAll(within(DETAILS));
+  const active = askActive(tx);
+  whenAll([versions, active.request], abort, () => {
+    for (const version of versions.result as WorldVersion[]) {
+      if (version.id === except) continue;
+      const left = withoutBases(version, of, active.read(), Date.now());
+      if (left === null) continue;
+      meta.put(left.version, [DETAILS, version.id]);
+      for (const { change } of left.dropped) {
+        meta.delete([BASE, change]);
+        tx.objectStore(STATES).delete(within(BASE, change));
+      }
+    }
+  });
+}
+
 export const nameMoment =
   (moment: NewMoment): Run<void> =>
   (tx, abort) => {
@@ -393,12 +512,13 @@ const inSpan = (spans: readonly LineSpan[], device: string, seq: number) =>
   );
 
 /** The change log whole. */
-export const readArchive: Run<WorldHistory> = (tx) => {
+export const readArchive: Run<WorldHistory> = (tx, abort) => {
   const meta = tx.objectStore(META);
-  const list = readVersions(tx, () => undefined);
+  const list = readVersions(tx, abort);
   const log = meta.get("log");
   const starts = meta.getAllKeys(within("start"));
   const parked = meta.getAllKeys(within(PARKED));
+  const bases = meta.getAllKeys(within(BASE));
   const entries = tx.objectStore(ENTRIES).getAll();
   const changes = tx.objectStore(CHANGES).getAll();
   const states = tx.objectStore(STATES).getAll();
@@ -482,6 +602,14 @@ export const readArchive: Run<WorldHistory> = (tx) => {
         version,
         state: stateAt(PARKED, version),
       })),
+      ...(bases.result.length > 0
+        ? {
+            bases: (bases.result as [string, string][]).map(([, change]) => ({
+              change,
+              state: stateAt(BASE, change),
+            })),
+          }
+        : {}),
     };
   };
 };
@@ -520,7 +648,7 @@ export function restoreArchive(
   const held = meta.get("log");
   onSuccess(held, abort, () => {
     const { device } = held.result as LogRow;
-    const { log, others, active, versions, moments, parked } = history;
+    const { log, others, active, versions, moments, parked, bases } = history;
     for (const name of [META, ENTRIES, CHANGES, TOUCHES, STATES])
       tx.objectStore(name).clear();
     const last = log.entries.reduce((max, { seq }) => Math.max(max, seq), 0);
@@ -599,6 +727,10 @@ export function restoreArchive(
     for (const { version, state } of parked) {
       putState(states, state, PARKED, version);
       meta.put(true, [PARKED, version]);
+    }
+    for (const { change, state } of bases ?? []) {
+      putState(states, state, BASE, change);
+      meta.put(true, [BASE, change]);
     }
     meta.put(active, "active");
     meta.put(row, "log");

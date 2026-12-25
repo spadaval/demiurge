@@ -4,6 +4,7 @@
  *
  *     bun run measure:history
  *
+ * It also says what a merge between two versions adds at the end of the year.
  * Both halves run in headless Chrome, over the real storage. It writes whole days from
  * the start, the middle and the end of one and takes their average: a day's
  * cost depends on the scene being written and on how much the world holds.
@@ -72,6 +73,10 @@ try {
     console.log("   ", JSON.stringify(day.grew));
   }
   console.log(`a year: log ${mb(a(log))}`);
+
+  const last = SAMPLE_DAYS.at(-1);
+  const base = await run(now, (call) => call(`baseSize(${last}, ${words})`));
+  console.log(`a merge's base on day ${last}: ${mb(Number(base))}`);
 
   const times = new Map<string, { now: number[]; before: number[] }>();
   for (let round = 0; round < ROUNDS; round++) {

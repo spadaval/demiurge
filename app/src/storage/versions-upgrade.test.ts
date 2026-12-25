@@ -1,6 +1,7 @@
 /** Worlds with several versions, as older builds left them, meet Versions. */
 import { expect, test } from "bun:test";
 import type { IDBFactory } from "fake-indexeddb";
+import { mergeVersion } from "../undo/merge";
 import { stateOf, type WorldState } from "./change-log";
 import {
   bytes,
@@ -223,4 +224,26 @@ test("a new world has Main alone and nothing to say about the past", async () =>
     moments: [],
     dropped: null,
   });
+});
+
+test("a version nobody stored the beginning of says so, and isn't merged", async () => {
+  const storage = await open(await databaseOf(several));
+  expect((await list(storage)).sources).toEqual({});
+  const before = await live(storage);
+  const refused = await mergeVersion(storage, "main");
+  expect(refused._unsafeUnwrapErr()).toEqual({
+    kind: "blocked",
+    message:
+      "“She stays” is from before Demiurge kept what a version began with, so it can't tell what has changed since. Nothing was brought in.",
+  });
+  expect(await live(storage)).toEqual(before);
+  // One started now has a beginning, whatever it was started from.
+  (
+    await storage.versions.create({
+      id: "new",
+      name: "New",
+      from: { version: STAYS },
+    })
+  )._unsafeUnwrap();
+  expect((await list(storage)).sources).toEqual({ new: STAYS });
 });

@@ -8,6 +8,8 @@
  *                      ["details", version]: a `WorldVersion`
  *                      ["moment", id]: a `NamedMoment`
  *                      ["parked", version]: its records are in historyStates
+ *                      ["base", change]: the base that merge left is in
+ *                      historyStates
  *                      "dropped": what was there before recording began
  *                      ["version", version]: a `KnownVersion`, which only the
  *                      upgrade to `DB_VERSION` 13 reads
@@ -19,6 +21,10 @@
  *     historyStates    [device, seq, collection, key]: each record of a start
  *                      ["parked", version, collection, key]: each record of a
  *                      version that isn't open (`indexeddb-versions.ts`)
+ *                      ["base", change, collection, key]: each record of the
+ *                      version a merge brought in, as it was then. It is no
+ *                      start: replay never sees it and a rebase leaves it. Its
+ *                      key has no device, so a new device ID leaves it too
  *
  * Every key begins with the device, so entries of other devices are kept beside
  * these without a place in their order (`indexeddb-sync.ts`). The readers here

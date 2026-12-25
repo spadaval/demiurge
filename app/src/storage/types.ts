@@ -1,7 +1,7 @@
 import type { ResultAsync } from "neverthrow";
-import type { ChangeOrigin, HistoryReader } from "./change-log";
+import type { ChangeOrigin, HistoryReader, WorldState } from "./change-log";
 import type { SyncStore } from "./sync-store";
-import type { VersionStore, WorldHistory } from "./versions";
+import type { StaleBases, VersionStore, WorldHistory } from "./versions";
 
 /**
  * Any value that survives a JSON round trip. Document content is stored as
@@ -334,7 +334,24 @@ export type BatchWrite =
   | { readonly kind: "saveOutline"; readonly record: StoredOutline }
   | { readonly kind: "deleteOutline"; readonly id: string }
   | { readonly kind: "saveTimeline"; readonly record: StoredTimeline }
-  | { readonly kind: "deleteTimeline"; readonly id: string };
+  | { readonly kind: "deleteTimeline"; readonly id: string }
+  /**
+   * Keeps `state` as what `version` and the one it was started from have in
+   * common, set by `change` to the open version (`WorldVersion.bases`). It
+   * writes no record, so alone it leaves no entry in the change log.
+   */
+  | {
+      readonly kind: "saveBase";
+      readonly version: string;
+      readonly change: string;
+      readonly state: WorldState;
+    }
+  /** Drops the bases `of` names, but for those of version `except`. */
+  | {
+      readonly kind: "dropBases";
+      readonly of: StaleBases;
+      readonly except?: string;
+    };
 
 export interface RestoreOptions {
   /**

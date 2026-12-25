@@ -39,7 +39,107 @@ export interface WorldVersion {
   readonly updatedAt: number;
   /** What it was before it became Main, in a world that had lost its Main. */
   readonly was?: { readonly id: string; readonly name: string };
+  /**
+   * The merges between it and the version it was started from, in either
+   * direction, oldest first (`baseOf`). Absent when there were none.
+   */
+  readonly bases?: readonly MergeBase[];
 }
+
+/**
+ * What a merge leaves for the next one: the version that was brought in, as
+ * it was then, is stored apart from every start, under the merge's change ID
+ * (`indexeddb-history.ts`).
+ */
+export interface MergeBase {
+  /** The merge. One that found nothing to write has an ID and no entry. */
+  readonly change: string;
+  /** The version it changed. The other of the two was brought in. */
+  readonly into: string;
+  /** Where the log stood: the merge's entry has this `seq`, if it has one. */
+  readonly seq: number;
+  /**
+   * It counts no longer, and its state is gone. It stays in the list because
+   * the merge may be undone only now, and then the later ones go too.
+   */
+  readonly dropped?: true;
+}
+
+/**
+ * The merge whose state a version and the one it was started from last had in
+ * common; undefined when that is what the version began with.
+ */
+export const baseOf = ({ bases = [] }: WorldVersion): MergeBase | undefined =>
+  bases.filter(({ dropped }) => !dropped).at(-1);
+
+/** Bases that stop counting, of those set by merges into the open version. */
+export type StaleBases =
+  /** The merge that was undone, or done again. */
+  | { readonly change: string }
+  /** All merges after this `seq`: the version went back to before them. */
+  | { readonly after: number };
+
+/** `version` with a base added; its state is stored in the same step. */
+export const withBase = (
+  version: WorldVersion,
+  base: MergeBase,
+  now: number,
+): WorldVersion => ({
+  ...version,
+  // A write whose answer was lost is made again, and is still one merge.
+  bases: [
+    ...(version.bases ?? []).filter(({ change }) => change !== base.change),
+    base,
+  ],
+  updatedAt: now,
+});
+
+/**
+ * `version` with the first base that `of` names dropped, and every later one,
+ * which were made on top of it. Null when that changes nothing.
+ */
+export function withoutBases(
+  version: WorldVersion,
+  of: StaleBases,
+  active: string,
+  now: number,
+): {
+  readonly version: WorldVersion;
+  /** Those whose state goes. */
+  readonly dropped: readonly MergeBase[];
+} | null {
+  const { bases = [] } = version;
+  const first = bases.findIndex(
+    ({ change, into, seq }) =>
+      into === active &&
+      ("change" in of ? change === of.change : seq > of.after),
+  );
+  if (first === -1) return null;
+  const dropped = bases.slice(first).filter((base) => !base.dropped);
+  if (dropped.length === 0) return null;
+  return {
+    version: {
+      ...version,
+      bases: bases.map((base, index) =>
+        index < first ? base : { ...base, dropped: true },
+      ),
+      updatedAt: now,
+    },
+    dropped,
+  };
+}
+
+/**
+ * The version `start` says another was started from. Null for one that an
+ * older build only switched to: Git had started it, and nobody stored what
+ * it began with.
+ */
+export const sourceOf = (start: HistoryEntry | undefined): string | null =>
+  start?.kind === "start" &&
+  start.reason === "version" &&
+  start.mark.head === null
+    ? (start.from ?? null)
+    : null;
 
 /**
  * A moment with a name: `version` as it was right after one entry. It holds
@@ -75,6 +175,11 @@ export interface VersionList {
   readonly moments: readonly NamedMoment[];
   /** Null when there is nothing to say, or the writer has read it. */
   readonly dropped: DroppedVersions | null;
+  /**
+   * The version each was started from, by ID. One is missing when the log
+   * doesn't have what it began with (`sourceOf`), and Main always is.
+   */
+  readonly sources: Readonly<Record<string, string>>;
 }
 
 /** What the log stood at when a switch was asked for (`LogPlace`). */
@@ -86,6 +191,12 @@ export interface VersionStore {
   list(): ResultAsync<VersionList, StorageError>;
   /** A version as it is now, open or not; null when there is none. */
   state(id: string): ResultAsync<WorldState | null, StorageError>;
+  /**
+   * What a version and the one it was started from last had in common
+   * (`WorldVersion.bases`); null when that isn't stored. A batch sets and
+   * drops them, in one step with the change they are about.
+   */
+  base(id: string): ResultAsync<WorldState | null, StorageError>;
   /**
    * Starts a version from another as it is now, or as it was right after
    * entry `seq`. The open version stays open.
@@ -183,6 +294,7 @@ export const listVersions = (
   versions: readonly WorldVersion[],
   moments: readonly NamedMoment[],
   dropped: DroppedVersions | null,
+  sources: Readonly<Record<string, string>> = {},
 ): VersionList => ({
   active,
   versions: [...versions].sort(
@@ -193,6 +305,7 @@ export const listVersions = (
   ),
   moments: [...moments].sort((a, b) => b.at - a.at || b.seq - a.seq),
   dropped,
+  sources,
 });
 
 /** What Git kept of a version, as far as anything still reads it. */
@@ -295,6 +408,11 @@ export interface WorldHistory {
   /** The records of versions that aren't open, where it set them aside. */
   readonly parked: readonly {
     readonly version: string;
+    readonly state: WorldState;
+  }[];
+  /** What `WorldVersion.bases` names, by its change; absent when none is. */
+  readonly bases?: readonly {
+    readonly change: string;
     readonly state: WorldState;
   }[];
 }

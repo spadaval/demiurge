@@ -7,6 +7,7 @@ import type { ResultAsync } from "neverthrow";
 import type { StorageAdapter } from "../storage/types";
 import { type Conflict, settleConflict, type Text } from "../sync/conflicts";
 import type { OutsideError, Workspace } from "../workspace/workspace";
+import { type Merged, mergeVersion } from "./merge";
 import type { StayedPart } from "./plan";
 import {
   documentsOf,
@@ -97,6 +98,18 @@ export function makeMainInWorkspace(
   );
 }
 
+/** `mergeVersion`, the same way. */
+export function mergeInWorkspace(
+  workspace: Workspace,
+  storage: StorageAdapter,
+  id: string,
+  options: OpenUndoOptions = {},
+): ResultAsync<Merged, OpenUndoError> {
+  return write(workspace, workspace.loaded.get(), options, (hooks) =>
+    mergeVersion(storage, id, hooks),
+  );
+}
+
 /** `settleConflict`, the same way. */
 export function settleInWorkspace(
   workspace: Workspace,
@@ -113,13 +126,13 @@ export function settleInWorkspace(
   );
 }
 
-const write = (
+const write = <Done extends Undone>(
   workspace: Workspace,
   documents: ReadonlySet<string>,
   { ready, beforeCommit }: OpenUndoOptions,
-  command: (hooks: UndoHooks) => ResultAsync<Undone, UndoError>,
-): ResultAsync<Undone, OpenUndoError> =>
-  workspace.writeOutside<Undone, OpenUndoError>({
+  command: (hooks: UndoHooks) => ResultAsync<Done, UndoError>,
+): ResultAsync<Done, OpenUndoError> =>
+  workspace.writeOutside<Done, OpenUndoError>({
     documents,
     ...(ready ? { ready } : {}),
     write: (held) =>

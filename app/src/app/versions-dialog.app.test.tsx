@@ -407,3 +407,115 @@ test("what is no longer kept is said once, and an older version says what it can
     "can't count what Main has changed since",
   );
 });
+
+test("a version's changes come into Main as one change, and what clashed is listed under Settings", async () => {
+  const storage = await newStorage();
+  const write = async (id: string, ...content: ReturnType<typeof p>[]) => {
+    const { device, last, version } = (
+      await storage.sync.place()
+    )._unsafeUnwrap();
+    if (version !== id)
+      (
+        await storage.versions.open(id, { device, seq: last, version })
+      )._unsafeUnwrap();
+    (
+      await storage.documents.save(
+        { id: "scene", title: "Harbour", content, updatedAt: 2 },
+        { who: "writer" },
+      )
+    )._unsafeUnwrap();
+  };
+  for (const id of ["v", "w"])
+    (
+      await storage.versions.create({
+        id,
+        name: id === "v" ? "Wetter" : "Drier",
+        from: { version: "main" },
+      })
+    )._unsafeUnwrap();
+  await write("v", p("a", "Hail on the quay."), p("b", "Gulls."));
+  await write("main", p("a", "Snow on the quay."));
+  const { dialog, services } = await open(storage);
+  await click(dialog, "Wetter");
+  await idle();
+  await click(dialog, "Bring its changes in…");
+  await idle();
+  const question = dialog.querySelector(".versions-question");
+  expect(question?.textContent).toContain(
+    "Bring what changed in “Wetter” into “Main”?",
+  );
+  await click(dialog, "Bring in");
+  await idle();
+  expect(dialog.querySelector('[role="alert"]')).toBeNull();
+  expect(dialog.querySelector(".versions-output")?.textContent).toBe(
+    "Its changes are in. One thing was changed in both versions: choose under Settings, Worlds. Undo is beside this change.",
+  );
+  expect(await prose(storage)).toContain("Hail");
+  expect(await prose(storage)).toContain("Gulls.");
+  // The change is in the open version's list, with its Undo.
+  expect(dialog.querySelector(".versions-summary h2")?.textContent).toBe(
+    "Main",
+  );
+  expect(rowsOf(dialog)[0]?.textContent).toContain(
+    "Brought in another version's changes",
+  );
+
+  // This world doesn't sync, and the list of clashes has it all the same.
+  const [clash] = services.sync.conflicts.get();
+  expect(clash).toMatchObject({
+    now: "Hail on the quay.",
+    texts: [{ said: "Snow on the quay." }],
+  });
+  if (!clash) throw new Error("no clash");
+  await act(() => services.sync.settle(clash, clash.texts[0]?.text ?? null));
+  expect(services.sync.conflicts.get()).toEqual([]);
+  expect(await prose(storage)).toContain("Snow on the quay.");
+
+  // Again, there is nothing to bring.
+  await click(dialog, "Wetter");
+  await idle();
+  await click(dialog, "Bring its changes in…");
+  await idle();
+  await click(dialog, "Bring in");
+  await idle();
+  expect(dialog.querySelector(".versions-output")?.textContent).toBe(
+    "There is nothing new to bring in.",
+  );
+});
+
+test("Main's changes come into a version that is open, and not another version's", async () => {
+  const storage = await newStorage();
+  for (const id of ["v", "w"])
+    (
+      await storage.versions.create({ id, name: id, from: { version: "main" } })
+    )._unsafeUnwrap();
+  (
+    await storage.documents.save(
+      {
+        id: "scene",
+        title: "Harbour",
+        content: [p("a", "Snow on the quay.")],
+        updatedAt: 2,
+      },
+      { who: "writer" },
+    )
+  )._unsafeUnwrap();
+  const { device, last } = (await storage.sync.place())._unsafeUnwrap();
+  (
+    await storage.versions.open("v", { device, seq: last, version: "main" })
+  )._unsafeUnwrap();
+  const { dialog } = await open(storage);
+  await click(dialog, "w");
+  await idle();
+  expect(dialog.querySelector(".versions-head")?.textContent).not.toContain(
+    "Bring its changes in",
+  );
+  await click(dialog, "Main");
+  await idle();
+  await click(dialog, "Bring its changes in…");
+  await idle();
+  await click(dialog, "Bring in");
+  await idle();
+  expect(await prose(storage)).toContain("Snow on the quay.");
+  expect(dialog.querySelector(".versions-summary h2")?.textContent).toBe("v");
+});

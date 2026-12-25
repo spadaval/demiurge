@@ -202,6 +202,7 @@ export function createConnectedStorage(
     versions: {
       list: () => run((storage) => storage.versions.list()),
       state: (id) => run((storage) => storage.versions.state(id)),
+      base: (id) => run((storage) => storage.versions.base(id)),
       create: (options) =>
         versionWrite((storage) => storage.versions.create(options)),
       edit: (id, change) =>

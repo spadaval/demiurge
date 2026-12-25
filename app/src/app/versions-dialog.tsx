@@ -16,6 +16,7 @@ import {
   type WorldVersion,
 } from "~/storage/versions";
 import type { Names, ShownRecord } from "~/undo/describe";
+import { mergePair } from "~/undo/merge";
 import { COUNTED, mainChangesSince } from "~/undo/world";
 import { describeStorageError } from "./environment";
 import { requestVersion } from "./history-session";
@@ -102,7 +103,7 @@ export default function VersionsDialog({
   onName: (name: string) => void;
 }) {
   const services = useServices();
-  const { undo, workspace } = services;
+  const { sync, undo, workspace } = services;
   const { storage } = services.bible;
   const modal = useRef<HTMLDialogElement>(null);
   const [view, setView] = useState<View | null>(null);
@@ -304,7 +305,8 @@ export default function VersionsDialog({
     requestVersion({ action, id, place }, workspace.worldId);
   };
 
-  const command = async (work: () => Promise<string | null>) => {
+  /** `then` is the version to show once it is done. */
+  const command = async (work: () => Promise<string | null>, then?: string) => {
     await settle("changing the whole world");
     const change = await work();
     const said = undo.notes.get().get(WORLD_KEY);
@@ -312,7 +314,7 @@ export default function VersionsDialog({
       undo.forget(WORLD_KEY);
       throw new Problem(said.text);
     }
-    await show();
+    await show(change !== null && then !== undefined ? { id: then } : {});
   };
 
   const opening = () => {
@@ -354,6 +356,24 @@ export default function VersionsDialog({
         view.list.active === MAIN
           ? command(() => undo.makeMain(id))
           : leave("main", id),
+    });
+  };
+
+  const askMerge = ({ id, name }: WorldVersion) => {
+    if (!view) return;
+    const { active, versions } = view.list;
+    const pair = mergePair(view.list, id);
+    if ("problem" in pair) throw new Problem(pair.problem);
+    const into = versions.find((version) => version.id === active)?.name;
+    ask({
+      text: `Bring what changed in “${name}” into “${into}”? “${name}” stays as it is. Where both changed the same text, the one from “${name}” goes in place and the other is listed under Settings, Worlds, for you to choose. It is one change, which you can undo.`,
+      yes: "Bring in",
+      work: () =>
+        command(async () => {
+          const change = await undo.merge(id);
+          await sync.look();
+          return change;
+        }, active),
     });
   };
 
@@ -587,6 +607,15 @@ export default function VersionsDialog({
                     >
                       Compare with current
                     </button>
+                    {mergeOffered(view.list, selected.id) && (
+                      <button
+                        type="button"
+                        className="button"
+                        onClick={() => void run(async () => askMerge(selected))}
+                      >
+                        Bring its changes in…
+                      </button>
+                    )}
                   </div>
                 )}
                 {selected.id !== MAIN && (
@@ -769,6 +798,15 @@ export default function VersionsDialog({
       )}
     </dialog>
   );
+}
+
+/**
+ * Whether a version can be brought into the open one, or could but for a
+ * record older than Demiurge kept. That is said when it is asked for.
+ */
+function mergeOffered(list: VersionList, id: string): boolean {
+  const pair = mergePair(list, id);
+  return !("problem" in pair) || pair.unknown === true;
 }
 
 const LIST = new Intl.ListFormat("en-GB", { type: "conjunction" });

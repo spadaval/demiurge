@@ -96,12 +96,18 @@ export const WORLD_FILE_FORMAT = "demiurge-world";
  * 7: adds `treeRecords`, only in a world that has some. Older readers refuse
  * a collection they don't know even when it is empty, so a file of version 3
  * to 6 leaves the key out. 8: adds `history`, the change log of every version
- * (`history-file.ts`), beside records in the shape of version 7. Write the
- * lowest version the file requires.
+ * (`history-file.ts`), beside records in the shape of version 7. 9: the
+ * history has merges between versions. Write the lowest version the file
+ * requires.
  */
-export const WORLD_FILE_VERSION = 8;
-export function worldFileVersion(records: WorldRecords, history = false) {
-  if (history) return WORLD_FILE_VERSION;
+export const WORLD_FILE_VERSION = 9;
+/** The first version with a history. */
+const RECORDED = 8;
+export function worldFileVersion(
+  records: WorldRecords,
+  history: WorldHistory | null = null,
+) {
+  if (history) return history.bases ? WORLD_FILE_VERSION : RECORDED;
   if (records.treeRecords.length > 0) return 7;
   if (
     [...records.agentRecords, ...records.talkRecords].some((r) =>
@@ -132,6 +138,7 @@ const VERSION_COLLECTIONS: Record<number, readonly CollectionName[]> = {
   6: VERSION_3,
   7: COLLECTION_NAMES,
   8: COLLECTION_NAMES,
+  9: COLLECTION_NAMES,
 };
 
 /** The collections a file of `version` holds; undefined if this build can't read it. */
@@ -192,7 +199,7 @@ export function serializeWorldFile(
   if (history !== null)
     return JSON.stringify({
       format: WORLD_FILE_FORMAT,
-      version: WORLD_FILE_VERSION,
+      version: worldFileVersion(records, history),
       records: { ...rest, treeRecords },
       history,
     });
@@ -273,7 +280,7 @@ export function readWorldFile(
   if (names === undefined) {
     return err({ kind: "unsupported_world_version", version: value.version });
   }
-  const recorded = value.version === WORLD_FILE_VERSION;
+  const recorded = Number(value.version) >= RECORDED;
   const keys = checkKeys(
     value,
     ["format", "version", "records", ...(recorded ? ["history"] : [])],
@@ -295,10 +302,11 @@ export function readWorldFile(
   }
   return records.andThen((records) =>
     recorded
-      ? checkHistory(value.history, "history").map((history) => ({
-          records,
-          history,
-        }))
+      ? checkHistory(value.history, "history").andThen((history) =>
+          worldFileVersion(records, history) > Number(value.version)
+            ? invalid("version", "Merged versions require world file version 9")
+            : ok({ records, history }),
+        )
       : ok({ records, history: null }),
   );
 }

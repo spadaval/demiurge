@@ -10,6 +10,7 @@
 import { err, ok, type Result, ResultAsync } from "neverthrow";
 import { branchesAnnotationId } from "../app/passages-model";
 import {
+  EMPTY_STATE,
   joinRecord,
   LOGGED_COLLECTIONS,
   type LoggedCollectionName,
@@ -19,13 +20,15 @@ import {
 import { syncedKey } from "../storage/internal";
 import { recordedAs } from "../storage/origin";
 import type {
+  BatchWrite,
   StorageAdapter,
   StorageError,
   StoredTalkRecord,
 } from "../storage/types";
-import { MAIN } from "../storage/versions";
+import { MAIN, type VersionList, withoutBases } from "../storage/versions";
 import { storyFromRecords } from "../story/store";
 import { trashedDocuments } from "../story/trash";
+import { unitOfConflict } from "../sync/combine/conflicts";
 import {
   messageRecord,
   messageRecordId,
@@ -40,6 +43,7 @@ import {
   type RecordPlan,
   recordName,
   sameRecord,
+  type UndoPlan,
   undoable,
 } from "./plan";
 import {
@@ -80,6 +84,13 @@ export const restoreWorld = (
       // Alternatives made since are choices the writer still has.
       keepAlternatives: true,
       talk: () => [],
+      // The version no longer holds what a merge after the moment brought.
+      bases: ({ active, versions }) => {
+        const of = { after: moment.version === active ? moment.seq : -1 };
+        return versions.some((version) => withoutBases(version, of, active, 0))
+          ? [{ kind: "dropBases", of }]
+          : [];
+      },
     },
     hooks,
   );
@@ -113,6 +124,25 @@ export const makeMain = (
       keepAlternatives: false,
       talk: (now, then) =>
         gainedTalk(now.talkRecords, then.talkRecords, then.from),
+      // The two agree, as after a merge. What another version's merge brought
+      // into Main is overwritten.
+      bases: ({ active, versions, sources }, now, change) => {
+        const of = { after: -1 };
+        const writes: BatchWrite[] = [];
+        if (
+          versions.some(
+            (version) =>
+              version.id !== id && withoutBases(version, of, active, 0),
+          )
+        )
+          writes.push({ kind: "dropBases", of, except: id });
+        // The state is Main's and not the version's: a passage that names text
+        // that is gone isn't copied, nor are the version's conflicts. In the
+        // base, they would look deleted by Main.
+        if (sources[id] === active)
+          writes.push({ kind: "saveBase", version: id, change, state: now });
+        return writes;
+      },
     },
     hooks,
   );
@@ -169,6 +199,22 @@ export function mainChangesSince(
   return new ResultAsync(count());
 }
 
+/**
+ * What a merge combines of a version. Conversations are added to and never
+ * combined, and what the app keeps for itself stays with each version.
+ */
+export function mergeable(state: WorldState): WorldState {
+  return {
+    ...state,
+    talkRecords: [],
+    agentRecords: [],
+    annotations: state.annotations.filter(({ id }) => {
+      const about = unitOfConflict("annotations", id)?.collection;
+      return about !== "talkRecords" && about !== "agentRecords";
+    }),
+  };
+}
+
 interface Becoming<Target extends WorldState> {
   readonly label: string;
   /** What the world should say; null when the log doesn't have it. */
@@ -177,11 +223,20 @@ interface Becoming<Target extends WorldState> {
   readonly keepAlternatives: boolean;
   /** Conversations to add. */
   talk(now: WorldState, then: Target): readonly StoredTalkRecord[];
+  /**
+   * What becomes of the bases of merges, even when no record changes. `now` is
+   * what the version says afterwards, of all that undo may touch.
+   */
+  bases(
+    list: VersionList,
+    now: WorldState,
+    change: string,
+  ): readonly BatchWrite[];
 }
 
 function becomes<Target extends WorldState>(
   storage: StorageAdapter,
-  { label, target, keepAlternatives, talk }: Becoming<Target>,
+  { label, target, keepAlternatives, talk, bases }: Becoming<Target>,
   hooks: UndoHooks,
 ): ResultAsync<Undone, UndoError> {
   const now = hooks.now?.() ?? Date.now();
@@ -199,8 +254,8 @@ function becomes<Target extends WorldState>(
           kind: "blocked",
           message: "The history doesn't have that moment.",
         });
-      const { active } = await take(current.versions.list());
-      const live = await take(current.versions.state(active));
+      const list = await take(current.versions.list());
+      const live = await take(current.versions.state(list.active));
       if (live === null) throw new Error("the open version has no records");
       const plan = settled(
         { records: planOf(live, then, now, keepAlternatives), stayed: [] },
@@ -217,17 +272,32 @@ function becomes<Target extends WorldState>(
       const said = talk(live, then);
       for (const record of said)
         writes.push({ kind: "saveTalkRecord", record });
-      if (writes.length === 0)
-        return { outcome: "already", change: null, stayed: [], written };
-      permit(written, hooks);
-      tried = { outcome: "undone", change, stayed: [], written };
-      await take(
-        recordedAs(current, { who: "writer", label, change }).batch(writes),
-      );
-      return tried;
+      const wrote = writes.length > 0;
+      writes.push(...bases(list, stateIn(plan.records), change));
+      if (wrote) permit(written, hooks);
+      const done: Undone = wrote
+        ? { outcome: "undone", change, stayed: [], written }
+        : { outcome: "already", change: null, stayed: [], written };
+      if (wrote) tried = done;
+      if (writes.length > 0)
+        await take(
+          recordedAs(current, { who: "writer", label, change }).batch(writes),
+        );
+      return done;
     });
   return inQueues(storage, new Set(LOGGED_COLLECTIONS), attempt);
 }
+
+const stateIn = (records: UndoPlan["records"]): WorldState => {
+  const state = structuredClone(EMPTY_STATE) as unknown as Record<
+    LoggedCollectionName,
+    unknown[]
+  >;
+  for (const { collection, next } of records.values())
+    if (next !== undefined) state[collection].push(next);
+  // Each is what `joinRecord` or storage gave.
+  return state as unknown as WorldState;
+};
 
 /** Every record as it is and as it should be, but for what undo never touches. */
 function planOf(
