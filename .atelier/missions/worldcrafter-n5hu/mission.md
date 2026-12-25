@@ -80,3 +80,12 @@ The items after worldcrafter-l8bu wait for worldcrafter-9tuz, which only Sumeet 
 
 - Go-ahead from owner for the plan at cd9c1aef00cd68b5ada4696312643d98ca0aa747, relayed by dfb4ff46-665c-48b4-90b6-a58dcbe4805c, 2026-12-22T21:01:57.397Z: When you're done, launch a new Fable thread to implement it.
 - Go-ahead from owner for the plan at 5f26d2ec151371d67cdf1b3d8d6d176e5b729f1d, relayed by dfb4ff46-665c-48b4-90b6-a58dcbe4805c, 2026-12-23T03:16:35.703Z: yes to all (including: story trees also apply ideas to the world directly, with undo)
+
+## Result
+
+Stopped after the first version. On 2026-12-24 Sumeet was asked whether the old story-tree trial could be closed, since "its idea is now in the manuscript, but four high-priority items still wait on it", and answered "Sure."
+
+- **Built:** storing story trees, writing and branching, the whole-tree view, pruning and regenerating, and one list of what happens next (criteria 1 to 3 and 7, as each item's report shows).
+- **Not built:** World and Story access (criterion 4), bringing ideas into the World or into planned scenes (5), and starting without naming a world (6). Those items are dropped.
+- **Where the idea went:** the end of the last scene in the manuscript now asks what happens next (worldcrafter-ab2l and worldcrafter-szwu). Sumeet asked for that on 2026-12-23.
+- **Left as it is:** the story tree page is still in the app. Sumeet gave no verdict on it.
