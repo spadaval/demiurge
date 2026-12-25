@@ -100,3 +100,4 @@ For the last two I ran the reduced steps on this item's base with `conflicts.ts`
 ### Responses
 
 - 1-trd2.1: fixed in cf7ad5454cdedaadda785082cd19e2a794328ece
+- 1-trd2.2: fixed in cf7ad5454cdedaadda785082cd19e2a794328ece
