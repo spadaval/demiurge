@@ -581,7 +581,7 @@ async function run(
     for (const name of now(side).keys()) deleted[side].delete(name);
   };
   const done = each((): Done[] => []);
-  /** Whether a base may be an older one, since something ended the last. */
+  /** Whether a version has gone back, which puts bases in doubt. */
   let wentBack = false;
   let worlds = await pair.worlds();
   const now = (side: Side) => worlds[side];
@@ -858,7 +858,7 @@ const placesOf = (world: World, text: string): string[] =>
 /** What must hold of a merge, whatever the rule says of each part. */
 function checkMerge(options: {
   readonly base: World;
-  /** Whether the base may be an older one than the last merge set. */
+  /** Whether a version has gone back, which puts bases in doubt. */
   readonly wentBack: boolean;
   readonly into: World;
   readonly from: World;
@@ -894,7 +894,7 @@ function checkMerge(options: {
     [into, sides.into, cutFrom, from, deletedFrom],
     [from, sides.from, cutInto, into, deletedInto],
   ] as const) {
-    // From an older base, a dismissal that one side has stands, though the
+    // With a base in doubt, a dismissal that one side has stands, though the
     // other had taken it back. And a text that was taken stays off the list
     // in a version that went back to before that, and wherever it is merged,
     // though it is only in place where it was taken. Both are known limits
@@ -925,8 +925,6 @@ function checkMerge(options: {
     ...theirs,
     ...waiting(into),
     ...waiting(from),
-    // From an older base, what both took out since can be listed again.
-    ...(wentBack ? textsIn(base) : []),
   ]);
   for (const text of now)
     if (!known.has(text))
