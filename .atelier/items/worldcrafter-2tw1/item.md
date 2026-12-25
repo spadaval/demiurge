@@ -95,3 +95,7 @@ Discussions run on `pi-durable` 1.11.0, and everything they say, ask and change 
 **Checked.** `bun run check` (5,926 tests), `bun run build`, `check:undo`, `check:script`, `check:sync`, the trial with `c84bbb1a`, and screenshots of the discussion pages. The build of `c84bbb1a` is still in `app/node_modules/.cache/today/app` (ignored by Git, 428 MB) for the reviewer to use, and can be deleted.
 
 **Size of the change.** It is large. The commit that keeps the library's store in the world stands by itself and could be reviewed first. The Trash rule and the end of `approveMutations` are mixed into the second commit.
+
+### Responses
+
+- 1-ity8.1: fixed in ceec6ee6ed4d07a0c349cce65a8280352eaef09a
