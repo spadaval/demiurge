@@ -4,10 +4,15 @@
  */
 import type { ResultAsync } from "neverthrow";
 import { canonicalJson } from "../../src/storage/canonical";
-import { newChangeId } from "../../src/storage/change-log";
+import {
+  isModelSettings,
+  MODEL_SETTINGS_KEY,
+  newChangeId,
+} from "../../src/storage/change-log";
 import { createMemoryStorage } from "../../src/storage/memory";
 import type { JsonValue } from "../../src/storage/types";
 import { checkStoredRecord, importWorld } from "../../src/storage/world-file";
+import { readingBodies, sendBodies } from "../../src/sync/bodies";
 import { encodeBundle } from "../../src/sync/bundle";
 import {
   currentRecords,
@@ -187,6 +192,31 @@ export async function measure(
   return world;
 }
 
+/**
+ * Sends a request of 200 KB from one device and reads it on another, which
+ * tries the bucket: it fails unless the same comes back.
+ */
+export async function bodies(transport: SyncTransport): Promise<string> {
+  const laptop = { storage: createMemoryStorage(), transport };
+  const phone = { storage: createMemoryStorage(), transport };
+  const sent = {
+    id: crypto.randomUUID(),
+    documentId: null,
+    request: { prompt: "The lamp 🏮 turned. ".repeat(10_000) },
+    createdAt: Date.now(),
+  };
+  await value(laptop.storage.requests.save(sent));
+  await value(turnOn({ ...laptop, name: "Sync trial" }));
+  const world = (await value(laptop.storage.sync.state()))?.world ?? "";
+  await value(sendBodies({ ...laptop, name: "sync-live" }));
+  await value(openWorld({ ...phone, world }));
+  const reading = readingBodies(phone, (error) => JSON.stringify(error));
+  const read = await value(reading.requests.load(sent.id));
+  if (canonicalJson(read) !== canonicalJson(sent))
+    throw new Error(`the request came back different in world ${world}`);
+  return world;
+}
+
 /** A line for each phase and operation, with medians and the most. */
 export function report(calls: readonly Measured[]): string[] {
   const groups = new Map<string, Measured[]>();
@@ -223,6 +253,14 @@ export async function readRecord(
   return { rev, held, problem: problemOf(held) };
 }
 
+/** A record as the script prints it: of one with API keys, only its length. */
+export const shown = ({ collection, record }: HeldRecord): string => {
+  const text = JSON.stringify(record, null, 2);
+  return isModelSettings(collection, String((record as { id?: unknown }).id))
+    ? `${collection}/${MODEL_SETTINGS_KEY} is there, ${JSON.stringify(record).length} characters long. It holds API keys, so it isn't printed.`
+    : text;
+};
+
 const problemOf = ({ collection, record }: HeldRecord): string | null =>
   checkStoredRecord(collection, record).match(
     () => null,
@@ -242,6 +280,11 @@ export async function mend(
   record: JsonValue,
   { unchecked = false }: { unchecked?: boolean } = {},
 ): Promise<number> {
+  // `record` doesn't print it, so a file to mend it with can't be whole.
+  if (isModelSettings(collection, key))
+    throw new Error(
+      "model settings aren't mended by hand: save them again in the app, under Settings, Models",
+    );
   const { rev, held } = await readRecord(transport, world, collection, key);
   const next: HeldRecord = { collection: held.collection, record };
   const problem = problemOf(next);

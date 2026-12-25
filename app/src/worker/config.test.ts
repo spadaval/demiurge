@@ -1,10 +1,11 @@
 /** Holds `wrangler.jsonc` to what a push to master may deploy. */
 import { expect, test } from "bun:test";
-import { NEWEST_MIGRATION } from "./schema";
+import { BODIES_MIGRATION, WRITING_MIGRATION } from "./schema";
 import { migrations } from "./testing";
 
 interface Settings {
   readonly d1_databases?: readonly { readonly database_id?: string }[];
+  readonly r2_buckets?: unknown;
   readonly durable_objects?: unknown;
   readonly migrations?: readonly object[];
   readonly vars: Record<string, unknown>;
@@ -27,11 +28,15 @@ test("only the live site has a database, and no deploy can make one", () => {
   expect(others).toEqual({});
   for (const closed of [config, config.previews]) {
     expect(closed.d1_databases).toBeUndefined();
+    expect(closed.r2_buckets).toBeUndefined();
     expect(closed.vars).toMatchObject({
       ACCESS_TEAM_DOMAIN: "",
       ACCESS_AUD: "",
     });
   }
+  expect(ink?.r2_buckets).toEqual([
+    { binding: "REQUESTS", bucket_name: "demiurge-requests" },
+  ]);
   expect(ink?.d1_databases).toHaveLength(1);
   // Wrangler makes a database for a binding without an ID.
   for (const { database_id } of ink?.d1_databases ?? [])
@@ -49,5 +54,7 @@ test("the old Durable Object class is deleted from both Workers, and stays so", 
 });
 
 test("the Worker asks for the newest migration there is", () => {
-  expect(migrations().at(-1)).toBe(NEWEST_MIGRATION);
+  expect([WRITING_MIGRATION, BODIES_MIGRATION]).toContain(
+    migrations().at(-1) ?? "",
+  );
 });

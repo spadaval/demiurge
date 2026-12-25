@@ -102,6 +102,25 @@
   }
 }
 
+/* A menu alone stands at the end of the sentence, and takes no line. */
+.beat[data-bare] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.beat[data-bare] > * {
+  grid-column: 1 / -1;
+}
+
+.beat[data-bare] > .beat-name {
+  grid-column: 1;
+}
+
+.beat[data-bare] > .beat-controls {
+  grid-area: 1 / 2;
+  align-self: start;
+}
+
 .beat-controls button {
   min-height: 24px;
   padding: 0 8px;
@@ -190,6 +209,10 @@
   margin-top: 2px;
   padding: 2px 0;
   color: var(--ink);
+}
+
+.beat-again {
+  justify-self: start;
 }
 
 /* Which text a beat is about, on the text's own side of the gap. */
@@ -409,5 +432,10 @@ button.beat-ghost:hover:not(:disabled) {
 
   .beat-drafts > button {
     min-width: 44px;
+  }
+
+  /* Its dots stand level with the first line of the sentence. */
+  .beat[data-bare] > .beat-controls {
+    margin-top: -5px;
   }
 }

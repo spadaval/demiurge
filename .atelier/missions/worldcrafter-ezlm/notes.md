@@ -77,3 +77,19 @@ Gemini 4 Neon ran out of quota opening worldcrafter-dpeh's round 1 and is out un
 - Going back past this deploy means a revert and a push: Cloudflare can't roll back across the class deletion. `SYNC_OFF` as a Worker secret turns sync off without a push.
 - Unproven: everything signed in. Nobody has synced a world on the real site yet. The largest first-upload request took 11 ms of CPU locally against the free plan's 10 ms, and the app would show that refusal as "Sync is turned off on the server for now".
 - worldcrafter-qzzq, worldcrafter-m2op, worldcrafter-9xrl and worldcrafter-aw8b wait for Sumeet's trial.
+
+## 2026-12-24, after Sumeet's first sync on the live site
+
+Sumeet synced a world between two devices and asked for changes. All are merged and live.
+
+- **worldcrafter-lxsf** (`1d6e501e`): Settings has Models and Worlds. Worlds lists every world, sync turns on or off from any row, and a world only on the server opens from the chooser's one list. The storage notice hides once the server has a whole copy.
+- **worldcrafter-p3ud** (`4a2a3bb1`): a discussion carries on from a device that didn't start it. Review found a writer's message lost during a send; fixed, and discussion writes now share one queue with sync.
+- **worldcrafter-qzzq** (`781321ae`): request and session bodies go to the R2 bucket `demiurge-requests`, bound as `REQUESTS` to `demiurge` only. Sumeet chose the bucket after the measurement showed about 1,100 MB a heavy year against D1's 500 MB. Migration `0003_bodies.sql` was applied to the real database before the push. A body is capped at 10 MB.
+- **worldcrafter-1nmq** (`1ec90788`): model settings and API keys sync as one record. Sumeet decided keys sync, as plain text in the database.
+
+Account changes made, each with his word: the bucket created, the migration applied, the pushes that deployed.
+
+Rulings and gaps:
+- Grok failed with an internal error on all three second reviews, so these went on one Opus review each. I read the access check in `worker/bodies.ts`, the post-approval fixes of lxsf and qzzq, and the conflict resolution of 1nmq against their reviews myself.
+- Nothing has been tried signed in on the live site by anyone but Sumeet. CPU time against the 10 ms limit is still unmeasured.
+- Left open: worldcrafter-p3ud/1-qbj2.3, worldcrafter-zcsu/1-60c1.1, worldcrafter-3ajr's signed-in lines.

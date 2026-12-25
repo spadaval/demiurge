@@ -12,7 +12,8 @@ One writer moves between a laptop and a phone. Each device keeps the whole world
 - `app/src/sync/conflicts.ts`: what clashed, and how the writer ends it.
 - `app/src/app/sync.ts`: when the open world syncs, what it waits for and how it reaches the page. `sync-settings.tsx` is the screen and the sidebar's icon, and `sync-words.ts` holds everything they say.
 - `app/src/storage/sync-store.ts`: what a device keeps for sync, and the writes that change it (`storage.sync`).
-- `app/src/worker/`: `index.ts` routes requests and serves the static app, `access.ts` checks the Cloudflare Access token, and `worlds.ts` holds all the SQL. The schema is `app/migrations/`.
+- `app/src/sync/bodies.ts` and `app/src/worker/bodies.ts`: the requests and agent sessions, which go apart from everything else ("Requests and sessions").
+- `app/src/worker/`: `index.ts` routes requests and serves the static app, `access.ts` checks the Cloudflare Access token, and `worlds.ts` holds the SQL of the worlds. The schema is `app/migrations/`.
 - `app/src/worker/proxy.ts` and `app/src/llm/proxy.ts`: the optional inference proxy, below.
 
 ## How a change travels
@@ -87,6 +88,44 @@ With `deletions`, devices do little else than delete what others write in, which
 
 **Turning it off** is for one device. Nothing is sent or taken in there until it is turned on again, which goes on from the same place.
 
+## Model settings
+
+A world's providers with their API keys, each role's models, guidance and samplers, and the agent's instructions and step limit go with it, so a second device needs no setup.
+
+**They are one record**, `agentRecords/story-identities/settings/models` (`MODEL_SETTINGS_KEY` in `app/src/storage/change-log.ts`, which says why there). It holds the whole set. If two devices changed it while apart, the set of the device that syncs second wins, whole. No conflict is listed, since that would show a key. History doesn't list changes of it, and undo and restoring an earlier moment leave it alone.
+
+**Each device goes on reading its own copy**, in the browser's `localStorage`. `app/src/generate/shared-settings.ts` writes what was changed here to the record before each sync, and takes over what the record says after it. The settings there are written only through `settings-keys.ts`, which marks every change, because the record takes the place of what isn't marked. A world that never synced has no such record. On another version than Main, a change waits for Main to be opened again.
+
+**Two devices that were both set up before this was built** each have settings and no record. The first to sync puts its own there, and the other takes those in place of its own.
+
+**The keys are plain text in the server's database**: in `records`, and compressed but not encrypted in `bundles`, where earlier keys stay with the rest of the log. Only the sign-in protects them. Whoever can read the database or an export of it can read them. Replace a key at its provider if an export gets out.
+
+Anyone added to the site's sign-in list has an account of their own. They see only their own worlds, and so only those worlds' keys.
+
+**No file has them.** `serializeWorldFile` leaves the record out of every backup, with its history, and out of what `sync-server.ts restore` writes. `sync-live.ts record` says only that it is there and how long it is, and `mend` refuses it.
+
+## Requests and sessions
+
+What was sent to a model, and the agent sessions, are far larger than the writing they explain. The log only names them ([history](history.md)), so they travel apart from it. Their **bodies** are in an R2 bucket, `demiurge-requests`, bound to the live Worker as `REQUESTS`. D1 keeps the list.
+
+**Sending.** After each sync that worked, the device sends the bodies its own entries name, as they are now (`sendBodies`). Only entries the server already holds count, so a body never comes before its writing. What was there before sync was turned on goes after that. A body that changed, such as a session with a new step, is named by the log again and sent again in place of the old one. Nothing waits for any of this, and if it fails the sync still counts as done. It is tried again a minute later at the earliest, or at once with Sync now, from where it stopped. Settings, Worlds says when some are still to go.
+
+**Opening one.** Other devices know of a request or session from the log, and fetch it only when the writer opens it (`readingBodies`). There is no copy of the server's list on a device. If it can't be shown, the page says why. If the server doesn't have it yet, the page names the device that has: its browser and system, such as "Chrome on Android", which each device tells the server once per visit.
+
+**One device writes a session.** What is fetched is shown and never stored, so `requests` and `agentRecords` on a device hold only what that device wrote. A session that isn't there can't be gone on with, and a reply starts a new one ([talk pages](talk-pages.md)). The server files each body under the device that sent it, so two devices can't write the same one there either.
+
+**Format.** A body is gzipped JSON: `{ "format": 1, "record": … }`, with the record as storage has it. `PUT` and `GET /api/sync/body?world=…&device=…&collection=…&key=…` carry one each. The Worker checks that the world belongs to whoever asks and passes the bytes through as a stream, without opening them. In the bucket it is `<world>/<collection>/<device>/<key>`, each part URL-encoded. The row in `bodies` is written after the object, so whatever is listed is there.
+
+**At most 10 MB each**, compressed (`MAX_BODY_BYTES` in `app/src/sync/protocol.ts`). The Worker answers 413 to a longer body, or one that doesn't say how long it is, before it reads any of it. The device doesn't send a longer one: it stays there, and the others go. The largest body in the measured days below is 0.1 MB, for a model set to 32,000 tokens. A full context of a million tokens takes 1 MB in English and 2 MB in Chinese.
+
+**What doesn't go:** marks of the agent's changes that the writer dismissed, which are about the device's own changes. Suggested changes to the World go up like sessions, but no page on another device lists them yet, so they are accepted or declined where they were made.
+
+**Known limits:**
+
+- A page of a story tree has one request, which writing the page again replaces. If two devices each wrote the same page, each shows its own request.
+- After a browser profile is copied, both copies hold the same sessions and can go on with them. Each copy's own are kept on the server, and a third device shows the ones sent last.
+- A world's backup has only the requests and sessions of the device it is made on.
+
 ## Conflicts
 
 A conflict is a record, so it travels, is recorded and reaches a new device like any other. It is an annotation of the kind `sync_conflict`, about the document it is in, or about `""` for any other record. Its ID is made from the place it is about, so a place never has two. It stays when all its texts are settled, and then no reader lists it.
@@ -121,6 +160,7 @@ All of it is in the world's own IndexedDB, so it moves in the same transaction a
 | **Sent up to**, the last of its own entries known to be on the server | A push is known to have landed |
 | Which entries each revision holds, for the order of the whole log | With the entries |
 | How far the first upload or the first download of the log has got | With each part of it |
+| How far the bodies of requests and sessions are sent (`BodyProgress`) | By itself, after each few |
 
 Entries from other devices are stored beside this device's own under their own device's ID. The readers in `storage.history` go on listing this device's changes only. `storage.sync` gives the others, until `worldcrafter-m2op` lists them together.
 
@@ -159,6 +199,8 @@ A browser that opens a world whose entries on the server already carry its ID, f
 | `pushes` | A push: its revision, the device, and its first and last entry |
 | `bundles` | The entries of a push, compressed. The server never opens them |
 | `records` | A record as it is now, or as it was when it was deleted, as plain JSON |
+| `bodies` | A request or an agent record in the bucket: who sent it, its size, and the newest push at the time |
+| `devices` | What a device is called |
 
 ### Reading the records
 
@@ -228,7 +270,7 @@ Until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, the API refuses every reque
 | Current records, before writing can start | 3.8 MB in 6 requests, or 0.9 MB as Cloudflare compresses it. 0.2 s here, and about 1 s at 10 Mbit/s |
 | The log, in the background | 70 MB. About 4 minutes here, and a minute of download at 10 Mbit/s |
 
-Stored requests and agent sessions aren't in these figures, because they don't sync yet (`worldcrafter-qzzq`). A `start` adds one compressed copy of its version's records.
+Stored requests and agent sessions aren't in these figures ("What requests and sessions cost"). A `start` adds one compressed copy of its version's records.
 
 Most of the log's size is that each save is a bundle of its own. A day's entries compress about 17 times when taken together, and here the log is little more than half its size on the device, so syncing less often would shrink it.
 
@@ -236,11 +278,31 @@ The free plan allows a Worker 10 ms of CPU for a request. Here the Worker's part
 
 Figures from 2026-12-23, on a 12-core Linux desktop that was busy with other work, so the times are on the high side.
 
+### What requests and sessions cost
+
+They would take more than the free database holds, so they are in a bucket, whose free plan holds 10 GB. A heavy year takes about 840 MB of it: the third column below, less the quarter that base64 adds. The list takes D1 one row, and one row written, for each body sent. `bun run measure:requests` measures the sizes.
+
+| A year, 300 heavy days | Records | On the device | Each compressed alone | With repeats said once |
+|---|---|---|---|---|
+| Requests for prose | 14,400 | 1,082 MB | 307 MB | 56 MB |
+| Steps of a discussion, one for each model call | 18,000 | 3,191 MB | 688 MB | 152 MB |
+| Sessions | 1,200 | 422 MB | 77 MB | 39 MB |
+| Suggested changes to the World | 600 | 147 MB | 47 MB | 46 MB |
+| All | 34,200 | 4,842 MB | **1,118 MB** | **293 MB** |
+
+The last two columns are base64 text, as the database would keep them. With the 112 MB of the log and records the total would be 1,230 MB, or 405 MB with repeats said once, and D1's free plan allows a database 500 MB.
+
+**Repeats said once** means that a long line already sent for the same session, or in an earlier request of the same document, is sent as a number. Each step holds the whole conversation so far, and each request most of the one before it, too far apart for gzip to notice. No code does this yet except the measurement.
+
+**A heavy day is a guess**: 40 requests for prose, 8 of them edited before sending, 4 discussions of 5 questions with 3 model calls each, and 2 texts processed into suggested changes, for a model set to 32,000 tokens. Nobody's real use has been measured. The size goes up and down with these numbers. The world has 100 people, and a scene, an event and a fact for each day so far. The days are 10, 150 and 290, and the year is their average times 300. The app's own code builds every record. The words are drawn at random, which compresses worse than prose.
+
+Figures from 2026-12-24.
+
 ## Tests
 
 `app/src/worker/testing.ts` runs the Worker in the test's own process, with `bun:sqlite` in place of D1, the real migrations, and D1's limits on row length and bound values. `app/src/sync/client.test.ts` carries worlds between devices through it, and `app/src/app/sync.test.ts` does it with the whole app on both. `bun run check:sync` does it in two real browsers, over the built app.
 
-On 2026-12-23 the same Worker code, migration and client also ran against D1 in `workerd`, Cloudflare's own runtime, on this machine: a first upload with a record of 2.8 MB, 1,500 deletions in one push, five pushes racing for one revision, and a second identity. It behaved the same. That was tried by hand and isn't part of `bun run check`. On 2026-12-24 `sync-live.ts` and `sync-server.ts` ran the same way, against D1 in `workerd` with the schema `wrangler d1 migrations apply --local` made.
+On 2026-12-23 the same Worker code, migration and client also ran against D1 in `workerd`, Cloudflare's own runtime, on this machine: a first upload with a record of 2.8 MB, 1,500 deletions in one push, five pushes racing for one revision, and a second identity. It behaved the same. That was tried by hand and isn't part of `bun run check`. On 2026-12-24 `sync-live.ts` and `sync-server.ts` ran the same way, against D1 in `workerd` with the schema `wrangler d1 migrations apply --local` made. Bodies of up to 20 MB went through R2 and D1 there on the same day, and came back the same.
 
 ## Deploying
 
@@ -248,19 +310,24 @@ Pushing `master` deploys. How isn't in this repository: a build connected to it 
 
 **Apply migrations before the push.** A deploy doesn't apply them.
 
+The bucket has to exist too: `bunx wrangler r2 bucket create demiurge-requests`, once. It was made on 2026-12-24.
+
 1. `bunx wrangler d1 migrations apply demiurge --env ink --remote` applies the files of `app/migrations/` that the database doesn't have. To try it first on a database on this machine, use `--local` in place of `--remote`.
 2. `bunx wrangler d1 migrations list demiurge --env ink --remote` should then say there are none to apply.
 3. Merge, and push `master`.
 4. Check the site:
    - `curl -sI https://demiurge.spadaval.com/` answers 200.
    - `curl -sI https://demiurge.spadaval.com/api/account` answers 302 to `long-hat-1f11.cloudflareaccess.com`.
-   - Signed in, `/api/account` shows your address. A 503 there names the migration that is missing.
+   - Signed in, `/api/account` shows your address. A 503 there names a migration that is missing. One that only the requests and sessions need shows in step 2 alone.
    - With the network off, the site still opens after a reload.
    - The old `worldcrafter` Worker answers `/api/account` with 503.
 
-**If the push goes first**, nothing breaks. Until the newest migration is applied (`app/src/worker/schema.ts`), the Worker answers sync and accounts with 503, and the app carries on locally. It goes on by itself once the migration is there.
+**If the push goes first**, nothing breaks. The Worker answers 503 to whatever needs the missing migration (`app/src/worker/schema.ts`), and that goes on by itself once it is applied:
 
-**A new migration** has to leave the Worker that is live working, because it is applied before the new one. Add columns and tables, and don't rename or drop any. Put its name in `NEWEST_MIGRATION`; a test fails until you do.
+- Without `0003_bodies.sql`, writing goes on syncing. Only requests and sessions wait on their devices.
+- Without an earlier one, sync and accounts stop, and the app carries on locally.
+
+**A new migration** has to leave the Worker that is live working, because it is applied before the new one. Add columns and tables, and don't rename or drop any. Put its name in `WRITING_MIGRATION` or `BODIES_MIGRATION`, whichever part needs it; a test fails until you do.
 
 **Never add a database binding without its `database_id`**: `wrangler deploy` makes a new database for one. `app/src/worker/config.test.ts` checks this.
 
@@ -277,6 +344,8 @@ This needs no push, and later deploys keep it. While it is set, the Worker answe
 
 To try it, set it, press **Sync now** in the test world, write something, unset it and press **Sync now** again.
 
+**Only the requests and sessions** are turned off with `REQUESTS_OFF` in the same way. Writing goes on syncing. Devices keep what they haven't sent and send it once it is on again, and opening a request from another device says that the server doesn't give them out. The Worker does the same if the bucket's binding is taken out.
+
 ### Restoring a world from the server's log
 
 The log on the server is enough to make a world again, as it is now or as any revision left it. It works with sync turned off.
@@ -288,11 +357,11 @@ bun scripts/sync-server.ts check ~/sync-dump.sql
 bun scripts/sync-server.ts restore ~/sync-dump.sql <world> ~/restored.json [revision]
 ```
 
-`check` lists every world with its ID and newest revision, makes each again from its log, and names every record that the `records` rows have differently. It exits with 1 if there are any. `restore` writes a file for the world chooser's import, which makes a new world on the device. The file has the text and the story but not the history, which stays on the server.
+`check` lists every world with its ID and newest revision, makes each again from its log, and names every record that the `records` rows have differently. It exits with 1 if there are any. `restore` writes a file for the world chooser's import, which makes a new world on the device. The file has the text and the story but not the history or the model settings, which stay on the server.
 
 To go on syncing the restored world, turn sync on for it. It then gets a copy of its own on the server. Turn sync off for the old one, or rename it, so that nobody goes on writing there.
 
-The export holds everything anybody wrote. Keep it out of the repository and delete it afterwards. The database can't be used while the export runs.
+The export holds everything anybody wrote, and their API keys as plain text. Keep it out of the repository and delete it afterwards. The database can't be used while the export runs.
 
 If the database itself was damaged, Cloudflare's Time Travel can put all of it back to an earlier minute: `bunx wrangler d1 time-travel info demiurge --env ink`.
 
@@ -323,10 +392,12 @@ To try this on a test world, add a field the app doesn't know to `record.json`, 
 bun scripts/sync-live.ts https://demiurge.spadaval.com worlds
 bun scripts/sync-live.ts https://demiurge.spadaval.com race
 bun scripts/sync-live.ts https://demiurge.spadaval.com measure [world-file.json]
+bun scripts/sync-live.ts https://demiurge.spadaval.com bodies
 ```
 
 - `race` sends two pushes for one revision at once, 10 times, and fails unless exactly one lands each time. Its world is never offered to a device.
 - `measure` uploads a scene or an exported world, saves 10 times, opens the world on a second device in memory, and prints the rows read and written, the time and the size of each kind of request. The rows come from the `x-sync-rows` header that every sync answer has. It leaves a world called "Sync trial".
+- `bodies` sends a request to the bucket from one device and reads it on another. It leaves a world called "Sync trial" too.
 
 For CPU time, run this in another terminal meanwhile, and compare with the plan's limit. The Worker's Metrics page in the dashboard shows it too.
 
@@ -337,7 +408,13 @@ bunx wrangler tail demiurge --format json | jq -r 'select(.event.request.url | c
 To take a trial world off the server, once no device needs it, run this with its ID. It can't be undone:
 
 ```sh
-bunx wrangler d1 execute demiurge --env ink --remote --command "DELETE FROM records WHERE world = '<world>'; DELETE FROM bundles WHERE world = '<world>'; DELETE FROM pushes WHERE world = '<world>'; DELETE FROM worlds WHERE world = '<world>'"
+bunx wrangler d1 execute demiurge --env ink --remote --command "DELETE FROM bodies WHERE world = '<world>'; DELETE FROM devices WHERE world = '<world>'; DELETE FROM records WHERE world = '<world>'; DELETE FROM bundles WHERE world = '<world>'; DELETE FROM pushes WHERE world = '<world>'; DELETE FROM worlds WHERE world = '<world>'"
+```
+
+That leaves its bodies in the bucket. To have Cloudflare delete them within a day or two, add a rule for the world's prefix, and take the rule away again afterwards:
+
+```sh
+bunx wrangler r2 bucket lifecycle add demiurge-requests trial "<world>/" --expire-days 1
 ```
 
 ### Access

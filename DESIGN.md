@@ -292,7 +292,7 @@ The window is the sidebar (272px) and one page. Over the page is a tab strip (44
 
 - **Writing is in the middle.** Prose is 640px wide and centred, in a scene and in an article. Every other page is centred too, with its text from the left: 640px wide, or 960px where a page has columns. Every page starts 56px down. Look at a new page at 2560px as well as 1440px, because a page that hugs the left edge looks right only at 1440px.
 - **Fills hang outside the text edge.** A field's or a hovered row's padding goes into the margin, so words stay aligned whether or not a box shows.
-- **The writing page** has three columns: what is planned on the left ([beats](#beats)), the text, and what it is checked against on the right (notes, Links, an article). The side columns share what the prose leaves, are kept when they are empty, and never move the text.
+- **The writing page** has three columns: what is planned on the left ([beats](#beats)), the text, and what it is checked against on the right (notes, Details, an article). The side columns share what the prose leaves, are kept when they are empty, and never move the text.
 - **A bar along the foot** of a document holds what is about the whole of it. See [the bar and the right column](#the-bar-and-the-right-column).
 
 **The page's own width decides its columns**, through container queries on `pane`. The window's width can't, because the sidebar takes a share that changes.
@@ -385,7 +385,7 @@ Prefer Undo to a question. Ask only when an action takes something the writer ma
 
 ### Notices and toasts
 
-- A `.notice` stands at the foot of the page, so it doesn't push the page down. Failures and storage warnings use the `warn` colours and offer the way out.
+- A `.notice` stands at the foot of the page, so it doesn't push the page down. Failures and storage warnings use the `warn` colours and offer the way out. The warning that the browser may remove a world can be dismissed for good, and the world's row in Settings, Worlds goes on saying it.
 - A toast stands in one place on every page: the middle of the foot, above the bar a document has there. That goes for a move, a removed beat, a deleted story tree page and what an edit on a World page left behind. It never covers the sidebar.
 - A toast answers a move or a removal with one Undo. Only the newest shows. A move's leaves after 8 seconds unless the pointer or focus is on it, and a removal's stays until it is dismissed or replaced.
 - An error says what happened and what to do, next to what failed. It never clears what the writer typed.
@@ -414,13 +414,14 @@ A `.ref` is ink with a quiet underline. Use it for a link to a record in text. A
 A beat is one sentence saying what happens. Its text is a draft of it, so the plan is what the writer keeps and the prose can be tried again (`beats.tsx`).
 
 - A beat with text hangs in the left margin, level with its first line. One without text stands where its text will go, beside "Not written yet. Type here, or draft it."
-- At rest a beat is its sentence, in `ink-3`. The one in use, or whose text has the caret, is amber and shows the rest: Keep hidden (what the reader mustn't learn yet), Redraft, the switch between drafts, and "Add a note…", which asks for another draft.
+- At rest a beat is its sentence, in `ink-3`. The one in use, or whose text has the caret, is amber and shows the rest: Keep hidden (what the reader mustn't learn yet), the switch between drafts, and "Ask for another draft…", where the writer says what to do differently.
+- Draft is offered only while a beat has no text. After that, Regenerate under the AI text writes another, for the beat as it is now. Text that is accepted or the writer's own has no Regenerate, so a new draft of it is asked for in words.
 - **Drafting** puts the text in the page at once. A new draft replaces the text when it is complete, and the old text stays one press of ‹ away. A draft that fails or is stopped changes nothing. One that finishes after its beat was changed is kept on the beat, with Use it.
 - **Changing a beat that has text changes the text to match**, as soon as the beat is left. The model is asked to change as little as it can, and only this beat's text can change. The beat then says "The text was changed to match", with Put it back and Keep. Text that still fits is left alone.
 - A beat says "The text may not match this now", with Change it to match and It's fine, when nothing was changed for it: it was moved, no model is set, the model failed, its change was put back, or its text has something a model can't give back whole, such as a heading. The warning goes with the version of the text on the page, so Undo and the drafts' arrows bring it back or take it away. A change nobody asked for never leaves an error to dismiss.
 - **Changing a beat's text by hand changes the beat to match**, once the caret leaves that text, and also with the beats hidden. The model says whether the beat still tells what happens. If it does, nothing shows. If not, the beat says "Updated", with Put it back and Keep in the row its controls have, so the text doesn't move under the writer. New punctuation or capitals ask nothing, and a failure says nothing: it is asked again the next time. Every beat whose text changed is asked about, also one the caret was never in, as after Undo or a cut across two beats. Something kept hidden that the text now gives away is taken off the beat.
 - Whatever the writer touched last stays as it is, and the other side moves.
-- Enter adds the next beat, Ctrl or ⌘+Enter drafts, Alt+↑ or Alt+↓ moves the beat with its text, Escape puts the sentence back, and Backspace in an empty one removes it. "+ Beat here" starts one at the paragraph under the pointer, and Beat in the selection's toolbar does the same.
+- Enter adds the next beat, Ctrl or ⌘+Enter drafts a beat that has no text, Alt+↑ or Alt+↓ moves the beat with its text, Escape puts the sentence back, and Backspace in an empty one removes it. "+ Beat here" starts one at the paragraph under the pointer, and Beat in the selection's toolbar does the same.
 - "Suggest beats" reads a scene written without any. Nothing is saved until Keep.
 - The bar's **Beats, Both and Text** choose what the page shows. Text is the prose alone, without the names' lines.
 - Only scenes have beats. An article is one text.
@@ -438,16 +439,18 @@ Under its text and its beats, a scene says where the story goes from there (`nex
 
 ### The bar and the right column
 
-- At the left are whether the writing is saved, as one mark, and its word count. A failed save is said in words. At the right are Check scene, Links and [History](#history). Earlier versions is there while some passage has any that no beat's arrows on the page can reach, and Write while it holds unfinished work.
+- At the left are whether the writing is saved, as one mark, and its word count. A failed save is said in words. At the right are Check scene, Details and [History](#history). An article's bar has only History, because its details are on its page. Earlier versions is there while some passage has any that no beat's arrows on the page can reach, and Write while it holds unfinished work.
 - One thing is open on the right at a time, and it covers the notes. A dot means work is waiting in it, and closing it keeps that work. See [document work](docs/rebuild/document-work.md).
 - An article opened from its name in the text shows its kind, its summary or first paragraph, its facts and its scenes. It is changed on its own page.
+- **Details** (`scene-details.tsx`) is all the story holds about a scene: its summary and viewpoint, the articles it is linked to and those its text mentions, its events, facts and other records, what it cites, its gaps, and "The story so far". A tab that can only read has it too. A written scene has no page besides its text: an address of its record opens the text with Details beside it. Only a planned scene, or one whose text is gone, has these on a page of its own, and every link to the scene leads there. The title of Details stays while the rest scrolls.
+- An article's page shows all it is linked to. In the manuscript, under its text, lists its scenes; "+" links one, and a row's menu unlinks it. Beside the text, after its notes, are the articles its text mentions and what it cites. Citing selected words opens the form there, scrolled into reach.
 
 ### Inline Generate, Write and Prompt
 
 "Generate next", "Write…" and "Prompt" appear in the gap under the caret's paragraph, at its left edge or after the next speaker's cue, once it has rested for 600ms. They hide while the writer types, selects or generates. Generation starts where the text will go, so there is no button for it in the tab strip.
 
 - ⌘↵ or Ctrl+Enter generates at once. Write opens Write & revise on the right. Prompt opens the [request slip](#agent-slip) first. With no model, both lead to Settings.
-- Selecting prose shows a toolbar right under it with Discuss, Rewrite, Beat and Cite. It goes above only where the page ends. It waits until the pointer is released.
+- Selecting prose shows a toolbar right under it with Discuss, Rewrite, Beat and Cite. An article's has Rewrite and Cite. It goes above only where the page ends. It waits until the pointer is released.
 - **A comparison** (`text-comparison.tsx`) shows both versions whole, one above the other. Removals are struck through and additions double-underlined, with a list in words for screen readers. A stale draft can be copied or discarded but not used.
 
 ### Sidebar
@@ -510,7 +513,7 @@ A discussion is always about one thing: the world, a scene, a chapter, a passage
 
 A slip shows exactly what a request to a model holds, before or after it is sent. The writer can see and change what the model is told, which is the reason to use Demiurge over a chat. The request slip belongs to a passage and the agent slip to a discussion's turn. They share one panel (`slip.css`, `context-viewer.tsx`).
 
-- It opens in the side column (`.side-panel`), where a document's Links and Write open too. Opening it moves nothing on the page, and it isn't a card. Under 1060px it is a sheet at the bottom.
+- It opens in the side column (`.side-panel`), where a scene's Details and Write open too. Opening it moves nothing on the page, and it isn't a card. Under 1060px it is a sheet at the bottom.
 - Every part folds to one line with its size. A section of the story bible has a switch that leaves it out, and says why it was included.
 - Send stays at the foot however long the request is. A discussion's next turn has no Send of its own, because the composer sends it with the edits.
 - What was sent is read-only. Changing the system prompt asks whether it is for this session or every new one.

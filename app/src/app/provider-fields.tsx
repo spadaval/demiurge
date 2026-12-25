@@ -87,12 +87,15 @@ export function ProviderFields({
   extraModels,
   setModels,
   change,
+  keyHint,
   refusal,
 }: {
   form: ProfileForm;
   extraModels: readonly ModelRow[];
   setModels: (models: ModelRow[]) => void;
   change: (patch: Partial<ProfileForm>) => void;
+  /** Where the key is kept. */
+  keyHint: string;
   refusal: { readonly field: "name" | "baseUrl"; readonly text: string } | null;
 }) {
   const id = useId();
@@ -257,7 +260,7 @@ export function ProviderFields({
             ? "Kept on this app's server, not here."
             : needsKey
               ? "The preset fills in the server and model."
-              : "Kept in this browser and sent only to this server. Never in backups."}
+              : keyHint}
         </span>
       </div>
 

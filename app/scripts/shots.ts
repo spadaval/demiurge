@@ -240,6 +240,18 @@ const SHOTS: readonly Shot[] = [
     still: BESIDE,
   },
   {
+    // What another draft should do differently, on a beat that has text.
+    name: "beat-again",
+    at: BEATS,
+    act: `document.querySelector(".beat[data-written] textarea").focus(); await wait(300); await typeIn(".beat-note", "Colder, and no moon"); await wait(300);`,
+  },
+  {
+    // A sentence longer than its text pushes the beats under it down.
+    name: "beat-long",
+    at: BEATS,
+    act: `const field = [...document.querySelectorAll(".beat[data-written] .beat-name")].at(-1); field.focus(); type(field, "Kesh lifts the lamp to see her hand, and the light finds the old burn across the palm, and the ink under it, and for a moment neither of them says whose name it is or who had it put there, or why she never told him"); await wait(50); field.blur(); await wait(1500); if (document.querySelector(".beat-stale")) await press("It’s fine"); await wait(300);`,
+  },
+  {
     name: "beat-matched",
     at: BEATS,
     act: `const field = document.querySelector(".beat[data-written] textarea"); field.focus(); type(field, "Kesh finds the door already open"); await wait(50); field.blur(); for (let i = 0; i < 100 && !document.querySelector(".beat-matched"); i++) await wait(100); if (!document.querySelector(".beat-matched")) throw new Error("the text was not changed"); await wait(200);`,
@@ -279,19 +291,39 @@ const SHOTS: readonly Shot[] = [
     act: `await select(1, 4, 60); await press("Rewrite"); await wait(300); document.querySelector(".writing-actions .button-primary").click(); await wait(2500);`,
     still: true,
   },
-  { name: "links-tool", at: "/", act: tool("Links"), still: true },
+  { name: "details", at: "/", act: tool("Details"), still: true },
+  {
+    name: "details-end",
+    at: "/",
+    act: `await press("Details"); await wait(200); document.querySelector(".scene-check > summary").click(); await wait(200); const pane = document.querySelector(".document-tool:not([hidden])"); const close = document.querySelector(".document-tools-close"); const x = close.getBoundingClientRect(); for (let y = 0; y < pane.scrollHeight; y += 12) { pane.scrollTo(0, y); const under = document.elementsFromPoint(x.left + 2, x.top + x.height / 2).find((e) => !close.contains(e))?.closest("a, button, select, input, textarea"); if (under) throw new Error("the ✕ covers " + (under.ariaLabel ?? under.textContent)); }`,
+    still: true,
+  },
   {
     name: "links-cite",
     at: "/",
     act: `await select(1, 4, 60); await press("Cite"); await wait(300);`,
     still: true,
   },
+  {
+    // The form was left open in the closed panel. Typing now must not
+    // replace the words selected.
+    name: "links-cite-again",
+    at: "/",
+    act: `await select(1, 4, 60); await press("Cite"); await wait(300); await press("Close"); await wait(100); await select(2, 4, 30); await press("Cite"); await wait(300); if (document.activeElement?.name !== "title") throw new Error("the caret stayed in the prose");`,
+    still: true,
+  },
   { name: "check-scene", at: "/", act: tool("Check scene"), still: true },
   {
-    name: "article-tool",
+    name: "article-cite",
     at: "/world?at=actor:ardelia",
-    act: tool("Links"),
-    still: true,
+    act: `await select(0, 4, 40); await press("Cite"); await wait(300); const field = document.activeElement; if (field?.name !== "title" || field.getBoundingClientRect().bottom > innerHeight) throw new Error("the citation is not in reach");`,
+    still: BESIDE,
+  },
+  {
+    name: "article-link-scene",
+    at: "/world?at=actor:ardelia",
+    act: `await press("Link a scene"); await wait(200);`,
+    still: BESIDE,
   },
   { name: "talk", at: "/talk" },
   { name: "topics", at: "/topics" },
@@ -374,7 +406,12 @@ const SHOTS: readonly Shot[] = [
   { name: "contradictions", at: "/world?at=contradictions" },
   { name: "scene-order", at: "/world?at=reader-order" },
   { name: "article", at: "/world?at=actor:ardelia" },
-  { name: "scene-record", at: "/world?at=scene:scene-4-2" },
+  // A written scene's record: its page, with Details open.
+  {
+    name: "scene-record",
+    at: "/world?at=scene:scene-4-2",
+    act: `await wait(300); if (!location.hash.startsWith("#/doc/") || !document.querySelector(".scene-details")) throw new Error("its details did not open");`,
+  },
   {
     name: "scene-order-menu",
     at: "/world?at=reader-order",
@@ -408,11 +445,6 @@ const SHOTS: readonly Shot[] = [
   { name: "quantity", at: "/world?at=count:lamps" },
   { name: "question", at: "/world?at=open-question:who-lit-lamps" },
   { name: "record-gone", at: "/world?at=drive:gone" },
-  {
-    name: "scene-record-menu",
-    at: "/world?at=scene:scene-4-2",
-    act: press("More actions for The Sealed Door"),
-  },
   ...["cast", "timeline", "questions", "contradictions", "reader-order"].map(
     (view): Shot => ({
       name: `empty-${view}`,
@@ -573,6 +605,14 @@ const SHOTS: readonly Shot[] = [
     at: "/talk?about=scene%3Ascene-4-2",
   },
   { name: "settings-worlds", at: "/settings?section=worlds" },
+  // The demo keeps nothing, so only a world of its own can be at risk.
+  { name: "storage-notice", at: "/overview", empty: true },
+  {
+    name: "storage-notice-dismissed",
+    at: "/settings?section=worlds",
+    empty: true,
+    act: `await press("Dismiss"); if (document.querySelector(".storage-notice")) throw new Error("the notice stayed");`,
+  },
   { name: "settings-role", at: "/settings?section=writing" },
   {
     // A llama.cpp server, with XTC and DRY open because one is in use.
@@ -801,6 +841,12 @@ const COVERED = `JSON.stringify([...document.querySelectorAll(".page :is(button,
   return [(control.getAttribute("aria-label") || control.textContent || control.name || control.tagName).trim().slice(0, 40) + " under " + hit.tagName.toLowerCase() + "." + hit.className];
 }))`;
 
+/** Beats at rest whose sentence is printed over the one before. */
+const CROSSED = `JSON.stringify([...document.querySelectorAll(".beat:not(:hover) > .beat-name")].flatMap((name, i, all) => {
+  const last = all[i - 1];
+  return last && last.checkVisibility() && last.getBoundingClientRect().bottom > name.getBoundingClientRect().top ? [last.value.slice(0, 40)] : [];
+}))`;
+
 async function take({ page }: Chrome, shot: Shot) {
   const query = shot.bare ?? (shot.empty ? "" : `demo${shot.query ?? ""}`);
   const url = `http://127.0.0.1:${server.port}/${query && `?${query}`}${shot.at && `#${shot.at}`}`;
@@ -864,6 +910,9 @@ async function take({ page }: Chrome, shot: Shot) {
   );
   if (typeof wide === "number" && wide > 0)
     throw new Error(`the page scrolls ${wide}px sideways`);
+  const crossed = await page.evaluate(CROSSED);
+  if (crossed !== "[]")
+    throw new Error(`beats run into each other: ${crossed}`);
   // What was opened over the page is meant to cover it.
   if (!shot.act) {
     const covered = await page.evaluate(COVERED);

@@ -7,6 +7,7 @@
 import { Database } from "bun:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import type { AccessVerifier } from "./access";
+import type { R2Bucket } from "./bodies";
 import { type Env, handleRequest } from "./index";
 import type { UpstreamFetch } from "./proxy";
 import type { D1Database, D1Statement } from "./worlds";
@@ -68,6 +69,26 @@ export function sqliteD1(
   };
 }
 
+/** A bucket in memory. `held` is what it holds, for tests to read. */
+export function memoryBucket(): R2Bucket & {
+  readonly held: Map<string, Uint8Array<ArrayBuffer>>;
+} {
+  const held = new Map<string, Uint8Array<ArrayBuffer>>();
+  return {
+    held,
+    async put(key, value) {
+      if (Buffer.byteLength(key) > 1024) throw new Error("the key is too long");
+      const bytes = new Uint8Array(await new Response(value).arrayBuffer());
+      held.set(key, bytes);
+      return { size: bytes.length };
+    },
+    async get(key) {
+      const bytes = held.get(key);
+      return bytes ? { body: new Blob([bytes]).stream() } : null;
+    },
+  };
+}
+
 export const allowAll: AccessVerifier = async () => ({
   ok: true,
   email: "writer@example.com",
@@ -84,11 +105,14 @@ export function inProcessWorker(
     vars = {},
     fetchUpstream = async () => new Response(null, { status: 599 }),
     db = sqliteD1(),
+    bucket = memoryBucket(),
   }: {
     vars?: Record<string, unknown>;
     fetchUpstream?: UpstreamFetch;
     /** Null for a Worker with no database bound. */
     db?: D1Database | null;
+    /** Null for a Worker with no bucket bound. */
+    bucket?: R2Bucket | null;
   } = {},
 ): {
   readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
@@ -98,19 +122,21 @@ export function inProcessWorker(
     ...vars,
     ASSETS: { fetch: async () => new Response("asset") },
     ...(db ? { DB: db } : {}),
+    ...(bucket ? { REQUESTS: bucket } : {}),
   };
   return {
     env,
-    fetch: async (url, init) =>
-      disconnectOnAbort(
-        await handleRequest(
-          new Request(new URL(url, "https://app.test"), init),
-          env,
-          verify,
-          fetchUpstream,
-        ),
+    fetch: async (url, init) => {
+      const request = new Request(new URL(url, "https://app.test"), init);
+      // A real fetch says so whenever it knows the length.
+      const { body } = init;
+      if (typeof body === "string" || body instanceof Uint8Array)
+        request.headers.set("content-length", String(Buffer.byteLength(body)));
+      return disconnectOnAbort(
+        await handleRequest(request, env, verify, fetchUpstream),
         init.signal ?? null,
-      ),
+      );
+    },
   };
 }
 

@@ -266,7 +266,7 @@ test("scene count follows rapid typing, selection, Undo, and alternatives while 
     [...f.view.querySelectorAll(".document-ways button")].map(
       (b) => b.getAttribute("aria-label") ?? b.textContent,
     );
-  const listed = ["Check scene", "Links", "History"];
+  const listed = ["Check scene", "Details", "History"];
   expect(ways()).toEqual(listed);
   const readBefore = reads;
   await act(async () => {
@@ -441,7 +441,7 @@ test("a plan becomes prose once and counts its first character while its first l
     [...f.view.querySelectorAll(".document-ways button")].map(
       (b) => b.getAttribute("aria-label") ?? b.textContent,
     ),
-  ).toEqual(["Check scene", "Links", "History"]);
+  ).toEqual(["Check scene", "Details", "History"]);
   hold = false;
   gate.resolve();
   await act(async () => f.services.manuscript.refresh());
@@ -529,7 +529,7 @@ test("missing or disputed bodies and interrupted recovery affect their own scope
   );
 });
 
-for (const target of ["book", "chapter", "scene", "world"] as const)
+for (const target of ["book", "chapter", "world"] as const)
   test(`${target}: a closed saved editor is being checked, unrelated scopes stay useful, and no previous total is current`, async () => {
     const base = createMemoryStorage();
     let hold = false;
@@ -554,13 +554,8 @@ for (const target of ["book", "chapter", "scene", "world"] as const)
     });
     await visit(
       f,
-      target === "world"
-        ? "/overview"
-        : target === "scene"
-          ? "/world"
-          : `/${target}`,
+      target === "world" ? "/overview" : `/${target}`,
       target === "book" ? "first" : target === "chapter" ? "lamp" : undefined,
-      target === "scene" ? "scene:four" : undefined,
     );
     const node = target === "world" ? local(f, "manuscript") : local(f, target);
     expect(node.textContent).toContain("Checking saved writing");

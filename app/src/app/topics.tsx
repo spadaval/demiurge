@@ -39,7 +39,7 @@ import { activeTab, type TabsState } from "~/workspace/tabs";
 import { useShowTopic } from "./anchored-talk";
 import { isArticleSubject } from "./article-drafts";
 import { ComposerBox } from "./composer";
-import { useServices, useStore } from "./hooks";
+import { useServices, useSlow, useStore } from "./hooks";
 import { useRowRename } from "./inline-rename";
 import { recordName } from "./inspector-parts";
 import { keys, MenuButton, useMenu } from "./menu";
@@ -48,6 +48,7 @@ import { OnPageFrame } from "./page-frame";
 import { useRow } from "./row";
 import { RunChange, useTopicRuns } from "./run-change";
 import { ScratchpadInputPreview } from "./scratchpad-input-preview";
+import { SYNC_WORDS } from "./sync-words";
 import { isDiscussionsTab, talkTab, topicTab } from "./tab-routes";
 import { type NextTurn, nextEdited, type RunningTurn } from "./talk";
 import { useTitleKeys } from "./title-keys";
@@ -1055,10 +1056,17 @@ function TurnSlip({
       current = false;
     };
   }, [talk, author]);
-  if (turn === null) return null;
+  const slow = useSlow(turn === null);
+  if (turn === null && !slow) return null;
   return (
     <SlipHost onClose={onClose}>
-      {turn.ok ? (
+      {turn === null ? (
+        <SlipProblem
+          title="Request"
+          problem={SYNC_WORDS.fetching}
+          onClose={onClose}
+        />
+      ) : turn.ok ? (
         <ContextViewer
           kind="turn"
           title={`Turn ${turn.turn.run.index}`}

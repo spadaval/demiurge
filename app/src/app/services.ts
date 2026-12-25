@@ -2,11 +2,13 @@ import { err, ok } from "neverthrow";
 import { type Account, noAccount } from "~/account/account";
 import { createAgentDefaultsStore } from "~/agent/defaults";
 import { createProviderStore } from "~/generate/providers";
+import { createSharedSettings } from "~/generate/shared-settings";
 import { createLayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
 import { registerTrashGuard } from "~/story/store";
 import { trashedDocuments } from "~/story/trash";
 import { prepareWiki } from "~/story/wiki";
+import { readingBodies } from "~/sync/bodies";
 import type { SyncTransport } from "~/sync/transport";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import { createFind } from "~/workspace/find";
@@ -37,9 +39,11 @@ import { createRenames } from "./renames";
 import { createScratchpad } from "./scratchpad";
 import { createScratchpadProcess } from "./scratchpad-process";
 import { createSidebarStore } from "./sidebar";
+import { createStorageNoticeStore } from "./storage-notice";
 import { createStoryReviews } from "./story-reviews";
 import { createAppTrees } from "./story-trees";
 import { createAppSync } from "./sync";
+import { describeBodyError } from "./sync-words";
 import { createAppTalk } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
 import { createTrash } from "./trash";
@@ -84,6 +88,17 @@ export async function createAppServices(
   const bible = createBible(
     createConnectedStorage(workspace.connection, workspace.readOnly),
   );
+  // For showing what was sent to a model, which may be on another device.
+  const behindText = input.transport
+    ? readingBodies(
+        {
+          storage: bible.storage,
+          transport: input.transport,
+          off: () => sync.state.get().mode === "off",
+        },
+        describeBodyError,
+      )
+    : bible.storage;
   const world = createAppWorldStore(workspace, bible.storage);
   if (!workspace.readOnly) {
     // Starter folders and legacy world entries become bible records once,
@@ -105,10 +120,12 @@ export async function createAppServices(
   const manuscript = createAppManuscript(workspace, world, bible);
   const providers = createProviderStore(keyValue, workspace.worldId);
   const { prose: profile, agent, ideas } = providers.profiles;
+  const defaults = createAgentDefaultsStore(keyValue, workspace.worldId);
   // Talk turns write the bible through the bible service's storage, so what
   // the model changes shows in open scenes and the World inspector at once.
   const talk = createAppTalk({
     storage: bible.storage,
+    behindText,
     async beforeContext() {
       await workspace.flushAll();
       if (
@@ -147,12 +164,13 @@ export async function createAppServices(
           }),
     },
     profile: agent,
-    defaults: createAgentDefaultsStore(keyValue, workspace.worldId),
+    defaults,
     readOnly: workspace.readOnly,
     ...(input.fetch ? { fetch: input.fetch } : {}),
   });
   const trees = createAppTrees({
     storage: bible.storage,
+    behindText,
     profile,
     ideas,
     keyValue,
@@ -169,6 +187,7 @@ export async function createAppServices(
   const generation = createGeneration({
     workspace,
     storage: bible.storage,
+    behindText,
     world,
     manuscript,
     profile,
@@ -342,6 +361,13 @@ export async function createAppServices(
         ? { transport: input.transport, registry: input.worlds.registry }
         : null,
     name: () => home.name.get() ?? "",
+    settings: createSharedSettings(
+      bible.storage,
+      providers,
+      defaults,
+      keyValue,
+      workspace.worldId,
+    ),
     waitsFor: () => holdsOffSync(services),
     async refresh(written) {
       await refreshViews(
@@ -377,11 +403,13 @@ export async function createAppServices(
     manuscript,
     layers: createLayerStore(keyValue, workspace.worldId),
     pageView: createPageViewStore(keyValue, workspace.worldId),
+    storageNotice: createStorageNoticeStore(keyValue),
     sidebar,
     layerSource: input.layerSource,
     environment: input.environment,
     ...(input.history ? { history: input.history } : {}),
     bible,
+    behindText,
     models: {
       agent,
       ideas,

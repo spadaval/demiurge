@@ -3,6 +3,7 @@
  * status, the world chooser), so that the wording can be changed in one place.
  */
 import type { RegisteredWorld } from "~/storage/world-registry";
+import type { BodyError } from "~/sync/bodies";
 import type { SyncError } from "~/sync/client";
 import { describeStorageError } from "./environment";
 import type { SyncStatus } from "./sync";
@@ -13,11 +14,19 @@ export const SYNC_WORDS = {
   onBoth: "On this device and the server",
   onlyThere: "Only on the server",
   offHere: "Sync is off",
+  /** Under the open world, while the browser hasn't promised to keep it. */
+  atRisk:
+    "Your browser may remove it if disk space runs low. Export a backup now and then.",
   unfinished: "The first upload to the server isn't finished.",
   demo: "A demo, and nothing in it is saved",
   /** Shown before sync is turned on: what leaves the device. */
   consent:
-    "Sync stores a world, its history and its discussions in your account, so that you can go on writing on another device. Model connections and keys stay on this device.",
+    "Sync stores a world, its history, its discussions, what was sent to the models, and its model connections and API keys in your account, so that you can go on writing on another device.",
+  /** Under the API key's field, for a world that doesn't sync and one that does. */
+  keyHere:
+    "Kept in this browser and sent only to this server. Never in backups.",
+  keySynced:
+    "Kept in this browser and in your account, because this world syncs. No other model server gets it. Never in backups.",
   turnOn: "Turn on sync",
   turnedOff: "Changes made on either side wait until you turn sync on again.",
   turningOn: "Sending the world to the server…",
@@ -38,7 +47,10 @@ export const SYNC_WORDS = {
     "The World Wiki couldn't be prepared, so sync wasn't turned on. Reload the page and try again.",
   historyArriving:
     "The history from before this device opened the world is still arriving.",
-  notSynced: "The requests and agent sessions behind AI text don't sync yet.",
+  requestsLate:
+    "What was sent to the models from this device isn't all on the server yet.",
+  /** While a request or session comes from the server. */
+  fetching: "Fetching what was sent…",
 
   conflicts: "Written in two places",
   conflictsIntro:
@@ -129,6 +141,32 @@ export function statusHint(status: SyncStatus): string | null {
       return "Only Main syncs so far. It goes on when you open Main again.";
     case "attention":
       return status.message;
+  }
+}
+
+/** Why what was sent from another device can't be shown here. */
+export function describeBodyError(error: BodyError): string {
+  switch (error.kind) {
+    case "not_sent":
+      return `This was sent from ${error.device ?? "another device"}, which hasn't put it on the server yet. It does once this world is open and online there.`;
+    case "off":
+      return "This was sent from another device, and sync is off on this one. Turn it on in Settings, Worlds to see it.";
+    case "network":
+      return "This was sent from another device, and the server that has it can't be reached. Try again when you are online.";
+    case "signed_out":
+      return "This was sent from another device. Sign in to see it.";
+    case "http":
+      return error.status === 503
+        ? "This was sent from another device, and the server doesn't give out requests for now."
+        : `This was sent from another device, and the server answered with an error (${error.status}).`;
+    case "newer_app":
+      return "Another device wrote this with a newer Demiurge. Reload this page to update.";
+    case "storage":
+      return describeStorageError(error.error);
+    case "refused":
+    case "protocol":
+    case "unreadable":
+      return "This was sent from another device, and what the server has of it can't be read.";
   }
 }
 

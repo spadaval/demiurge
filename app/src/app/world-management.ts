@@ -1,6 +1,9 @@
 /** World lifecycle operations never delete data or copy world-scoped settings. */
 import { err, ok, type Result } from "neverthrow";
 import type { Account } from "~/account/account";
+import { createAgentDefaultsStore } from "~/agent/defaults";
+import { createProviderStore } from "~/generate/providers";
+import { createSharedSettings } from "~/generate/shared-settings";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import type { StorageAdapter, StorageError } from "~/storage/types";
 import {
@@ -19,6 +22,7 @@ import { thisDevice } from "~/sync/device";
 import type { ListedWorld } from "~/sync/protocol";
 import type { SyncTransport } from "~/sync/transport";
 import { createStore, type Store } from "~/workspace/store";
+import type { KeyValueStore } from "~/workspace/tabs";
 import {
   acquireWriterLease,
   type LockRequester,
@@ -91,6 +95,8 @@ export function createWorldManagement(options: {
   current?: { id: string; role: WriterRole };
   locks?: LockRequester;
   open?: typeof openIndexedDbStorage;
+  /** Where each world's model settings are, which go up with it. */
+  keyValue?: KeyValueStore;
   server?: { readonly transport: SyncTransport; readonly account: Account };
 }): WorldManagement {
   const { registry, current } = options;
@@ -283,6 +289,17 @@ export function createWorldManagement(options: {
           transport: server.transport,
           name: row.name ?? "",
           link,
+          starting: async () => {
+            const { keyValue } = options;
+            if (keyValue)
+              await createSharedSettings(
+                storage,
+                createProviderStore(keyValue, id),
+                createAgentDefaultsStore(keyValue, id),
+                keyValue,
+                id,
+              ).put(true);
+          },
         });
         switch (outcome.kind) {
           case "stopped":

@@ -37,6 +37,7 @@ import type { Manuscript } from "./manuscript";
 import { getPassagesController } from "./passages-controller";
 import { branchOfSegment, describePassageError } from "./passages-model";
 import { createPendingEdits } from "./pending-edits";
+import { SYNC_WORDS } from "./sync-words";
 
 /** A sentence about generation for the notice row. */
 export interface GenerationNotice {
@@ -152,7 +153,15 @@ export interface Generation {
   accept(documentId: string, segmentId: string): Promise<void>;
   /** Accepts the ready AI segment holding the caret; says so if there is none. */
   acceptAtCaret(documentId: string): Promise<void>;
-  regenerate(documentId: string, segmentId: string): Promise<void>;
+  /**
+   * Writes a segment again from the request that made it. `instead` reads
+   * that request and says what to ask in its place, or null to send it again.
+   */
+  regenerate(
+    documentId: string,
+    segmentId: string,
+    instead?: (made: LlmRequest) => string | null,
+  ): Promise<void>;
   /**
    * Shows the version before (-1) or after (1) the one a ready segment shows,
    * and resolves with the ID of the block then in its place.
@@ -174,6 +183,8 @@ export interface GenerationOptions {
    * app, the bible's (`Bible.storage`), which the story bible is read from.
    */
   readonly storage: StorageAdapter;
+  /** `storage` for showing a request or session, which may be fetched. */
+  readonly behindText?: StorageAdapter;
   readonly world: WorldStore;
   readonly manuscript: Manuscript;
   readonly profile: ProfileStore;
@@ -254,7 +265,9 @@ function caretSegment(session: DocumentSession): string | null {
 
 export function createGeneration(options: GenerationOptions): Generation {
   const { workspace, storage, world, manuscript, profile } = options;
-  const requests: RequestStore = createRequestStore(storage);
+  const requests: RequestStore = createRequestStore(
+    options.behindText ?? storage,
+  );
   const generators = new WeakMap<DocumentSession, Generator>();
   const slip = createStore<Slip | null>(null);
   const promptEdits = createPendingEdits();
@@ -739,10 +752,20 @@ export function createGeneration(options: GenerationOptions): Generation {
       if (!canReplacePrompt()) return;
       const generator = generatorOf(documentId);
       if (!generator) return;
+      const fetching: GenerationNotice = {
+        kind: "info",
+        text: SYNC_WORDS.fetching,
+      };
+      // One that is here is read long before this.
+      const slow = setTimeout(() => notice.set(fetching), 400);
       const found = await generator.segmentRequest(segmentId);
+      const breakdown = found.isOk()
+        ? await breakdownOf(found.value.record)
+        : null;
+      clearTimeout(slow);
+      if (notice.get() === fetching) notice.set(null);
       if (found.isErr()) return fail(found.error);
       const { record, retargeted } = found.value;
-      const breakdown = await breakdownOf(record);
       if (!canReplacePrompt()) return;
       slip.set({
         documentId,
@@ -806,15 +829,31 @@ export function createGeneration(options: GenerationOptions): Generation {
       await accept(documentId, segmentId);
     },
 
-    async regenerate(documentId, segmentId) {
+    async regenerate(documentId, segmentId, instead) {
       const generator = generatorOf(documentId);
       if (!generator) return;
+      const target = profile.get();
       // A slip showing this segment's request would now be stale.
       if (slip.get()?.replaces === segmentId) slip.set(null);
       await run(
         documentId,
         generator,
-        () => generator.regenerate(segmentId),
+        () =>
+          generator.regenerate(segmentId, (made) => {
+            const task = target && instead?.(made.request);
+            return task
+              ? {
+                  after: segmentId,
+                  profile: target.name,
+                  instruction: null,
+                  pins: [],
+                  task: [target.guidance, task].filter(Boolean).join("\n\n"),
+                  sections: sectionsOf(documentId),
+                  layout: target.layout ?? "chat",
+                  ...writingWindow(target),
+                }
+              : null;
+          }),
         null,
       );
     },

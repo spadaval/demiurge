@@ -8,6 +8,7 @@ import {
   parseGeneratedText,
   writeGeneratedText,
 } from "~/content/generated-text";
+import type { LlmRequest } from "~/llm/types";
 import type { DocumentSession } from "~/workspace/document-session";
 import type { DocumentWork } from "./document-work";
 import type { Generation } from "./generation";
@@ -78,6 +79,22 @@ export const draftsOf = (
     beatAnchoredBlocks(state, beatId).map((b) => b.id),
   );
 
+/** What a request puts before the beat it is about, to draft it or match it. */
+const DRAFT_OF = "The beat:\n";
+const MATCH_TO = "What it says now:\n";
+
+/** Whether a request is about a beat that says something else by now. */
+function asksForAnother(request: LlmRequest, beat: Beat): boolean {
+  const said = JSON.stringify(request);
+  const has = (text: string, end = "") =>
+    said.includes(JSON.stringify(text).slice(1, -1) + end);
+  return [DRAFT_OF, MATCH_TO].some((lead) => {
+    const now = lead + beatBrief(beat);
+    // Another part follows after a blank line, or nothing does.
+    return has(lead) && !has(`${now}\n\n`) && !has(now, '"');
+  });
+}
+
 /** What the model is asked: the beat in the scene's plan, and any note. */
 export function draftBrief(state: PassagesState, beat: Beat, note: string) {
   const at = state.beats.findIndex((b) => b.id === beat.id);
@@ -91,7 +108,7 @@ export function draftBrief(state: PassagesState, beat: Beat, note: string) {
     written
       ? "Write a new draft of this beat of the scene. Yours replaces the current draft below. Return the passage alone."
       : "Write this beat of the scene, and end where it ends. Return the passage alone.",
-    `The beat:\n${beatBrief(beat)}`,
+    DRAFT_OF + beatBrief(beat),
     before.length > 0 && `What happens before it:\n${plan(before)}`,
     after.length > 0 &&
       `What happens later. Don’t write any of it or give it away:\n${plan(after)}`,
@@ -214,7 +231,7 @@ export function matchBrief(state: PassagesState, beat: Beat, was: string) {
   return [
     "The plan for this passage of the scene changed after it was written. Change the passage to match the plan, and change as little as you can: every sentence that still fits stays word for word, with its *marks* and [links](as-they-are). If it all still fits, give it back unchanged. Return the passage alone.",
     was && `What the plan said:\n${was}`,
-    `What it says now:\n${beatBrief(beat)}`,
+    MATCH_TO + beatBrief(beat),
     `The passage:\n${
       textToMatch(state, beat.id) ??
       beatAnchoredBlocks(state, beat.id).map(topBlockText).join("\n\n")
@@ -440,6 +457,31 @@ function notePlaced(
   { beatId, replaced, fingerprint }: WritingDraft,
 ) {
   if (beatId === null) return;
+  const asked = beatAsked(fingerprint);
+  noteText(slot, before, state, beatId, {
+    replaced,
+    asked: asked && beatBrief(asked),
+    matched: slot.state.get().was !== null,
+  });
+}
+
+/** Records that a beat's text on the page is new, and written for `asked`. */
+function noteText(
+  slot: WritingSlot,
+  before: PassagesState,
+  state: PassagesState,
+  beatId: string,
+  {
+    replaced,
+    asked,
+    matched,
+  }: {
+    readonly replaced: boolean;
+    readonly asked: string | null;
+    /** The text was only changed to match its beat. */
+    readonly matched: boolean;
+  },
+) {
   const work = slot.state.get();
   const branch = draftsOf(state, beatId);
   const active = draftsOf(before, beatId)?.activeVersionId;
@@ -451,18 +493,56 @@ function notePlaced(
   const now = versionOf(state, beatId);
   const beat = before.beats.find((b) => b.id === beatId);
   const plan = beat && planOf(work, before, beat);
-  const asked = beatAsked(fingerprint);
   const { [beatId]: _, ...plans } = work.plans;
   updateWriting(slot, {
     plans: {
       ...plans,
       ...(old && plan !== undefined ? { [old]: plan } : {}),
-      [now]: asked && beatBrief(asked),
+      [now]: asked,
     },
-    matched:
-      work.was !== null && old ? { ...work.matched, [now]: old } : work.matched,
+    matched: matched && old ? { ...work.matched, [now]: old } : work.matched,
   });
   seeText(slot, state, [beatId]);
+}
+
+/**
+ * Writes AI text again, in its place, with the request that made it. When it
+ * is all the text a beat has, and the beat changed since, it is drafted anew
+ * for the beat as it is now.
+ */
+export async function regenerateText(
+  slot: WritingSlot,
+  generation: Generation,
+  session: DocumentSession,
+  segmentId: string,
+): Promise<void> {
+  const { documentId } = session;
+  const controller = getPassagesController(session);
+  await controller.ready();
+  const before = controller.state.get();
+  const beat = before.beats.find((b) => {
+    const own = beatAnchoredBlocks(before, b.id).filter((block) =>
+      hasText([block]),
+    );
+    return own.length === 1 && own[0]?.id === segmentId;
+  });
+  if (!beat) return generation.regenerate(documentId, segmentId);
+  const plan = planOf(slot.state.get(), before, beat);
+  const misfit = plan !== undefined && plan !== beatBrief(beat);
+  await generation.regenerate(documentId, segmentId, (made) =>
+    misfit || asksForAnother(made, beat) ? draftBrief(before, beat, "") : null,
+  );
+  const state = controller.state.get();
+  // Nothing new came of it, so the text and its version are as they were.
+  if (versionOf(state, beat.id) === versionOf(before, beat.id)) return;
+  noteText(slot, before, state, beat.id, {
+    replaced: true,
+    asked: beatBrief(beat),
+    matched: false,
+  });
+  const now = state.beats.find((b) => b.id === beat.id);
+  if (now && wronglyMarked(slot.state.get(), state).includes(now))
+    await controller.updateBeat(beat.id, { outdated: !now.outdated });
 }
 
 /** Drafts every beat without text in turn, until one fails or is stopped. */

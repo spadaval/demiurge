@@ -3,14 +3,12 @@
  * shows: its sidebar row, a row in a page's list, and its own page's "⋯".
  * `useNewItems` is its other half: what a container's "+" makes inside it.
  */
-import { useNavigate } from "@tanstack/react-router";
 import {
   Archive,
   ArrowDown,
   ArrowUp,
   Check,
   FolderInput,
-  Info,
   MessageSquare,
   PenLine,
   RotateCcw,
@@ -24,7 +22,6 @@ import type { Ref, Story } from "~/story/story";
 import { activeStory } from "~/story/trash";
 import { wikiTree } from "~/story/wiki";
 import { targetText } from "~/talk/scope";
-import { activeTab } from "~/workspace/tabs";
 import { articleRecord } from "./articles";
 import { useServices } from "./hooks";
 import { keys, type MenuItem, menuItems, SEPARATOR } from "./menu";
@@ -78,8 +75,6 @@ export function objectTab(target: ObjectTarget, story: Story | null): string {
   }
 }
 
-const details = (scene: string) => worldTab(`scene:${scene}`);
-
 /** What its Discussion page is about, for the kinds that have one. */
 function discussion(target: ObjectTarget): string | null {
   switch (target.kind) {
@@ -105,34 +100,14 @@ export function useObjectMenu(): (
 ) => readonly MenuItem[] {
   const { bible, talk, workspace, objects } = useServices();
   const newItems = useNewItems();
-  const navigate = useNavigate();
   return (target, { at, rename, more = [] }) => {
     const state = bible.state.get();
     const story = state.kind === "ready" ? activeStory(state.story) : null;
     const about = discussion(target);
-    const tab = objectTab(target, story);
     // A page's menu leaves the keys to the rows, where they work.
     const shortcut = (shown: string) =>
       at === "row" ? { shortcut: shown } : {};
-    const open = [
-      // A scene with no prose is its details already.
-      target.kind === "scene" &&
-        tab !== details(target.id) &&
-        !(
-          at === "page" &&
-          activeTab(workspace.tabs.get()) === details(target.id)
-        ) && {
-          label: "Scene details",
-          icon: Info,
-          run: () =>
-            void navigate({
-              to: "/world",
-              search: { at: `scene:${target.id}` },
-            }),
-        },
-    ] as const;
-    if (workspace.readOnly || story === null)
-      return menuItems(...open, SEPARATOR, ...more);
+    if (workspace.readOnly || story === null) return menuItems(...more);
 
     const make =
       target.kind === "book" ||
@@ -179,7 +154,6 @@ export function useObjectMenu(): (
         run: () => void objects.addScene({ kind: "after", id: target.id }),
       },
       SEPARATOR,
-      ...open,
       // A page has it at its head already.
       about !== null &&
         at !== "page" && {

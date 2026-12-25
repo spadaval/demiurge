@@ -157,13 +157,10 @@ export function ViewLink({
 export function RecordRef({
   subject,
   children,
-  record = false,
   className = "ref",
 }: {
   subject: Ref;
   children?: ReactNode;
-  /** Open the record's page even for a scene with prose. */
-  record?: boolean;
   /** `row-link` where the whole row is about it. */
   className?: string;
 }) {
@@ -175,7 +172,7 @@ export function RecordRef({
     const heir = resolveRef(story, subject);
     if (refExists(story, heir)) {
       return (
-        <RecordRef subject={heir} record={record} className={className}>
+        <RecordRef subject={heir} className={className}>
           {children}
         </RecordRef>
       );
@@ -189,11 +186,7 @@ export function RecordRef({
     subject.kind === "scene"
       ? story.scenes.find((s) => s.id === subject.id)?.documentId
       : undefined;
-  if (
-    !record &&
-    documentId !== undefined &&
-    documents.some((d) => d.id === documentId)
-  ) {
+  if (documentId !== undefined && documents.some((d) => d.id === documentId)) {
     return (
       <Link to="/doc/$documentId" params={{ documentId }} className={className}>
         {label}

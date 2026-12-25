@@ -27,6 +27,7 @@ import type { DocumentSession } from "~/workspace/document-session";
 import { worldTab } from "~/workspace/tabs";
 import type { CommandError, Workspace } from "~/workspace/workspace";
 import { AgentMarks } from "./agent-mark-view";
+import { SelectionToolbar } from "./anchored-talk";
 import {
   type ArticleSubject,
   articleDraftKey,
@@ -200,6 +201,24 @@ function useHeld(workspace: Workspace, documentId: string | undefined): Held {
   return held;
 }
 
+/** The session of an article's document, once it has one and it is open. */
+export function useArticleSession(
+  subject: ArticleSubject,
+): DocumentSession | null {
+  const { articleDrafts, bible, workspace } = useServices();
+  const state = useStore(bible.state);
+  const links = useStore(articleDrafts.links);
+  const documentId =
+    state.kind === "ready"
+      ? (articleDocument(activeStory(state.story), subject) ??
+        pendingArticleDocument(links, subject))
+      : undefined;
+  const held = useHeld(workspace, documentId);
+  return held.kind === "open" && held.session.documentId === documentId
+    ? held.session
+    : null;
+}
+
 /** An article document's prose in a read-only tab. */
 function HeldProse({ documentId }: { documentId: string }) {
   const { workspace } = useServices();
@@ -326,9 +345,14 @@ function ProseEditor({
 }) {
   return (
     <Plate editor={editor} readOnly={readOnly}>
-      <DocumentTools session={session ?? null} readOnly={readOnly} />
+      <DocumentTools
+        session={session ?? null}
+        links={false}
+        readOnly={readOnly}
+      />
       {session && <DocumentRequest session={session} />}
       {session && <AgentMarks documentId={session.documentId} />}
+      {session && <SelectionToolbar session={session} readOnly={readOnly} />}
       <SegmentActionsContext
         value={(segment) =>
           session && !readOnly ? (
