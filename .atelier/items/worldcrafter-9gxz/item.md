@@ -28,7 +28,7 @@ It is apart from worldcrafter-2tw1 because it has its own risk. Today's build st
 - [ ] The co-author is given the context of the subject of the message it answers, and earlier messages keep the context they were sent with. A test asks about two pages in one conversation.
 - [ ] There is one function that lists the conversations about a page, by topic and by message.
 - [ ] Sync, a backup and going back to an earlier moment keep the subject. When two devices replied in one conversation, both keep theirs.
-- [ ] `master` as it was before this item pulls such a conversation, goes on syncing, and answers in it. This is tried with that build itself and not by reading its code.
+- [ ] Two older builds, `c84bbb1a` and `master` just before this item, pull such a conversation, go on syncing, and answer in it. The trial has a conversation about the world with messages about a chapter and the Scratchpad, once answered and once with the last turn stopped. It uses the builds themselves and not a reading of their code.
 - [ ] `docs/rebuild/talk-pages.md` describes it, and no longer says that the Worker checks scopes.
 - [ ] `cd app && bun run check`, `bun run build` and `bun run check:sync` pass.
 

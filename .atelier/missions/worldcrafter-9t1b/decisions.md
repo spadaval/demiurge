@@ -88,4 +88,6 @@ Today a turn in which the co-author moves anything to Trash ends there. A conver
 
 So Trash takes something out of the story, and is not a promise that a model never sees it again. Removing something doesn't stop the turn. The next message says what has gone to Trash since the last one, so the co-author doesn't go on as if it were there. What it reads anew never includes Trash, as now. Words already in the conversation stay in it until compaction or a new conversation leaves them behind.
 
+The same goes for what the conversation itself is about. Today a message is refused when its subject is in Trash, and when its passage was rewritten or its scene is gone (`buildContextPacket` in `app/src/agent/context.ts`, `safeContext` in `app/src/talk/talk.ts`). So asking for Mara's removal on Mara's page would block that page's conversation. Instead the message goes, and in place of the subject's context it says in a line what became of it: "Mara is in Trash", or that the passage now says something else. The co-author can offer to restore it.
+
 The other choice was to cut the quotes out of the conversation. It costs a rule for every kind of record and every tool answer, and the model has already been sent them.

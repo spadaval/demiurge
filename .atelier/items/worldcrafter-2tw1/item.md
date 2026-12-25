@@ -29,10 +29,13 @@ It owes the mission criteria 5 and 6, and the module that alone imports `pi-dura
 - [ ] A page closed in the middle of a turn, during a model call and during an edit, comes back to a turn that can be finished. No edit is made twice, and none is lost. A script counts as one edit.
 - [ ] A message the writer sends during a turn reaches the co-author in that turn.
 - [ ] An edit and the record of the step that made it are still saved together, and one Undo still takes back all a message led to.
-- [ ] Moving something to Trash, by the co-author or by the writer, no longer ends or blocks a conversation (decision 8). A test asks it to remove a person and put their scenes right, in one turn.
+- [ ] Moving something to Trash, by the co-author or by the writer, no longer ends or blocks a conversation (decision 8). Tests cover:
+  - removing a person and putting their scenes right, in one turn;
+  - a message after the writer moved something to Trash between turns, which says so;
+  - a message in a conversation whose own subject is in Trash, and in one whose passage was rewritten.
 - [ ] `approveMutations` is gone.
 - [ ] Discussions from before open whole and can be gone on with, those with calls to the old tools included.
-- [ ] Sessions that today's build put on the server still open, and what the new build puts there does today's build no harm: it goes on syncing, and shows the conversation or says why it can't show the request. This is tried with today's build itself.
+- [ ] Sessions that today's build put on the server still open, and what the new build puts there does today's build no harm: it goes on syncing, and shows the conversation or says why it can't show the request. This is tried with today's build itself, `c84bbb1a`, also while a turn is unfinished.
 - [ ] A step sends only what is new. `bun run measure:requests` is run for a conversation several times longer than the window, and the figures in `docs/rebuild/sync.md` are brought up to date.
 - [ ] `bun run check:sync` starts a conversation in one profile, reads it whole in the other, and goes on with it there.
 - [ ] The Report says whether the Worker or the database has to change, how much the download grows, and what was not shown.
