@@ -3,9 +3,10 @@
  * 1,400 pixels (worldcrafter-0e3x). It guards what the tests can't see
  * without a layout and a real page: nothing scrolls sideways, targets are
  * large enough to touch, focus goes where the writer does, a restore reaches
- * the scene that is open, and a switch reloads the world on another version.
- * It also opens Versions on a year of 5,000 changes, and fails when that or
- * an old moment takes over a second.
+ * the scene that is open, a switch reloads the world on another version, and
+ * one version's changes come into another and go again. It also opens Versions
+ * on a year of 5,000 changes, and fails when that or an old moment takes over a
+ * second, or bringing the year into another version over three.
  *
  * Run `bun run build` first, then `bun run check:versions`. With a folder as
  * its argument it saves a screenshot of each view there.
@@ -33,6 +34,7 @@ const inPage = await built.outputs[0]?.text();
 
 const CHANGES = 5000;
 const LIMIT_MS = 1000;
+const MERGE_LIMIT_MS = 3000;
 const SCENE = "doc-arrival";
 const AGENTS = "The agent wrote this line instead of hers.";
 const TYPED = "Typed a moment before.";
@@ -286,6 +288,23 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
         `document.querySelector(".versions-summary h2").textContent`,
       )) === "Without the typing",
     );
+
+    // Main's typing comes into it as one change, and goes again.
+    await tap(version("Main"));
+    await idle();
+    await laidOut("another version");
+    await enter(named("Bring its changes in…"));
+    await page.until(`!!(${named("Bring in")})`, "the question");
+    await laidOut("bring in");
+    await enter(named("Bring in"));
+    await idle();
+    await laidOut("brought in");
+    expect("Main's changes should be in", (await text()).includes(TYPED));
+    await enter(row("Brought in another version's changes"));
+    await tap(named("Undo"));
+    await page.until(`!!(${named("Redo")})`, "the undo");
+    expect("undoing takes them out", !(await text()).includes(TYPED));
+
     await tap(named("Actions for Without the typing"));
     await tap(named("Use this version as Main…"));
     await page.until(
@@ -340,8 +359,24 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
         ms: number;
         megabytes: number;
       };
+      // All of the year, into the version that was left behind.
+      await tap(version("Without the typing"));
+      await idle();
+      await tap(named("Switch to this version"));
+      await page.evaluate("globalThis.trial = undefined; true");
+      await tap(named("Switch"));
+      await reloaded();
+      await openVersions();
+      await tap(version("Main"));
+      await idle();
+      await tap(named("Bring its changes in…"));
+      await page.until(`!!(${named("Bring in")})`, "the question");
+      const merged = await time(
+        `(${named("Bring in")}).click()`,
+        `${IDLE} && !!(${row("Brought in another version's changes")})`,
+      );
       console.log(
-        `A year of ${CHANGES.toLocaleString("en")} changes to 100 scenes: Versions opens in ${cold} ms, the agent's changes in ${agents} ms, an old moment in ${then} ms, and its backup of ${file.megabytes} MB is made in ${file.ms} ms`,
+        `A year of ${CHANGES.toLocaleString("en")} changes to 100 scenes: Versions opens in ${cold} ms, the agent's changes in ${agents} ms, an old moment in ${then} ms, all of it comes into another version in ${merged} ms, and its backup of ${file.megabytes} MB is made in ${file.ms} ms`,
       );
       for (const [what, ms] of [
         ["opening", cold],
@@ -349,6 +384,11 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
         ["an old moment", then],
       ] as const)
         expect(`${what} should take under ${LIMIT_MS} ms`, ms < LIMIT_MS, ms);
+      expect(
+        `bringing it in should take under ${MERGE_LIMIT_MS} ms`,
+        merged < MERGE_LIMIT_MS,
+        merged,
+      );
     }
     return problems;
   } catch (cause) {
