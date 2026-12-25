@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-o645
 title: Rework visual system to Obsidian & Bone tokens and update DESIGN.md
-status: open
+status: building
 mission: worldcrafter-4jvf
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A8892f929-2bcd-48c9-831f-f222283badbb%3Adelegate-task%3Aimpl-worldcrafter-o645-r1
 ready: null
 trivial: null
 caused_by: null
