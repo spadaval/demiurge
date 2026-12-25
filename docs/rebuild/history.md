@@ -46,6 +46,7 @@ A file with history has format version 8, or 9 once two versions have been merge
 **Merging** is `mergeVersion` in `app/src/undo/merge.ts`. It is what sync does for two devices that wrote apart ([Combining](sync.md#combining)), with the version brought in as the device that combines, so its text stays in place where both changed one:
 
 - It changes the open version, in one `edit` with an ID under `world/`, which `undoChange` takes back like the two above. The conflicts are the records sync writes, and the same screen settles them, in a world that doesn't sync too.
+- Undoing it puts back the text it wrote over and leaves that listed. The listing may be settled while the merge is undone. If so, doing the merge again lists the text again where it writes over it (`listAgain` in `undo/undo.ts`).
 - Conversations are added to as for Use as Main and never combined. Model settings, requests and agent sessions aren't touched.
 - A result the app couldn't load is refused, and nothing is written.
 
@@ -65,13 +66,17 @@ A file with history has format version 8, or 9 once two versions have been merge
 
 `app/src/undo/merge-trial.ts` runs Main, a version of it and a version of that one through random edits, merges, undos and restores, and looks for every text afterwards. In every other run the versions start only shortly before they first meet, so that a restore can go back past their start. `bun run check` makes a short run. After a change to the rule or to which base counts, make long ones with `bun scripts/merge-trial.ts <rule|IndexedDB> <first seed> <seeds> <steps> [deletions|restores]`.
 
-Known limits: a conversation that went on in both versions is copied again when they are merged back and forth, and undoing a merge can leave a conflict listed whose texts now say the same. Taking a listed text and then restoring to before that doesn't list it again, and the next merge brings that to the other version, as sync does for two devices.
+Known limits: a conversation that went on in both versions is copied again when they are merged back and forth, and undoing a merge can leave a conflict listed whose texts now say the same. Taking a listed text and then restoring to before that doesn't list it again, and the next merge brings that to the other version, as sync does for two devices. Two more concern a listed text that was already settled once:
+
+- A dismissal that was undone can be taken for a new one after Use as Main. Dismiss a listed text in Main, merge Main into the version, restore Main, use the version as Main, and undo the dismissal there. The text is listed again, and the next merge of the version into Main takes it off the list. It is in History. The base that Use as Main sets doesn't say that both versions had dismissed the text.
+- A listed text can be offered again. If one version takes it from the list and then deletes the page it is in, while the other changes the same place and so keeps the page, merging lists the text beside what the other wrote. Sync does the same for two devices.
 
 A base in doubt has a price, paid so that no text goes unlisted:
 
 - The next merge lists more. It lists every part that the bases and the two versions differ on, with the older text where only one of them had changed it. Merging, undoing that and merging again lists what the merge writes over.
 - The older text can be the one in place, with the newer listed, since the one brought in always wins.
 - A paragraph deleted on purpose can come back once, and so can a listed text that was settled.
+- The states of bases in doubt stay stored, as every base's does.
 
 **Worlds from before this.** Versions used to live in Git, inside the browser's storage. Step 13 of the upgrade reads Git's list once and gives a record to each version the log had met: the one that was open, and any switched to since recording began. The other versions, and all checkpoints, are no longer shown, and Versions says so once. If Main was one of those, the version that was open becomes Main. The step deletes nothing.
 
