@@ -1,6 +1,6 @@
 /**
  * Tries an agent's turn that changes the world and a scene's prose in headless
- * Chrome, against the built app and a stub model on this machine, at 320, 860
+ * Chrome, against the built app and a stub model on this machine, at 320, 875
  * and 1,400 pixels: the line under the turn that says what it changed
  * (worldcrafter-cphx) and the marks beside the paragraphs it wrote
  * (worldcrafter-yx9v). It guards what the tests can't see
@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { streamed, streamedToolCalls } from "../src/agent/stub-llm";
 import type { JsonObject } from "../src/llm/types";
 import {
+  isTouched,
   key,
   openChrome,
   press,
@@ -91,7 +92,7 @@ const stub = async (request: Request) => {
 
 const PROSE = ".prose[contenteditable=true]";
 
-const LINE = `document.querySelector(".run-change-line > span")?.textContent ?? ""`;
+const LINE = `document.querySelector(".run-change > p:first-child > span")?.textContent ?? ""`;
 const button = (name: string) =>
   `[...document.querySelectorAll(".run-change button")].find((b) => b.offsetWidth > 0 && b.textContent === ${quoted(name)})`;
 const SHOWN = `document.querySelector(${quoted(PROSE)})?.textContent ?? ""`;
@@ -100,10 +101,10 @@ const SHOWN = `document.querySelector(${quoted(PROSE)})?.textContent ?? ""`;
 const LAID_OUT = (touch: boolean) => `(() => {
   const wrong = [];
   if (document.documentElement.scrollWidth > innerWidth) wrong.push("the window scrolls sideways");
-  const sheets = document.querySelectorAll(".topic-sheet");
-  if (sheets.length !== 1) wrong.push("the topic is open " + sheets.length + " times");
+  const sheets = document.querySelectorAll(".co-author");
+  if (sheets.length !== 1) wrong.push("the co-author is open " + sheets.length + " times");
   const sheet = sheets[0].getBoundingClientRect();
-  for (const part of document.querySelectorAll(".topic-sheet, .run-change, .run-change *")) {
+  for (const part of document.querySelectorAll(".co-author, .run-change, .run-change *")) {
     const at = part.getBoundingClientRect();
     if (at.width === 0) continue;
     if (at.left < sheet.left - 1 || at.right > sheet.right + 1) wrong.push((part.className || part.tagName) + " is cut off");
@@ -163,7 +164,7 @@ const MARKS_LAID_OUT = (touch: boolean) => `(() => {
 async function tryAt(origin: string, width: number): Promise<string[]> {
   const chrome = await openChrome(`${origin}/#/trash`, "1400,900");
   const { page } = chrome;
-  const touch = width <= 860;
+  const touch = isTouched(width);
   const problems: string[] = [];
   const expect = (what: string, passed: boolean, found?: unknown) => {
     if (!passed)
@@ -211,6 +212,10 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
   const stored = () =>
     page.evaluate("trial.stored()") as ReturnType<Trial["stored"]>;
   const hash = async (to: string, there: string) => {
+    // On a phone's screen the co-author covers the page it is beside.
+    const hide = `document.querySelector(".co-author-hide")`;
+    if (width < 700 && (await page.evaluate(`!!(${hide})`)))
+      await press(page, hide, touch);
     await page.evaluate(`location.hash = ${quoted(to)}`);
     await page.until(there, to);
   };
@@ -267,7 +272,8 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
 
     // What it wrote in the scene, beside what was typed, with its marks.
     const { topic } = await stored();
-    const toTopic = () => hash(`#/topic/${topic}`, `!!(${button("Show")})`);
+    const toTopic = () =>
+      hash(`#/topic/${topic}`, `!!(${button("See changes")})`);
     await hash("#/doc/doc-arrival", `(${SHOWN}).includes("barrel")`);
     await page.until(`(${SHOWN}).includes(${quoted(AGENTS)})`, "the prose");
     const written = (await page.evaluate(SHOWN)) as string;
@@ -309,16 +315,16 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await tap(mark(0));
     await page.until(`!!(${inCard("Open the request")})`, "the card again");
     await tap(inCard("Open the request"));
-    await page.until(`!!(${button("Show")})`, "the request");
+    await page.until(`!!(${button("See changes")})`, "the request");
     await toTopic();
-    await enter("Show");
+    await enter("See changes");
     await page.until(
       `document.querySelector(".run-change-records")?.textContent.includes(${quoted(AGENTS)}) === true`,
       "before and after",
     );
     await inView(`document.querySelector(".run-change-records")`);
     await laidOut("shown");
-    await enter("Hide");
+    await enter("Hide changes");
 
     // Typing in the open scene, then Undo before it could save itself.
     await hash("#/doc/doc-arrival", `(${SHOWN}).includes("barrel")`);
@@ -423,7 +429,7 @@ const server = serveApp(stub);
 const problems: string[] = [];
 try {
   // One Chrome at a time: on a busy machine its storage can fail as they start.
-  for (const width of [320, 860, 1400])
+  for (const width of [320, 875, 1400])
     problems.push(...(await tryAt(`http://127.0.0.1:${server.port}`, width)));
 } finally {
   server.stop(true);

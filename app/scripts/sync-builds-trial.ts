@@ -69,7 +69,7 @@ const told = (words: readonly string[], where: string) => {
       `the model wasn't told “${each}” ${where}`,
     );
 };
-const PAGE = `(document.querySelector(".topic-page")?.innerText ?? "")`;
+const PAGE = `(document.querySelector(".co-author, .topic-page")?.innerText ?? "")`;
 
 try {
   const now = await device(`${ours}/?worlds`);
