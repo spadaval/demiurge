@@ -79,7 +79,7 @@ I checked every point against its picture before changing anything. All 14 held.
 5. **A short conversation** begins under its head. The line that says what the co-author is doing stands under its turn, and sticks to the edge above the box while the turn is out of sight.
 6. **That line** is worded to fit in two lines ("Adding The Low Ringers and 3 more, and changing 2 others"), has a light running along the rule over it, and has Stop as a filled button. With reduced motion the rule is lit and still. The row in the list says the same in place of "Working…".
 7. **What a model raised** is an amber dot on the button that opens the co-author. A screen reader still hears the number.
-8. **Wording**, changed in `undo/describe.ts` so that History, Versions and the co-author agree: Person, Organization, Name in place of Label, "Place in a group" in place of Membership, and several values on one line. The line that counts names every kind now, so "2 other records" reads "1 motivation" and "1 place in a group". In What was sent, the context packet is "From your world" with its sections inside it, the address is inside Model, and every line that opens has a chevron.
+8. **Wording**, changed in `undo/describe.ts` so that History, Versions and the co-author agree: Person, Organization, Name in place of Label, "Place in a group" in place of Membership, and several values on one line. The line that counts names up to seven kinds, so "2 other records" reads "1 motivation" and "1 place in a group". Past seven it names four and says "and 4 more". In What was sent, the context packet is "From your world" with its sections inside it, the address is inside Model, and every line that opens has a chevron.
 9. **What a turn changed** has a rule over it and a head: "11 changes", See changes, Undo. New is on a fill and Changed is plain. "Show 5 more" has a chevron and goes once all are shown, and See changes puts the changes in place of the names. Scenes have their numbers.
 10. **The whole world** has no pin, on Home or after ×. × clears a pinned name too. "What is sent" has its words at every size.
 11. **The AI passage** stands 8 px in from the edge on a narrow page, and the word count is back. It goes only under 440 px. I left the story tree's outline.
@@ -102,10 +102,10 @@ Measured in headless Chrome over the built app on the shared development machine
 
 | A conversation of 500 messages | Opens in | A key shows, co-author idle | A key shows, co-author working |
 | --- | --- | --- | --- |
-| The last 30 turns run by the app, the rest copied in | 65 to 93 ms | 6 ms (95% within 10) | 11 ms (95% within 21, worst 27) |
+| The last 30 turns run by the app, the rest copied in | 76 ms | 9 ms (95% within 25, worst 42) | 17 ms (95% within 23, worst 27) |
 | All 250 turns run by the app (`--whole`) | 298 ms | 6 ms (95% within 10) | 13 ms (95% within 68, worst 71) |
 
-The second row ran while other tests did. A few keys in a turn wait up to 71 ms there. I didn't look into why, because it is under the 100 ms people start to notice.
+The first row is from the last code. The second is from before the design review, and ran while other tests did. A few keys in a turn wait up to 71 ms there. I didn't look into why, because it is under the 100 ms people start to notice.
 
 ### What a reviewer should know
 
@@ -125,12 +125,15 @@ The second row ran while other tests did. A few keys in a turn wait up to 71 ms 
 - Shift+Tab out of a long conversation walked every message and drew older ones as it went. Escape now goes to the conversation first, one Shift+Tab from its head.
 - A message about a passage could be sent with a blank quote (the finding deferred in `worldcrafter-9gxz/reviews/1-flzn.md`).
 - Margin notes and the request slip ran to 1,300 px wide on a 4K window.
+- A conversation could stop following its end by itself, when text came in the moment after it had scrolled there. On the Fold on its side with the keyboard open, a failed turn's Try again then stayed out of sight. Only scrolling up stops it now, and `bun run shots` fails if Try again can't be seen.
 
 ### Checks
 
-All passed on 2026-12-25, on the last code: `bun run check` (5,975 tests), `bun run build`, `check:undo`, `check:sync`, `check:script`, `check:regenerate`, `check:co-author`, and `bun run shots` (383 pictures, no failure). `check:first-prose`, `check:settings`, `check:story-trees`, `check:history` and `check:versions` passed before the last change of widths on the scene page. After `bun run check`, only `scripts/shots.ts` changed, and types and lint were run again.
+All passed on 2026-12-25, on the last code: `bun run check` (5,978 tests), `bun run build`, `bun run shots` (388 pictures, no failure), `check:undo`, `check:co-author`, `check:script`, `check:history`, `check:versions`, `check:regenerate`, `check:settings`, `check:first-prose`, `check:sync`, `check:story-trees`, and `scripts/sync-builds-trial.ts` against master's build. After the pictures and the browser checks, only three test files and the documents changed.
 
-`bun run shots` failed twice on the storage notice before that: Chrome promises lasting storage to a site that is used enough, and the longer run now reaches that point. The script now settles it for itself.
+- `check:story-trees` failed once before, on one slow unfold (154 ms) while the machine was busy. By itself it passes.
+- The first `bun run check` after the design changes failed four tests that still expected the old words and markup. The four are brought up to date, and what they protect still holds.
+- `/tmp` on the shared machine reached its quota during the runs, which lost some output. Most of it is other work's (`demiurge-chrome-*` folders from 23 December among it), so I left it alone.
 
 ### Design
 

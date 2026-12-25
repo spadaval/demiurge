@@ -24,7 +24,7 @@ This replaces the old global chat threads (the old app's `src/lib/state/chat.ts`
 
 - A discussion is stored as a **topic** with a title and status: `open` / `resolved` / `archived`. The co-author's list has them all: those about the open page, then the rest, then the closed.
 - Each message records its **author**: you, or a model (with model id and an assembled-request reference, so you can inspect exactly what it saw).
-- Topics a model raised are listed with the writer's, with a dot and the model's name. Those that are open are counted on the button that opens the co-author. The model-raising command exists; an agent tool to invoke it is not built yet.
+- Topics a model raised are listed with the writer's, with a dot and the model's name. While any is open, the button that opens the co-author has the same dot, and a screen reader hears how many. The model-raising command exists; an agent tool to invoke it is not built yet.
 
 ## Context is automatic and visible
 
