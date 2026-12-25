@@ -161,13 +161,17 @@ export function aroundChange(
     const records = entry.records.filter(isMergeable);
     if (!isOf(entry)) close();
     else {
-      for (const { collection, key, before, parts } of records) {
+      for (const { collection, key, before, after, parts } of records) {
         const held = world.get(nameOf(collection, key));
         // The time alone agrees again after one more save here, though what
         // another device wrote in the other parts is still missing.
         if (
           (held?.at ?? null) !== before ||
-          parts.some(({ part, before }) => !same(held?.parts.get(part), before))
+          parts.some(
+            ({ part, before }) => !same(held?.parts.get(part), before),
+          ) ||
+          // A deletion names every part, so one it doesn't was gone already.
+          (after === null && held?.parts.size !== parts.length)
         )
           return null;
       }

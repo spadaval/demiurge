@@ -25,6 +25,7 @@ import {
 } from "../sync/combine/trial-world";
 import {
   changesBetween,
+  nameOf,
   replay,
   type World,
   worldOf,
@@ -41,6 +42,7 @@ import {
   addScene,
   content,
   cut,
+  cutDocument,
   type Edit,
   say,
   tick,
@@ -493,6 +495,20 @@ test("nor one written over a paragraph that arrived without the log saying so", 
   expect(around(first, start)).toBeNull();
   expect(around(second, known)).toBeNull();
   expect(around(third, known)).not.toBeNull();
+
+  // Nor one that deletes a record another device had taken something from.
+  const drop = made("c4", known, cutDocument("d1"));
+  expect(around(drop, known)).not.toBeNull();
+  const untitled = edited(known, "documents", "d1", tick(), (record) => {
+    const { title: _, ...rest } = record;
+    return rest;
+  });
+  const partial = made("c5", untitled, cutDocument("d1"));
+  const at = known.get(nameOf("documents", "d1"))?.at ?? null;
+  const records = partial.entry.records.map((r) => ({ ...r, before: at }));
+  expect(
+    around({ ...partial, entry: { ...partial.entry, records } }, known),
+  ).toBeNull();
 });
 
 test("the turn's conversation comes along, and what the app keeps for itself doesn't", async () => {

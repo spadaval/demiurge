@@ -34,6 +34,7 @@ import {
   isConflictKey,
   listedKey,
   readConflict,
+  sameText,
 } from "../sync/combine/conflicts";
 import { openConflict, placeOf } from "../sync/combine/merge";
 import { writesBetween } from "../sync/combine/stored-trial";
@@ -954,8 +955,11 @@ async function run(
       const since = done[side].slice(first);
       const [asBefore, asMade] = (since[0] as Done).cut;
       // Doing it again goes back to right before it was undone, with what the
-      // writer had cut by then.
-      const cut = again ? new Map([...asMade, ...target.cut[0]]) : asBefore;
+      // writer had taken off the list by then. That is all it leaves settled.
+      const settled = [...target.cut[0]].filter(
+        ([copy]) => !copy.startsWith("placed "),
+      );
+      const cut = again ? new Map([...asMade, ...settled]) : asBefore;
       wentTo(side, before, cut, since.filter(isFirst));
       if (isBrought(root)) stats.broughtUndone++;
     }
@@ -1175,17 +1179,28 @@ const endedAs = (as: Ended, world: World) =>
  */
 const waiting = (world: World) => endedAs("gone", world);
 
-/** Texts that `world` took from its list for a place it then deleted. */
-const takenThenDeleted = (world: World, other: World) =>
-  [...world.values()].flatMap((held) => {
+/**
+ * Texts that `side` had settled and `merged` lists again, for a record that
+ * `side` deleted since and that `base` has them in place in. A merge can't know
+ * whether they stood there to the end, so it offers them once more.
+ */
+const offeredAgain = (base: World, side: World, merged: World) =>
+  [...side].flatMap(([name, held]) => {
     const conflict = readConflict(held);
-    return conflict &&
-      placeOf(conflict, world) === null &&
-      placeOf(conflict, other) !== null
-      ? conflict.texts
-          .filter(({ ended }) => ended === "taken")
-          .flatMap((text) => [...textsOf(text)])
-      : [];
+    if (!conflict || side.has(nameOf(conflict.collection, conflict.key)))
+      return [];
+    const stood = placeOf(conflict, base);
+    const is = merged.get(name);
+    const open = (is && openConflict(is, merged)?.texts) ?? [];
+    return conflict.texts
+      .filter(
+        (text) =>
+          (text.ended === "taken" || text.ended === "dismissed") &&
+          stood !== null &&
+          sameText(text, stood) &&
+          open.some((again) => sameText(again, text)),
+      )
+      .flatMap(textsOf);
   });
 
 /** The records that have a text in place. */
@@ -1354,12 +1369,9 @@ function checkMerge(options: {
     // It is rare: three seeds of a long sweep with deletions had it.
     ...(wentBack ? textsIn(base) : []),
   ]);
-  // Sync's rule offers a text again that one took from the list, though it
-  // then deleted what the text was in, if the other has changed the place and
-  // so keeps it.
   const offered = new Set([
-    ...takenThenDeleted(into, from),
-    ...takenThenDeleted(from, into),
+    ...offeredAgain(base, into, merged),
+    ...offeredAgain(base, from, merged),
   ]);
   const placed = textsIn(withoutConflicts(merged));
   for (const text of now)

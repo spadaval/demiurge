@@ -183,6 +183,10 @@ const ORDER = [undefined, "gone", "dismissed", "taken"] as const;
 const furthest = (a: Ended | undefined, b: Ended | undefined) =>
   ORDER.indexOf(a) > ORDER.indexOf(b) ? a : b;
 
+/** Off the list for good, and not only while its place is gone. */
+const isSettled = (ended: Ended | undefined) =>
+  ended === "dismissed" || ended === "taken";
+
 const byKey = (texts: readonly ListedText[]) =>
   new Map(texts.map((text) => [listedKey(text), text]));
 const withEnd = (
@@ -193,7 +197,9 @@ const withEnd = (
 /**
  * Two devices' lists as one: every text of both. Whether one has ended merges
  * three ways like anything else. If both ended it, taking it says more than
- * dismissing it.
+ * dismissing it. For the same reason a merge of versions can leave one with
+ * "taken" where what they agree on says "dismissed". That is no new decision,
+ * so it doesn't stand against the other listing the text again since.
  */
 export function joinTexts(
   agreed: readonly ListedText[],
@@ -211,6 +217,8 @@ export function joinTexts(
     const old = was.get(key)?.ended;
     if (there.ended === old) return here;
     if (here.ended === old) return there;
+    if (isSettled(old) && isSettled(there.ended) !== isSettled(here.ended))
+      return isSettled(there.ended) ? here : there;
     return withEnd(there, furthest(there.ended, here.ended));
   });
 }
