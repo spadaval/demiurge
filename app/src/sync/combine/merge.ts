@@ -128,16 +128,28 @@ export function openConflict(held: Held, world: World): Conflict | null {
   return conflict && openPart(conflict, placeOf(conflict, world) === null);
 }
 
-/** What a unit says or last said, with `GONE` if that is deleted. */
+/**
+ * What a unit says or last said, with `GONE` if that is deleted. An alternative
+ * that went with its passage wasn't itself deleted, so it doesn't say so.
+ */
 function saysOf(unit: Unit, world: KeptWorld): Text[] {
   const kept = world.get(nameOf(unit.collection, unit.key));
   if (unit.unit === null) return [kept && !kept.deleted ? THERE : GONE];
   if (kept === undefined) return [];
   const parts = saidIn(kept);
   const says = textIn({ ...kept, parts }, unit.unit.split("+"));
-  return isItem(unit.unit) && !("gone" in says) && !kept.parts.has(unit.unit)
+  const deleted = isItem(unit.unit) && !kept.parts.has(unit.unit);
+  return deleted && !("gone" in says) && !wentWithPassage(kept, unit.unit)
     ? [says, GONE]
     : [says];
+}
+
+/** Whether an alternative is gone only because its whole passage is. */
+function wentWithPassage(kept: Kept, unit: string): boolean {
+  const owner = branchOfVersion(unit);
+  if (owner === null || kept.parts.has(owner)) return false;
+  const last = listIn(saidIn(kept), owner.replace("branch:", "versions:"));
+  return last.includes(unit.slice(unit.indexOf("/") + 1));
 }
 
 /** Everything a record says and last said. */

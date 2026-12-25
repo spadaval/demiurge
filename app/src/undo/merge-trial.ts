@@ -32,6 +32,7 @@ import {
 import {
   type Ended,
   isConflictKey,
+  isSettled,
   listedKey,
   readConflict,
   sameText,
@@ -734,6 +735,8 @@ interface Done {
   readonly said: ReadonlySet<Copy>;
   /** Of a merge: the texts it brought. */
   readonly brought?: ReadonlySet<Copy>;
+  /** Of the writer's own: the listings it settled (`listingsOf`), and how. */
+  readonly settled?: ReadonlyMap<string, Ended>;
 }
 
 /** Not the undoing of one, which has what the first one brought. */
@@ -929,6 +932,30 @@ async function run(
     noteDeleted(side, before, () => undefined);
     if (since.some(({ brought }) => brought)) stats.undone++;
   };
+  /**
+   * Notes the texts the writer settled after a merge that is now undone, while
+   * that merge listed the same words once more. They were still listed then,
+   * so only now are they off the list. Who took one, or still has it in place,
+   * refused only the spare listing.
+   */
+  const noteSettledSince = (
+    side: Side,
+    before: World,
+    since: readonly Done[],
+  ) => {
+    const settled = new Map(since.flatMap((made) => [...(made.settled ?? [])]));
+    const is = copiesIn(now(side));
+    for (const copy of copiesIn(before)) {
+      if (!copy.startsWith("listed ") || is.has(copy)) continue;
+      const text = textOf(copy);
+      const how = listingsOf(now(side), text).flatMap(({ id, ended }) =>
+        isSettled(ended) ? (settled.get(id) ?? []) : [],
+      );
+      if (how.length === 0) continue;
+      const refused = how.includes("dismissed") && !is.has(`placed ${text}`);
+      removed[side].set(refused ? copy : `spare ${text}`, OWN);
+    }
+  };
   /** What `from` had cut, for `to` that now says the same. */
   const cutOf = (from: Side, to: Side, cut: Cut): Cut =>
     new Map(
@@ -961,12 +988,15 @@ async function run(
       );
       const cut = again ? new Map([...asMade, ...settled]) : asBefore;
       wentTo(side, before, cut, since.filter(isFirst));
+      if (!again) noteSettledSince(side, before, since.slice(1));
       if (isBrought(root)) stats.broughtUndone++;
     }
+    const { settled: _, ...first } = target;
     noteDone(side, {
-      ...target,
+      ...first,
       change,
       cut: [had, new Map(removed[side])],
+      ...(isEdit(root) ? { settled: settledIn(before, now(side)) } : {}),
     });
   };
 
@@ -1146,7 +1176,11 @@ async function run(
       const cut = new Map(removed[side]);
       note(side, before, new Set());
       noteDeleted(side, before);
-      noteDone(side, { change, cut: [cut, new Map(removed[side])] });
+      noteDone(side, {
+        change,
+        cut: [cut, new Map(removed[side])],
+        settled: settledIn(before, now(side)),
+      });
     }
   }
   await startTo(2);
@@ -1218,6 +1252,68 @@ const listingsOf = (world: World, text: string) =>
         : [],
     ),
   );
+
+/** The listings that were open in `before` and settled in `after`, and how. */
+const settledIn = (before: World, after: World): ReadonlyMap<string, Ended> =>
+  new Map(
+    [...before].flatMap(([name, held]) => {
+      const is = new Map(
+        readConflict(after.get(name))?.texts.map((text) => [
+          listedKey(text),
+          text.ended,
+        ]),
+      );
+      return (readConflict(held)?.texts ?? []).flatMap((text) => {
+        const ended = is.get(listedKey(text));
+        return !text.ended && ended && isSettled(ended)
+          ? [[`${name} ${listedKey(text)}`, ended] as const]
+          : [];
+      });
+    }),
+  );
+
+/**
+ * Whether every place that lists `text` in `side` is in a record its own writer
+ * deleted while the text stood there too, the merge keeps it deleted, and
+ * `other` had settled each of those listings. Then only a second mention of
+ * what the writer deleted goes.
+ */
+function wentWithRecord(
+  side: World,
+  other: World,
+  merged: World,
+  deleted: ReadonlyMap<string, Deleted>,
+  text: string,
+): boolean {
+  const settled = new Map(
+    listingsOf(other, text).map(({ id, ended }) => [id, ended]),
+  );
+  let found = false;
+  const all = [...side].every(([name, held]) => {
+    const conflict = readConflict(held);
+    if (!conflict) return true;
+    // Open as `openConflict` has it, but with every listing of the same words.
+    const isThere = placeOf(conflict, side) !== null;
+    const listings = conflict.texts.filter(
+      (listed) =>
+        (!listed.ended || (listed.ended === "gone" && isThere)) &&
+        textsOf(listed).includes(text),
+    );
+    if (listings.length === 0) return true;
+    found = true;
+    const about = nameOf(conflict.collection, conflict.key);
+    const gone = deleted.get(about);
+    return (
+      gone?.through === OWN &&
+      gone.said.has(text) &&
+      !merged.has(about) &&
+      listings.every((listed) =>
+        isSettled(settled.get(`${name} ${listedKey(listed)}`)),
+      )
+    );
+  });
+  return found && all;
+}
 
 /**
  * Whether the same words were listed more than once, and since `base` one side
@@ -1333,9 +1429,9 @@ function checkMerge(options: {
   // Only the other version's writer can have taken it out. One that is listed
   // is also refused by writing over it where it stood there, and one that
   // stands by dismissing it where a merge had listed it.
-  for (const [world, side, by, whole] of [
-    [into, sides.into, cutFrom, deletedFrom],
-    [from, sides.from, cutInto, deletedInto],
+  for (const [world, side, by, whole, other, own] of [
+    [into, sides.into, cutFrom, deletedFrom, from, deletedInto],
+    [from, sides.from, cutInto, deletedInto, into, deletedFrom],
   ] as const) {
     for (const copy of copiesIn(world))
       if (
@@ -1356,6 +1452,10 @@ function checkMerge(options: {
         !(
           copy.startsWith("listed ") &&
           settledApart(base, [into, from], textOf(copy))
+        ) &&
+        !(
+          copy.startsWith("listed ") &&
+          wentWithRecord(world, other, merged, own, textOf(copy))
         )
       )
         fail(`${copy} is lost, and nobody took it out`);

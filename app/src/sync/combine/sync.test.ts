@@ -514,6 +514,44 @@ describe("a conflict", () => {
     expect(open(server.records)).toEqual([]);
   });
 
+  test("putting a deleted passage back settles nothing another device deleted in it", () => {
+    const { server, a, c } = setUp();
+    const passages = (device: ModelDevice, change: (data: Json) => void) =>
+      device.save(
+        edited(
+          device.world,
+          "annotations",
+          "passage-branches:d1",
+          tick(),
+          (record) => {
+            change(record.data as Json);
+            return record;
+          },
+        ),
+        clock,
+      );
+    const first = (data: Json) => (data.branches as Json[])[0] as Json;
+    // C chooses an alternative, deletes the passage, and puts it back.
+    passages(c, (data) => {
+      first(data).activeVersionId = "v2";
+    });
+    passages(c, (data) => {
+      data.branches = [];
+    });
+    sync(c, server);
+    undo(c);
+    // A, who has heard of none of it, deletes that alternative.
+    passages(a, (data) => {
+      first(data).versions = (first(data).versions as Json[]).slice(0, 1);
+    });
+    agree(server, a, c);
+    // It is in use, so it stays, and A's deletion of it is still to settle.
+    expect(open(c.world).map(({ unit, texts }) => [unit, texts])).toEqual([
+      ["version:r1/v2", [GONE]],
+    ]);
+    expect(open(a.world)).toEqual(open(c.world));
+  });
+
   test("taking the other text beats a dismissal made apart, whoever syncs first", () => {
     for (const first of [0, 1]) {
       const { server, a, b } = clash();
