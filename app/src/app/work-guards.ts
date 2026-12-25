@@ -77,7 +77,7 @@ export function preventDeparture(
   if (services.reviewWork.open.pending())
     return `Close the story review before ${destination}. Its saved proposal will remain available.`;
   if ([...services.talk.nextTurns.get().values()].some(nextEdited))
-    return `Send or discard the edited Talk request before ${destination}.`;
+    return `Send or discard your edits to what the co-author is sent before ${destination}.`;
   const tree = services.trees.unfinished();
   if (tree) return `${tree} before ${destination}.`;
   if (services.titleDrafts.hasPending())
@@ -87,7 +87,7 @@ export function preventDeparture(
       (draft) => draft.text || draft.title || draft.renaming,
     )
   )
-    return `Send or clear unsent ${destination === "leaving this world" ? "Talk" : "discussion"} drafts before ${destination}.`;
+    return `Send or clear your unsent messages to the co-author before ${destination}.`;
   return null;
 }
 
@@ -119,7 +119,7 @@ export function holdsOffSync(services: AppServices): string | null {
       ({ renaming, title }) => renaming && title,
     )
   )
-    return "Save or cancel the discussion's new name to let them in.";
+    return "Save or cancel the conversation's new name to let them in.";
   return null;
 }
 

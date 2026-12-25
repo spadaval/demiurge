@@ -469,7 +469,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       return err({
         kind: "invalid_scope" as const,
         message:
-          "The discussion request could not be refreshed. Your message and request edits are kept. Try again when its context can be read.",
+          "What is sent could not be read again, so nothing went. Your message and your edits are kept. Try again.",
       });
     const edits = editsFor(id);
     if (edits.isErr())
@@ -971,7 +971,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
           ) {
             editProblem(
               id,
-              "Finish the title and send or clear unfinished discussion edits before closing this topic.",
+              "Finish the title, and send or clear what you have typed, before closing this conversation.",
             );
             return;
           }

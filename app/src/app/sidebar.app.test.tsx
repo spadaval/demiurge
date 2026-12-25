@@ -1800,7 +1800,7 @@ test("Versions guards a switch, and retries a failed flush", async () => {
   );
   await click(control(dialog, "Switch"));
   await idle();
-  expect(alert()).toContain("unsent discussion drafts");
+  expect(alert()).toContain("unsent messages");
   expect(services.talk.unsent.get().get("topic")?.text).toBe(
     "Keep this message",
   );

@@ -246,8 +246,9 @@ try {
     await other.nudge();
     await now.reads(third, `${where}, answered by the other build`);
   }
+  // This build's box names the page that is open, which is the scene.
   await exchange(now, other, third, "So it stays?", "It stays.");
-  kinds.push(null, null);
+  kinds.push("scene", null);
   const kept = await now.page.evaluate(`${inPage}; trial.abouts("pages")`);
   expect(
     quoted(kept) === quoted(kinds),

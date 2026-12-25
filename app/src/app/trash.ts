@@ -583,7 +583,7 @@ export function createTrash(input: TrashInput) {
     // running inside that very turn. Both already count as an edit here.
     if (operation === "guard" && !removing.get().size) return null;
     if (input.talk.running.get().size > 0)
-      return "Wait for the answer in the discussion, or stop it, first.";
+      return "Wait for the co-author’s answer, or stop it, first.";
     if (
       (operation !== "guard" && bible.edits.pending()) ||
       input.talk.hasPendingEdits()

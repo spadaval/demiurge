@@ -86,7 +86,7 @@ function detailOf(
     return entries.some(({ records }) =>
       records.some(({ collection }) => collection === "talkRecords"),
     )
-      ? "A discussion"
+      ? "A conversation"
       : null;
   const said = [...new Set(shown.records.map(({ name }) => name))];
   return said.length > NAMED ? shown.summary : said.join(", ");

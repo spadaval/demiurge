@@ -777,7 +777,7 @@ export function RoleSettings({
             />
             <span className="field-hint">
               {agent
-                ? "For new discussions. Those already started keep theirs."
+                ? "For new conversations. Those already started keep theirs."
                 : "Sent with every request, whichever model is chosen."}
             </span>
           </div>
@@ -785,7 +785,7 @@ export function RoleSettings({
             (defaults.model ||
               Object.keys(defaults.sampler ?? {}).length > 0) && (
               <p className="field-hint">
-                The request editor saved its own defaults for discussions.{" "}
+                The request editor saved its own defaults for conversations.{" "}
                 {defaults.model && `New ones use ${defaults.model}. `}
                 {Object.keys(defaults.sampler ?? {}).length > 0 &&
                   "Saved sampling values take precedence."}{" "}

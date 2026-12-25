@@ -130,16 +130,21 @@ export async function createAppServices(
     behindText,
     async beforeContext() {
       await workspace.flushAll();
+      const saves = await Promise.all(
+        [...workspace.loaded.get()].map((id) => workspace.session(id)?.flush()),
+      );
+      // What is typed after Send is no part of the message, so only a save
+      // that failed stands in its way: the writer goes on writing beside it.
       if (
         articleDrafts.hasUnsavedChanges() ||
-        [...workspace.loaded.get()].some((id) =>
-          workspace.session(id)?.hasUnsavedChanges(),
+        saves.some(
+          (save) => save?.kind === "failed" || save?.kind === "invalid",
         )
       )
         return err({
           kind: "invalid_scope",
           message:
-            "Save the current writing before preparing this discussion. Your question is kept.",
+            "What you wrote on the page could not be saved, so this was not sent. Your message is kept.",
         });
       return ok(undefined);
     },

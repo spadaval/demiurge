@@ -181,7 +181,7 @@ function wrongConversation(): TalkError {
   return {
     kind: "invalid_scope",
     message:
-      "The saved conversation belongs to a different subject or excerpt. Start a separate discussion.",
+      "The saved conversation belongs to a different subject or excerpt. Start another one.",
   };
 }
 
@@ -260,7 +260,7 @@ const isCombined = ({ session, messages }: Topic) =>
 
 const changedMeanwhile = (): TalkError => ({
   kind: "invalid_scope",
-  message: "This discussion changed. Open it again and retry.",
+  message: "This conversation changed. Open it again and retry.",
 });
 
 function providerHistory(session: AgentSession | null) {
@@ -1003,7 +1003,7 @@ export function createTalk(options: TalkOptions): Talk {
       return err({
         kind: "invalid_scope",
         message:
-          "The saved conversation belongs to a different excerpt or subject. Start a separate discussion.",
+          "The saved conversation belongs to a different excerpt or subject. Start another one.",
       });
     return ok(undefined);
   }
@@ -1714,9 +1714,9 @@ export function describeTalkError(error: TalkError): string {
     case "no_model":
       return "No model is set up. Set one up to talk with it.";
     case "topic_closed":
-      return `This discussion is ${error.status}. Reopen it to go on.`;
+      return `This conversation is ${error.status}. Reopen it to go on.`;
     case "no_title":
-      return "Name this discussion first.";
+      return "Name this conversation first.";
     case "empty_message":
       return "Write something to send.";
     case "turn_running":
@@ -1725,18 +1725,18 @@ export function describeTalkError(error: TalkError): string {
     case "turn_stopped":
       return "The model stopped before it answered. Try that again first.";
     case "topic_exists":
-      return "This discussion is already saved.";
+      return "This conversation is already saved.";
     case "invalid_scope":
       return error.message;
     case "no_topic":
-      return "This discussion is no longer here.";
+      return "This conversation is no longer here.";
     case "no_session":
-      return "This discussion can’t go on here: what the model was told isn’t on this device. Start a new one.";
+      return "This conversation can’t go on here: what the model was told isn’t on this device. Start a new one.";
     case "not_ready":
       return error.message;
     case "invalid_talk_record":
     case "invalid_agent_record":
-      return `Part of this discussion can’t be read. ${error.message}`;
+      return `Part of this conversation can’t be read. ${error.message}`;
     case "not_found":
     case "read_only":
     case "failure":

@@ -1479,7 +1479,7 @@ test("whitespace cannot send, and leaving the browser with words unsent asks fir
   target.dispatchEvent(unload);
   expect(unload.defaultPrevented).toBe(true);
   expect(preventDeparture(services, "switching versions")).toContain(
-    "unsent discussion",
+    "unsent messages",
   );
   remove();
   act(() => root?.unmount());
@@ -1800,7 +1800,7 @@ test("a queued close keeps a failed rename and newer writing available", async (
   await app.open(id);
   app.setUnsent(id, { title: "", renaming: true });
   await Promise.all([app.rename(id, ""), app.setStatus(id, "resolved")]);
-  expect(app.errors.get().get(id)).toContain("Name this discussion");
+  expect(app.errors.get().get(id)).toContain("Name this conversation");
   expect(app.views.get().get(id)?.topic.status).toBe("open");
   const batch = storage.batch;
   storage.batch = () =>
@@ -1936,7 +1936,7 @@ test("a closed failed preview still explains why the follow-up could not be sent
   app.showSlip(id, null);
   app.setUnsent(id, { text: "Why?" });
   expect(await app.send(id, "Why?")).toBe(false);
-  expect(app.errors.get().get(id)).toContain("could not be refreshed");
+  expect(app.errors.get().get(id)).toContain("could not be read again");
   expect(app.unsent.get().get(id)?.text).toBe("Why?");
   expect(stub.received).toHaveLength(1);
   storage.storyRecords.list = list;
@@ -2200,4 +2200,37 @@ test("a screen reader is told what it does and how it ended, and none of the rep
     "the failure",
   );
   watch.disconnect();
+});
+
+test("a message is sent while the writer goes on typing in the page", async () => {
+  await render(sceneOf("arrival"));
+  await click(query(".co-author-show"));
+  await until(() => workspace.session("doc-arrival") !== undefined, "the page");
+  const { editor } = workspace.session("doc-arrival") ?? {};
+  if (!editor) throw new Error("no scene");
+  const write = (text: string) =>
+    act(async () =>
+      editor.tf.insertText(text, { at: editor.api.end([1]) as never }),
+    );
+  await write(" Before it.");
+  // Every save takes a moment, in which another word is typed.
+  const { batch } = storage;
+  const save = storage.documents.save;
+  const another = () =>
+    editor.tf.insertText(" On.", { at: editor.api.end([1]) as never });
+  storage.batch = (writes, origin) => {
+    if (writes.some((each) => each.kind === "saveDocument")) another();
+    return batch(writes, origin);
+  };
+  storage.documents.save = (record, origin) => {
+    another();
+    return save(record, origin);
+  };
+  stub.script(streamed(["No."]));
+  await say("Is this too quiet?");
+  storage.batch = batch;
+  storage.documents.save = save;
+  expect(asked(0)).toContain("Before it.");
+  expect(query(".co-author-problem")).toBeNull();
+  expect(text(".prose")).toContain("Before it. On.");
 });

@@ -291,7 +291,8 @@ export function objectName(
     }
     case "topic":
       return (
-        talk.topics.get().find((t) => t.id === target.id)?.title ?? "Discussion"
+        talk.topics.get().find((t) => t.id === target.id)?.title ??
+        "Conversation"
       );
     case "draft":
       return (

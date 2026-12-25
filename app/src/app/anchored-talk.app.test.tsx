@@ -938,7 +938,7 @@ test("a failed current prose save keeps the question and sends no stale article"
     expect(stub.received).toHaveLength(0);
     expect(services.talk.unsent.get().get(id)?.text).toBe("Keep my question");
     expect(services.talk.errors.get().get(id)).toContain(
-      "Save the current writing",
+      "could not be saved, so this was not sent",
     );
     expect((await storage.talkRecords.list())._unsafeUnwrap()).toEqual([]);
   } finally {

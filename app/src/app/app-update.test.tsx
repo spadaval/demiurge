@@ -622,7 +622,9 @@ describe("UpdateNotice and safe reload guards", () => {
       reloaded = await update.reload();
     });
     expect(reloaded).toBe(false);
-    expect(update.state.get().blockedReason).toContain("Talk");
+    expect(update.state.get().blockedReason).toContain(
+      "messages to the co-author",
+    );
     expect(reloads).toBe(0);
     await act(async () => {
       services.talk.discardDraft(topicId);
@@ -1019,7 +1021,11 @@ for (const timing of ["before", "after"] as const) {
       expect(container?.querySelector(".prose")).toBe(editor);
       expect(update.state.get().reloading).toBe(false);
       expect(update.state.get().blockedReason).toContain(
-        cause === "bible" ? "saving" : cause,
+        cause === "bible"
+          ? "saving"
+          : cause === "Talk"
+            ? "messages to the co-author"
+            : cause,
       );
       await act(async () => {
         finish();
