@@ -1,6 +1,7 @@
 import { err, ok } from "neverthrow";
 import { type Account, noAccount } from "~/account/account";
 import { createAgentDefaultsStore } from "~/agent/defaults";
+import { createScriptSandbox } from "~/agent/script-sandbox";
 import { createProviderStore } from "~/generate/providers";
 import { createSharedSettings } from "~/generate/shared-settings";
 import { createLayerStore } from "~/layers/state";
@@ -141,6 +142,7 @@ export async function createAppServices(
         });
       return ok(undefined);
     },
+    scripts: createScriptSandbox(),
     // An agent reads what is on the page, and writes under it as an undo does.
     prose: {
       live: (id) =>
@@ -153,9 +155,9 @@ export async function createAppServices(
             ready: (documents) =>
               undo.ready(documents) ??
               ([...documents].some((id) => articleDrafts.pending(id)) ||
-              (starting !== undefined &&
-                isArticleSubject(starting) &&
-                articleDrafts.unsaved(starting))
+              starting?.some(
+                (ref) => isArticleSubject(ref) && articleDrafts.unsaved(ref),
+              )
                 ? "The article's first text is still being saved. Try again once it is."
                 : null),
           })

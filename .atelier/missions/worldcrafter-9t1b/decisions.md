@@ -81,3 +81,13 @@ So `run` takes a short script that calls the same six as functions. Choices:
 - **The script never holds the world.** It gets a message port. The app runs each call against its own copy of the world in memory, so everything a script can do is what the six can do.
 - **One change at the end.** What the calls did is saved through the same one-transaction path as `write`. If the writer changed the world meanwhile, the script runs again on the new state instead of being merged. That happens at most twice, since open editors save while the writer types. Then the call is refused and says why. Each run has 15 seconds. A script that throws, or runs past its time, changes nothing.
 - **Its own item**, worldcrafter-saek, after worldcrafter-ref9. The six tools are finished and worldcrafter-2tw1 needs only those, so neither their review nor that item waits for a sandbox.
+
+## 8. Trash doesn't end a conversation
+
+Today a turn in which the co-author moves anything to Trash ends there. A conversation that quotes something now in Trash can't go on until it is restored (`docs/rebuild/talk-pages.md`, `app/src/talk/retry.test.ts`). The rule was made by an agent for short discussions of one subject, so that removed writing isn't sent to a model again. One long conversation about a whole world would soon be blocked for good, and "remove Mara and fix her scenes" can't be done at all.
+
+So Trash takes something out of the story, and is not a promise that a model never sees it again. Removing something doesn't stop the turn. The next message says what has gone to Trash since the last one, so the co-author doesn't go on as if it were there. What it reads anew never includes Trash, as now. Words already in the conversation stay in it until compaction or a new conversation leaves them behind.
+
+The same goes for what the conversation itself is about. Today a message is refused when its subject is in Trash, and when its passage was rewritten or its scene is gone (`buildContextPacket` in `app/src/agent/context.ts`, `safeContext` in `app/src/talk/talk.ts`). So asking for Mara's removal on Mara's page would block that page's conversation. Instead the message goes, and in place of the subject's context it says in a line what became of it: "Mara is in Trash", or that the passage now says something else. The co-author can offer to restore it.
+
+The other choice was to cut the quotes out of the conversation. It costs a rule for every kind of record and every tool answer, and the model has already been sent them.

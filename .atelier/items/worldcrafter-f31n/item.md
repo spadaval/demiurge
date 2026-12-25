@@ -8,7 +8,7 @@ mission: worldcrafter-9t1b
 labels: []
 priority: high
 blocked_by:
-- worldcrafter-2tw1
+- worldcrafter-9gxz
 implementers: []
 ready: null
 trivial: null
@@ -20,11 +20,11 @@ created_at: 2026-12-24T18:34:03.131Z
 
 The co-author sits in a sidebar beside any page, with a surface and an edge of its own. It follows the writer or is pinned to a subject, says what it is doing in the writer's words ("Adding Orrin Pell", never "Running addActor"), and shows under each turn what changed, with links to the records and one Undo.
 
-Discuss stays on every page, passage and record that has it now, and opens a pinned conversation here. The page of a subject lists its conversations. It owes the mission decisions 4 and 6 and criterion 9. How a message records its subject is worldcrafter-2tw1's, so that today's build goes on syncing.
+Discuss stays on every page, passage and record that has it now, and opens a pinned conversation here. The page of a subject lists its conversations. It owes the mission decisions 4 and 6 and criterion 9. How a message records its subject is worldcrafter-9gxz's, so that today's build goes on syncing.
 
 ## Ready for review
 
-The lead writes this list once worldcrafter-2tw1 has landed. It has the test of criterion 7 that takes back a turn after later writing. Sumeet gives the Fold's inner size first, and tries the sidebar on both screens before the next items start.
+The lead writes this list once worldcrafter-9gxz has landed. It has the test of criterion 7 that takes back a turn after later writing. Sumeet gives the Fold's inner size first, and tries the sidebar on both screens before the next items start.
 
 ## Scope
 

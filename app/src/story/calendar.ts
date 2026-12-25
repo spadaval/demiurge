@@ -89,6 +89,45 @@ export function parseWhen(text: string): Result<Span, string> {
   return ok({ start: yearOf(at), end: yearOf(at + MS_PER_MINUTE) });
 }
 
+/** A date as `parseWhen` reads it, as short as can be, that `fits`. */
+function dateThat(at: number, fits: (span: Span) => boolean) {
+  const d = new Date(Math.round(msOf(at) / MS_PER_MINUTE) * MS_PER_MINUTE);
+  const month = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`;
+  const day = `${month}-${pad(d.getUTCDate())}`;
+  const minute = `${day} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  return [month, day, minute].find((text) =>
+    parseWhen(text).map(fits).unwrapOr(false),
+  );
+}
+
+/**
+ * The span as `parseWhen` reads it back exactly: one time that means all of
+ * it, or its first and its last.
+ */
+export function writeWhen({ start, end }: Span): {
+  start: string;
+  end?: string;
+} {
+  const alone = [
+    String(start),
+    dateThat(start, (span) => span.start === start && span.end === end),
+  ].find((text) => {
+    const span = text === undefined ? null : parseWhen(text).unwrapOr(null);
+    return span?.start === start && span.end === end;
+  });
+  if (alone !== undefined) return { start: alone };
+  const minute = 1 / DAYS_PER_YEAR / 24 / 60;
+  return {
+    start: Number.isInteger(start)
+      ? String(start)
+      : (dateThat(start, (span) => span.start === start) ?? String(start)),
+    // A whole number is read as that whole year, to the start of the next.
+    end: Number.isInteger(end)
+      ? String(end - 1)
+      : (dateThat(end - minute, (span) => span.end === end) ?? String(end)),
+  };
+}
+
 const MONTHS = [
   "January",
   "February",
@@ -254,6 +293,25 @@ export function parseSpan(
   const size = unit?.years ?? 1;
   return ok({ years: Number(match[1]) * size, unit: size });
 }
+
+/** The span as `parseSpan` reads it back exactly, in the largest unit it can. */
+export function writeSpan(years: number): string {
+  const inUnits = UNITS.flatMap(({ names: [name = ""], years: size }) => {
+    const count = Number((years / size).toFixed(3));
+    return count === 0 && years !== 0 ? [] : [`${count}${name}`];
+  });
+  return (
+    inUnits.find((text) =>
+      parseSpan(text)
+        .map((span) => span.years === years)
+        .unwrapOr(false),
+    ) ?? inYears(years)
+  );
+}
+
+/** The same in years, written out where a number would print as `1.9e-7`. */
+export const inYears = (years: number) =>
+  `${/e/.test(String(years)) ? years.toFixed(20) : years}y`;
 
 const unitText = (count: number, word: string) =>
   `${count} ${word}${Math.abs(count) === 1 ? "" : "s"}`;
