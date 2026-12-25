@@ -38,6 +38,7 @@ Value outweighs complexity and risk. Nothing warrants shrinking or rejecting.
 ## Finding 1: Useful: A backup after undoing the only merge writes file version 8 with a version-9 field
 
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3A1c5f0e53-c09c-4963-a8db-5e3bfa91bbf0%3Adelegate-task%3A7a0c9d88-13f0-4f27-903d-006f14643e30: Fixed in worldcrafter-qmmy before it merged: a backup is file version 9 whenever a version lists a merge
 
 In `app/src/storage/world-file.ts` (`worldFileVersion`), a backup with history uses version 9 only when `history.bases` is present (`history.bases ? WORLD_FILE_VERSION : RECORDED`). In `app/src/storage/indexeddb-versions.ts` (`readArchive`), `history.bases` is omitted when there are no live `["base", change]` states.
 
