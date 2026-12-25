@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-qmmy
 title: Bring a version's changes into the version it came from, and the other way
-status: open
+status: building
 mission: worldcrafter-mtnr
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A13b4bbbf-f627-4437-95d9-46377f5bf5b2%3Adelegate-task%3Aa3bc6582-e0a9-42bb-8964-6d20d5748f95
 ready: null
 trivial: null
 caused_by: null
