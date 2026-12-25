@@ -68,3 +68,7 @@ Both models wrote working scripts from the first one on, so the tool's descripti
 - After a rename, the answer lists texts that state an event's year, though no date changed. That is older than this item, and filed as worldcrafter-omh8.
 
 `bun run check`, `bun run build`, `bun run check:script` and `bun run check:undo` pass.
+
+### Responses
+
+- 1-47ds.1: fixed in fc3e89e45a5219a679f1fd02e83c66825beea189
