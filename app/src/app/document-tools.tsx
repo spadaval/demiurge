@@ -58,11 +58,14 @@ const VIEW_NAMES = { beats: "Beats", both: "Both", text: "Text" } as const;
 export function DocumentTools({
   session,
   scene = false,
+  links = true,
   readOnly = false,
 }: {
   session: DocumentSession | null;
   /** It is a scene's text, so it has beats, a length and a check. */
   scene?: boolean;
+  /** Its links are a tool. An article has them on its page. */
+  links?: boolean;
   /** The document can't be written now. */
   readOnly?: boolean;
 }) {
@@ -144,7 +147,10 @@ export function DocumentTools({
   const [reference, setReference] = useState<string | null>(null);
   useEffect(() => {
     if (!session || requested?.documentId !== session.documentId) return;
-    const tool = TOOLS.find(({ work }) => work === requested.tool)?.work;
+    const onPage = requested.tool === "links" && !links;
+    const tool = onPage
+      ? undefined
+      : TOOLS.find(({ work }) => work === requested.tool)?.work;
     if (tool) {
       setActive(tool);
       fromProse.current = requested.action !== undefined;
@@ -155,7 +161,7 @@ export function DocumentTools({
     // One that asks for more is cleared by what does it.
     if (!requested.action || tool === "reference")
       documentWork.requested.set(null);
-  }, [session, requested, setActive, documentWork, pageView]);
+  }, [session, requested, links, setActive, documentWork, pageView]);
   // A request put together here takes the column.
   const slipHere = slip !== null && slip.documentId === session?.documentId;
   useEffect(() => {
@@ -274,6 +280,7 @@ export function DocumentTools({
           )}
           <div className="document-ways">
             {TOOLS.map(({ title, icon: Icon, work, listed }) => {
+              if (work === "links" && !links) return null;
               const waiting = pending.some(
                 (p) => p.documentId === session?.documentId && p.panel === work,
               );

@@ -1,7 +1,7 @@
 /**
- * `<Sources session={session} />` on scenes and World Wiki articles:
- * - Manual scene ↔ Wiki link/unlink using the same story commands as the agent
- *   with live backlinks.
+ * `<Sources session={session} />` on scenes (an article's own page has its
+ * side of this, in `article.app.test.tsx`):
+ * - Manual scene → Wiki link/unlink using the same story commands as the agent.
  * - Prose detection of article names and aliases for suggested links.
  * - Passage-attached citations (title, URL or internal source, quote/locator,
  *   support/dispute/inspiration) persisted via StorageAdapter annotations,
@@ -259,30 +259,26 @@ afterEach(() => {
   storage.close();
 });
 
-describe("<Sources /> scene ↔ Wiki linking, suggestions, and live backlinks", () => {
-  test("detects article names and aliases in active prose, links/unlinks via story commands, and updates article backlinks live", async () => {
+describe("<Sources /> scene → Wiki linking and suggestions", () => {
+  test("detects article names and aliases in active prose, and links/unlinks via story commands", async () => {
     const sceneSession: DocumentSession = (
       await workspace.commands.openDocument("ferry")
     )._unsafeUnwrap();
     workspace.commands.keepTab("ferry");
-    const articleSession: DocumentSession = (
-      await workspace.commands.openDocument("doc-ardelia")
-    )._unsafeUnwrap();
 
     const view = await mountNode(
       <div>
         <div data-testid="scene-panel">
           <Sources session={sceneSession} />
         </div>
-        <div data-testid="article-panel">
-          <Sources session={articleSession} />
-        </div>
       </div>,
     );
 
     const scenePanel = view.querySelector('[data-testid="scene-panel"]');
-    const articlePanel = view.querySelector('[data-testid="article-panel"]');
-    if (!scenePanel || !articlePanel) throw new Error("missing panels");
+    if (!scenePanel) throw new Error("missing panel");
+    const linked = () =>
+      scenePanel.querySelector('[aria-label="World"] > .tool-list')
+        ?.textContent ?? "";
 
     // Suggested links detect Ardelia (via alias "the Red Queen") and Saltcombe (by name),
     // but NOT Brass Lamp (which is inside a [[ writer note ]]).
@@ -294,16 +290,9 @@ describe("<Sources /> scene ↔ Wiki linking, suggestions, and live backlinks", 
     expect(suggestions?.textContent).toContain("Saltcombe");
     expect(suggestions?.textContent).not.toContain("Brass Lamp");
 
-    // One-click Link on suggested actor Ardelia runs `setSceneActors` and updates article backlinks live.
+    // One-click Link on suggested actor Ardelia runs `setSceneActors`.
     await clickButton(scenePanel, "Link Ardelia Voss");
-    await until(
-      () =>
-        (
-          articlePanel.querySelector('[aria-label="Linked scenes"]')
-            ?.textContent ?? ""
-        ).includes("The Ferry"),
-      "live backlink on Ardelia's article",
-    );
+    await until(() => linked().includes("Ardelia Voss"), "Ardelia linked");
 
     const storyAfterActor = (await loadStory(storage))._unsafeUnwrap();
     expect(
@@ -326,11 +315,7 @@ describe("<Sources /> scene ↔ Wiki linking, suggestions, and live backlinks", 
     );
     await clickButton(scenePanel, "Link");
     await until(
-      () =>
-        (
-          scenePanel.querySelector('[aria-label="World links"]')?.textContent ??
-          ""
-        ).includes("Brass Lamp"),
+      () => linked().includes("Brass Lamp"),
       "Brass Lamp linked in scene",
     );
 
@@ -339,16 +324,8 @@ describe("<Sources /> scene ↔ Wiki linking, suggestions, and live backlinks", 
       [{ kind: "object", id: "lamp" }],
     );
 
-    // Unlink Ardelia from the article's live backlinks panel; both scene and article update immediately.
-    await pickMenu(articlePanel, "Actions for The Ferry", "Unlink");
-    await until(
-      () =>
-        !(
-          articlePanel.querySelector('[aria-label="Linked scenes"]')
-            ?.textContent ?? ""
-        ).includes("The Ferry"),
-      "Ardelia unlinked from The Ferry",
-    );
+    await pickMenu(scenePanel, "Actions for Ardelia Voss", "Unlink");
+    await until(() => !linked().includes("Ardelia Voss"), "Ardelia unlinked");
     const storyAfterUnlink = (await loadStory(storage))._unsafeUnwrap();
     expect(
       storyAfterUnlink.scenes.find((s) => s.id === "ferry")?.actors,

@@ -4,25 +4,29 @@
  * story holds about it.
  */
 
-import { PenLine, Plus, Trash2 } from "lucide-react";
+import { PenLine, Trash2, Unlink } from "lucide-react";
 import { nanoid } from "platejs";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import type { StoryCommand } from "~/story/commands";
 import { countSeries, seriesTexts } from "~/story/counts";
 import { membershipsInStoryOrder } from "~/story/order";
 import { entityBacklinks } from "~/story/queries";
 import { formatRef } from "~/story/refs";
+import { numberedScene } from "~/story/scene-numbers";
 import type { Actor, Count, Ref } from "~/story/story";
 import { refLabel } from "~/story/touches";
+import type { DocumentSession } from "~/workspace/document-session";
 import { RecordTalk } from "./anchored-talk";
 import {
   ArticleProse,
   type ArticleSubject,
   ArticleSummary,
   ArticleTitle,
+  useArticleSession,
 } from "./article";
 import { articleRecord } from "./articles";
 import { useBibleEdits } from "./bible-edit";
+import { Citations } from "./citations";
 import { type Forms, type OpenForm, useForms } from "./form-drafts";
 import { CountValueForm, Gaps, RecordText, TextForm } from "./inspector-edits";
 import {
@@ -41,7 +45,16 @@ import {
 } from "./inspector-parts";
 import { MenuButton, type MenuItem, menuItems, SEPARATOR } from "./menu";
 import { AddMotivation } from "./planning-cast";
+import { useMentions } from "./sources";
+import {
+  type ArticleLinkKind,
+  availableLinkKinds,
+  defaultLinkKind,
+  linkArticleCommand,
+  unlinkArticleCommands,
+} from "./sources-model";
 import { SCENE_ROLES } from "./story-words";
+import { AddButton, type PartFrame } from "./tool-panel";
 
 export function ArticlePage({ subject }: { subject: ArticleSubject }) {
   const { story } = useInspector();
@@ -80,31 +93,13 @@ export function ArticlePage({ subject }: { subject: ArticleSubject }) {
 // ── Beside the article ───────────────────────────────────────────────────
 
 /** One thing the story holds about the article, and the `+` that adds to it. */
-function Part({
-  title,
-  add,
-  children,
-}: {
-  title: string;
-  add?: { readonly label: string; readonly run: () => void } | undefined;
-  children?: ReactNode;
-}) {
+function Part({ title, add, children }: PartFrame) {
   const id = useId();
   return (
     <section className="infobox-part" aria-labelledby={id}>
       <h2 id={id} className="infobox-title">
         {title}
-        {add && (
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={add.label}
-            title={add.label}
-            onClick={add.run}
-          >
-            <Plus size={16} aria-hidden="true" />
-          </button>
-        )}
+        {add && <AddButton add={add} />}
       </h2>
       {children}
     </section>
@@ -319,8 +314,52 @@ function Infobox({ subject }: { subject: ArticleSubject }) {
           />
         </Part>
       )}
+      <OfText subject={subject} />
       <Gaps subject={subject} />
     </aside>
+  );
+}
+
+/** What its text names and what it cites, once there is any. */
+function OfText({ subject }: { subject: ArticleSubject }) {
+  const session = useArticleSession(subject);
+  return (
+    session && (
+      <>
+        <Mentions subject={subject} session={session} />
+        <Citations session={session} frame={Part} />
+      </>
+    )
+  );
+}
+
+function Mentions({
+  subject,
+  session,
+}: {
+  subject: ArticleSubject;
+  session: DocumentSession;
+}) {
+  const { story } = useInspector();
+  const own = formatRef(subject);
+  const mentions = useMentions(
+    session,
+    story,
+    useMemo(() => new Set([own]), [own]),
+  );
+  if (mentions.length === 0) return null;
+  return (
+    <Part title="Mentioned in the text">
+      <ul className="record-rows">
+        {mentions.map((item) => (
+          <Row key={item.key} subject={item.ref}>
+            {item.viaAlias && (
+              <span className="row-note">as “{item.matchedName}”</span>
+            )}
+          </Row>
+        ))}
+      </ul>
+    </Part>
   );
 }
 
@@ -510,27 +549,65 @@ function Aliases({
 
 function InManuscript({ subject }: { subject: ArticleSubject }) {
   const { story, sceneNumbers } = useInspector();
+  const { edit, writable } = useBibleEdits();
   const menu = useRecordMenu();
+  const [adding, setAdding] = useState(false);
   const { scenes } = entityBacklinks(story, subject);
-  if (scenes.length === 0) return null;
+  const linkable = writable && story.scenes.length > 0;
+  if (scenes.length === 0 && !linkable) return null;
+  const name = quoted(story, subject);
+  const unlink = async (id: string, from: string) => {
+    const scene = story.scenes.find((s) => s.id === id);
+    if (!scene) return;
+    for (const command of unlinkArticleCommands(story, scene, subject))
+      if (!(await edit(command, `Unlinked ${name} from ${from}.`))) return;
+  };
   return (
     <section className="article-backlinks" aria-labelledby="in-the-manuscript">
       <h2 id="in-the-manuscript" className="section-title">
         In the manuscript
+        {linkable && !adding && (
+          <AddButton
+            add={{ label: "Link a scene", run: () => setAdding(true) }}
+          />
+        )}
       </h2>
+      {adding && (
+        <LinkScene
+          subject={subject}
+          linked={new Set(scenes.map(({ id }) => id))}
+          close={() => setAdding(false)}
+        />
+      )}
+      {scenes.length === 0 && !adding && (
+        <p className="row-note">No scenes linked yet.</p>
+      )}
       <ol className="rows article-scenes">
         {scenes.map(({ id, links }) => {
           const name = refLabel(story, { kind: "scene", id });
+          const scene = story.scenes.find((s) => s.id === id);
           // The one the scene is told through is there: say it once.
           const roles = links.filter(
             (link) => link !== "actor" || !links.includes("viewpoint"),
           );
+          const items = (): MenuItem[] =>
+            menuItems(
+              ...menu({ kind: "scene", id }, { at: "row" }),
+              SEPARATOR,
+              ...(writable &&
+              scene &&
+              unlinkArticleCommands(story, scene, subject).length > 0
+                ? [
+                    {
+                      label: "Unlink",
+                      icon: Unlink,
+                      run: () => void unlink(id, name),
+                    },
+                  ]
+                : []),
+            );
           return (
-            <ActionRow
-              key={id}
-              name={name}
-              items={() => menu({ kind: "scene", id }, { at: "row" })}
-            >
+            <ActionRow key={id} name={name} items={items}>
               <span className="row-number num">
                 {sceneNumbers.get(id)?.position}
               </span>
@@ -548,5 +625,85 @@ function InManuscript({ subject }: { subject: ArticleSubject }) {
         })}
       </ol>
     </section>
+  );
+}
+
+/** Says which scene the article is in, and how. */
+function LinkScene({
+  subject,
+  linked,
+  close,
+}: {
+  subject: ArticleSubject;
+  linked: ReadonlySet<string>;
+  close: () => void;
+}) {
+  const { story } = useInspector();
+  const { edit, pending } = useBibleEdits();
+  const kinds = availableLinkKinds(subject.kind);
+  const [sceneId, setSceneId] = useState(
+    () => story.scenes.find((s) => !linked.has(s.id))?.id ?? "",
+  );
+  const [kind, setKind] = useState(defaultLinkKind(subject.kind));
+  const scene = story.scenes.find((s) => s.id === sceneId) ?? story.scenes[0];
+  if (!scene) return null;
+  const save = async () => {
+    const command = linkArticleCommand(story, scene, subject, kind);
+    if (
+      command === null ||
+      (await edit(
+        command,
+        `Linked ${quoted(story, subject)} to ${refLabel(story, { kind: "scene", id: scene.id })}.`,
+      ))
+    )
+      close();
+  };
+  return (
+    <form
+      className="article-link-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <select
+        // biome-ignore lint/a11y/noAutofocus: the form opens where it was asked for
+        autoFocus
+        aria-label="Scene"
+        value={scene.id}
+        onChange={(event) => setSceneId(event.target.value)}
+      >
+        {story.scenes.map((item) => (
+          <option key={item.id} value={item.id}>
+            {numberedScene(story, item)}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Link kind"
+        value={kind}
+        onChange={(event) => setKind(event.target.value as ArticleLinkKind)}
+      >
+        {kinds.map((how) => (
+          <option key={how} value={how}>
+            {SCENE_ROLES[how]}
+          </option>
+        ))}
+      </select>
+      <button
+        type="submit"
+        className="button button-primary button-small"
+        disabled={pending}
+      >
+        Link
+      </button>
+      <button
+        type="button"
+        className="button button-ghost button-small"
+        onClick={close}
+      >
+        Cancel
+      </button>
+    </form>
   );
 }

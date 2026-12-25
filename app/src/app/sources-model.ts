@@ -28,7 +28,7 @@ import type {
   StorageError,
 } from "~/storage/types";
 import type { ArticleRef, StoryCommand } from "~/story/commands";
-import { entityBacklinks, type SceneBacklink } from "~/story/queries";
+import { entityBacklinks } from "~/story/queries";
 import { formatRef, parseRef } from "~/story/refs";
 import { numberedScene } from "~/story/scene-numbers";
 import {
@@ -491,14 +491,6 @@ export function sceneArticleLinks(
         a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) ||
         compare(a.key, b.key),
     );
-}
-
-/** Live scene backlinks for a World Wiki article. */
-export function articleSceneBacklinks(
-  story: Story,
-  ref: ArticleRef,
-): readonly SceneBacklink[] {
-  return entityBacklinks(story, ref).scenes;
 }
 
 /**
