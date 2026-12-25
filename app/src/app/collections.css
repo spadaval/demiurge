@@ -170,7 +170,7 @@
 
 .object-name > .object-problem {
   white-space: normal;
-  color: var(--danger);
+  color: var(--warn);
 }
 
 .object-detail {
