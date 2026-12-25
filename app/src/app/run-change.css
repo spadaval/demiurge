@@ -158,7 +158,7 @@ p.run-change-older,
   min-width: 0;
 }
 
-/* A record that was added or removed has one side, and says which it is. */
+/* What was added or removed has one side, and the line over it says which. */
 .run-change-part dl > div:only-child {
   position: relative;
   grid-column: 1 / -1;

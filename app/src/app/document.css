@@ -1070,17 +1070,6 @@ textarea.title-field:focus-visible {
   margin-right: -8px;
 }
 
-.tool-head > .tool-quiet {
-  margin-left: auto;
-  font-size: var(--text-xs);
-  text-decoration: none;
-  color: var(--ink-3);
-}
-
-.tool-head > .tool-quiet + .icon-button {
-  margin-left: 0;
-}
-
 .tool-subhead {
   margin: 12px 0 4px;
   font-size: var(--text-xs);

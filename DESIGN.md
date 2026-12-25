@@ -67,7 +67,7 @@ typography:
     lineHeight: 1.6
   talk:
     fontFamily: "Schibsted Grotesk Variable, Schibsted Grotesk, system-ui, sans-serif"
-    fontSize: "17px"
+    fontSize: "15px"
     fontWeight: 400
     lineHeight: 1.6
   section-title:
@@ -218,11 +218,11 @@ This file holds the rules for adding a page or a control that belongs in Demiurg
 
 Demiurge is a place to write for hours, so the writer's words are the brightest and largest thing on screen. Around them is graphite, one line of facts, and controls that appear when the pointer or focus reaches them.
 
-- **The prose never moves.** Nothing that opens beside or over the manuscript may shift a line of it, because a writer who loses their place loses the sentence.
+- **The writer never loses their place.** The page may shift once, when the writer opens or closes the co-author, and the line they were reading is still in sight afterwards. Nothing else that opens may move the prose, and nothing moves it by itself.
 - **One main thing on each screen.** A page has a title, one line of facts, its content, and at most one primary button. To make something stand out, quiet what is next to it first.
 - **One way to do each thing.** A thing's actions are in one menu, reached from its row, from its page and by right-click. The writer learns it once.
 - **Colour carries meaning.** The interface is neutral, so a hue always tells the writer something.
-- **Actions stand where the thing ends.** What can be done with a text stands right under it, from its left edge: a paragraph at the caret, a selection, AI text, a story tree's page, a turn in a discussion.
+- **Actions stand where the thing ends.** What can be done with a text stands right under it, from its left edge: a paragraph at the caret, a selection, AI text, a story tree's page, a turn in a conversation.
 - **Say only what helps.** Leave out text that explains the interface, zero counts, and lines saying that nothing is there. A count carries its unit (“28 words”), and a status shows only when it isn't the usual one.
 
 ### Adding a page
@@ -234,7 +234,7 @@ Demiurge is a place to write for hours, so the writer's words are the brightest 
 5. List things with `ObjectRow`, or `.rows` and `.row`, and take their actions from `useObjectMenu()`. End a list that can grow with an `AddRow`, which names what it adds. It acts at once when there is one thing to add, and opens a menu when there are more.
 6. Write text the author owns in a `.bare-field`, and settings in a `.field`.
 7. When there is nothing yet, show one short sentence and at most one action.
-8. Add the page to `app/scripts/shots.ts`, build, and look at it at 1440px and 390px wide.
+8. Add the page to `app/scripts/shots.ts`, build, and look at it on both screens it takes: a 3840 by 2160 window and the Fold's inner display (875 by 915, with touch).
 
 ## Colors
 
@@ -260,7 +260,7 @@ Demiurge is a place to write for hours, so the writer's words are the brightest 
 
 **The One Job Rule.** A hue means the same thing everywhere. A new feature takes a neutral.
 
-**The Vermilion Rule.** `ai` appears only on AI-made text offered for the manuscript. A request, a model's turn in a discussion and a story tree are not that, so they stay neutral. Errors use `warn`.
+**The Vermilion Rule.** `ai` appears only on AI-made text offered for the manuscript. A request, a model's turn in a conversation and a story tree are not that, so they stay neutral. Errors use `warn`.
 
 **The Paired Tint Rule.** A speaker's tint always comes with the speaker's name nearby, so colour is never the only sign of who is speaking. A kind's icon stands beside the article's name, which stays in ordinary ink, and the row's tooltip and description say the kind.
 
@@ -273,11 +273,13 @@ There are two voices. **Literata** (`--font-prose`) sets what the writer wrote: 
 | `--text-xs` | 13px | Counts, metadata, speaker cues |
 | `--text-sm` | 14px | The interface: rows, tabs, buttons, fields |
 | `--text-base` | 15px | Reading text in the interface, section headings, quotations |
-| `--text-md` | 17px | Discussions, dialog titles |
+| `--text-md` | 17px | Dialog titles |
 | `--text-prose` | 18px | The manuscript, at a line height of 1.7 |
 | `--text-lg` | 20px | Small prose headings, a record whose title is a sentence |
 | `--text-title` | 30px | A page's title, always Literata at weight 500 |
 | `--text-display` | 40px | The world's name on Home, and nowhere else |
+
+A window 2800px wide or more is a big screen at full size, seen from further off, so every size above is a step larger there (15px to 48px), and the controls, the sidebars and the page's widths grow with them. Take the tokens and it happens by itself.
 
 - Use sentence case everywhere. Don't use capitals or letter spacing for labels, because weight and colour already separate them.
 - Interface weights are 400, 500 and 600. An open tab has the same weight as a closed one, so choosing it moves nothing.
@@ -288,9 +290,11 @@ There are two voices. **Literata** (`--font-prose`) sets what the writer wrote: 
 
 Space comes from 2, 4, 8, 12, 16, 24, 32, 48 and 64. A gap from this list always looks deliberate next to another one.
 
-The window is the sidebar (272px) and one page. Over the page is a tab strip (44px), and under it a foot for notices.
+The window is the sidebar (272px), one page and, when it is open, the [co-author](#the-co-author) (376px to 520px). Over the page is a tab strip (44px), and under it a foot for notices.
 
-- **Writing is in the middle.** Prose is 640px wide and centred, in a scene and in an article. Every other page is centred too, with its text from the left: 640px wide, or 960px where a page has columns. Every page starts 56px down. Look at a new page at 2560px as well as 1440px, because a page that hugs the left edge looks right only at 1440px.
+The app is made for two screens: a full 4K window (3840 by 2160 at 100%), and the Fold's inner display (875 by 971 less the browser's own bars, with touch), upright, on its side and with its keyboard open. Other sizes must work, and these two must look made for it.
+
+- **Writing is in the middle.** Prose is 640px wide and centred, in a scene and in an article. Every other page is centred too, with its text from the left: 640px wide, or 960px where a page has columns. Every page starts 56px down. From 2800px it is 760px and 1200px wide, 80px down.
 - **Fills hang outside the text edge.** A field's or a hovered row's padding goes into the margin, so words stay aligned whether or not a box shows.
 - **The writing page** has three columns: what is planned on the left ([beats](#beats)), the text, and what it is checked against on the right (notes, Details, an article). The side columns share what the prose leaves, are kept when they are empty, and never move the text.
 - **A bar along the foot** of a document holds what is about the whole of it. See [the bar and the right column](#the-bar-and-the-right-column).
@@ -305,7 +309,7 @@ The window is the sidebar (272px) and one page. Over the page is a tab strip (44
 | 720px and below | The tab strip's controls fold into one "⋯" |
 | 540px and below | A 16px margin, one tab, and a list of the others |
 
-The window's width changes one thing: at 1180px and below the sidebar is a drawer.
+The window's width changes two things. At 1180px and below the sidebar is a drawer. The co-author is a column beside the page down to 700px, and covers the page below that.
 
 ### Tabs
 
@@ -319,9 +323,9 @@ One page shows at a time, and the tabs hold the others.
 
 ### Named rules
 
-**The Still Prose Rule.** A layer may change only colour, background size and opacity. Anything that opens over or beside prose is out of the flow, and the room it needs is kept while it is closed. `bun run shots` measures this for the states marked `still`, so mark new ones.
+**The Kept Place Rule.** Prose moves only when the co-author opens or closes. The page is then scrolled so that the line being read is still in sight, and `bun run shots` measures that (`keepsLine`). A layer may change only colour, background size and opacity. Anything else that opens over or beside prose is out of the flow, and the room it needs is kept while it is closed.
 
-**The One Page Rule.** The app shows one page at a time, so the writer has one place to look; reference material opens in a column beside it. Tasks that end, such as Find, Versions and Settings, are dialogs.
+**The One Page Rule.** The app shows one page at a time, so the writer has one place to look; reference material opens in a column beside it. The co-author is the one thing beside every page. Tasks that end, such as Find, Versions and Settings, are dialogs.
 
 ## Elevation & Depth
 
@@ -364,7 +368,7 @@ Use these before writing a rule, and don't restyle one inside an area. If a shar
 ### Menus
 
 - `useMenu()` opens a menu under a button, and by right-click, the Menu key or Shift+F10. `MenuButton` is the "⋯". Shift+right-click and right-clicks in a field keep the browser's menu.
-- `useObjectMenu()` in `object-menus.tsx` defines the actions of scenes, books, chapters, articles, folders, drafts, discussions and trees. Add an action there, so rows and pages both get it.
+- `useObjectMenu()` in `object-menus.tsx` defines the actions of scenes, books, chapters, articles, folders, drafts, conversations and trees. Add an action there, so rows and pages both get it.
 - Group items with `SEPARATOR` and put the destructive one last. Either every item has an icon or none does. An item that asks for something first ends in "…", as "Delete book…" does. A row's menu shows shortcuts and a page's doesn't, because they work on rows.
 - A long choice, such as "Move to chapter", replaces the list in place, with a way back.
 - In a read-only world, leave out what can't be done.
@@ -458,12 +462,12 @@ Under its text and its beats, a scene says where the story goes from there (`nex
 The sidebar shows one half of the world at a time, so a name has the width and the list has the height. ⌘B or its button hides it. As a drawer, the backdrop, Escape or following a link closes it.
 
 - **Head:** the emblem, then the world's name in the prose face, which opens a menu of the other worlds. Beside it are Find and the button that hides the sidebar.
-- **The switch** under it is a `Segmented` choice between Manuscript and World, kept for each world. Opening a page switches to the half it lives in and shows its row, once each time the writer comes to it (`rail-place.ts`). After that, the half they choose by hand stays until they open another page. Home, discussions, Trash and History are in neither half and change nothing, and neither does the tab left when another closes, so deleting scenes down the list never swaps the list.
+- **The switch** under it is a `Segmented` choice between Manuscript and World, kept for each world. Opening a page switches to the half it lives in and shows its row, once each time the writer comes to it (`rail-place.ts`). After that, the half they choose by hand stays until they open another page. Home, Trash and History are in neither half and change nothing, and neither does the tab left when another closes, so deleting scenes down the list never swaps the list.
 - **Manuscript** has books and chapters as headings, then loose Drafts, then Story trees. A single book is a heading like any other, so its menu stays in reach.
 - **World** has each top folder as a heading, then articles in no folder. The starter folders that nobody has used wait under one folded heading, Empty folders. A folder the writer made, renamed or described always shows.
 - **Rows** are 32px high and 44px with a coarse pointer. What a heading holds stands flush under it: nothing indents except a folder inside a folder, so names aren't cut off. A row that comes after a chapter but isn't in it has a gap before it. A scene shows its number, an article its kind's icon in the kind's hue, and a folded heading its count. A scene not written yet is quieter.
 - **The last row** of each half adds to it. In World, dropping a row there takes it out of its folder.
-- **Lenses** are the half's planning pages, in sight under the scroll: Scene order, Open questions and Scratchpad, or Timeline, Cast and Contradictions. Discussions ends both lists. Only what waits for an answer is counted: open questions, contradictions, and discussions a model raised.
+- **Lenses** are the half's planning pages, in sight under the scroll: Scene order, Open questions and Scratchpad, or Timeline, Cast and Contradictions. Only what waits for an answer is counted: open questions and contradictions.
 - **Foot:** one row of icons for Home, Versions, Trash and Settings, and how sync is going for a world that syncs. Sync counts only what waits to be settled. A line above them says that a demo isn't saved, or which version is being written when it isn't Main.
 - **Creating** a book, chapter or folder starts with its name open for typing. No forms open in the sidebar.
 - **Moving** works by dragging, by the menu, and with Alt+↑ or Alt+↓, which crosses into the next chapter at an edge.
@@ -495,27 +499,37 @@ The Planning pages and the page of each record use `PlanningPage` and the shared
 - **Gaps and contradictions are story material, not errors.** They have no warning colour. A gap can be left on purpose, with a reason.
 - Use the writer's words from `story-words.ts`, not the story model's terms.
 
-### Talk pages
+### The co-author
 
-A discussion is always about one thing: the world, a scene, a chapter, a passage, a record, or part of the Scratchpad. What it is about decides what the model reads, so the page says it. There is no general chat, no chat button and no composer over other pages. See [talk pages](docs/rebuild/talk-pages.md). The interface calls them discussions.
+One sidebar at the right, beside every page (`co-author-view.tsx`, `co-author.css`). The writer asks there, or says what to change, and goes on writing. A conversation is always about something, and what it is about decides what the model reads, so the message box names it. See [talk pages](docs/rebuild/talk-pages.md). The interface says conversation, never discussion, chat or topic; the action that starts one about a thing is Discuss.
 
-- **Discuss** is in the tab strip, in rows' menus and on selected text. A page's own menu leaves it out, because the tab strip above has it. It opens in a tab.
-- **Discussions** lists them all. A dot in the margin marks one a model raised. A subject's own page has its discussions and a composer.
-- **Turns.** The writer's words are in a raised block and the model's are plain on the page, each under its author's name. There are no avatars, alternating sides or typing dots. Tool calls fold into one line.
-- **Starting one.** The first message creates the discussion and names it, so nothing asks for a title. Before that, the draft lives in memory until it is sent or discarded.
-- **Composer** (`ComposerBox`): one box with its send button in the corner, at the foot of the page. A line says what the model will read, and Context opens it. Ctrl or ⌘+Enter sends. A resolved discussion shows Reopen in its place.
-- **While it runs,** Stop is under the turn's text, and Request takes its place once it has ended. The composer stays open, and its Send becomes Add: the message joins the turn. A failed or stopped turn keeps the question and offers Try again.
-- **What a turn changed** (`run-change.tsx`) is one quiet line under it: "Changed 4 articles and 2 scenes." with Show and Undo. The agent acts without asking first, and this line is where the writer takes it back. A turn that changed nothing has no line.
-  - Show puts before and after side by side, or stacked on a narrow page. Undo becomes Redo, and neither asks first.
+- **Its place.** It is a column of the frame on the sidebar's own dark (`rail`), with one line for an edge. It isn't a card, and nothing in it is boxed but the message box and what the writer said. It opens from the right end of the tab strip and with ⌘J or Ctrl+J, and stays as it was left across pages and reloads.
+- **Its head** has three controls: all conversations, a new one, and close. A dot on the first says that a model raised something, and the button that opens the co-author carries the count.
+- **The message box** (`ComposerBox`) names what the message is about, in the corner where the writer's eye is when they send.
+  - **Following** is the usual state. The name is the open page's, and changes with it. × takes the page off, so the message is about the whole world, and Add this page puts it back.
+  - **Pinned** stays on one thing whatever page is open. The pin is filled, in `accent`. Pressing it goes back to following. Discuss opens a new conversation pinned to where it was pressed.
+  - The Scratchpad's text goes only with a message whose box names the Scratchpad.
+  - Ctrl or ⌘+Enter sends. What is typed is kept across pages, and leaving the world warns about it. What is sent opens from the box ([agent slip](#agent-slip)).
+- **The list** is what the sidebar shows with no conversation open. The box for a new one is at its head, since a conversation starts there. Then come the conversations about this page, then the rest, then a fold of those resolved and archived. A row has a title, what it is about unless its heading says so, and a date. A dot in the margin marks one a model raised.
+- **A conversation** has a way back, its title and its "⋯". The box is at its foot, and a short conversation stands on the box, not under the head. The writer's words are in a raised block with a chip for what they were about, shown when that changed. The model's are plain on the ground. There are no avatars, alternating sides or typing dots.
+- **Starting one.** The first message names it, so nothing asks for a title. A resolved conversation shows Reopen in place of the box.
+- **While it works,** one line over the box says what it is doing in the writer's words and by name, "Adding Orrin Pell and 3 more", with Stop at its end (`agent/doing.ts`). What it looked at gathers in one quiet line over its answer. Never show a tool's name, an ID or a field's name. A message sent now joins the turn. The writer's page stays theirs to write in.
+- **What a turn changed** (`run-change.tsx`) stands under it by name, each with New, Changed or Removed: six, then how many more. Pressing one opens it and the conversation stays. Under them are See changes and Undo. The agent acts without asking first, and this is where the writer takes it back. A turn that changed nothing has no list.
+  - One Undo takes back the whole turn, and becomes Redo. Neither asks first.
+  - See changes puts before and after side by side, or stacked where it is narrow. What was added or removed has one text.
   - What the writer has changed since stays. It is listed with the reason and its older text, with Copy and Put back. A refusal is one line saying what to do, and nothing was changed.
+- **A failure** is a `warn` notice where the answer would be: what happened, the server's own words, and Try again. The message is kept.
+- **Keys.** ⌘J or Ctrl+J goes to the box from the page, and closes the co-author from inside it. Escape goes back to the page and leaves it open. In a long conversation Escape first goes from a message to the conversation, one Shift+Tab from its head.
+- **A screen reader** hears what the co-author is doing and how it ended, and none of the reply.
+- **On touch** opening a conversation never brings up the keyboard. With the keyboard open, the box and the last lines stay in sight.
 
 ### Agent Slip
 
-A slip shows exactly what a request to a model holds, before or after it is sent. The writer can see and change what the model is told, which is the reason to use Demiurge over a chat. The request slip belongs to a passage and the agent slip to a discussion's turn. They share one panel (`slip.css`, `context-viewer.tsx`).
+A slip shows exactly what a request to a model holds, before or after it is sent. The writer can see and change what the model is told, which is the reason to use Demiurge over a chat. The request slip belongs to a passage and the agent slip to a conversation's turn. They share one panel (`slip.css`, `context-viewer.tsx`).
 
-- It opens in the side column (`.side-panel`), where a scene's Details and Write open too. Opening it moves nothing on the page, and it isn't a card. Under 1060px it is a sheet at the bottom.
+- The request slip opens in the side column (`.side-panel`), where a scene's Details and Write open too. Opening it moves nothing on the page, and it isn't a card. Under 1060px it is a sheet at the bottom. The agent slip opens in the co-author, over the conversation, with the message box still under it.
 - Every part folds to one line with its size. A section of the story bible has a switch that leaves it out, and says why it was included.
-- Send stays at the foot however long the request is. A discussion's next turn has no Send of its own, because the composer sends it with the edits.
+- Send stays at the foot however long the request is. A conversation's next turn has no Send of its own, because the message box sends it with the edits.
 - What was sent is read-only. Changing the system prompt asks whether it is for this session or every new one.
 - Escape closes a slip, except from inside a field. Closing gives focus back to the text, or to the button that opened it.
 
@@ -523,7 +537,7 @@ A slip shows exactly what a request to a model holds, before or after it is sent
 
 Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+, opens it. Escape goes back one step at a time.
 
-- **Models** lists the providers, then the roles Writing, Agent & Discussion and Brainstorm. Adding or editing a provider is a page of its own inside Settings, with a way back, Save and a test. One dialog never opens another here. Closing Settings with unsaved changes in it says so and stays.
+- **Models** lists the providers, then the roles Writing, Co-author and Brainstorm. Adding or editing a provider is a page of its own inside Settings, with a way back, Save and a test. One dialog never opens another here. Closing Settings with unsaved changes in it says so and stays.
 - **Roles save as they are changed.** A value that can't be used stays in its field with the reason, the row says "Not saved", and the last good value stays in force. An empty sampling field leaves the choice to the server.
 - **Worlds** answers where the writer's worlds live and how to get them out. From the top:
   - One line says who is signed in, with Sign in or Sign out. It is there only on a site that has accounts, and it never asks: everything but what is stored on the server works without one.
@@ -537,7 +551,7 @@ Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+,
 
 ### Scratchpad
 
-The Scratchpad is one private page for each world, kept out of the book and out of what models read. Process and Discuss send only what the writer chose from it, after showing the text and the model. If nothing is selected, never fall back to the whole page. The page itself is left alone.
+The Scratchpad is one private page for each world, kept out of the book. A model reads it only when the writer says so: Process and Discuss send what they chose from it, and a message to the co-author sends it when its box names the Scratchpad. If nothing is selected, Process and Discuss never fall back to the whole page. The page itself is left alone.
 
 - **Asking.** Process opens a `Dialog` with the chosen text, the model, what else that model can read, and the request itself under What is sent. Nothing opens in the page's head.
 - **While it runs, and after,** one `.notice` at the foot of the page says so (`scratchpad-notice.tsx`): Stop while it runs, then Review, or Try again when it failed. The page above gets shorter, so no line moves, and pressing what is in the notice leaves the caret in the writing. A failure is said plainly, with the model's own error under Details. Try again sends the same words, wherever they have moved to, and asks again only if the model has changed. If the words have changed, the writer chooses them afresh.
@@ -611,14 +625,14 @@ Use the tokens for transitions, because they become zero when the reader asks fo
 - **Do** take every size, space, corner and colour from the tokens.
 - **Do** keep one `.button-primary` on a screen at most.
 - **Do** put a new action in the thing's menu first, and give it a button only if it is the page's main one.
-- **Do** call things by one name: New, Move, Discussion, Move to Trash.
-- **Do** check a page at narrow and phone widths. Nothing may scroll sideways.
+- **Do** call things by one name: New, Move, Discuss, Move to Trash.
+- **Do** check a page on both screens, and at 390px. Nothing may scroll sideways.
 
 ### Don't
 
-- **Don't** let anything move the prose.
+- **Don't** let anything but the co-author's opening and closing move the prose.
 - **Don't** put labels above titles, use capitals for labels, or add rules as decoration.
 - **Don't** put boxes round groups, notes or empty space.
 - **Don't** use a hue because a page looks plain.
-- **Don't** add a chat panel, a floating composer or a fixed inspector beside the manuscript.
+- **Don't** add a second panel beside the page. What a model has to say goes in the co-author.
 - **Don't** ask "Are you sure?" where Undo would do.

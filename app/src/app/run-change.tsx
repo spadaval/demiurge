@@ -387,13 +387,24 @@ function Part({
       before === null || after === null ? null : compareText(before, after),
     [before, after],
   );
+  // What had nothing before, or has nothing after, is one text and not two.
+  // A record that was added or removed says so itself.
+  const only =
+    did !== "changed" || (before === null) === (after === null)
+      ? null
+      : before === null
+        ? "Added"
+        : "Removed";
   return (
     <div className="run-change-part">
-      {label && <p className="run-change-label">{label}</p>}
+      {(label || only) && (
+        <p className="run-change-label">
+          {[label, only].filter(Boolean).join(" · ")}
+        </p>
+      )}
       {(before !== null || after !== null) && (
         <dl>
-          {/* A new record had nothing before, and a removed one has no after. */}
-          {(did !== "added" || before !== null) && (
+          {before !== null && (
             <Side
               name="Before"
               text={before}
@@ -401,7 +412,7 @@ function Part({
               mark="del"
             />
           )}
-          {(did !== "removed" || after !== null) && (
+          {after !== null && (
             <Side
               name="After"
               text={after}
@@ -422,7 +433,7 @@ function Side({
   mark: Mark,
 }: {
   name: string;
-  text: string | null;
+  text: string;
   parts: readonly ComparedText[] | undefined;
   mark: "ins" | "del";
 }) {
@@ -430,9 +441,7 @@ function Side({
     <div>
       <dt>{name}</dt>
       <dd>
-        {text === null ? (
-          <em>Not there</em>
-        ) : text === "" ? (
+        {text === "" ? (
           <em>Empty text</em>
         ) : (
           (parts ?? [{ text, changed: false }]).map((part, i) =>

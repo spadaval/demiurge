@@ -335,9 +335,9 @@ function sealedDoorLayers(): SceneLayers {
           { id: "keep", label: "Keep as spoken", resolves: "confirm" },
           {
             id: "topic",
-            label: "Open discussion",
+            label: "Discuss",
             resolves: "none",
-            unavailable: "Talk pages aren't in this build yet.",
+            unavailable: "A sample note can't be discussed.",
           },
         ],
       },

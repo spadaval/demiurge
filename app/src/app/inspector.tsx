@@ -28,7 +28,6 @@ import { NoticePage, RecordPage } from "./record-page";
 import { StorySheet } from "./story-sheet";
 
 export { articleKindLabel, ViewLink } from "./inspector-parts";
-export { Empty, LedgerGroup, LedgerRow } from "./ledger";
 
 /** The World tab's sheet: the view or record its `at` names. */
 export function WorldPage({ at: text }: { at: string }) {

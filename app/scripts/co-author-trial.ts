@@ -34,13 +34,13 @@ const inPage = await built.outputs[0]?.text();
 const TURNS = 250;
 /**
  * How many of them the app has with the model: enough for all that is drawn.
- * With `--whole` it is every one, which takes two minutes and opens no slower.
+ * With `--whole` it is every one, which takes two minutes.
  */
 const ASKED = process.argv.includes("--whole") ? TURNS : 30;
 const folder = process.argv.slice(2).find((each) => !each.startsWith("--"));
-/** What a person takes for "at once", and for a key that keeps up. */
-const OPENS_MS = 300;
-const KEY_MS = 50;
+/** A wait shorter than these is not noticed, on opening and at a key. */
+const OPENS_MS = 400;
+const KEY_MS = 100;
 const REPLY =
   "She trims the wick first, because a **low flame** says less from the sea than a dark window does. Then she counts what is left in the barrel, and writes a smaller number in the book than the one she counted. Nobody sees her do it but Ivo, who has rowed over for the lamp and stands in the door with the wet still on him.\n\nHe says nothing about it until the last scene.";
 

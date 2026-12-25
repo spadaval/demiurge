@@ -96,18 +96,6 @@
 }
 
 /* What goes with a discussion's first message. */
-.process-preview {
-  min-width: 0;
-  padding: 16px;
-  border-radius: var(--radius-lg);
-  background: var(--raised);
-  overflow-wrap: anywhere;
-}
-
-.process-preview > * + * {
-  margin-top: 12px;
-}
-
 .scratchpad-input-preview {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -134,7 +122,7 @@
   color: var(--ink-3);
 }
 
-:is(.process-preview, .process-request) pre {
+.process-request pre {
   max-height: 24lh;
   margin: 0;
   overflow: auto;
