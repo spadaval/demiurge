@@ -27,7 +27,7 @@ An article's Links panel mostly repeated its page: its scenes were in both place
 - [x] Beside the text, after Notes, are the articles its text mentions, apart from itself, and its citations. A reader sees Citations only when there are some.
 - [x] Selecting words in an article shows Rewrite and Cite. Cite opens the form beside the text, in view, with the caret in its first field.
 - [x] An unsaved citation is kept while the page is away, counts as unfinished work, and Resume leads back to it.
-- [x] A scene's Links panel is as it was.
+- [x] A scene's Links panel is as it was. Cite puts the caret in the form's first field there too, also when the form was left open in the closed panel (the shot `links-cite-again` checks it).
 - [x] `bun run check` passes, and the article and links shots pass at 3840x2160 and at 768x852 with a finger.
 
 ## Scope

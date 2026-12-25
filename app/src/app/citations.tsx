@@ -335,8 +335,14 @@ export function Citations({
   // next words typed would replace the passage.
   useEffect(() => {
     if (!toFocus.current || !form.current) return;
+    const title = form.current.querySelector<HTMLElement>(
+      'input[name="title"]',
+    );
+    title?.focus();
+    // In a panel that is only now opening it can't be focused yet. The panel
+    // draws this again once it shows.
+    if (document.activeElement !== title) return;
     toFocus.current = false;
-    form.current.querySelector<HTMLElement>('input[name="title"]')?.focus();
     // On an article it can be a page below the words it cites.
     form.current.scrollIntoView({ block: "nearest" });
   });
