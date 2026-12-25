@@ -1,6 +1,13 @@
 # The story agent runner
 
-The app runs its own tool-calling loop between a model and the story bible (`app/src/agent/`, `worldcrafter-667u`) instead of handing the conversation to a vendor's agent framework. The app decides everything the model sees: the system prompt, the context, the tools, and which model and sampler each kind of work uses. Every step is logged in storage. The runner touches no DOM, so it runs headless in tests against a stub server and the memory adapter.
+The co-author is a conversation in which a model reads and changes the story with tools (`app/src/agent/`). The app decides everything the model sees: the system prompt, the context, the tools, and which model and sampler each kind of work uses. Every step is logged in storage. The runner touches no DOM, so it runs headless in tests against a stub server and the memory adapter.
+
+Two modules share the work:
+
+- `runner.ts` makes each request, calls the model through the app's own client, runs each tool, and keeps what came of it in [records of our own](#sessions-in-pieces).
+- `durable.ts` drives [pi-durable](https://www.npmjs.com/package/@earendil-works/pi-durable), a library that does the going round: call the model, run the tools it asks for, call it again. It takes in a message sent meanwhile, decides when to sum up, and takes up what a closed page cut off. It is the only module that imports the library, which Biome checks, and the library's version is pinned exactly. Nothing the library defines is needed to read a session.
+
+Process and bookkeeping don't run here. Process has a loop of its own (`conversationCalls` in `proposals.ts`).
 
 ## Sessions and roles
 
@@ -21,17 +28,52 @@ The writer can edit the next turn's packet before sending it. `send` then takes 
 
 ## Running, stopping and the log
 
-A run starts with a message (`send`) or a `resume`. It calls the model, runs the tools it asks for, and calls it again until the model answers without a tool call. It stops early, and `resume` goes on, when the writer asks it to pause (checked before each model call and each tool call), when it has made `maxSteps` model calls, when the session asks for approval before edits (`resume` with `decline` refuses them and tells the model why), or when a model call fails. Aborting the signal cancels instead: the call in flight is dropped, calls not yet run are answered as cancelled, and the session waits for the writer.
+A run is one message of the writer's and all that came of it. It starts with `send`, or goes on with `resume`. The model is called, the tools it asks for are run, and it is called again until it answers without a tool call. A run stops early, and `resume` goes on, when it has made `maxSteps` model calls or when a call fails. Aborting the signal cancels it: the call in flight is dropped, calls not yet run are answered as cancelled, and the session waits for the writer.
 
-One runner at a time owns a session on a storage adapter. While a model answers, a competing `start`, `send`, `configure` or `resume` on that ID returns `busy`. Other sessions and manual story edits can continue. This lock does not coordinate separate adapters or devices.
+No edit asks first. Each is made at once, and one Undo takes back everything a message led to.
+
+One runner at a time owns a session on a storage adapter. While a run goes on, a competing `start`, `send`, `configure` or `resume` on that ID returns `busy`. Other sessions and manual story edits can continue. This lock does not coordinate separate adapters or devices.
+
+### A message sent during a run
+
+`join` gives the run a message while it works. The model sees it with the results of the calls it is making, under "The writer adds, while you work". It has no context packet of its own, because the run has one. If the model was about to finish, it is called once more. Undo takes back what came of it together with the run's own work. `join` answers false when no run can take the message any more, and the caller sends it as the next one.
+
+### Summing up a long conversation
+
+When the conversation no longer fits the model's window, the older part is replaced by a summary, which the session's own model writes (`SUMMARY_PROMPT` in `runner.ts`). The most recent messages stay as they were. Later the summary and what followed it are summed up again. The summary is kept as a step, so Request can show what was sent. The writer sees every message all the same: those are in the discussion's own records, which summing up never touches. If no summary can be made, the run stops with the reason, and Try again tries once more.
+
+The prompt and tools take about 11,000 tokens as the app counts them, so a model with a window under about 20,000 sums up at nearly every step.
+
+### Sessions in pieces
+
+A session is kept in the `agentRecords` collection as pieces that are written once (`conversation.ts`), so a step of a long conversation adds, and sends to the server, only what is new:
+
+| Record | Holds |
+|---|---|
+| `<session>/start` | Role, scope, step limit, and what was said before it began |
+| `<session>/settings/000001` | The prompt, model and sampler from then on |
+| `<session>/run/000001` | A message of the writer's and its context |
+| `<session>/joined/000001` | A message sent during a run |
+| `<session>/step/000001` | A model call: the request, the answer, and the result of each tool call |
+| `<session>/conversation` | The head: how many there are of each, and the next move |
+
+Only the head is written again, and the step whose calls are being answered. A step's request names the messages it shares with the step before by their place and holds the new ones. `loadSessionLog` gives every request whole again.
+
+Beside these is the library's own state, `<session>/state/000001` and on, one record for each of its commits. It says only how far the library has got. If it is lost, it is made again from the pieces. The change log doesn't name it and sync doesn't send it. Nothing deletes it yet. In a heavy year it takes about 260 MB on the device ([sync](sync.md), "What requests and sessions cost").
 
 ### Recovery after interruption
 
-The session (`<id>/session`) holds the conversation and its next move. Each step (`<id>/step/000001`, etc.) holds the request, response and tool results. A successful mutation commits the changed story records, session and step in one storage batch. Only then does the runner announce the answer. After a failed batch, resume can run the unanswered call. If the write completed but the app missed the acknowledgement, the stored answer tells resume to skip that call. Each call commits separately. This guarantee covers local edits, not delivery to a provider.
+An edit commits the changed story records, the head and the step with the call's answer in one storage batch. Only then does the runner announce the answer. A script's edits are one such batch.
 
-Version 1 logs remain readable. Live sessions use `mode: "execute"`. Each new tool turn pairs its session and step with an execution ID. Before executing a mutation the runner checks the ID, step, calls and recorded answers. Staged and unknown modes cannot run here.
+After a closed page or a failed save, `resume` opens the library's state and goes on. It asks again for whatever it can't tell was done, and the runner looks in the pieces first: a kept model answer isn't asked for twice, and an answered call isn't run twice. So no edit is made twice, and none is lost. A call cut off before its batch runs again from the start. `talk/turn.test.ts` closes the page at every save of a turn, with that save landed and with it lost. This covers what the device keeps, not the provider: a request whose answer never arrived may have been charged.
 
-Older unanswered edits may have committed without their log. Even a step stopped for approval can be ambiguous. Check the current story before proceeding. Ordinary resume returns `not_ready`. At the runner API, `resume(id, { decline: "Checked the earlier edit" })` refuses the outstanding calls and lets the model respond. This leaves already committed edits intact. New turns on a legacy session use the same atomic save as new sessions.
+### Sessions from before
+
+Builds up to `c84bbb1a` kept a session whole: `<session>/session` with the conversation, and steps with full requests. Those are read and never written again. Going on with one starts a new session that takes the whole conversation up (`takeUp`), tool calls and settings included, and its unfinished run too. A call such a build left without an answer isn't made by itself: the model is told that it did not run. Sessions from before `mode: "execute"` saved an edit before its answer, so there it is told that the edit may have been saved, and to read before it tries again.
+
+A session keeps its prompt, so an old one still teaches the old tools. The runner adds a paragraph saying which tools there are now to what it sends (`promptForTools`), and leaves the stored prompt alone. An old call to a tool that is gone stays in the conversation, and a new one is refused with the names of the ones there are.
+
+### Replay
 
 `replayModel` answers with a log's recorded responses and refuses a request that differs from the recorded one. Replay on a separate copy of the starting world to compare the results.
 
@@ -54,8 +96,6 @@ The agent has six tools (`agent/co-author-tools.ts`), and `run`, which calls the
 **How it is worked out** (`story/write.ts`). `planWrite` compares what was asked with the story as it is, and gives the story commands for the difference. Records are made bare first and linked after, so they can name each other in any order. Every mistake in the call is found in one go, each with the path of its field and the ref most likely meant. With any mistake nothing is saved.
 
 **How it is saved.** `executeStoryPlan` (`story/store.ts`) plans and saves in the story's queue, so no other edit comes between. The records, the session and the step go in one batch, which is one entry in the change log. The answer covers the whole set once: what was created and changed, what the lists dropped, what a text that was written over used to say, contradictions it added, and what may still say the old version. The model gets it as plain lines.
-
-**Sessions from before.** A session keeps its prompt, so an old one still teaches the old tools. The runner adds a paragraph saying which tools there are now to what it sends (`promptForTools`), and leaves the stored prompt alone. An old call to a tool that is gone stays in the conversation, and a new one is refused with the names of the ones there are.
 
 The one-per-command tools (`STORY_TOOLS`) are still what Process, bookkeeping and the story CLI use.
 
@@ -101,7 +141,7 @@ Asked for a change to the text, the agent makes it. There is no accept step: the
 
 **Starting a text.** For a scene or article that has none, one insert with `after` null makes the document and links it, in one batch. So the agent can make a scene with `write` and then write it, and one Undo takes back both. A text that was opened but never written holds one empty paragraph, which what is put in replaces. An article whose first text the writer is typing at that moment is refused with `busy`.
 
-Both live in `agent/prose-tools.ts`, apart from `STORY_TOOLS`, so proposals and bookkeeping never have them. A binding that allows only queries has no `editProse`. "Ask before edits" covers `editProse` as it does any edit.
+Both live in `agent/prose-tools.ts`, apart from `STORY_TOOLS`, so proposals and bookkeeping never have them. A binding that allows only queries has no `editProse`.
 
 **What can't be reached.** Neither tool gives the Scratchpad, anything in Trash, or a passage alternative that isn't on the page. Writer notes (`[[ ]]`) are cut from what is read. Replacing a block keeps its notes in place, deleting one leaves its notes behind, and new text can't contain one.
 
@@ -130,4 +170,5 @@ Topic sheets host it (`worldcrafter-ywt3`, `app/src/app/topics.tsx`): a model tu
 
 The separate [story proposal contract](story-proposals.md) stages a complete
 connected run for review without writing pending tools into a live session.
-Ordinary sessions retain the execution and approval policy described here.
+Only those are reviewed first. What the co-author does in a discussion is done
+at once.

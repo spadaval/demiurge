@@ -135,6 +135,63 @@ describe.each(ADAPTERS)("requests and sessions on %s", (_, open) => {
     expect(phone.asked).not.toContain("body");
   });
 
+  test("of a session in pieces show once all are there, in a format older builds refuse", async () => {
+    const { laptop, phone, bucket } = await together();
+    const piece = (part: string, data = {}) => record("s", part, data);
+    const step = (index: number, more = {}) =>
+      piece(`step/00000${index}`, { version: 2, ...more });
+    const save = (...records: ReturnType<typeof record>[]) =>
+      value(
+        laptop.storage.batch(
+          records.map((record) => ({ kind: "saveAgentRecord", record })),
+        ),
+      );
+    const synced = async () => {
+      await value(syncWorld(laptop));
+      await value(laptop.send());
+      await value(syncWorld(phone));
+      await value(fetchLog(phone));
+    };
+    const shown = async () =>
+      (await phone.reading.agentRecords.listForSession("s")).map((records) =>
+        records.map(({ id }) => id),
+      );
+    const first = [
+      piece("conversation", { settings: 1, runs: 1, steps: 1 }),
+      piece("run/000001"),
+      piece("settings/000001"),
+      piece("start"),
+      step(1),
+    ];
+    // How far its library has got is this device's own business.
+    await save(...first, piece("state/000001"));
+    await synced();
+    expect((await shown())._unsafeUnwrap()).toEqual(first.map(({ id }) => id));
+    const formats = await Promise.all(
+      [...bucket.held].map(async ([name, bytes]) => [
+        decodeURIComponent(name.split("/").at(-1) ?? ""),
+        JSON.parse(
+          new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(bytes))),
+        ).format,
+      ]),
+    );
+    expect(Object.fromEntries(formats)).toEqual({
+      old: 1,
+      ...Object.fromEntries(first.map(({ id }) => [id, 2])),
+    });
+
+    // The head names a step, and that step a message, that haven't come yet.
+    await save(piece("conversation", { settings: 1, runs: 1, steps: 2 }));
+    await synced();
+    expect((await shown())._unsafeUnwrapErr().message).toBe("not_sent");
+    await save(step(2, { joined: 1 }));
+    await synced();
+    expect((await shown())._unsafeUnwrapErr().message).toBe("not_sent");
+    await save(piece("joined/000001"));
+    await synced();
+    expect((await shown())._unsafeUnwrap()).toHaveLength(7);
+  });
+
   test("go once, and again only when they change", async () => {
     const { laptop, phone } = await together();
     await value(laptop.send());

@@ -53,7 +53,11 @@ export type ContextSection = { title: string; lines: string[] };
 export type ContextPacket = {
   scope: AgentScope;
   sections: ContextSection[];
-  /** Structured identities whose saved information may accompany a retry. */
+  /**
+   * What it could have told of, as refs. Nothing here reads it. Older
+   * builds (up to `c84bbb1a`) do when they try a synced turn again, and
+   * without it they refuse one whose context has changed since.
+   */
   sources?: string[];
   /**
    * What was in Trash then, as refs. The next message is compared with it, to

@@ -11,7 +11,6 @@ import { editReportLines, editSetReport } from "../story/edit-report";
 import { suspectLines } from "../story/queries";
 import { readLines } from "../story/reading";
 import { parseRef } from "../story/refs";
-import { linkedSources } from "../story/sources";
 import {
   executeStoryPlan,
   type StoryExecuted,
@@ -265,9 +264,6 @@ export function editAnswer(
         ...unreadLines(prose),
       ];
       return {
-        sources: [
-          ...new Set([...linkedSources(before), ...linkedSources(after)]),
-        ],
         result: {
           ok: true,
           tool,

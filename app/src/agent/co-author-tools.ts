@@ -35,7 +35,6 @@ import {
 } from "../story/reading";
 import { formatRef, parseRef } from "../story/refs";
 import { isScratchpadId } from "../story/scratchpad-id";
-import { linkedSources } from "../story/sources";
 import { loadStory, type StoryStoreError } from "../story/store";
 import { storedProse } from "../story/stored-prose";
 import type { Ref, Story } from "../story/story";
@@ -279,7 +278,7 @@ const answer = (
   { call }: LiveCall,
   lines: string[],
   data: JsonValue,
-  rest: Pick<StoryToolRun, "sources" | "prose">,
+  rest: Pick<StoryToolRun, "prose"> = {},
   unread: ReturnType<typeof notRead> = {},
 ): StoryToolRun => ({
   ...rest,
@@ -310,7 +309,6 @@ function search(
   const { storage } = input;
   return loadStory(storage).andThen((whole) => {
     const story = activeStory(whole);
-    const sources = linkedSources(story);
     const most = (usual: number) => Math.max(1, limit ?? usual);
     if (text === undefined || text.trim() === "") {
       const lines = listAll(story, kind);
@@ -332,7 +330,6 @@ function search(
                   text: headOf(story, each),
                 }))
             : {},
-          { sources },
         ),
       );
     }
@@ -368,7 +365,7 @@ function search(
                 .slice(0, limit ?? found.length)
                 .map(({ ref, line }) => ({ ref, text: line }))
             : {},
-          { sources },
+          {},
           notRead(prose),
         );
       }),
@@ -440,12 +437,6 @@ function read(
         : []),
     ];
     if (issues.length > 0) return okAsync(mistakes("read", issues, false));
-    // Only what the refs reach could be in the answer, unless one is a whole.
-    const roots = refs.every(isRecord) && at === undefined;
-    const sources = linkedSources(
-      story,
-      roots ? new Set(refs.map(readableText)) : undefined,
-    );
     const texts = refs.map(
       (target): ResultAsync<ProseRead | string | null, StorageError> =>
         isRecord(target) && hasProse(target)
@@ -496,7 +487,6 @@ function read(
               })
             : { refs: refs.map(readableText) },
         {
-          sources,
           prose: found.flatMap((prose) =>
             prose === null || typeof prose === "string"
               ? []
@@ -553,7 +543,7 @@ function check(
           refs: (refs ?? []).map(formatRef),
           suspects: suspects.map((found) => suspectData(found, prose)),
         },
-        { sources: linkedSources(story) },
+        {},
         notRead(prose),
       );
     });
