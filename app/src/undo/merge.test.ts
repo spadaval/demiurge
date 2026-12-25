@@ -888,14 +888,19 @@ describe("a text listed again in the version, once Main and it had each settled 
       ["d1 block:b1", "‹since›", "‹main›"],
     ]);
   });
-  test("isn't where it stands in Main", async () => {
+  test("and stays listed when Main then writes over it", async () => {
     const it = await settledApart(false);
     expect(await it.says(MAIN)).toContain("b1: ‹main›");
-    expect(await it.listed(MAIN)).toEqual([]);
+    await it.write(MAIN, say("b1", "since"));
+    await it.merge("v", MAIN);
+    expect(await it.has(MAIN, "main")).toBe(true);
+    await it.merge(MAIN, "v");
+    expect(await it.has("v", "main")).toBe(true);
   });
 });
 
-test("a text that stood in place stays listed where the other relies on that, though its document was deleted", async () => {
+/** Main and `v` have "main" in place, and listed too. */
+async function bothList() {
   const it = await Versions.start();
   await it.write("v", say("b1", "version"));
   await it.write(MAIN, say("b1", "main"));
@@ -906,6 +911,11 @@ test("a text that stood in place stays listed where the other relies on that, th
     expect(await it.says(id)).toContain("b1: ‹main›");
     expect(await it.listed(id)).toEqual([["d1 block:b1", "‹main›", "‹main›"]]);
   }
+  return it;
+}
+
+test("a text that stood in place stays listed where the other relies on that, though its document was deleted", async () => {
+  const it = await bothList();
   await it.settle("v", false);
   await it.write("v", cutDocument("d1"));
   await it.write(MAIN, say("b1", "since"));
@@ -916,6 +926,46 @@ test("a text that stood in place stays listed where the other relies on that, th
     "‹since›",
     "‹main›",
   ]);
+});
+
+// `v` settles a listed text that stands there and deletes its document, and a
+// merge from Main then gives the document other words.
+describe.each([
+  ["w", "v"],
+  ["v", "w"],
+])("a text a third version still lists stays listed, merging %s into %s, though the one between had", (from, into) => {
+  const settledBetween = async (it: Versions, take: boolean, text: string) => {
+    await it.settle("v", take);
+    await it.write("v", cutDocument("d1"));
+    if (take) await it.settle(MAIN, false);
+    await it.write(MAIN, say("b1", "since"));
+    await it.merge(MAIN, "v");
+    await it.write("w", say("b1", "w since"));
+    await it.merge(from, into);
+    const [listed] = (await it.listed(into)).filter(
+      ([place]) => place === "d1 block:b1",
+    );
+    expect(listed?.slice(2)).toContain(`‹${text}›`);
+  };
+  test("dismissed it, and Main never listed it", async () => {
+    const it = await Versions.start();
+    await it.write("v", say("b1", "v0"));
+    await it.fork("w");
+    await it.write("v", say("b1", "b1"));
+    await it.write("w", say("b1", "w1"));
+    await it.merge("w", "v");
+    await it.write("v", say("b1", "b1"));
+    await it.merge("v", "w");
+    for (const id of ["v", "w"])
+      expect(await it.listed(id)).toEqual([["d1 block:b1", "‹b1›", "‹b1›"]]);
+    await settledBetween(it, false, "b1");
+  });
+  test("taken it, and Main dismissed it", async () => {
+    const it = await bothList();
+    await it.open("v");
+    await it.fork("w");
+    await settledBetween(it, true, "main");
+  });
 });
 
 test("a listed text stays listed when taking it is done again, but its paragraph was written over", async () => {

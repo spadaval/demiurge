@@ -282,26 +282,6 @@ describe.each([
   });
 });
 
-// Seeds 210063 and 300163 of the trial's rule, with deletions and 900 steps.
-test.each([
-  ["dismissed", false],
-  ["taken and written over", true],
-])("a text it wrote over and that was %s stays off the list when its document is then deleted", async (_, take) => {
-  const it = await Versions.start();
-  // So that what is brought clashes with what the version began with.
-  await it.write(MAIN, say("b1", "older"));
-  await write(it, MAIN, turn(), say("b1", "turn"));
-  await bring(it, MAIN, "v");
-  expect(await it.listed("v")).toEqual([["d1 block:b1", "‹turn›", "‹b1›"]]);
-  await it.settle("v", take);
-  if (take) await it.write("v", say("b1", "other"));
-  await it.write("v", cutDocument("d1"));
-  await it.write(MAIN, say("b1", "since"));
-  await it.merge("v", MAIN);
-  expect(await it.says(MAIN)).toEqual(but("b1: ‹since›"));
-  expect(await it.listed(MAIN)).toEqual([["d1", "there", "deleted"]]);
-});
-
 test("the agent's prose is marked in both, and each version's mark is its own", async () => {
   const it = await Versions.start();
   await write(it, "v", turn(), say("b1", "turn"));

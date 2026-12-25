@@ -124,7 +124,6 @@ export function combineVersions(input: MergeInput): World {
     base,
     remember(base, [entry(input.intoId, changesBetween(base, input.into))]),
     [entry(input.fromId, changesBetween(base, input.from))],
-    { compared: true },
   );
   return replay(world, [{ records: conflictChanges(world, conflicts, now) }]);
 }

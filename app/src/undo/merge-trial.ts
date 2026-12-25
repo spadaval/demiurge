@@ -34,8 +34,9 @@ import {
   isConflictKey,
   listedKey,
   readConflict,
+  sameText,
 } from "../sync/combine/conflicts";
-import { openConflict } from "../sync/combine/merge";
+import { openConflict, placeOf } from "../sync/combine/merge";
 import { writesBetween } from "../sync/combine/stored-trial";
 import {
   fail,
@@ -1178,6 +1179,30 @@ const endedAs = (as: Ended, world: World) =>
  */
 const waiting = (world: World) => endedAs("gone", world);
 
+/**
+ * Texts that `side` had settled and `merged` lists again, for a record that
+ * `side` deleted since and that `base` has them in place in. A merge can't know
+ * whether they stood there to the end, so it offers them once more.
+ */
+const offeredAgain = (base: World, side: World, merged: World) =>
+  [...side].flatMap(([name, held]) => {
+    const conflict = readConflict(held);
+    if (!conflict || side.has(nameOf(conflict.collection, conflict.key)))
+      return [];
+    const stood = placeOf(conflict, base);
+    const is = merged.get(name);
+    const open = (is && openConflict(is, merged)?.texts) ?? [];
+    return conflict.texts
+      .filter(
+        (text) =>
+          (text.ended === "taken" || text.ended === "dismissed") &&
+          stood !== null &&
+          sameText(text, stood) &&
+          open.some((again) => sameText(again, text)),
+      )
+      .flatMap(textsOf);
+  });
+
 /** The records that have a text in place. */
 const placesOf = (world: World, text: string): RecordName[] =>
   [...withoutConflicts(world)].flatMap(([name, held]) =>
@@ -1344,8 +1369,13 @@ function checkMerge(options: {
     // It is rare: three seeds of a long sweep with deletions had it.
     ...(wentBack ? textsIn(base) : []),
   ]);
+  const offered = new Set([
+    ...offeredAgain(base, into, merged),
+    ...offeredAgain(base, from, merged),
+  ]);
+  const placed = textsIn(withoutConflicts(merged));
   for (const text of now)
-    if (!known.has(text))
+    if (!known.has(text) && !(offered.has(text) && !placed.has(text)))
       fail(`${text} is back, though it was gone or settled in both`);
   // A passage that one deleted and the other keeps is there as that one has it:
   // deleting it said nothing of its alternatives.

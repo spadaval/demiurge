@@ -121,7 +121,6 @@ const merge3 = (
     base,
     remember(base, [asEntry(...into.entry, changesBetween(base, into.world))]),
     [asEntry(...from.entry, changesBetween(base, from.world))],
-    { compared: true },
   );
 
 /**
