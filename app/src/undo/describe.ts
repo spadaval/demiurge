@@ -30,10 +30,24 @@ export interface ShownRecord {
   readonly parts: readonly ShownPart[];
 }
 
+/**
+ * One thing a change touched, with all that was written about it: a scene
+ * with its text, its place in time and what it reveals.
+ */
+export interface ShownThing {
+  readonly key: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly did: "added" | "removed" | "changed" | "restored";
+  /** What there is to open; null for one that is gone or has no page. */
+  readonly opens: { readonly kind: string; readonly id: string } | null;
+}
+
 export interface ShownChange {
   /** "4 articles and 2 scenes". */
   readonly summary: string;
   readonly records: readonly ShownRecord[];
+  readonly things: readonly ShownThing[];
 }
 
 /** An older text an undo left out, in words. */
@@ -66,13 +80,13 @@ const GROUPS = {
   book: ["book", "books"],
   event: ["event", "events"],
   fact: ["fact", "facts"],
-  drive: ["drive", "drives"],
-  knowledge: ["knowledge record", "knowledge records"],
+  drive: ["motivation", "motivations"],
+  knowledge: ["piece of knowledge", "pieces of knowledge"],
   openQuestion: ["open question", "open questions"],
   readerQuestion: ["reader question", "reader questions"],
-  version: ["version of an event", "versions of events"],
+  version: ["account of an event", "accounts of events"],
   membership: ["membership", "memberships"],
-  count: ["count", "counts"],
+  count: ["quantity", "quantities"],
   folder: ["folder", "folders"],
   tree: ["story tree", "story trees"],
   other: ["other record", "other records"],
@@ -88,13 +102,13 @@ const KINDS: Readonly<Record<string, string>> = {
   book: "Book",
   event: "Event",
   fact: "Fact",
-  drive: "Drive",
+  drive: "Motivation",
   knowledge: "Knowledge",
   openQuestion: "Open question",
   readerQuestion: "Reader question",
-  version: "Version of an event",
+  version: "Account of an event",
   membership: "Membership",
-  count: "Count",
+  count: "Quantity",
   folder: "Folder",
   story: "Story",
   worldMetadata: "Story",
@@ -395,7 +409,37 @@ interface Subject {
   /** What it counts as, and which one of those it is; null for neither. */
   readonly group: Group;
   readonly id: string;
+  /** Its page, when it has one. */
+  readonly opens?: ShownThing["opens"];
+  /** What it is, where `kind` says what was done with it. */
+  readonly is?: string;
 }
+
+/** The records with a page. What isn't here belongs to one that is. */
+const PAGES = new Set([
+  "actor",
+  "object",
+  "entity",
+  "book",
+  "chapter",
+  "scene",
+  "folder",
+  "event",
+  "fact",
+  "drive",
+  "knowledge",
+  "openQuestion",
+  "readerQuestion",
+  "version",
+  "count",
+]);
+const pageOf = (id: string): ShownThing["opens"] => {
+  const at = id.indexOf("/");
+  const kind = id.slice(0, Math.max(at, 0));
+  return PAGES.has(kind)
+    ? { kind, id: decodeURIComponent(id.slice(at + 1)) }
+    : null;
+};
 
 function createSubjects(names: Names) {
   const naming = createNaming(names);
@@ -407,6 +451,7 @@ function createSubjects(names: Names) {
       kind: kindOf(row),
       group,
       id: of,
+      opens: pageOf(of),
     });
     switch (kind) {
       case "actor":
@@ -427,11 +472,19 @@ function createSubjects(names: Names) {
         const target = names.rows.get(
           rowId(textOf(data.kind), textOf(data.id)),
         );
-        return {
-          ...(target ? story(target) : of("draft", textOf(data.id))),
-          kind: "Trash",
-        };
+        const what = target
+          ? story(target)
+          : {
+              ...of("draft", rowId("document", textOf(data.id))),
+              kind: "Draft",
+            };
+        return { ...what, kind: "Trash", is: what.kind };
       }
+      case "membership":
+        return {
+          ...of("membership"),
+          opens: { kind: "actor", id: textOf(data.member) },
+        };
       default:
         return of(
           kind !== "tree" && kind in GROUPS ? (kind as Group) : "other",
@@ -445,7 +498,8 @@ function createSubjects(names: Names) {
       name: naming.document(id),
       kind: "Draft",
       group: "draft",
-      id: `document/${id}`,
+      id: rowId("document", id),
+      opens: { kind: "document", id },
     };
   };
   return {
@@ -475,6 +529,7 @@ function createSubjects(names: Names) {
             kind: "Story tree",
             group: "tree",
             id: tree,
+            opens: { kind: "tree", id: tree },
           };
         }
         default:
@@ -518,6 +573,57 @@ function summarise(subjects: readonly Subject[]): string {
       ? [count(rest, shown.length > 0 ? GROUPS.other : ["record", "records"])]
       : []),
   ]);
+}
+
+/** The things a change touched, each once. */
+function thingsOf(
+  touched: readonly {
+    readonly subject: Subject;
+    readonly record: Folded;
+  }[],
+): ShownThing[] {
+  const things = new Map<string, ShownThing>();
+  // The order of the scenes goes with the scenes that came or went.
+  const order = touched.some(({ subject }) => subject.group === "scene");
+  for (const { subject, record } of touched) {
+    const { id } = subject;
+    if (order && id === "sceneOrder") continue;
+    const isItself =
+      record.collection === "storyRecords"
+        ? record.key === id
+        : id === rowId("document", record.key);
+    const isTrash = record.key.startsWith("trash/");
+    const did =
+      isTrash && record.created
+        ? "removed"
+        : isTrash && record.deleted
+          ? "restored"
+          : isItself && record.created
+            ? "added"
+            : isItself && record.deleted
+              ? "removed"
+              : "changed";
+    const known = things.get(id);
+    // Made and then written in, it is still a new one.
+    if (known && known.did !== "changed") continue;
+    things.set(id, {
+      key: id,
+      name: subject.name,
+      kind: subject.is ?? subject.kind,
+      did,
+      opens: did === "removed" ? null : (subject.opens ?? null),
+    });
+  }
+  // What the writer opens first is first: a text or an article, before what
+  // is written about them. Then what is new, before what is only different.
+  const did = { added: 0, restored: 1, changed: 2, removed: 3 } as const;
+  const rank = ({ key, did: how }: ShownThing) =>
+    (/^(scene|document)\//.test(key)
+      ? 0
+      : /^(actor|entity|object|chapter|book)\//.test(key)
+        ? 4
+        : 8) + did[how];
+  return [...things.values()].sort((a, b) => rank(a) - rank(b));
 }
 
 /** A record's parts before the change and after it, over all its entries. */
@@ -602,6 +708,7 @@ export function describeChange(
   const subjects = createSubjects(withLogged(folded, names));
   const counted: Subject[] = [];
   const records: ShownRecord[] = [];
+  const touched: { subject: Subject; record: Folded }[] = [];
   for (const record of folded) {
     const { collection, key, created, deleted, parts } = record;
     const subject = subjects.of(
@@ -652,6 +759,7 @@ export function describeChange(
       }
     if (shown.length === 0) continue;
     counted.push(subject);
+    touched.push({ subject, record });
     records.push({
       key: `${collection}/${key}`,
       name: subject.name,
@@ -660,7 +768,9 @@ export function describeChange(
       parts: shown,
     });
   }
-  return records.length === 0 ? null : { summary: summarise(counted), records };
+  return records.length === 0
+    ? null
+    : { summary: summarise(counted), records, things: thingsOf(touched) };
 }
 
 const WHY: Readonly<Record<Stayed["reason"], string>> = {

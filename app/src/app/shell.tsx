@@ -13,6 +13,7 @@ import {
   Layers,
   MessageSquare,
   PanelLeftOpen,
+  PanelRightOpen,
   Pin,
   Search,
   TriangleAlert,
@@ -25,6 +26,7 @@ import {
   type SetStateAction,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -37,10 +39,17 @@ import {
 } from "~/layers/model";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import { articleOfDocument } from "~/story/store";
+import { isRaised } from "~/talk/inbox";
 import { treeName } from "~/trees/path";
 import { activeTab, isSheetTab, SCRATCHPAD_TAB } from "~/workspace/tabs";
 import type { CommandError } from "~/workspace/workspace";
 import { TalkAction } from "./anchored-talk";
+import {
+  CO_AUTHOR_KEY,
+  CoAuthor,
+  CoAuthorStatus,
+  focusThePage,
+} from "./co-author-view";
 import { ContainerPage } from "./container-page";
 import { DocumentHistoryPage } from "./document-history-page";
 import { dropIndex, useRowDrag } from "./drag";
@@ -60,29 +69,25 @@ import { useDocumentName } from "./names";
 import { PageFrameContext } from "./page-frame";
 import { DocumentPage, HomePage } from "./pages";
 import { Rail } from "./rail";
+import { holdReadingLine } from "./reading-line";
 import { SceneCreationProblem } from "./scene-create";
 import { ScratchpadPage } from "./scratchpad";
 import { SettingsControl } from "./settings";
 import { useStorageAtRisk } from "./storage-notice";
 import { StoryTreePage } from "./story-tree-page";
 import {
-  CLOSED_TOPICS_TAB,
   containerOfTab,
+  conversationOfPath,
   folderOfTab,
   historyOfTab,
-  INBOX_TAB,
-  OPEN_TOPICS_TAB,
   OVERVIEW_TAB,
   TRASH_TAB,
   tabOfPath,
   tabRoute,
-  talkSubjectOfTab,
-  topicOfTab,
   treeOfTab,
   useActiveTab,
   worldTabAt,
 } from "./tab-routes";
-import { TalkPage, TopicPage, talkPageTitle } from "./topics";
 import { TrashPage } from "./trash-page";
 import { TabIcon } from "./view-icons";
 
@@ -124,7 +129,8 @@ export function Shell() {
     if (narrow) setRailOpen(!railOpen);
     else sidebar.setCollapsed(!sidebar.get().collapsed);
   };
-  useSidebarShortcut(toggleSidebar);
+  useShortcut("b", toggleSidebar);
+  const { open: coAuthorOpen } = useCoAuthorFrame(href);
   const shown = narrow ? railOpen : !collapsed;
   const railToggle = useRef<HTMLButtonElement>(null);
   const focusPage = useRef(false);
@@ -175,6 +181,7 @@ export function Shell() {
         inert={departing || undefined}
         data-rail-open={narrow && railOpen ? "" : undefined}
         data-rail-collapsed={collapsed ? "" : undefined}
+        data-co-author={coAuthorOpen ? "" : undefined}
         onClickCapture={onLink}
         onAuxClickCapture={onLink}
       >
@@ -210,7 +217,9 @@ export function Shell() {
               </button>
             }
           />
+          <CoAuthor />
         </FindControl>
+        <CoAuthorStatus />
         <SettingsControl />
       </div>
     </HistoryControl>
@@ -220,18 +229,113 @@ export function Shell() {
 /** The sidebar leaves the grid for a drawer at this width (DESIGN.md). */
 const DRAWER_QUERY = "(max-width: 1180px)";
 
+/** Too narrow for two columns, the co-author covers the page. */
+const COVER_QUERY = "(max-width: 699px)";
+
 /**
- * `⌘B` or `Ctrl+B` collapses or shows the sidebar, from anywhere. It is
- * heard in the capture phase, before the prose editor or a field sees it,
- * and the editor binds nothing to it (`documentPlugins`).
+ * The co-author's place in the frame: its key, the addresses conversations
+ * had before the sidebar, and the page beside it, which takes another width
+ * when the sidebar opens or closes with the line being read still in sight.
  */
-function useSidebarShortcut(toggle: () => void) {
+function useCoAuthorFrame(href: string) {
+  const { coAuthor, workspace } = useServices();
+  const { open } = useStore(coAuthor.state);
+  const navigate = useNavigate();
+  const settle = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    let was = coAuthor.state.get().open;
+    // Told before React draws, so the page still has its old width.
+    return coAuthor.state.subscribe(() => {
+      if (coAuthor.state.get().open === was) return;
+      was = !was;
+      settle.current = holdReadingLine(document.querySelector(".page"));
+    });
+  }, [coAuthor]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once the frame has its new columns
+  useLayoutEffect(() => {
+    settle.current?.();
+    settle.current = null;
+  }, [open]);
+  useShortcut("j", () => {
+    const inside = document.activeElement?.closest("#co-author");
+    if (inside) {
+      coAuthor.setOpen(false);
+      focusThePage();
+      return;
+    }
+    coAuthor.setOpen(true);
+    coAuthor.wantsCaret.set(true);
+  });
+  const last = useRef(href);
+  useEffect(() => {
+    if (last.current === href) return;
+    last.current = href;
+    // The page it covers is the one the writer just asked for.
+    if (window.matchMedia?.(COVER_QUERY).matches) coAuthor.setOpen(false);
+  }, [href, coAuthor]);
+  useEffect(() => {
+    const { path, search } = routeOfHref(href);
+    const old = conversationOfPath(path, search);
+    if (!old) return;
+    coAuthor.showOld(old);
+    const tab = activeTab(workspace.tabs.get());
+    void navigate({
+      ...(tab ? tabRoute(tab) : { to: "/" }),
+      replace: true,
+    });
+  }, [href, coAuthor, workspace, navigate]);
+  return { open };
+}
+
+/** Opens the co-author from the page's head, at the corner it closes from. */
+function CoAuthorButton() {
+  const { coAuthor, talk } = useServices();
+  const { open } = useStore(coAuthor.state);
+  const raised = useStore(talk.topics).filter(isRaised).length;
+  const works = useStore(talk.running).size > 0;
+  if (open) return null;
+  const said = [
+    "Co-author",
+    works && "working",
+    raised > 0 && `${raised} raised`,
+  ].filter(Boolean);
+  return (
+    <button
+      type="button"
+      className="button button-ghost button-small co-author-show"
+      aria-label={said.join(", ")}
+      aria-expanded={false}
+      title={`Open the co-author (${CO_AUTHOR_KEY})`}
+      onClick={() => {
+        coAuthor.setOpen(true);
+        // On glass it would bring the keyboard up over what was opened.
+        if (!window.matchMedia?.("(pointer: coarse)").matches)
+          coAuthor.wantsCaret.set(true);
+      }}
+    >
+      <PanelRightOpen size={16} aria-hidden="true" />
+      <span className="co-author-show-name">Co-author</span>
+      {works ? (
+        <span className="doing-mark" aria-hidden="true" />
+      ) : (
+        raised > 0 && <span className="count">{raised}</span>
+      )}
+    </button>
+  );
+}
+
+/**
+ * `⌘` or `Ctrl` with `key`, from anywhere. It is heard in the capture phase,
+ * before the prose editor or a field sees it, and the editor binds nothing to
+ * the keys used here (`documentPlugins`).
+ */
+function useShortcut(key: string, toggle: () => void) {
   const latest = useRef(toggle);
   latest.current = toggle;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (document.querySelector("dialog[open]")) return;
-      if (event.key.toLowerCase() !== "b") return;
+      if (event.key.toLowerCase() !== key) return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey)
         return;
       event.preventDefault();
@@ -240,7 +344,7 @@ function useSidebarShortcut(toggle: () => void) {
     document.addEventListener("keydown", onKeyDown, { capture: true });
     return () =>
       document.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, []);
+  }, [key]);
 }
 
 /**
@@ -377,6 +481,7 @@ function PageArea({
           {!railBeside && <FindButton />}
           <PaneMenu />
         </div>
+        <CoAuthorButton />
       </header>
       <div className="notices" aria-live="polite">
         <SceneCreationProblem />
@@ -441,14 +546,8 @@ function SheetView({ tab }: { tab: string | null }) {
   if (folderId !== null) return <FolderPage key={folderId} id={folderId} />;
   const tree = treeOfTab(tab);
   if (tree !== null) return <StoryTreePage key={tree} id={tree} />;
-  const topic = topicOfTab(tab);
-  if (topic !== null) return <TopicPage key={topic} topicId={topic} />;
   const at = worldTabAt(tab);
   if (at !== null) return <WorldPage at={at} />;
-  if (tab === INBOX_TAB || tab === CLOSED_TOPICS_TAB || tab === OPEN_TOPICS_TAB)
-    return <TalkPage subject="world" />;
-  const about = talkSubjectOfTab(tab);
-  if (about !== null) return <TalkPage key={about} subject={about} />;
   if (tab === TRASH_TAB) return <TrashPage />;
   const history = historyOfTab(tab);
   if (history !== null) return <DocumentHistoryPage key={tab} {...history} />;
@@ -464,11 +563,10 @@ const isFailedClose = (message: Message | null, id: string) =>
 
 /** The open tabs. */
 function TabStrip({ onMessage }: { onMessage: SetMessage }) {
-  const { workspace, manuscript, generation, talk, bible, home, trees } =
+  const { workspace, manuscript, generation, bible, home, trees } =
     useServices();
   const storyTrees = useStore(trees.state);
   const worldName = useStore(home.name) ?? "World home";
-  const topics = useStore(talk.topics);
   const tabs = useStore(workspace.tabs);
   const nameOf = useDocumentName();
   const state = useStore(manuscript.state);
@@ -478,13 +576,6 @@ function TabStrip({ onMessage }: { onMessage: SetMessage }) {
   const titleOf = (id: string) => {
     if (id === SCRATCHPAD_TAB) return "World Scratchpad";
     if (id === OVERVIEW_TAB) return worldName;
-    if (id === INBOX_TAB) return "Discussions";
-    if (id === CLOSED_TOPICS_TAB) return "Discussions";
-    if (id === OPEN_TOPICS_TAB) return "Discussions";
-    const about = talkSubjectOfTab(id);
-    if (about !== null) {
-      return talkPageTitle(story.kind === "ready" ? story.story : null, about);
-    }
     if (id === TRASH_TAB) return "Trash";
     const history = historyOfTab(id);
     if (history !== null) {
@@ -501,10 +592,6 @@ function TabStrip({ onMessage }: { onMessage: SetMessage }) {
           ? storyTrees.trees.trees.find((each) => each.id === treeId)
           : undefined;
       return tree ? treeName(tree) : "Story tree";
-    }
-    const topic = topicOfTab(id);
-    if (topic !== null) {
-      return topics.find((t) => t.id === topic)?.title ?? "New discussion";
     }
     const container = containerOfTab(id);
     if (container) {
@@ -534,19 +621,11 @@ function TabStrip({ onMessage }: { onMessage: SetMessage }) {
   const sceneOf = (id: string) =>
     state.kind === "ready" ? state.view.scenes.get(id) : undefined;
 
-  const closeSheet = async (id: string) => {
-    const topic = topicOfTab(id);
-    if (topic !== null) {
-      // Only an explicit close discards a draft. After a preview is replaced,
-      // Back and Talk about the same subject can still return to it.
-      talk.stop(topic);
-      talk.discardDraft(topic);
-    }
-    await workspace.commands.closeTab(id);
-  };
-
   const close = async (id: string, retried = false): Promise<void> => {
-    if (isSheetTab(id)) return closeSheet(id);
+    if (isSheetTab(id)) {
+      await workspace.commands.closeTab(id);
+      return;
+    }
     // A generation writes into the document until it ends: end it first,
     // keeping what arrived, so closing saves all of it.
     await generation.stop(id);
@@ -662,18 +741,13 @@ function TabStrip({ onMessage }: { onMessage: SetMessage }) {
               ? "Story trees"
               : worldTabAt(id) !== null || folderOfTab(id) !== null
                 ? "World"
-                : id === TRASH_TAB ||
-                    historyOfTab(id) !== null ||
-                    id === OVERVIEW_TAB ||
-                    talkSubjectOfTab(id) !== null
+                : isSheetTab(id)
                   ? ""
-                  : isSheetTab(id)
-                    ? "Discussions"
-                    : scene
-                      ? scene.chapterTitle
-                      : article && story.kind === "ready"
-                        ? `World › ${articleKindLabel(story.story, article.ref)}`
-                        : "";
+                  : scene
+                    ? scene.chapterTitle
+                    : article && story.kind === "ready"
+                      ? `World › ${articleKindLabel(story.story, article.ref)}`
+                      : "";
           const preview = tabs.preview === id;
           const keep = () => workspace.commands.keepTab(id);
           const hint = preview

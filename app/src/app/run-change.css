@@ -1,4 +1,4 @@
-/* What an agent's turn changed: one quiet line under it, in apparatus type. */
+/* What an agent's turn changed: a quiet line, and every thing by name. */
 .run-change {
   margin-top: 8px;
   font: 400 var(--text-xs) / 1.5 var(--font-apparatus);
@@ -11,6 +11,68 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 16px;
+}
+
+/* The rows' fill hangs outside the words, as everywhere in a list. */
+.changed-things {
+  margin: 0 -8px 4px;
+  padding: 0;
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.changed-things > li > * {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  text-align: left;
+  color: var(--ink-3);
+}
+
+.changed-things > li > button {
+  cursor: pointer;
+}
+
+.changed-things > li > button:hover {
+  background: var(--raised);
+}
+
+.changed-things > li > button:focus-visible {
+  outline-offset: -2px;
+}
+
+.changed-things svg {
+  flex: none;
+}
+
+.changed-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+li[data-did="removed"] .changed-name {
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-3);
+  color: var(--ink-2);
+}
+
+.changed-did {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--text-xs);
+}
+
+/* In line with the names over it. */
+.changed-more {
+  padding-left: 24px;
 }
 
 /* Busy, or no use now; it keeps its focus. */
@@ -118,6 +180,10 @@ p.run-change-older,
 }
 
 @media (pointer: coarse) {
+  .changed-things > li > * {
+    min-height: 44px;
+  }
+
   :is(.run-change, .versions-kind) .text-action {
     display: inline-flex;
     align-items: center;

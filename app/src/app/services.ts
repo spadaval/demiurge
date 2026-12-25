@@ -21,6 +21,7 @@ import { type AppUpdate, createAppUpdate } from "./app-update";
 import { createArticleDrafts, isArticleSubject } from "./article-drafts";
 import { createArticles } from "./articles";
 import { createBible } from "./bible";
+import { createCoAuthor } from "./co-author";
 import { createDocumentWork } from "./document-work";
 import { documentDraftKey } from "./draft-key";
 import type { Environment } from "./environment";
@@ -142,6 +143,8 @@ export async function createAppServices(
         });
       return ok(undefined);
     },
+    // Called once a message is sent, when everything here has been made.
+    subject: (id) => coAuthor.settle(id),
     scripts: createScriptSandbox(),
     // An agent reads what is on the page, and writes under it as an undo does.
     prose: {
@@ -249,6 +252,13 @@ export async function createAppServices(
   });
   await writing.refresh();
   const scratchpad = createScratchpad(bible, workspace);
+  const coAuthor = createCoAuthor({
+    keyValue,
+    workspace,
+    bible,
+    talk,
+    scratchpad,
+  });
   const home = createWorldHome({
     name: input.environment.worldName,
     worldId: workspace.worldId,
@@ -421,6 +431,7 @@ export async function createAppServices(
     generation,
     trees,
     talk,
+    coAuthor,
     titleDrafts,
     worldFile: createWorldFile({
       storage: bible.storage,

@@ -6,8 +6,10 @@
  * and asked for scenes that could come next, with five. Asked to change a
  * passage to match its beat, it puts the beat in place of the first sentence.
  * Asked to process the Scratchpad, it proposes the records in `PROPOSED`.
+ * As the co-author, it looks around, writes the records in `WRITTEN`, puts a
+ * line in the scene it is asked about, and says so (`TURN`).
  * With `stall`, it stops half-way and never finishes, so a screenshot can
- * catch the segment mid-stream, and with `refuse` it is too busy to answer.
+ * catch the segment mid-stream, or the co-author at work, and with `refuse` it is too busy to answer.
  * Only the demo loads this module.
  */
 import type { BackendProfile, Fetch } from "~/llm/types";
@@ -194,6 +196,142 @@ function processed(body: unknown): unknown {
   };
 }
 
+/** Words of a message to the co-author that ask for the scene to change. */
+export const DEMO_ASKS_PROSE = "add a line to the scene";
+
+/** What the co-author makes of the drowned keepers. */
+const WRITTEN = {
+  actors: [
+    {
+      ref: "actor:low-ringers",
+      name: "The Low Ringers",
+      kind: "organization",
+      summary: "The drowned keepers who still ring the harbour bells.",
+    },
+    {
+      ref: "actor:orrin-pell",
+      name: "Orrin Pell",
+      kind: "person",
+      summary: "The first keeper to go down, and the one who counts the rest.",
+      memberOf: [{ group: "low-ringers" }],
+    },
+    {
+      ref: "actor:ardelia",
+      summary:
+        "Last of the Ninefold, three hundred years on. The Low Ringers have counted her among them the whole time.",
+    },
+  ],
+  entities: [
+    {
+      ref: "entity:bell-stair",
+      name: "The Bell Stair",
+      kind: "place",
+      summary: "Ninety steps under the harbour, dry at the bottom.",
+    },
+  ],
+  objects: [
+    {
+      ref: "object:sealed-door",
+      summary: "Iron, warm at the seam. It opens onto the Bell Stair.",
+    },
+    {
+      ref: "object:nine-ropes",
+      name: "The nine ropes",
+      summary: "They hang slack at low water, and the bells ring anyway.",
+    },
+  ],
+  events: [
+    {
+      ref: "event:first-ringing",
+      label: "The first ringing",
+      summary: "The bells ring at low water with nobody at the ropes.",
+    },
+  ],
+  drives: [
+    {
+      ref: "drive:orrin-relief",
+      actor: "orrin-pell",
+      want: "To be relieved by a living keeper",
+    },
+  ],
+  facts: [
+    {
+      ref: "fact:rung-below",
+      text: "The harbour bells are rung from below, not by the tide.",
+      about: ["actor:low-ringers", "entity:bell-stair"],
+    },
+  ],
+};
+
+const REPLY = [
+  "The bells are rung from below now, by **the Low Ringers**: every keeper who went down and was not relieved. Orrin Pell went first, and he keeps the count.",
+  "",
+  "Two things follow from it that you may want to use:",
+  "",
+  "- The sealed door opens onto the Bell Stair, so Ardelia has been standing on top of them for three hundred years.",
+  "- Orrin wants a living keeper to take his place. Kesh is the only one who would not know to refuse.",
+  "",
+  "I gave the scene one line, where Kesh counts the bells and gets the wrong number.",
+].join("\n");
+
+interface DemoCall {
+  readonly name: string;
+  readonly args: Record<string, unknown>;
+}
+interface Asked {
+  readonly role: string;
+  readonly content?: unknown;
+}
+
+/**
+ * The co-author's next step: tools to call, or what it says at the end. Null
+ * when it isn't the co-author who is asked.
+ */
+function coAuthored(body: unknown): readonly DemoCall[] | string | null {
+  if (typeof body !== "string" || !body.includes('"name":"editProse"'))
+    return null;
+  const { messages } = JSON.parse(body) as { messages: Asked[] };
+  const asked = messages.map(({ role }) => role).lastIndexOf("user");
+  const since = messages.slice(asked + 1);
+  const steps = since.filter(({ role }) => role === "assistant").length;
+  const scene = /scene:[\w-]+/.exec(JSON.stringify(messages[asked]))?.[0];
+  const asksProse = JSON.stringify(messages[asked]).includes(DEMO_ASKS_PROSE);
+  if (steps === 0)
+    return [
+      { name: "search", args: { text: "bells" } },
+      {
+        name: "read",
+        args: {
+          refs: [
+            "actor:ardelia",
+            "actor:kesh",
+            "object:sealed-door",
+            ...(scene ? [scene] : []),
+          ],
+        },
+      },
+    ];
+  if (steps === 1) return [{ name: "write", args: WRITTEN }];
+  const last = [...JSON.stringify(since).matchAll(/\[([\w-]+)\] /g)].at(-1);
+  if (steps === 2 && scene && asksProse && last)
+    return [
+      {
+        name: "editProse",
+        args: {
+          ref: scene,
+          request: DEMO_ASKS_PROSE,
+          insert: [
+            {
+              after: last[1],
+              text: "Somewhere under the floor a bell rang, and then another. Kesh counted without meaning to. There should have been seven.",
+            },
+          ],
+        },
+      },
+    ];
+  return REPLY;
+}
+
 const encoder = new TextEncoder();
 
 const event = (data: unknown) =>
@@ -206,6 +344,63 @@ const stopped = (signal: AbortSignal | null | undefined) =>
       reject(new DOMException("Stopped.", "AbortError")),
     );
   });
+
+/** A step of tool calls, written a little at a time as a real one is. */
+function streamedCalls(
+  calls: readonly DemoCall[],
+  signal: AbortSignal | null | undefined,
+  stall: boolean,
+): Response {
+  const send = (delta: unknown, finish_reason?: string) =>
+    event({
+      model: DEMO_PROFILE.model,
+      choices: [
+        { index: 0, delta, ...(finish_reason ? { finish_reason } : {}) },
+      ],
+    });
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      for (const [index, { name, args }] of calls.entries()) {
+        const text = JSON.stringify(args);
+        const id = `call-${index}-${name}`;
+        controller.enqueue(
+          send({
+            tool_calls: [
+              {
+                index,
+                id,
+                type: "function",
+                function: { name, arguments: "" },
+              },
+            ],
+          }),
+        );
+        const until = stall ? Math.floor(text.length * 0.7) : text.length;
+        for (let at = 0; at < until; at += 60) {
+          if (signal?.aborted) return controller.close();
+          const piece = text.slice(at, Math.min(at + 60, until));
+          controller.enqueue(
+            send({
+              tool_calls: [{ index, function: { arguments: piece } }],
+            }),
+          );
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      }
+      if (stall) {
+        // Stays open until the writer stops it.
+        signal?.addEventListener("abort", () => controller.close());
+        return;
+      }
+      controller.enqueue(send({}, "tool_calls"));
+      controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      controller.close();
+    },
+  });
+  return new Response(body, {
+    headers: { "Content-Type": "text/event-stream" },
+  });
+}
 
 export function demoFetch(options: {
   stall: boolean;
@@ -227,7 +422,13 @@ export function demoFetch(options: {
     const proposal = processed(init.body);
     if (proposal !== null)
       return options.stall ? stopped(init.signal) : Response.json(proposal);
+    const step = coAuthored(init.body);
+    if (step !== null && typeof step !== "string") {
+      const isLong = step.some(({ name }) => name === "write");
+      return streamedCalls(step, init.signal, options.stall && isLong);
+    }
     const answer =
+      step ??
       beatsIn(init.body) ??
       ideasIn(init.body) ??
       toldIn(init.body) ??

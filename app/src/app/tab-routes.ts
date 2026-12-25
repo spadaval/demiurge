@@ -6,6 +6,7 @@
 
 import { useRouterState } from "@tanstack/react-router";
 import { isScratchpadId } from "~/story/scratchpad-id";
+import { parseTarget, type TopicTarget } from "~/talk/scope";
 import {
   SCRATCHPAD_TAB,
   sheetName,
@@ -15,8 +16,6 @@ import {
 } from "~/workspace/tabs";
 
 export const OVERVIEW_TAB = sheetTab("overview");
-export const INBOX_TAB = sheetTab("inbox");
-export const CLOSED_TOPICS_TAB = sheetTab("topics/closed");
 /** The Trash sheet: removed writing, and Restore for each. */
 export const TRASH_TAB = sheetTab("trash");
 /** Folder IDs stay whole, including legacy slashes and colons. */
@@ -61,37 +60,45 @@ export function historyOfTab(
     .map(decodeURIComponent);
   return { documentId, ...(block === undefined ? {} : { block }) };
 }
-export const topicTab = (topicId: string) => sheetTab(`topic/${topicId}`);
-/** The cross-story index of open topics (DESIGN.md, Talk pages). */
-export const OPEN_TOPICS_TAB = sheetTab("topics");
 
-/**
- * A subject's Talk page (DESIGN.md, Talk pages), named by its subject:
- * `world` for Discussions, or the ref of a scene or
- * record, such as `scene:storm-night` or `actor:ardelia`.
- */
-export const talkTab = (subject: string) => sheetTab(`talk/${subject}`);
-export const WORLD_TALK_TAB = talkTab("world");
+/** What an address or a tab from before the co-author's sidebar led to. */
+export interface OldConversation {
+  /** The conversation it showed; null for a list of them. */
+  readonly topic: string | null;
+  /** What that list was about, when it was about one thing. */
+  readonly about: TopicTarget | null;
+}
 
-/** Existing addresses and saved identities share the Discussions destination. */
-export const isDiscussionsTab = (tab: string | null) =>
-  tab === WORLD_TALK_TAB ||
-  tab === OPEN_TOPICS_TAB ||
-  tab === CLOSED_TOPICS_TAB ||
-  tab === INBOX_TAB;
-
-/** The subject of a Talk page's tab, if it is one. */
-export function talkSubjectOfTab(tab: string): string | null {
+/** The conversations a tab showed before they had the sidebar. */
+export function conversationOfTab(tab: string): OldConversation | null {
   const name = sheetName(tab);
-  return name?.startsWith("talk/") ? name.slice("talk/".length) : null;
+  if (name?.startsWith("topic/"))
+    return { topic: name.slice("topic/".length), about: null };
+  if (name?.startsWith("talk/"))
+    return { topic: null, about: parseTarget(name.slice("talk/".length)) };
+  return name === "topics" || name === "topics/closed" || name === "inbox"
+    ? { topic: null, about: null }
+    : null;
+}
+
+/** The same for an address: `/topic/<id>`, `/talk?about=<ref>`, `/inbox`. */
+export function conversationOfPath(
+  path: string,
+  search: { readonly about?: unknown } = {},
+): OldConversation | null {
+  const [, first, second] = path.split("/").map(decodeURIComponent);
+  if (first === "topic" && second) return { topic: second, about: null };
+  if (first === "talk")
+    return {
+      topic: null,
+      about:
+        typeof search.about === "string" ? parseTarget(search.about) : null,
+    };
+  return first === "topics" || first === "inbox"
+    ? { topic: null, about: null }
+    : null;
 }
 export { worldTab, worldTabAt };
-
-/** The topic a tab holds, if it holds one. */
-export function topicOfTab(tab: string): string | null {
-  const name = sheetName(tab);
-  return name?.startsWith("topic/") ? name.slice("topic/".length) : null;
-}
 
 /** A tab's route, as `navigate`, `Link` and `redirect` take it. */
 export function tabRoute(tab: string) {
@@ -104,10 +111,6 @@ export function tabRoute(tab: string) {
   const folderId = folderOfTab(tab);
   if (folderId !== null)
     return { to: "/folder", search: { id: folderId } } as const;
-  const topicId = topicOfTab(tab);
-  if (topicId !== null) {
-    return { to: "/topic/$topicId", params: { topicId } } as const;
-  }
   const treeId = treeOfTab(tab);
   if (treeId !== null)
     return { to: "/tree/$treeId", params: { treeId } } as const;
@@ -122,18 +125,9 @@ export function tabRoute(tab: string) {
   }
   const at = worldTabAt(tab);
   if (at !== null) return { to: "/world", search: { at } } as const;
-  const about = talkSubjectOfTab(tab);
-  if (about !== null) {
-    return about === "world"
-      ? ({ to: "/talk", search: {} } as const)
-      : ({ to: "/talk", search: { about } } as const);
-  }
   if (tab === SCRATCHPAD_TAB || isScratchpadId(tab))
     return { to: "/scratchpad" } as const;
   if (tab === OVERVIEW_TAB) return { to: "/overview" } as const;
-  if (tab === OPEN_TOPICS_TAB) return { to: "/topics" } as const;
-  if (tab === INBOX_TAB) return { to: "/inbox" } as const;
-  if (tab === CLOSED_TOPICS_TAB) return { to: "/topics/closed" } as const;
   if (tab === TRASH_TAB) return { to: "/trash" } as const;
   return { to: "/doc/$documentId", params: { documentId: tab } } as const;
 }
@@ -149,7 +143,6 @@ export function tabOfPath(
   path: string,
   search: {
     readonly at?: unknown;
-    readonly about?: unknown;
     readonly id?: unknown;
     readonly block?: unknown;
   } = {},
@@ -163,19 +156,12 @@ export function tabOfPath(
     return folderTab(typeof search.id === "string" ? search.id : "");
   if (first === "overview") return OVERVIEW_TAB;
   if (first === "doc" && second) return second;
-  if (first === "topic" && second) return topicTab(second);
   if (first === "tree" && second) return treeTab(second);
   if (first === "history" && second)
     return historyTab(
       second,
       typeof search.block === "string" ? search.block : undefined,
     );
-  if (first === "inbox") return INBOX_TAB;
-  if (first === "topics" && second === "closed") return CLOSED_TOPICS_TAB;
-  if (first === "topics" && !second) return OPEN_TOPICS_TAB;
-  if (first === "talk") {
-    return talkTab(typeof search.about === "string" ? search.about : "world");
-  }
   if (first === "trash" && !second) return TRASH_TAB;
   if (first === "world") {
     return worldTab(typeof search.at === "string" ? search.at : WORLD_DEFAULT);
@@ -191,7 +177,6 @@ export const useActiveTab = (): string | null =>
         state.location.pathname,
         state.location.search as {
           readonly at?: unknown;
-          readonly about?: unknown;
           readonly id?: unknown;
           readonly block?: unknown;
         },

@@ -220,8 +220,17 @@ export function Beats({
     const tops = new Map<string, number>();
     const room = new Map<string, number>();
     let clear = Number.NEGATIVE_INFINITY;
-    /** As it is while nothing is open: what the text's own places go by. */
-    let restingClear = clear;
+    /**
+     * Where each beat above ends while nothing is open, and the paragraph it
+     * stands by: what the text's own places go by.
+     */
+    const rested: { readonly by: number; readonly end: number }[] = [];
+    /** Below the beats that room kept after a paragraph doesn't push down. */
+    const restingClear = (by: number) =>
+      Math.max(
+        Number.NEGATIVE_INFINITY,
+        ...rested.filter((beat) => beat.by <= by).map(({ end }) => end),
+      );
     for (const item of items) {
       const card = box.querySelector<HTMLElement>(
         `[data-beat="${CSS.escape(item.id)}"]`,
@@ -248,19 +257,21 @@ export function Beats({
       const [first] = textOf(item);
       const element = first === undefined ? null : elementOf(first);
       let top: number;
+      /** The paragraph it stands by, or goes after: -1 before them all. */
+      let by = editor.children.findIndex((block) => block.id === first);
       if (element && beside) {
         top = Math.round(element.getBoundingClientRect().top - base);
       } else {
         // Above its text, or where its text will be.
-        const index =
-          first === undefined
-            ? -1
-            : editor.children.findIndex((block) => block.id === first);
         const before =
           first === undefined
             ? follows(item)
-            : ((editor.children[index - 1]?.id as string | undefined) ?? null);
+            : ((editor.children[by - 1]?.id as string | undefined) ?? null);
+        by = editor.children.findIndex((block) => block.id === before);
         const previous = before === null ? null : elementOf(before);
+        // Put in from outside the editor and not drawn yet. It is measured
+        // again once it is, and until then there is no place to give.
+        if (before !== null && previous === null) return;
         const key = previous && before !== null ? before : "";
         const taken = room.get(key) ?? 0;
         // An empty line of its own is where its text goes, as is the only
@@ -278,8 +289,9 @@ export function Beats({
               PARAGRAPH_GAP -
               over
             : 0) + taken;
-        // Below the beat before it, and its text's place with it.
-        const lower = beside ? Math.max(0, restingClear - top) : 0;
+        // Below the beat before it, and its text's place with it. Not below
+        // one whose text that place would push down: it would never end.
+        const lower = beside ? Math.max(0, restingClear(by) - top) : 0;
         top += lower;
         const height = beside
           ? Math.max(quiet, slotted?.offsetHeight ?? 0) + PARAGRAPH_GAP
@@ -289,8 +301,8 @@ export function Beats({
         room.set(key, Math.max(0, taken + lower + height - over));
         if (slotted) tops.set(`ghost:${item.id}`, beside ? top : top + now);
       }
-      restingClear =
-        (beside ? Math.max(top, restingClear) : top) + quiet + BEAT_GAP;
+      const rests = beside ? Math.max(top, restingClear(by)) : top;
+      rested.push({ by, end: rests + quiet + BEAT_GAP });
       const at = beside ? Math.max(top, clear) : top;
       clear = at + now + BEAT_GAP;
       tops.set(item.id, at);

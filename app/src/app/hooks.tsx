@@ -23,6 +23,7 @@ import type { AppUpdate } from "./app-update";
 import type { ArticleDrafts } from "./article-drafts";
 import type { Articles } from "./articles";
 import type { Bible } from "./bible";
+import type { CoAuthor } from "./co-author";
 import type { DocumentWork } from "./document-work";
 import type { Environment } from "./environment";
 import type { Folders } from "./folders";
@@ -108,6 +109,7 @@ export interface AppServices {
   readonly trees: AppTrees;
   /** Talk pages: topics, the World inbox, and their turns. */
   readonly talk: AppTalk;
+  readonly coAuthor: CoAuthor;
   /** What each title field has typed, per document, across pages. */
   readonly titleDrafts: TitleDrafts;
   /** Settings, Worlds: export and import of the whole world. */

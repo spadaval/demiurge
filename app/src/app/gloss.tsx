@@ -44,7 +44,7 @@ import { sameTalkLayers, talkLayers, talkNotes } from "~/layers/talk";
 import { openTopicsOn } from "~/talk/scope";
 import type { DocumentSession } from "~/workspace/document-session";
 import { AgentMarks } from "./agent-mark-view";
-import { SelectionToolbar, useShowTopic } from "./anchored-talk";
+import { SelectionToolbar } from "./anchored-talk";
 import { BeatTelling } from "./beat-telling";
 import { Beats } from "./beats";
 import { InlineGenerate, SegmentActions } from "./generation-ui";
@@ -496,11 +496,11 @@ function Note({
   ref: (element: HTMLElement | null) => void;
 }) {
   const confirmed = resolution === "confirmed";
-  const showTopic = useShowTopic();
+  const { coAuthor } = useServices();
   const act = (action: NoteAction) => {
     if (action.unavailable) return;
     if (action.topic !== undefined) {
-      void showTopic(action.topic);
+      coAuthor.show(action.topic);
       return;
     }
     if (action.resolves === "none") return;

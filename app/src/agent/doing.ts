@@ -489,7 +489,10 @@ export function createTeller(story: () => Story | null) {
     }
   }
 
-  return { tell, learn };
+  /** What the record a ref names is called; null for one it can't name. */
+  const nameOf = (ref: string) => find(ref)?.name ?? null;
+
+  return { tell, learn, nameOf };
 }
 export type Teller = ReturnType<typeof createTeller>;
 

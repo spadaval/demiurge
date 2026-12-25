@@ -145,3 +145,55 @@ test("what a change did and took back is nothing", async () => {
   await w.command({ type: "updateScene", id: "s", title: "Arrival" });
   expect(await w.describe()).toBeNull();
 });
+
+test("lists each thing once, new ones first, with its page to open", async () => {
+  const w = await world();
+  await w.scene("old", "Arrival");
+  for (const [id, name] of [
+    ["mara", "Mara"],
+    ["ivo", "Ivo"],
+  ] as const)
+    await w.command(
+      { type: "addActor", id, name, kind: "person", notes: "" },
+      w.storage,
+    );
+  await w.command({ type: "updateScene", id: "old", summary: "They land." });
+  await w.command({ type: "updateActor", id: "mara", name: "Mara Vance" });
+  await w.command({ type: "removeActor", id: "ivo" });
+  await w.scene("s", "The stair", w.agent);
+  await w.write({
+    id: "s",
+    title: "The stair",
+    content: [p("s-1", "Down"), p("s-2", "Two")],
+  });
+  expect((await w.describe())?.things).toEqual([
+    {
+      key: "scene/s",
+      name: "The stair",
+      kind: "Scene",
+      did: "added",
+      opens: { kind: "scene", id: "s" },
+    },
+    {
+      key: "scene/old",
+      name: "Arrival",
+      kind: "Scene",
+      did: "changed",
+      opens: { kind: "scene", id: "old" },
+    },
+    {
+      key: "actor/mara",
+      name: "Mara Vance",
+      kind: "Character",
+      did: "changed",
+      opens: { kind: "actor", id: "mara" },
+    },
+    {
+      key: "actor/ivo",
+      name: "Ivo",
+      kind: "Character",
+      did: "removed",
+      opens: null,
+    },
+  ]);
+});

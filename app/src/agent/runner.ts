@@ -179,8 +179,8 @@ export type AgentEvent =
   | { kind: "delta"; step: number; delta: StreamDelta }
   /** A model call finished (or failed) and its step was saved. */
   | { kind: "step"; step: AgentStep }
-  /** A tool call begins, or a script makes one of its own. */
-  | { kind: "doing"; call: { name: string; arguments: string } }
+  /** A tool call begins, or a script makes one of its own, `<its ID>/<n>`. */
+  | { kind: "doing"; call: ToolCall }
   /** A tool call was answered and saved. */
   | { kind: "call"; step: number; call: StepCall }
   /** What no longer fits the model's window is being summed up. */
@@ -1149,13 +1149,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
             answer(callId, async (call, log) => {
               if (stopped.aborted || signal?.aborted) return cancelled(call);
               const doing = (began: ToolCall) =>
-                onEvent?.({
-                  kind: "doing",
-                  call: {
-                    name: began.function.name,
-                    arguments: began.function.arguments,
-                  },
-                });
+                onEvent?.({ kind: "doing", call: began });
               doing(call);
               const ran = await runCoAuthorTool({
                 storage: recorded(session),

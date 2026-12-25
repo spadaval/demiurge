@@ -44,8 +44,8 @@ import { describeStorageError } from "./environment";
 import { day, span, time } from "./history-time";
 import { useServices, useStore } from "./hooks";
 import { linkedName, useDocumentName } from "./names";
-import { historyTab, tabRoute, topicTab } from "./tab-routes";
-import { useReferences } from "./topics";
+import { useReferences } from "./references";
+import { historyTab, tabRoute } from "./tab-routes";
 import { historyKey } from "./undo";
 import "./document-history.css";
 
@@ -319,15 +319,19 @@ function BehindRequest({ behind }: { behind: Behind }) {
 }
 
 function Conversation({ why: { topic, session } }: { why: HistoryRow["why"] }) {
-  const { talk } = useServices();
+  const { talk, coAuthor } = useServices();
   const found = useStore(talk.topics).find(
     (each) =>
       each.id === topic || (session !== undefined && each.session === session),
   );
   return found ? (
-    <Link {...tabRoute(topicTab(found.id))} className="ref">
+    <button
+      type="button"
+      className="text-action"
+      onClick={() => coAuthor.show(found.id)}
+    >
       Conversation
-    </Link>
+    </button>
   ) : null;
 }
 

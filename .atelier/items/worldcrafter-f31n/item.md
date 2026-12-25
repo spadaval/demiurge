@@ -63,19 +63,19 @@ After it lands the mission stops until Sumeet has tried it on both screens.
 
 ## Report
 
-**Done:** nothing in the app yet; the design below is settled.
-**Next:** the order of work, step 1.
+**Done:** the sidebar works in the app at both sizes, every Discuss opens it, and the old pages are gone. `bun run shots` takes it on both screens.
+**Next:** carry the old pages' tests over (step 10), then steps 8 and 9. Until then `bun run check` fails on those tests.
 
 ### Order of work
 
 Each step is one or more commits, and this list is kept up to date.
 
-- [ ] 1. Refuse a passage with a blank quote as a message's subject (the finding deferred in `worldcrafter-9gxz/reviews/1-flzn.md`).
-- [ ] 2. The line that says what the co-author is doing, from any tool call, with its test.
-- [ ] 3. Following and pinned: the store, and the subject each message is sent with.
-- [ ] 4. The sidebar itself: its place in the frame, its control and key, the list, the conversation, the message box.
-- [ ] 5. Every Discuss opens it. Old links and tabs too. The old pages go.
-- [ ] 6. What a turn changed, with links and one Undo.
+- [x] 1. Refuse a passage with a blank quote as a message's subject (the finding deferred in `worldcrafter-9gxz/reviews/1-flzn.md`).
+- [x] 2. The line that says what the co-author is doing, from any tool call, with its test.
+- [x] 3. Following and pinned: the store, and the subject each message is sent with.
+- [x] 4. The sidebar itself: its place in the frame, its control and key, the list, the conversation, the message box.
+- [x] 5. Every Discuss opens it. Old links and tabs too. The old pages go.
+- [x] 6. What a turn changed, with links and one Undo.
 - [ ] 7. The two screens: layout, text size, the keyboard, the line being read kept in sight.
 - [ ] 8. `bun run shots` at both sizes in every state; the pictures looked at and what they show put right.
 - [ ] 9. 500 messages, typing beside a running turn, keyboard, screen reader.

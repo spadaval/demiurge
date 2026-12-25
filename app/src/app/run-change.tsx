@@ -2,19 +2,32 @@
  * The line under an agent's turn that says what the turn changed, with Show
  * and Undo (DESIGN.md, Topics). It says nothing when nothing changed.
  */
+import { Trash2 } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { TalkMessage } from "~/talk/records";
 import { type TopicView, topicSessionId } from "~/talk/talk";
-import type { ShownPart, ShownRecord } from "~/undo/describe";
+import type { ShownPart, ShownRecord, ShownThing } from "~/undo/describe";
+import { tabOfThing, useStoryNow } from "./co-author-parts";
 import { type ComparedText, compareText } from "./compare-text";
 import { useServices, useStore } from "./hooks";
 import type { RunView, SessionRuns, StayView } from "./undo";
+import { TabIcon } from "./view-icons";
 import "./run-change.css";
 
-const NO_RUNS: SessionRuns = { byRequest: new Map(), last: null };
+const NO_RUNS: SessionRuns = {
+  byRequest: new Map(),
+  last: null,
+  calls: new Map(),
+};
 
-/** The agent run behind each of a topic's messages, by its change ID. */
-export function useTopicRuns({ topic, messages, stop }: TopicView) {
+/**
+ * The agent run behind each of a topic's messages, by its change ID. Only
+ * what the runs of the messages `shown` changed is read.
+ */
+export function useTopicRuns(
+  { topic, messages, stop }: TopicView,
+  shown: readonly TalkMessage[],
+) {
   const { undo } = useServices();
   const [runs, setRuns] = useState(NO_RUNS);
   const { session } = topic;
@@ -33,6 +46,14 @@ export function useTopicRuns({ topic, messages, stop }: TopicView) {
   ].join("\n");
   // A turn that ends, or stops, may have written since the last look.
   const turns = `${messages.length} ${stop?.reason ?? ""}`;
+  // Asked for once each: those of earlier messages, as they are shown.
+  const wanted = shown
+    .flatMap(({ author }) =>
+      author.kind === "model" && author.requestId !== null
+        ? [author.requestId]
+        : [],
+    )
+    .join("\n");
   // biome-ignore lint/correctness/useExhaustiveDependencies: see `turns`
   useEffect(() => {
     if (sessions === "") return;
@@ -44,20 +65,25 @@ export function useTopicRuns({ topic, messages, stop }: TopicView) {
       if (!current) return;
       const byRequest = new Map(found.flatMap((each) => [...each.byRequest]));
       const last = (session && found[asked.indexOf(session)]?.last) || null;
-      setRuns({ byRequest, last });
-      for (const change of new Set([...byRequest.values(), last]))
-        if (
-          change !== null &&
-          (change === last || !undo.runs.get().has(change))
-        )
-          void undo.load(change);
+      const calls = new Map(found.flatMap((each) => [...each.calls]));
+      setRuns({ byRequest, last, calls });
+      // It may have gone on since it was read.
+      if (last !== null) void undo.load(last);
     });
     return () => {
       current = false;
     };
   }, [undo, session, sessions, turns]);
+  useEffect(() => {
+    for (const request of wanted.split("\n")) {
+      const change = runs.byRequest.get(request);
+      if (change && change !== runs.last && !undo.runs.get().has(change))
+        void undo.load(change);
+    }
+  }, [undo, runs, wanted]);
   return {
     last: runs.last,
+    calls: runs.calls,
     of: ({ author }: TalkMessage): string | null =>
       author.kind === "model" && author.requestId !== null
         ? (runs.byRequest.get(author.requestId) ?? null)
@@ -86,11 +112,18 @@ export function RunChange({
   const id = useId();
   if (!view && note?.kind !== "problem") return null;
   const busy = running || working !== null;
+  // The list says by itself what the line would, as long as all of it holds.
+  const isListed = !!view && !said && !view.undone && view.stays.length === 0;
   return (
     <section className="run-change" aria-label={label}>
       {view && (
-        <p className="run-change-line">
+        <p className={isListed ? "visually-hidden" : "run-change-line"}>
           <span id={id}>{lineOf(view, said?.(view.undone))}</span>
+        </p>
+      )}
+      {view && !said && !view.undone && <Things things={view.shown.things} />}
+      {view && (
+        <p className="run-change-line">
           <span className="run-change-actions">
             {!said && (
               <button
@@ -100,7 +133,7 @@ export function RunChange({
                 aria-describedby={id}
                 onClick={() => setShown(!shown)}
               >
-                {shown ? "Hide" : "Show"}
+                {shown ? "Hide changes" : "See changes"}
               </button>
             )}
             {!undo.readOnly && (
@@ -136,6 +169,67 @@ export function RunChange({
       )}
       {view && shown && <RecordChanges records={view.shown.records} />}
     </section>
+  );
+}
+
+/** Things listed before the rest are asked for. */
+const THINGS = 6;
+const DID_IT = {
+  added: "New",
+  changed: "Changed",
+  removed: "Removed",
+  restored: "Brought back",
+} as const;
+
+/** Everything the turn touched, by name. Pressing one opens its page. */
+function Things({ things }: { things: readonly ShownThing[] }) {
+  const { workspace } = useServices();
+  const story = useStoryNow();
+  const [all, setAll] = useState(false);
+  // One more is no longer than the line that would offer it.
+  const shown =
+    all || things.length <= THINGS + 1 ? things : things.slice(0, THINGS);
+  return (
+    <ul className="changed-things" aria-label="What it changed">
+      {shown.map(({ key, name, kind, did, opens }) => {
+        const tab = opens && tabOfThing(story, opens);
+        const inside = (
+          <>
+            {tab ? (
+              <TabIcon tab={tab} />
+            ) : (
+              <Trash2 size={16} aria-hidden="true" />
+            )}
+            <span className="changed-name">{name}</span>
+            <span className="changed-did">{DID_IT[did]}</span>
+          </>
+        );
+        return (
+          <li key={key} data-did={did}>
+            {tab ? (
+              <button
+                type="button"
+                title={`Open ${name} (${kind.toLowerCase()})`}
+                onClick={() => workspace.commands.showTab(tab)}
+              >
+                {inside}
+              </button>
+            ) : (
+              <span title={kind}>{inside}</span>
+            )}
+          </li>
+        );
+      })}
+      {shown.length < things.length && (
+        <li>
+          <button type="button" onClick={() => setAll(true)}>
+            <span className="changed-more">
+              {things.length - shown.length} more
+            </span>
+          </button>
+        </li>
+      )}
+    </ul>
   );
 }
 
