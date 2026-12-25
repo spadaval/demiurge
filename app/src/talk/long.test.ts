@@ -4,8 +4,9 @@
  */
 import { expect, test } from "bun:test";
 import { okAsync, ResultAsync } from "neverthrow";
+import { transcript } from "../agent/conversation";
 import { loadSessionLog } from "../agent/records";
-import type { Complete } from "../agent/runner";
+import { type Complete, fitting } from "../agent/runner";
 import { checkRequest, inputTokens } from "../llm/client";
 import type { ChatMessage, Completion } from "../llm/types";
 import { createMemoryStorage } from "../storage/memory";
@@ -227,4 +228,33 @@ test("messages added to a turn that are summed up before any request had them co
     loadSessionLog(storage, turn.log.topic.session ?? ""),
   );
   expect(log.steps.at(-1)?.joined).toBe(4);
+});
+
+test("a call too long to sum up whole is cut in its middle, and not left out", () => {
+  const { count, messages } = fitting(
+    [
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: "call_0",
+            type: "function",
+            function: {
+              name: "write",
+              arguments: `OPENING ${"The tide comes in. ".repeat(4000)} CLOSING`,
+            },
+          },
+        ],
+      },
+    ],
+    "",
+    "",
+    2000,
+  );
+  expect(count).toBe(1);
+  const cut = transcript(messages);
+  expect(inputTokens({ messages })).toBeLessThan(2100);
+  for (const part of ["[Co-author calls write]", "OPENING", "[…]", "CLOSING"])
+    expect(cut).toContain(part);
 });

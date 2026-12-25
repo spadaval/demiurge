@@ -94,6 +94,7 @@ import {
   stepMessages,
   stepRecord,
   summaryMessage,
+  transcript,
 } from "./conversation";
 import type {
   DurableConversation,
@@ -1348,7 +1349,7 @@ const replyOf = (
  * As many of `messages` as fit `room` written out between two texts. One
  * that doesn't fit alone is cut in its middle.
  */
-function fitting(
+export function fitting(
   messages: readonly ChatMessage[],
   before: string,
   after: string,
@@ -1363,16 +1364,16 @@ function fitting(
   const only = taken[0];
   if (count > 1 || only === undefined || size(taken) <= room)
     return { messages: taken, count };
-  const content = textIn(only);
+  const content = "tool_calls" in only ? transcript([only]) : textIn(only);
   // Two bytes are taken for a token, and a character is up to three.
   const half = Math.floor(Math.max(0, room - size([])) / 4);
+  const cut = `${content.slice(0, half)}\n[…]\n${content.slice(-half)}`;
   return {
     count,
     messages: [
-      {
-        role: "user",
-        content: `${content.slice(0, half)}\n[…]\n${content.slice(-half)}`,
-      },
+      only.role === "tool"
+        ? { ...only, content: cut }
+        : { role: only.role, content: cut },
     ],
   };
 }
