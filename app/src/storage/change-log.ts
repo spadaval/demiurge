@@ -905,6 +905,13 @@ export function subjectsOf(
   return subjects;
 }
 
+/**
+ * Whether a list of the world's changes shows a change for this entry: not when
+ * it only wrote requests or agent sessions, or saved something as it was.
+ */
+export const isListed = (entry: HistoryEntry): boolean =>
+  subjectsOf(entry, () => undefined).has(WORLD_SUBJECT);
+
 /** The document of an annotation, from it before and after a write. */
 export const annotationDocument = (
   before: unknown,

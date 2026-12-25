@@ -51,6 +51,7 @@ import {
   type World,
   worldOf,
 } from "../sync/combine/world";
+import { loadLogged } from "./bases";
 import { listedMore, type Merged, mergeProblem, planBetween } from "./merge";
 import { missingBlocks } from "./passages";
 import { documentOf, namesOf, referencesOf, type StoryRow } from "./references";
@@ -345,24 +346,9 @@ function danglingIn(world: World): ReadonlySet<string> {
 
 // ------------------------------------------------------------------ In storage
 
-/** What the log says of who made a change of a version, and why. */
-async function madeIn(
-  history: HistoryReader,
-  { version, change }: ChangeOf,
-): Promise<{ entries: HistoryEntry[]; made: HistoryChange } | null> {
-  const entries = await take(history.entries(change, version));
-  const last = entries.at(-1);
-  if (!last) return null;
-  const page = await take(
-    history.changes({ version, before: last.seq + 1, limit: 1 }),
-  );
-  const [made] = page.changes;
-  return made?.id === change ? { entries, made } : null;
-}
-
 /** Why a change is of a kind that can't be brought; null when it can. */
 async function kindProblem(
-  history: HistoryReader,
+  storage: Pick<StorageAdapter, "history">,
   { version, change }: ChangeOf,
   entries: readonly HistoryEntry[],
   { who, label }: HistoryChange,
@@ -375,7 +361,7 @@ async function kindProblem(
   const first =
     root === change
       ? { label }
-      : (await madeIn(history, { version, change: root }))?.made;
+      : (await take(loadLogged(storage, root, version))).made;
   // Brought once, it is an edit there like any other. Undoing that isn't.
   if (!isBrought(change) && (!first || reaches(root, first.label)))
     return "That change put an earlier or another state in place, or took one back. It can't be brought in by itself.";
@@ -400,6 +386,31 @@ async function entriesFrom(
   }
   return found;
 }
+
+/** What the log says a change did; null when it can't tell. */
+export async function loadAround(
+  history: HistoryReader,
+  { version, change }: ChangeOf,
+  { firstSeq, lastSeq }: Pick<HistoryChange, "firstSeq" | "lastSeq">,
+): Promise<Around | null> {
+  const start = await take(history.worldAt({ version, seq: firstSeq - 1 }));
+  return (
+    start &&
+    aroundChange(
+      worldOf(mergeable(start)),
+      await entriesFrom(history, version, firstSeq, lastSeq),
+      (entry) => entry.change === change,
+    )
+  );
+}
+
+const NOTHING_NEW: Merged = {
+  outcome: "already",
+  change: null,
+  stayed: [],
+  written: NOTHING_WRITTEN,
+  listed: 0,
+};
 
 /**
  * Brings one change of another version into the open one, whole. The other
@@ -426,24 +437,16 @@ export function bringChange(
       if (!source) throw blocked("That version isn't there any more.");
       if (source.id === list.active)
         throw blocked("That change was made in the version that is open.");
-      const found = await madeIn(history, from);
-      if (!found)
+      const { entries, made } = await take(
+        loadLogged(current, from.change, from.version),
+      );
+      if (entries.length === 0)
         throw new Halt<UndoError>({ kind: "no_change", change: from.change });
-      const { entries, made } = found;
-      const refused = await kindProblem(history, from, entries, made);
+      if (!made) return NOTHING_NEW;
+      const refused = await kindProblem(current, from, entries, made);
       if (refused !== null) throw blocked(refused);
 
-      const [first, last] = [made.firstSeq, made.lastSeq];
-      const start = await take(
-        history.worldAt({ version: source.id, seq: first - 1 }),
-      );
-      const around =
-        start &&
-        aroundChange(
-          worldOf(mergeable(start)),
-          await entriesFrom(history, source.id, first, last),
-          (entry) => entry.change === from.change,
-        );
+      const around = await loadAround(history, from, made);
       if (!around)
         throw blocked(
           "This device's history can't tell what was there before that change, so nothing was brought in.",
@@ -475,14 +478,7 @@ export function bringChange(
         source satisfies WorldVersion,
       ))
         writes.push({ kind: "saveTalkRecord", record });
-      if (writes.length === 0)
-        return {
-          outcome: "already",
-          change: null,
-          stayed: [],
-          written: NOTHING_WRITTEN,
-          listed: 0,
-        };
+      if (writes.length === 0) return NOTHING_NEW;
       permit(written, hooks);
       tried = {
         outcome: "undone",
