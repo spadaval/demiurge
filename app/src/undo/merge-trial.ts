@@ -89,6 +89,8 @@ const each = <T>(make: (side: Side) => T): [T, T, T] => [
 
 /** The versions, however they are kept. */
 interface Kept {
+  /** Starts `child` from what its source says now. */
+  start(child: Child): Promise<void>;
   /** What each says now. */
   worlds(): Promise<[World, World, World]>;
   /** What the next merge between `child` and its source starts from. */
@@ -124,7 +126,9 @@ function modelled(start: World): Kept {
   /** What a side said right after each change. */
   const after = each(() => new Map<string, World>());
   let seq = 0;
-  let versions = SIDES.map(
+  const starts: Record<string, number> = {};
+  const begun: [World, World] = [start, start];
+  let versions = [MAIN].map(
     (id): WorldVersion => ({
       id,
       name: id,
@@ -159,13 +163,14 @@ function modelled(start: World): Kept {
       moments: [],
       dropped: null,
       sources: { [SIDES[1]]: SIDES[0], [SIDES[2]]: SIDES[1] },
-      starts: { [SIDES[1]]: 0, [SIDES[2]]: 0 },
+      starts,
     };
     for (const write of doubtBases(list, reach))
       if (write.kind === "doubtBases")
         versions = versions.map((version) =>
           write.versions.includes(version.id)
-            ? (doubted(version, write.after, 0, 1) ?? version)
+            ? (doubted(version, write.after, starts[version.id] ?? 0, 1) ??
+              version)
             : version,
         );
   };
@@ -180,7 +185,9 @@ function modelled(start: World): Kept {
     const bases = basesOf(versions[child] as WorldVersion);
     return agreedBase(
       bases.map((base) =>
-        base === "start" ? start : (states.get(base.change) as World),
+        base === "start"
+          ? (begun[child - 1] as World)
+          : (states.get(base.change) as World),
       ),
     );
   };
@@ -188,6 +195,13 @@ function modelled(start: World): Kept {
   const seqOf = (side: Side, change: string) =>
     logs[side].find((entry) => entry.change === change)?.seq ?? null;
   return {
+    async start(child) {
+      const id = SIDES[child] as string;
+      starts[id] = ++seq;
+      versions = [...versions, { ...(versions[0] as WorldVersion), id }];
+      worlds[child] = worlds[child - 1] as World;
+      begun[child - 1] = worlds[child];
+    },
     worlds: async () => [...worlds],
     base: async (child) => base(child),
     async write(side, next, at, change) {
@@ -373,23 +387,25 @@ export async function stored(
       await value(versions.open(SIDES[side], { device, seq: last, version }));
   };
   await value(storage.batch(writesBetween(new Map(), start)));
-  for (const child of [1, 2] as const)
-    await value(
-      versions.create({
-        id: SIDES[child],
-        name: SIDES[child],
-        from: { version: SIDES[child - 1] as string },
-      }),
-    );
   const state = async (side: Side) => {
     const found = await value(versions.state(SIDES[side]));
-    return found ? worldOf(mergeable(found)) : fail("a version is gone");
+    // One that isn't started yet says what Main began with.
+    return found ? worldOf(mergeable(found)) : start;
   };
   /** The last entry of a change. One that wrote nothing has none. */
   const entryOf = async (side: Side, change: string) =>
     (await value(history.entries(change, SIDES[side]))).at(-1);
   let renames = 0;
   return {
+    async start(child) {
+      await value(
+        versions.create({
+          id: SIDES[child],
+          name: SIDES[child],
+          from: { version: SIDES[child - 1] as string },
+        }),
+      );
+    },
     worlds: async () => [await state(0), await state(1), await state(2)],
     async base(child) {
       const found = await value(versions.bases(SIDES[child]));
@@ -535,7 +551,12 @@ interface Done {
 /** Not the undoing of one, which has what the first one brought. */
 const isFirst = ({ change }: Done) => rootOf(change) === change;
 
-async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
+async function run(
+  pair: Kept,
+  steps: readonly Step[],
+  /** Whether the versions start only shortly before they first meet. */
+  late: boolean,
+): Promise<MergeStats> {
   const stats = {
     edits: 0,
     merges: 0,
@@ -559,18 +580,10 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
     }
     for (const name of now(side).keys()) deleted[side].delete(name);
   };
-  /** The texts each side's writer put there: typed, or took from a conflict. */
-  const wrote = each(() => new Set<string>());
-  const isTheirs = (side: Side, copy: Copy) =>
-    !wrote[side].has(textOf(copy)) &&
-    EVERY.some((other) => wrote[other].has(textOf(copy)));
   const done = each((): Done[] => []);
   /** Whether a base may be an older one, since something ended the last. */
   let wentBack = false;
   let worlds = await pair.worlds();
-  // The start is always a base, so what it says is every version's own to
-  // lose (`docs/rebuild/history.md`, the known limits).
-  const began = textsIn(worlds[0]);
   const now = (side: Side) => worlds[side];
   const read = async () => {
     worlds = await pair.worlds();
@@ -661,10 +674,9 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
       fail("the same merge, made twice, wrote something the second time");
   };
   /**
-   * Notes that a side went back to when its writer had cut `cut`, past
-   * `since`. Its writer cut nothing of the other's by that, however the text
-   * had come: by one of those merges, or by undoing an earlier way back. So
-   * the next merge has to bring it again, and never take it from the other.
+   * Notes that a side went back to when `cut` was cut from it, past `since`.
+   * Going back cuts nothing, whoever had written it: what went from here stays
+   * wherever else it is.
    */
   const wentTo = (
     side: Side,
@@ -672,22 +684,13 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
     cut: Cut,
     since: readonly Done[],
   ) => {
-    const merges = since.flatMap(({ brought }) => (brought ? [brought] : []));
-    const theirs = (copy: Copy) => isTheirs(side, copy) && !cut.has(copy);
-    note(
-      side,
-      before,
-      new Set([
-        ...merges.flatMap((brought) => [...brought]),
-        ...[...copiesIn(before)].filter(theirs),
-      ]),
-    );
+    for (const copy of copiesIn(now(side))) removed[side].delete(copy);
     const is = copiesIn(now(side));
     for (const [copy, through] of cut)
       if (!is.has(copy)) removed[side].set(copy, through);
     wentBack = true;
     noteDeleted(side, before, () => undefined);
-    if (merges.length > 0) stats.undone++;
+    if (since.some(({ brought }) => brought)) stats.undone++;
   };
   /** What `from` had cut, for `to` that now says the same. */
   const cutOf = (from: Side, to: Side, cut: Cut): Cut =>
@@ -716,8 +719,18 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
   };
 
   const last = steps.at(-1)?.id ?? 0;
+  /** How many of the versions have started. */
+  let started = 0;
+  const startTo = async (count: number) => {
+    for (; started < count; started++) await pair.start((started + 1) as Child);
+    await read();
+  };
+  if (!late) await startTo(2);
   for (const step of steps) {
     const { id, act, device, pick } = step;
+    const through = (id - 100) / (last - 100);
+    if (started < 2 && through > 0.66) await startTo(through > 0.68 ? 2 : 1);
+    if (device > started) continue;
     const side = device as Side;
     const at = 1000 + id * 10;
     const before = now(side);
@@ -772,11 +785,7 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
       // What was cut since then is no longer cut. An undo leaves that be, and
       // a restore leaves a conflict settled.
       for (const copy of removed[side].keys())
-        if (
-          copy.startsWith("placed ") &&
-          isTheirs(side, copy) &&
-          !then.has(copy)
-        )
+        if (copy.startsWith("placed ") && !then.has(copy))
           removed[side].delete(copy);
       done[side].push({ change, cut: [cut, new Map(removed[side])] });
     } else if (act === "pull") {
@@ -804,20 +813,13 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
       await pair.write(side, next, at, change);
       await read();
       stats.edits++;
-      const had = copiesIn(before);
-      for (const copy of copiesIn(now(side)))
-        if (
-          copy.startsWith("placed ") &&
-          !had.has(copy) &&
-          !began.has(textOf(copy))
-        )
-          wrote[side].add(textOf(copy));
       const cut = new Map(removed[side]);
       note(side, before, new Set());
       noteDeleted(side, before);
       done[side].push({ change, cut: [cut, new Map(removed[side])] });
     }
   }
+  await startTo(2);
   const at = 1000 + (last + 10) * 10;
   for (const [nth, [side, other]] of (
     [
@@ -972,16 +974,18 @@ export interface MergeTrialOptions {
   /** A new world's storage; without it, the rule alone is tried. */
   readonly open?: () => Promise<StorageAdapter>;
   readonly only?: readonly Act[];
+  /** Whether the versions start late (`run`). By default every other seed. */
+  readonly late?: boolean;
 }
 
 async function outcomeOf(
   steps: readonly Step[],
-  { open }: MergeTrialOptions,
+  { open, late = false }: MergeTrialOptions,
 ): Promise<{ readonly stats: MergeStats } | { readonly failure: string }> {
   try {
     const start = worldOf(mergeable(stateOfWorld(baseWorld())));
     const pair = open ? await stored(await open(), start) : modelled(start);
-    return { stats: await run(pair, steps) };
+    return { stats: await run(pair, steps, late) };
   } catch (error) {
     if (error instanceof TrialError) return { failure: error.message };
     return {
@@ -995,8 +999,9 @@ async function outcomeOf(
 export async function mergeTrial(
   seed: number,
   length: number,
-  options: MergeTrialOptions = {},
+  { late = seed % 2 === 0, ...rest }: MergeTrialOptions = {},
 ): Promise<MergeStats> {
+  const options = { ...rest, late };
   const steps = stepsFrom(seed, length, options.only);
   const outcome = await outcomeOf(steps, options);
   if ("stats" in outcome) return outcome.stats;
