@@ -103,3 +103,7 @@ These sweeps also passed with the faults of rounds 1 and 2, on other seeds. The 
 The rule's seeds where a dismissed text returns are the same as on `master` (4 with deletions, 14 without).
 
 **Checks.** `cd app && bun run check` passes: types, lint and 6,123 tests. The headless-Chrome checks were not run, as no page changed.
+
+### Responses
+
+- 2-0dzu.1: fixed in 18aee0500dee39da722a85f80dcb4c36e45eeec9
