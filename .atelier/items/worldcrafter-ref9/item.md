@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-ref9
 title: Give the story agent six tools instead of 111, so one call can write a whole set of records
-status: open
+status: building
 mission: worldcrafter-9t1b
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- c932b11b-bcb7-4e7a-bc88-f7e897f0783c
 ready: null
 trivial: null
 caused_by: null
