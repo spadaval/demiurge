@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-akol
 title: Show an article's mentions and citations on its page, and drop its Links panel
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
