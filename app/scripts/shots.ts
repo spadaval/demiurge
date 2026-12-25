@@ -295,7 +295,7 @@ const SHOTS: readonly Shot[] = [
   {
     name: "details-end",
     at: "/",
-    act: `await press("Details"); await wait(200); document.querySelector(".scene-check > summary").click(); await wait(200); document.querySelector(".document-tool:not([hidden])").scrollTo(0, 99999);`,
+    act: `await press("Details"); await wait(200); document.querySelector(".scene-check > summary").click(); await wait(200); const pane = document.querySelector(".document-tool:not([hidden])"); const close = document.querySelector(".document-tools-close"); const x = close.getBoundingClientRect(); for (let y = 0; y < pane.scrollHeight; y += 12) { pane.scrollTo(0, y); const under = document.elementsFromPoint(x.left + 2, x.top + x.height / 2).find((e) => !close.contains(e))?.closest("a, button, select, input, textarea"); if (under) throw new Error("the ✕ covers " + (under.ariaLabel ?? under.textContent)); }`,
     still: true,
   },
   {

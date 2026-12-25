@@ -8,6 +8,7 @@ import type { StorageAdapter, StoredDocument } from "~/storage/types";
 import documentsFile from "~/story/fixtures/lighthouse.documents.json";
 import { loadStory, saveStory } from "~/story/store";
 import { parseStory, type Story } from "~/story/story";
+import { pickMenu } from "~/test/menu";
 import { showHalf } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import type { KeyValueStore } from "~/workspace/tabs";
@@ -911,6 +912,39 @@ describe("direct edits in the World inspector", () => {
     ]);
     await act(async () => details?.click());
     expect(summary()?.value).toBe("He tells her.");
+  });
+
+  test("a half written reason for a gap moves from a planned scene's page to its Details", async () => {
+    const { view, router, services } = await render(
+      await setup({
+        ...lighthouse,
+        drives: [],
+        scenes: lighthouse.scenes.map(({ documentId, ...s }) =>
+          s.id === "confession"
+            ? { ...s, pressures: [] }
+            : { ...s, ...(documentId && { documentId }) },
+        ),
+      }),
+      "/world?at=scene:confession",
+    );
+    const reason = () =>
+      view.querySelector<HTMLInputElement>("[aria-label$='Why is that fine?']");
+    await pickMenu(
+      view,
+      "More actions for No motivation is tested in this scene yet.",
+      "Leave it on purpose…",
+    );
+    await until(() => reason() !== null);
+    await type(reason() as HTMLInputElement, "A breather");
+    await act(async () => button(view, "Start writing").click());
+    await until(() => view.querySelector(".prose") !== null);
+    const [kept] = [...services.forms.all.get().values()];
+    expect(kept?.tab).toBe("sheet:world/scene:confession");
+    await act(() =>
+      router.navigate({ to: "/world", search: { at: "scene:confession" } }),
+    );
+    await until(() => view.querySelector(".scene-details") !== null);
+    expect(reason()?.value).toBe("A breather");
   });
 
   test("starting a planned scene turns its page into its text, with nothing open beside it", async () => {

@@ -83,11 +83,12 @@ export interface WorkspaceCommands {
   }): ResultAsync<DocumentSession, CommandError>;
   /**
    * Opens a document as the active tab, loading it if needed. With
-   * `background`, the page showing it loads it and changes no tab.
+   * `background`, the page showing it loads it and changes no tab. When it
+   * no longer exists its tab closes, or turns into the one `missing` names.
    */
   openDocument(
     documentId: string,
-    options?: OpenOptions,
+    options?: OpenOptions & { readonly missing?: () => string | null },
   ): ResultAsync<DocumentSession, CommandError>;
   /**
    * Opens a sheet (`sheetTab`) as the active tab. A sheet has no session:
@@ -626,7 +627,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         });
     },
 
-    openDocument(documentId, { background = false } = {}) {
+    openDocument(documentId, { background = false, missing } = {}) {
       const loadingTab = background && tabs.get().open.includes(documentId);
       const held = tabHolds.get(documentId) ?? hold(documentId);
       tabHolds.set(documentId, held);
@@ -636,7 +637,16 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
           if (current()) tabHolds.delete(documentId);
           // A tab whose document is gone is dropped rather than kept broken.
           if (error.kind === "not_found") {
-            setTabs(closeTab(tabs.get(), documentId));
+            // Listed, it would be linked to again.
+            if (documents.get().some((d) => d.id === documentId))
+              documents.set(documents.get().filter((d) => d.id !== documentId));
+            const instead = missing?.() ?? null;
+            if (tabs.get().open.includes(documentId))
+              setTabs(
+                instead === null
+                  ? closeTab(tabs.get(), documentId)
+                  : replaceTab(tabs.get(), documentId, instead),
+              );
           }
           return error;
         })

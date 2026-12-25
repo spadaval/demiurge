@@ -10,8 +10,10 @@ import { sceneOfDocument } from "~/story/scenes";
 import type { Actor, Ref, Scene } from "~/story/story";
 import { activeStory } from "~/story/trash";
 import type { DocumentSession } from "~/workspace/document-session";
+import { worldTab } from "~/workspace/tabs";
 import { useBibleEdits } from "./bible-edit";
 import { Citations } from "./citations";
+import { SheetTab } from "./form-drafts";
 import { useServices, useStore } from "./hooks";
 import { EditReport, Gaps, RecordText } from "./inspector-edits";
 import { recordTouches } from "./inspector-model";
@@ -49,22 +51,26 @@ export function SceneDetails({
     <section className="tool sources scene-details" aria-label="Details">
       <ToolTitle>Details</ToolTitle>
       {story && scene ? (
-        <StorySheet story={story} sheet={`scene:${scene.id}`}>
-          {active && <SceneFields scene={scene} />}
-          <WorldLinks session={session} story={story} scene={scene} />
-          {active && <SceneRecords scene={scene} />}
-          <Citations session={session} frame={ToolSection} />
-          {active && (
-            <>
-              <Gaps
-                subject={{ kind: "scene", id: scene.id }}
-                frame={ToolSection}
-              />
-              <SceneCheck sceneId={scene.id} />
-            </>
-          )}
-          <EditReport />
-        </StorySheet>
+        // What is half written here belongs to the scene's record, as on its
+        // own page, and Home's way back to it is the record's address.
+        <SheetTab value={worldTab(`scene:${scene.id}`)}>
+          <StorySheet story={story} sheet={`scene:${scene.id}`}>
+            {active && <SceneFields scene={scene} />}
+            <WorldLinks session={session} story={story} scene={scene} />
+            {active && <SceneRecords scene={scene} />}
+            <Citations session={session} frame={ToolSection} />
+            {active && (
+              <>
+                <Gaps
+                  subject={{ kind: "scene", id: scene.id }}
+                  frame={ToolSection}
+                />
+                <SceneCheck sceneId={scene.id} />
+              </>
+            )}
+            <EditReport />
+          </StorySheet>
+        </SheetTab>
       ) : (
         <Citations session={session} frame={ToolSection} />
       )}

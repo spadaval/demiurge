@@ -241,11 +241,22 @@ test("an open check follows disclosure moves, removal and restoration", async ()
   expect(view.querySelector(".scene-check-body")).toBeNull();
 });
 
-test("a scene whose prose is gone keeps its page, with the check", async () => {
+test("a scene whose prose is gone opens on its page, with the check", async () => {
   const storage = await seed();
   (await storage.documents.delete("prose"))._unsafeUnwrap();
-  const { view, workspace } = await render(storage, "/world?at=scene:written");
+  const { view, workspace, router } = await render(
+    storage,
+    "/world?at=scene:plan",
+  );
   const before = (await storage.dump())._unsafeUnwrap();
+  const row = [...view.querySelectorAll<HTMLElement>(".rail a")].find((a) =>
+    a.textContent?.includes("A written scene"),
+  );
+  await act(async () => row?.click());
+  await until(
+    () => view.querySelector(".sheet-title")?.textContent === "A written scene",
+  );
+  expect(router.state.location.search).toEqual({ at: "scene:written" });
   expect(view.querySelector(".page-meta")?.textContent).toContain(
     "its prose document was removed",
   );
@@ -253,8 +264,32 @@ test("a scene whose prose is gone keeps its page, with the check", async () => {
   expect(view.querySelector(".scene-check-body")?.textContent).toContain(
     "The lamp was out: held back",
   );
+  // An old address of the text leads there too.
+  await act(() =>
+    router.navigate({
+      to: "/doc/$documentId",
+      params: { documentId: "prose" },
+    }),
+  );
+  await until(() => router.state.location.pathname === "/world");
+  expect(router.state.location.search).toEqual({ at: "scene:written" });
+  expect(workspace.tabs.get().open).not.toContain("prose");
   expect(workspace.loaded.get().size).toBe(0);
   expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
+});
+
+test("prose removed after it was listed doesn't send its scene back and forth", async () => {
+  const storage = await seed();
+  const { view, router } = await render(storage, "/world?at=scene:plan");
+  (await storage.documents.delete("prose"))._unsafeUnwrap();
+  await act(() =>
+    router.navigate({ to: "/world", search: { at: "scene:written" } }),
+  );
+  await until(
+    () => view.querySelector(".sheet-title")?.textContent === "A written scene",
+  );
+  await settle();
+  expect(router.state.location.search).toEqual({ at: "scene:written" });
 });
 
 test("failed story reads withhold the old check until a successful retry", async () => {

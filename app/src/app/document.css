@@ -1010,7 +1010,7 @@ textarea.title-field:focus-visible {
   position: absolute;
   top: 16px;
   right: max(12px, calc(100% - 440px + 8px));
-  z-index: 1;
+  z-index: 2;
 }
 
 .document-tool {
@@ -1293,6 +1293,20 @@ div.writing-quote {
   min-height: 100%;
 }
 
+/* It scrolls far, so its title stays, and nothing passes under the ✕. */
+.scene-details > .tool-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-block: -20px 0;
+  padding-block: 20px 8px;
+  background: var(--ground);
+}
+
+.document-tool:has(> .scene-details) {
+  scroll-padding-top: 64px;
+}
+
 .scene-details .record-text {
   font-size: var(--text-sm);
 }
@@ -1481,6 +1495,11 @@ div.writing-quote {
     max-width: 640px;
     margin: 0 auto;
     padding: 12px 24px 24px;
+  }
+
+  .scene-details > .tool-title {
+    margin-top: -12px;
+    padding-top: 12px;
   }
 }
 

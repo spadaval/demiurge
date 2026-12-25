@@ -24,9 +24,11 @@ A written scene had two pages: its text, and a "Scene details" page behind its m
 
 - [x] The bar of a scene has Details in place of Links. It shows the summary and viewpoint (both can be changed there), the articles the scene is linked to and those its text mentions, every other record it touches, its citations, its gaps, and "The story so far".
 - [x] "Scene details" is gone from every menu. An address of a written scene's record (`/world?at=scene:…`) turns into its text with Details open, in the same tab.
-- [x] A planned scene, and one whose text is gone, keep their page. Start writing turns that page into the text, with nothing open beside it. The error for missing text links to that page.
+- [x] A planned scene, and one whose text is gone, keep their page. Start writing turns that page into the text, with nothing open beside it. Pressing a scene whose text is gone in the sidebar, or an address of that text, opens the page.
 - [x] A tab that can only read has Details too, with nothing to change in it.
 - [x] Closing Details keeps a half written citation, and a summary that failed to save is still listed on Home.
+- [x] A half written reason for a gap goes along from a planned scene's page to its Details, and Home's link opens it there.
+- [x] In Details the title stays while the rest scrolls, so the ✕ covers no control (the shot `details-end` checks it at every scroll position).
 - [x] The ✕ of an open tool stands at the tool's own edge on a wide window.
 - [x] `bun run check` passes, and the scene, details and article shots pass at 3840x2160 and at 768x852 with a finger.
 
@@ -41,5 +43,7 @@ A written scene now has one page. Details, beside its text, has everything the o
 `scene-details.tsx` holds the panel, and `story-sheet.tsx` the surroundings that it shares with the World's pages.
 
 "The story so far" no longer repeats the beats. They stand beside the text, and a planned scene has none.
+
+When a document turns out to be gone, `openDocument` closes its tab as before, or turns it into the page its caller names. A scene's text names the scene's page, so every link to that text ends up there.
 
 `replaceTab` now closes the first tab when the page it turns into has a tab already. Before, the old tab stayed open, and would have jumped back to the scene each time it was pressed.

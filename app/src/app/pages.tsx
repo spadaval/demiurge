@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { Plate } from "platejs/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { bibleScene } from "~/layers/bible";
@@ -7,6 +6,7 @@ import { isScratchpadId } from "~/story/scratchpad-id";
 import { articleOfDocument } from "~/story/store";
 import { ownedDocuments, trashedDocuments } from "~/story/trash";
 import type { DocumentSession } from "~/workspace/document-session";
+import { worldTab } from "~/workspace/tabs";
 import type { CommandError } from "~/workspace/workspace";
 import { articleDraftKey } from "./article-drafts";
 import { DocumentTools } from "./document-tools";
@@ -40,16 +40,23 @@ export function DocumentPage({ documentId }: { documentId: string }) {
   // Writing in Trash is never opened: a stale link says where it went.
   const trashed =
     reading.kind === "ready" && trashedDocuments(reading.story).has(documentId);
-  const scene =
-    reading.kind === "ready"
-      ? sceneOfDocument(reading.story, documentId)
-      : undefined;
   useEffect(() => {
     if (trashed) return;
     let current = true;
     setLoaded({ kind: "loading" });
     void workspace.commands
-      .openDocument(documentId, { background: true })
+      .openDocument(documentId, {
+        background: true,
+        // A scene whose text is gone still has its page.
+        missing: () => {
+          const state = bible.state.get();
+          const scene =
+            state.kind === "ready"
+              ? sceneOfDocument(state.story, documentId)
+              : undefined;
+          return scene ? worldTab(`scene:${scene.id}`) : null;
+        },
+      })
       .then((result) => {
         if (!current) return;
         setLoaded(
@@ -61,7 +68,7 @@ export function DocumentPage({ documentId }: { documentId: string }) {
     return () => {
       current = false;
     };
-  }, [workspace, documentId, trashed]);
+  }, [workspace, bible, documentId, trashed]);
 
   if (trashed) return <InTrash what="writing" />;
   if (loaded.kind === "loading") return null;
@@ -69,15 +76,6 @@ export function DocumentPage({ documentId }: { documentId: string }) {
     return (
       <div className="page-empty" role="alert">
         <p>{describeCommandError(loaded.error)}</p>
-        {scene && loaded.error.kind === "not_found" && (
-          <Link
-            to="/world"
-            search={{ at: `scene:${scene.id}` }}
-            className="ref"
-          >
-            Open the scene’s page
-          </Link>
-        )}
       </div>
     );
   }
