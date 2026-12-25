@@ -298,12 +298,26 @@ const SHOTS: readonly Shot[] = [
     act: `await select(1, 4, 60); await press("Cite"); await wait(300);`,
     still: true,
   },
+  {
+    // The form was left open in the closed panel. Typing now must not
+    // replace the words selected.
+    name: "links-cite-again",
+    at: "/",
+    act: `await select(1, 4, 60); await press("Cite"); await wait(300); await press("Close"); await wait(100); await select(2, 4, 30); await press("Cite"); await wait(300); if (document.activeElement?.name !== "title") throw new Error("the caret stayed in the prose");`,
+    still: true,
+  },
   { name: "check-scene", at: "/", act: tool("Check scene"), still: true },
   {
-    name: "article-tool",
+    name: "article-cite",
     at: "/world?at=actor:ardelia",
-    act: tool("Links"),
-    still: true,
+    act: `await select(0, 4, 40); await press("Cite"); await wait(300); const field = document.activeElement; if (field?.name !== "title" || field.getBoundingClientRect().bottom > innerHeight) throw new Error("the citation is not in reach");`,
+    still: BESIDE,
+  },
+  {
+    name: "article-link-scene",
+    at: "/world?at=actor:ardelia",
+    act: `await press("Link a scene"); await wait(200);`,
+    still: BESIDE,
   },
   { name: "talk", at: "/talk" },
   { name: "topics", at: "/topics" },
