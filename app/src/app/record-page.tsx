@@ -352,7 +352,7 @@ function nameCommand(ref: Ref): ((text: string) => StoryCommand) | null {
 
 /**
  * The scene page's one main action. A scene is here while it has no text, or
- * when its text is gone, and opening it never makes any.
+ * when its text is gone. Only pressing this makes it any.
  */
 function OpenProse({ sceneId }: { sceneId: string }) {
   const { manuscript, workspace } = useServices();

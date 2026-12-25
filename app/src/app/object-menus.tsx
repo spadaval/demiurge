@@ -3,7 +3,6 @@
  * shows: its sidebar row, a row in a page's list, and its own page's "⋯".
  * `useNewItems` is its other half: what a container's "+" makes inside it.
  */
-import { useNavigate } from "@tanstack/react-router";
 import {
   Archive,
   ArrowDown,
@@ -101,7 +100,6 @@ export function useObjectMenu(): (
 ) => readonly MenuItem[] {
   const { bible, talk, workspace, objects } = useServices();
   const newItems = useNewItems();
-  const _navigate = useNavigate();
   return (target, { at, rename, more = [] }) => {
     const state = bible.state.get();
     const story = state.kind === "ready" ? activeStory(state.story) : null;

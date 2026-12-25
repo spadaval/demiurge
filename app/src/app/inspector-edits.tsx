@@ -624,7 +624,7 @@ export function Gaps({
 
 function GapsOfPage({ title, children }: PartFrame) {
   return (
-    <section className="record-section" aria-labelledby="record-gaps">
+    <section aria-labelledby="record-gaps">
       <h2 id="record-gaps" className="section-title">
         {title}
       </h2>

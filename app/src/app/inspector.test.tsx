@@ -874,6 +874,45 @@ describe("direct edits in the World inspector", () => {
     expect(part("Reader questions")).toEqual(["Why does Ivo come back?"]);
   });
 
+  test("a summary that wasn't saved as Details closed is still unfinished, and is there again", async () => {
+    const { view, services } = await render(
+      await setup(),
+      "/world?at=scene:confession",
+    );
+    const summary = () =>
+      view.querySelector<HTMLTextAreaElement>(
+        ".scene-details textarea[aria-label='Summary']",
+      );
+    await until(() => summary() !== null);
+    Object.assign(services.bible, {
+      edit: () =>
+        errAsync({
+          kind: "failure",
+          operation: "save",
+          message: "disk full",
+          cause: null,
+        }),
+    });
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )?.set?.call(summary(), "He tells her.");
+      summary()?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const details = [
+      ...view.querySelectorAll<HTMLElement>(".document-ways button"),
+    ].find((b) => b.textContent === "Details");
+    await act(async () => details?.click());
+    await settle();
+    expect(summary()).toBeNull();
+    expect([...services.records.pending.get().values()]).toEqual([
+      { tab: "sheet:world/scene:confession", name: "Summary for Confession" },
+    ]);
+    await act(async () => details?.click());
+    expect(summary()?.value).toBe("He tells her.");
+  });
+
   test("starting a planned scene turns its page into its text, with nothing open beside it", async () => {
     const { view, router } = await render(
       await setup({

@@ -18,6 +18,28 @@ created_at: 2026-12-25T01:06:31.931Z
 
 ## Goal
 
+A written scene had two pages: its text, and a "Scene details" page behind its menu that nobody would look for. Some of what the page had was also in the Links panel beside the text. Sumeet agreed on 2026-12-24 (`worldcrafter-7o4n`) to remove the page and move what only it had into the scene's side column.
+
 ## Ready for review
 
+- [x] The bar of a scene has Details in place of Links. It shows the summary and viewpoint (both can be changed there), the articles the scene is linked to and those its text mentions, every other record it touches, its citations, its gaps, and "The story so far".
+- [x] "Scene details" is gone from every menu. An address of a written scene's record (`/world?at=scene:…`) turns into its text with Details open, in the same tab.
+- [x] A planned scene, and one whose text is gone, keep their page. Start writing turns that page into the text, with nothing open beside it. The error for missing text links to that page.
+- [x] A tab that can only read has Details too, with nothing to change in it.
+- [x] Closing Details keeps a half written citation, and a summary that failed to save is still listed on Home.
+- [x] The ✕ of an open tool stands at the tool's own edge on a wide window.
+- [x] `bun run check` passes, and the scene, details and article shots pass at 3840x2160 and at 768x852 with a finger.
+
 ## Scope
+
+A scene's side column, its record page, and the ways to that page. Events, motivations, facts and questions keep their pages.
+
+## Report
+
+A written scene now has one page. Details, beside its text, has everything the old page had, except for what the writing page shows already: the title, story time, chapter, word count, beats and discussions.
+
+`scene-details.tsx` holds the panel, and `story-sheet.tsx` the surroundings that it shares with the World's pages.
+
+"The story so far" no longer repeats the beats. They stand beside the text, and a planned scene has none.
+
+`replaceTab` now closes the first tab when the page it turns into has a tab already. Before, the old tab stayed open, and would have jumped back to the scene each time it was pressed.

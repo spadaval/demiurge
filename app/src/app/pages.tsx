@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { Plate } from "platejs/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { bibleScene } from "~/layers/bible";
@@ -39,6 +40,10 @@ export function DocumentPage({ documentId }: { documentId: string }) {
   // Writing in Trash is never opened: a stale link says where it went.
   const trashed =
     reading.kind === "ready" && trashedDocuments(reading.story).has(documentId);
+  const scene =
+    reading.kind === "ready"
+      ? sceneOfDocument(reading.story, documentId)
+      : undefined;
   useEffect(() => {
     if (trashed) return;
     let current = true;
@@ -64,6 +69,15 @@ export function DocumentPage({ documentId }: { documentId: string }) {
     return (
       <div className="page-empty" role="alert">
         <p>{describeCommandError(loaded.error)}</p>
+        {scene && loaded.error.kind === "not_found" && (
+          <Link
+            to="/world"
+            search={{ at: `scene:${scene.id}` }}
+            className="ref"
+          >
+            Open the scene’s page
+          </Link>
+        )}
       </div>
     );
   }
