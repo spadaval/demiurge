@@ -1918,7 +1918,7 @@ for (const refuse of [false, true])
           : list(),
       );
     };
-    if (!refuse) stub.script(streamed(["Later"]), streamed(["Both"]));
+    if (!refuse) stub.script(streamed(["Both"]));
     app.setUnsent(id, { text: "Follow up" });
     const sending = app.send(id, "Follow up");
     await until(() => reading);
@@ -1933,14 +1933,21 @@ for (const refuse of [false, true])
     expect(app.unsent.get().get(id)?.text).toBe(
       refuse ? "Follow up\n\nNew thought" : "",
     );
-    expect(stub.received).toHaveLength(refuse ? 1 : 3);
+    expect(stub.received).toHaveLength(refuse ? 1 : 2);
     expect(nextEdited(app.nextTurns.get().get(id))).toBe(refuse);
     if (!refuse) {
-      const messages = JSON.stringify(chat(1));
-      expect(messages).toContain("My revised context");
-      expect(messages).toContain("Follow up");
-      expect(messages).not.toContain("New thought");
-      expect(chat(2).at(-1)?.content).toContain("New thought");
+      // Both were there before the model was called, so one request has both.
+      const [asked, added] = chat(1).slice(-2);
+      expect(asked?.content).toContain("My revised context");
+      expect(asked?.content).toContain("Follow up");
+      expect(asked?.content).not.toContain("New thought");
+      expect(added?.content).toContain("New thought");
+      expect(
+        app.views
+          .get()
+          .get(id)
+          ?.messages.map(({ body }) => body),
+      ).toEqual(["Ready?", "Yes", "Follow up", "New thought", "Both"]);
     }
   });
 
