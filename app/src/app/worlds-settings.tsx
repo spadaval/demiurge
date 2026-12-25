@@ -368,7 +368,7 @@ function Files() {
             <span className="field-hint" id={historyNote}>
               {history
                 ? "It can hold text you have deleted, so leave it out of a file you mean to share."
-                : "The file holds only the version that is open."}
+                : "The file holds only the worldline that is open."}
             </span>
           </span>
           <input

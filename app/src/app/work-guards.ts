@@ -33,7 +33,7 @@ export function generating({
   return generation.isBusy() || talk.running.get().size > 0 || trees.isBusy();
 }
 
-/** Live checks are shared by Versions and departure. */
+/** Live checks are shared by Worldlines and departure. */
 export function inFlightWork(services: Work): string | null {
   if (services.documentWork.busy())
     return "Finish or stop pending document work";
@@ -56,7 +56,7 @@ export function inFlightWork(services: Work): string | null {
 export function preventDeparture(
   services: AppServices,
   destination:
-    | "switching versions"
+    | "switching worldlines"
     | "changing the whole world"
     | "leaving this world",
 ): string | null {
@@ -120,7 +120,7 @@ export function holdsOffSync(services: AppServices): string | null {
   return null;
 }
 
-/** Browser close/reload uses the same live guard as Versions and departure. */
+/** Browser close/reload uses the same live guard as Worldlines and departure. */
 export function protectBrowserUnload(
   services: AppServices,
   target: EventTarget = window,

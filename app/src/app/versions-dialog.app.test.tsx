@@ -83,7 +83,7 @@ async function open(storage: StorageAdapter) {
       persistence: "granted",
       worldName: null,
     },
-    history: { name: "Main", active: "main", tabs: "main" },
+    history: { name: "Prime", active: "main", tabs: "main" },
     fetch: async () => {
       throw new Error("No external calls permitted");
     },
@@ -104,7 +104,7 @@ async function open(storage: StorageAdapter) {
       </AppProviders>,
     ),
   );
-  await click(container, "Versions, Main");
+  await click(container, "Worldlines, Prime");
   await until(() => !!document.querySelector(".versions-body"), "the screen");
   await idle();
   const dialog = document.querySelector<HTMLElement>(".versions-dialog");
@@ -275,7 +275,7 @@ test("the changes can be narrowed to the agent's", async () => {
   expect(rowsOf(dialog).length).toBeGreaterThan(1);
 });
 
-test("start a version from a moment, compare, rename, archive, and use it as Main", async () => {
+test("start a worldline from a moment, compare, rename, archive, and use it as Prime", async () => {
   const storage = await newStorage();
   (
     await storage.documents.save(
@@ -292,19 +292,19 @@ test("start a version from a moment, compare, rename, archive, and use it as Mai
   await press(rowsOf(dialog).at(-1));
   await click(dialog, "See the world then");
   await idle();
-  await click(dialog, "New version from here");
+  await click(dialog, "New worldline from here");
   await submit(dialog, "");
   const [, made] = (await storage.versions.list())._unsafeUnwrap().versions;
-  expect(made?.name).toBe("Version 2");
+  expect(made?.name).toBe("Worldline 2");
   expect((await storage.versions.list())._unsafeUnwrap().active).toBe("main");
   expect(dialog.querySelector(".versions-summary h2")?.textContent).toBe(
-    "Version 2",
+    "Worldline 2",
   );
 
   // The form is gone, so the version's own actions have focus.
   expect(document.activeElement?.closest(".versions-head")).not.toBeNull();
 
-  await choose(dialog, "Version 2", "Rename");
+  await choose(dialog, "Worldline 2", "Rename");
   await submit(dialog, "Wetter");
   expect(dialog.querySelector(".versions-summary h2")?.textContent).toBe(
     "Wetter",
@@ -318,29 +318,29 @@ test("start a version from a moment, compare, rename, archive, and use it as Mai
   await choose(dialog, "Wetter", "Archive");
   await idle();
   expect(dialog.querySelector(".versions-status")?.textContent).toBe(
-    "Archived version",
+    "Archived worldline",
   );
   await choose(dialog, "Wetter", "Reopen");
   await idle();
 
-  await choose(dialog, "Wetter", "Use this version as Main…");
+  await choose(dialog, "Wetter", "Use this worldline as Prime…");
   await idle();
   const question = () => dialog.querySelector(".versions-question");
-  expect(question()?.textContent).toContain("Main has changed once since");
+  expect(question()?.textContent).toContain("Prime has changed once since");
   await click(dialog, "Cancel");
-  await choose(dialog, "Wetter", "Use this version as Main…");
+  await choose(dialog, "Wetter", "Use this worldline as Prime…");
   await idle();
-  await click(dialog, "Use as Main");
+  await click(dialog, "Use as Prime");
   await idle();
   expect(await prose(storage)).not.toContain("Snow");
   expect(dialog.querySelector(".versions-output")?.textContent).not.toBe("");
   // They agree as of now, so counting starts again.
-  await choose(dialog, "Wetter", "Use this version as Main…");
+  await choose(dialog, "Wetter", "Use this worldline as Prime…");
   await idle();
-  expect(question()?.textContent).toContain("Main hasn't changed");
+  expect(question()?.textContent).toContain("Prime hasn't changed");
   await click(dialog, "Cancel");
 
-  await click(dialog, "Main");
+  await click(dialog, "Prime");
   await idle();
   await press(rowsOf(dialog)[0]);
   await until(() => !!dialog.querySelector(".run-change-actions"), "Undo");
@@ -361,11 +361,33 @@ test("start a version from a moment, compare, rename, archive, and use it as Mai
     ),
   );
   await idle();
-  await click(dialog, "Switch to this version");
+  await click(dialog, "Switch to this worldline");
   const replace = spyOn(location, "replace").mockImplementation(() => {});
   cleanups.push(() => replace.mockRestore());
   await click(dialog, "Switch");
   await until(() => replace.mock.calls.length === 1, "the switch");
+});
+
+test("a worldline can't take the default's name, and what was typed stays to be changed", async () => {
+  const storage = await newStorage();
+  const { dialog } = await open(storage);
+  await click(dialog, "New worldline");
+  await idle();
+  await submit(dialog, "Prime");
+  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
+    "Choose another name",
+  );
+  expect(
+    dialog.querySelector<HTMLInputElement>(".versions-form input")?.value,
+  ).toBe("Prime");
+  await submit(dialog, "Prime suspect");
+  expect(dialog.querySelector('[role="alert"]')).toBeNull();
+  const { versions } = (await storage.versions.list())._unsafeUnwrap();
+  expect(versions.map(({ name }) => name)).toEqual(["Main", "Prime suspect"]);
+  const listed = [...dialog.querySelectorAll("nav button")].map(
+    (button) => button.textContent,
+  );
+  expect(listed).toEqual(["Prime", "Prime suspect", "New worldline"]);
 });
 
 test("what is no longer kept is said once, and an older version says what it can't count", async () => {
@@ -394,17 +416,17 @@ test("what is no longer kept is said once, and an older version says what it can
   });
   const { dialog } = await open(storage);
   expect(dialog.querySelector(".versions-dropped p")?.textContent).toBe(
-    "Checkpoints from before Demiurge recorded every change are no longer kept, nor are the versions “Darker” and “The long way”, which you hadn't opened since. Every change since is here.",
+    "Checkpoints from before Demiurge recorded every change are no longer kept, nor are the worldlines “Darker” and “The long way”, which you hadn't opened since. Every change since is here.",
   );
   await click(dialog, "Got it");
   await idle();
   expect(dialog.querySelector(".versions-dropped")).toBeNull();
   await click(dialog, "Older");
   await idle();
-  await choose(dialog, "Older", "Use this version as Main…");
+  await choose(dialog, "Older", "Use this worldline as Prime…");
   await idle();
   expect(dialog.querySelector(".versions-question")?.textContent).toContain(
-    "can't count what Main has changed since",
+    "can't count what Prime has changed since",
   );
 });
 
@@ -442,22 +464,22 @@ test("a version's changes come into Main as one change, and what clashed is list
   await idle();
   const question = dialog.querySelector(".versions-question");
   expect(question?.textContent).toContain(
-    "Bring what changed in “Wetter” into “Main”?",
+    "Bring what changed in “Wetter” into “Prime”?",
   );
   await click(dialog, "Bring in");
   await idle();
   expect(dialog.querySelector('[role="alert"]')).toBeNull();
   expect(dialog.querySelector(".versions-output")?.textContent).toBe(
-    "Its changes are in. One thing was changed in both versions: choose under Settings, Worlds. Undo is beside this change.",
+    "Its changes are in. One thing was changed in both worldlines: choose under Settings, Worlds. Undo is beside this change.",
   );
   expect(await prose(storage)).toContain("Hail");
   expect(await prose(storage)).toContain("Gulls.");
   // The change is in the open version's list, with its Undo.
   expect(dialog.querySelector(".versions-summary h2")?.textContent).toBe(
-    "Main",
+    "Prime",
   );
   expect(rowsOf(dialog)[0]?.textContent).toContain(
-    "Brought in another version's changes",
+    "Brought in another worldline's changes",
   );
 
   // This world doesn't sync, and the list of clashes has it all the same.
@@ -510,7 +532,7 @@ test("Main's changes come into a version that is open, and not another version's
   expect(dialog.querySelector(".versions-head")?.textContent).not.toContain(
     "Bring its changes in",
   );
-  await click(dialog, "Main");
+  await click(dialog, "Prime");
   await idle();
   await click(dialog, "Bring its changes in…");
   await idle();
@@ -561,7 +583,7 @@ test("one change of a version that isn't open comes into the open one, with who 
   await idle();
   await press(rowsOf(dialog)[1]);
   await idle();
-  await click(dialog, "Bring into “Main”");
+  await click(dialog, "Bring into “Prime”");
   await idle();
   expect(dialog.querySelector(".versions-alert")).toBeNull();
   expect(dialog.querySelector(".versions-output")?.textContent).toBe(
@@ -570,14 +592,20 @@ test("one change of a version that isn't open comes into the open one, with who 
   expect(await prose(storage)).toContain("Hail");
   expect(await prose(storage)).not.toContain("Gulls.");
   expect(dialog.querySelector(".versions-summary h2")?.textContent).toBe(
-    "Main",
+    "Prime",
   );
   expect(rowsOf(dialog)[0]?.textContent).toContain("Edited, from “Wetter”");
   expect(dialog.querySelector(".versions-group h5")?.textContent).toBe("Agent");
   await press(rowsOf(dialog)[0]);
   await idle();
   await click(dialog, "Undo");
-  await idle();
+  await until(
+    () =>
+      dialog
+        .querySelector(".run-change-count")
+        ?.textContent?.endsWith("undone") ?? false,
+    "the undo",
+  );
   expect(await prose(storage)).toContain("Rain on the quay.");
 });
 
@@ -628,10 +656,10 @@ test("a change that can't be brought says why, and changes nothing", async () =>
   const before = await seqOf(storage);
   await press(rowsOf(dialog)[0]);
   await idle();
-  await click(dialog, "Bring into “Main”");
+  await click(dialog, "Bring into “Prime”");
   await idle();
   expect(dialog.querySelector(".versions-alert")?.textContent).toContain(
-    "That change builds on something this version doesn't have",
+    "That change builds on something this worldline doesn't have",
   );
   expect(await seqOf(storage)).toBe(before);
 });

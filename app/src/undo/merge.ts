@@ -1,6 +1,6 @@
 /**
  * Bringing one version's changes into another, as one change that
- * `undoChange` can take back (docs/rebuild/history.md, "Versions").
+ * `undoChange` can take back (docs/rebuild/history.md, "Worldlines").
  *
  * It is what sync does for two devices that wrote apart (`sync/combine`),
  * with the version brought in as the device that combines. What both started
@@ -71,7 +71,8 @@ export function mergePair(
 ): MergePair | { readonly problem: string; readonly unknown?: boolean } {
   const named = (id: string) => versions.find((version) => version.id === id);
   const [into, from] = [named(active), named(id)];
-  if (!into || !from) return { problem: "That version isn't there any more." };
+  if (!into || !from)
+    return { problem: "That worldline isn't there any more." };
   if (sources[id] === active) return { child: from, from };
   if (sources[active] === id) return { child: into, from };
   const unknown = [from, into].find(
@@ -79,8 +80,8 @@ export function mergePair(
   );
   return {
     problem: unknown
-      ? `“${unknown.name}” is from before Demiurge kept what a version began with, so it can't tell what has changed since. Nothing was brought in.`
-      : "Only a version and the one it was started from can be brought together.",
+      ? `“${unknown.name}” is from before Demiurge kept what a worldline began with, so it can't tell what has changed since. Nothing was brought in.`
+      : "Only a worldline and the one it was started from can be brought together.",
     unknown: unknown !== undefined,
   };
 }
@@ -188,7 +189,7 @@ export function mergeVersion(
         throw blocked(
           (await take(current.sync.state()))?.log
             ? "This world's history is still arriving. Try again in a moment."
-            : "The history doesn't have what these versions last had in common.",
+            : "The history doesn't have what these worldlines last had in common.",
         );
       const live = await take(current.versions.state(list.active));
       const theirs = await take(current.versions.state(id));
@@ -213,7 +214,7 @@ export function mergeVersion(
       const problem = mergeProblem(merged, into, other);
       if (problem !== null)
         throw blocked(
-          `Combined, these versions would hold something Demiurge can't open, so nothing was changed. (${problem})`,
+          `Combined, these worldlines would hold something Demiurge can't open, so nothing was changed. (${problem})`,
         );
 
       const { writes, written } = await writesOf(

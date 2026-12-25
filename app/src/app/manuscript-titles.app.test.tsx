@@ -233,7 +233,7 @@ async function fixture(
     },
     history: {
       active: "main",
-      name: "Main",
+      name: "Prime",
       tabs: "main",
     },
     fetch: async () => {

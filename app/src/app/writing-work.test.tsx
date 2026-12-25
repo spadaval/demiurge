@@ -478,7 +478,7 @@ test("offscreen run and Stop retain browser, departure, checkout and Trash guard
   expect(
     (await f.services.trash.remove({ kind: "scene", id: "doc" }, "Rain")).ok,
   ).toBe(false);
-  expect(preventDeparture(f.services, "switching versions")).toContain(
+  expect(preventDeparture(f.services, "switching worldlines")).toContain(
     "generation",
   );
   const target = new EventTarget();

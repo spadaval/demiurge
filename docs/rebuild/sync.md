@@ -94,7 +94,7 @@ A world's providers with their API keys, each role's models, guidance and sample
 
 **They are one record**, `agentRecords/story-identities/settings/models` (`MODEL_SETTINGS_KEY` in `app/src/storage/change-log.ts`, which says why there). It holds the whole set. If two devices changed it while apart, the set of the device that syncs second wins, whole. No conflict is listed, since that would show a key. History doesn't list changes of it, and undo and restoring an earlier moment leave it alone.
 
-**Each device goes on reading its own copy**, in the browser's `localStorage`. `app/src/generate/shared-settings.ts` writes what was changed here to the record before each sync, and takes over what the record says after it. The settings there are written only through `settings-keys.ts`, which marks every change, because the record takes the place of what isn't marked. A world that never synced has no such record. On another version than Main, a change waits for Main to be opened again.
+**Each device goes on reading its own copy**, in the browser's `localStorage`. `app/src/generate/shared-settings.ts` writes what was changed here to the record before each sync, and takes over what the record says after it. The settings there are written only through `settings-keys.ts`, which marks every change, because the record takes the place of what isn't marked. A world that never synced has no such record. On another worldline than Prime, a change waits for Prime to be opened again.
 
 **Two devices that were both set up before this was built** each have settings and no record. The first to sync puts its own there, and the other takes those in place of its own.
 
@@ -136,7 +136,7 @@ A conflict is a record, so it travels, is recorded and reaches a new device like
 |---|---|
 | `collection`, `key` | The record |
 | `unit` | The part of it, several that only make sense together joined by `+`, or null for the whole record |
-| `texts` | The other texts, oldest first. Each is a `value`, or `gone` for a deletion. `from` names the device and change it came from, or for a merge of two versions the version and the merge, and `ended` says how it was settled: `taken`, `dismissed`, or `gone` for one dismissed while the place itself was deleted |
+| `texts` | The other texts, oldest first. Each is a `value`, or `gone` for a deletion. `from` names the device and change it came from, or for a merge of two worldlines the worldline and the merge, and `ended` says how it was settled: `taken`, `dismissed`, or `gone` for one dismissed while the place itself was deleted |
 | `kept` | The text that was in place when `texts` were last listed, in the same form. What is in place now is the record's to say |
 
 `listConflicts` gives the texts still to settle, and `settleConflict` settles them, by putting one in place or by dismissing them. That marks each text as ended, on every device. Editing the place doesn't. The same words written by another change are another text. If one device takes a text while another dismisses it, the text is taken. If one then lists it again, it is listed on both. If two devices take different texts, that is a new conflict.
@@ -153,7 +153,7 @@ A listed text also goes off the list when another device writes over it where it
 
 Now and then one returns for no such reason, which loses nothing. The three-device test counts those and names their seeds, and doesn't fail on them.
 
-Undoing a change that took a text lists that text again, and redoing it settles it again, unless the paragraph has been written over since: then the text stays listed. Emptying Trash leaves these records alone, and so does undoing any other edit. A restore, Use as Main, or undoing one of those or a merge settles nothing either. It lists a settled text again where it takes that text out of its place ([Versions](history.md#versions)).
+Undoing a change that took a text lists that text again, and redoing it settles it again, unless the paragraph has been written over since: then the text stays listed. Emptying Trash leaves these records alone, and so does undoing any other edit. A restore, Use as Prime, or undoing one of those or a merge settles nothing either. It lists a settled text again where it takes that text out of its place ([Worldlines](history.md#worldlines)).
 
 ## What a device keeps
 
@@ -276,7 +276,7 @@ Until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set, the API refuses every reque
 | Current records, before writing can start | 3.8 MB in 6 requests, or 0.9 MB as Cloudflare compresses it. 0.2 s here, and about 1 s at 10 Mbit/s |
 | The log, in the background | 70 MB. About 4 minutes here, and a minute of download at 10 Mbit/s |
 
-Stored requests and agent sessions aren't in these figures ("What requests and sessions cost"). A `start` adds one compressed copy of its version's records.
+Stored requests and agent sessions aren't in these figures ("What requests and sessions cost"). A `start` adds one compressed copy of its worldline's records.
 
 Most of the log's size is that each save is a bundle of its own. A day's entries compress about 17 times when taken together, and here the log is little more than half its size on the device, so syncing less often would shrink it.
 

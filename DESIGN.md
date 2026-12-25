@@ -325,7 +325,7 @@ One page shows at a time, and the tabs hold the others.
 
 **The Kept Place Rule.** Prose moves only when the co-author opens or closes. The page is then scrolled so that the line being read is still in sight, and `bun run shots` measures that (`keepsLine`). A layer may change only colour, background size and opacity. Anything else that opens over or beside prose is out of the flow, and the room it needs is kept while it is closed.
 
-**The One Page Rule.** The app shows one page at a time, so the writer has one place to look; reference material opens in a column beside it. The co-author is the one thing beside every page. Tasks that end, such as Find, Versions and Settings, are dialogs.
+**The One Page Rule.** The app shows one page at a time, so the writer has one place to look; reference material opens in a column beside it. The co-author is the one thing beside every page. Tasks that end, such as Find, Worldlines and Settings, are dialogs.
 
 ## Elevation & Depth
 
@@ -363,7 +363,7 @@ Use these before writing a rule, and don't restyle one inside an area. If a shar
 - A field never calls for attention. It is a quiet fill with no border. In use, the brass caret marks it and its edge firms up to `rule-strong`, never `accent`. A field for something optional, beside the text, has no fill either: only its placeholder shows.
 - **Names and titles** save on Enter or on leaving. An empty name keeps the old one, and Escape restores it. A refused name stays in its field with the reason. Use `InlineRename` for a row and `useTitleKeys` for a page.
 - **A record's text** (`RecordText`) also saves on Enter or on leaving. **Other page fields** (`PageFieldEditor`) show Save and Discard with the first edit.
-- **Unsaved text is never dropped.** It survives closing the tab, a failed save and its record disappearing, until the writer saves or discards it. Home lists it under Unfinished, and leaving the world or switching versions waits for it.
+- **Unsaved text is never dropped.** It survives closing the tab, a failed save and its record disappearing, until the writer saves or discards it. Home lists it under Unfinished, and leaving the world or switching worldlines waits for it.
 
 ### Menus
 
@@ -468,7 +468,7 @@ The sidebar shows one half of the world at a time, so a name has the width and t
 - **Rows** are 32px high and 44px with a coarse pointer. What a heading holds stands flush under it: nothing indents except a folder inside a folder, so names aren't cut off. A row that comes after a chapter but isn't in it has a gap before it. A scene shows its number, an article its kind's icon in the kind's hue, and a folded heading its count. A scene not written yet is quieter.
 - **The last row** of each half adds to it. In World, dropping a row there takes it out of its folder.
 - **Lenses** are the half's planning pages, in sight under the scroll: Scene order, Open questions and Scratchpad, or Timeline, Cast and Contradictions. Only what waits for an answer is counted: open questions and contradictions.
-- **Foot:** one row of icons for Home, Versions, Trash and Settings, and how sync is going for a world that syncs. Sync counts only what waits to be settled. A line above them says that a demo isn't saved, or which version is being written when it isn't Main.
+- **Foot:** one row of icons for Home, Worldlines, Trash and Settings, and how sync is going for a world that syncs. Sync counts only what waits to be settled. A line above them says that a demo isn't saved, or which worldline is being written when it isn't Prime.
 - **Creating** a book, chapter or folder starts with its name open for typing. No forms open in the sidebar.
 - **Moving** works by dragging, by the menu, and with Alt+↑ or Alt+↓, which crosses into the next chapter at an edge.
 - **Undo** has one stack for moves, filing and removals. Ctrl or ⌘+Z in the sidebar reaches the older ones.
@@ -544,7 +544,7 @@ Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+,
   - One line says who is signed in, with Sign in or Sign out. It is there only on a site that has accounts, and it never asks: everything but what is stored on the server works without one.
   - One list has every world, the open one first, each with where it lives and its controls. Sync is turned on and off in the row, whether the world is open or not. A world that is only on the server opens like any other. What a row can't do now is said in that row.
   - What two devices wrote in one place comes under the list, with both texts ([sync](docs/rebuild/sync.md)).
-  - Files downloads the manuscript, exports a backup and imports one. A checkbox, on by default, includes the history of every version, and the line under it says that this can hold deleted text. Provider connections and keys are never in the file. The import page says how much history a file has before anything is made. An import always makes a separate world ([contract](docs/rebuild/world-registry.md)).
+  - Files downloads the manuscript, exports a backup and imports one. A checkbox, on by default, includes the history of every worldline, and the line under it says that this can hold deleted text. Provider connections and keys are never in the file. The import page says how much history a file has before anything is made. An import always makes a separate world ([contract](docs/rebuild/world-registry.md)).
 
 ### Find
 
@@ -563,11 +563,11 @@ The Scratchpad is one private page for each world, kept out of the book. A model
 - **A read-only tab** shows the review without ×, Add or Decline.
 - **Home** lists the reviews that wait. Failed, stopped and declined attempts are listed nowhere.
 
-### Versions, Trash and worlds
+### Worldlines, Trash and worlds
 
-- **Versions** lists versions at the left, and the chosen one at the right: its named moments, then every change by day and by who made it. "Only the agent's" narrows the list.
-  - A change opens in place, with what it did, Undo, and See the world then. In a version that isn't open, Bring into with the open version's name takes the place of Undo. It doesn't ask first, and then shows the open version with the new change at the top. A moment takes the place of the list, and can be named, compared with now, restored or made the start of another version.
-  - Only what changes the whole world asks first: switching, restoring, using a version as Main, and bringing a version's changes in. The question says what happens to later work. All but switching are changes like any other afterwards, with Undo.
+- **Worldlines** lists worldlines at the left, with Prime first, and the chosen one at the right: its named moments, then every change by day and by who made it. "Only the agent's" narrows the list.
+  - A change opens in place, with what it did, Undo, and See the world then. In a worldline that isn't open, Bring into with the open worldline's name takes the place of Undo. It doesn't ask first, and then shows the open worldline with the new change at the top. A moment takes the place of the list, and can be named, compared with now, restored or made the start of another worldline.
+  - Only what changes the whole world asks first: switching, restoring, using a worldline as Prime, and bringing a worldline's changes in. The question says what happens to later work. All but switching are changes like any other afterwards, with Undo.
   - Every save is recorded, so there is nothing to remember to do. Switching reloads the app, and waits for unsaved work as leaving the world does.
 - **Trash** lists names, kinds and places, with Restore. It never shows the hidden writing, and nothing in the app deletes it for good.
 - **Worlds** opens from the world's name. Removing a world can be undone and says so. A world that is only on the server is a row of the same list with a quiet mark, and choosing it downloads and opens it.

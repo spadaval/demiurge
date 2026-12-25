@@ -1,7 +1,7 @@
 /**
- * What Versions shows of the world's history: its changes, the world as it was
+ * What Worldlines shows of the world's history: its changes, the world as it was
  * at a moment, and how two states differ (docs/rebuild/history.md,
- * "Versions"). It reads the log and changes nothing.
+ * "Worldlines"). It reads the log and changes nothing.
  */
 import { err, ok, type Result } from "neverthrow";
 import {

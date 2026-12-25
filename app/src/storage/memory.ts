@@ -676,7 +676,7 @@ export function createMemoryStorage(): StorageAdapter {
       edit: (id, change) =>
         run({ operation: "save" }, () => {
           history.known(id);
-          editVersion(history.mainVersion, change, MEMORY_VERSION, Date.now());
+          editVersion(history.mainVersion, change, history.list(), Date.now());
         }),
       name: (moment) => run({ operation: "save" }, () => history.name(moment)),
       unname: (id) => run({ operation: "save" }, () => history.unname(id)),

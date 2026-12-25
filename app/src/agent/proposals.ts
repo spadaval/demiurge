@@ -1025,7 +1025,7 @@ function checkReviewed(
   if (!decision.valid())
     return err(
       problem(
-        "This review has closed or its world or version changed. Reopen it.",
+        "This review has closed or its world or worldline changed. Reopen it.",
       ),
     );
   // Terminal states may be retried after an interrupted acknowledgement. All
@@ -1085,7 +1085,7 @@ export function createProposalDecisions(
             if (!current)
               return errAsync(
                 problem(
-                  "The active version changed. Close and reopen the review.",
+                  "The open worldline changed. Close and reopen the review.",
                 ),
               );
             const checkedReview = checkReviewed(p, decision);
@@ -1168,7 +1168,7 @@ export function createProposalDecisions(
           ? err({
               kind: "invalid_story",
               message:
-                "This review has closed or its world or version changed. Reopen it.",
+                "This review has closed or its world or worldline changed. Reopen it.",
             })
           : ok(undefined),
     );
@@ -1189,7 +1189,7 @@ export function createProposalDecisions(
             if (!current)
               return errAsync(
                 problem(
-                  "The active version changed. Close and reopen the review.",
+                  "The open worldline changed. Close and reopen the review.",
                 ),
               );
             const checkedReview = checkReviewed(p, decision);
@@ -1216,7 +1216,7 @@ export function createProposalDecisions(
           ? err({
               kind: "invalid_story",
               message:
-                "This review has closed or its world or version changed. Reopen it.",
+                "This review has closed or its world or worldline changed. Reopen it.",
             })
           : ok(undefined),
     );

@@ -1,6 +1,6 @@
 /**
  * Which bases of merges are in doubt after a change (docs/rebuild/history.md,
- * "Versions"). Every change here that isn't an ordinary edit asks this file,
+ * "Worldlines"). Every change here that isn't an ordinary edit asks this file,
  * and it doubts a base unless the change is known to be safe. No single state
  * is right once a version went back: by the newer base, what a merge had
  * brought looks deleted, and by the older one, what the other version had

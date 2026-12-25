@@ -4,6 +4,7 @@ import type {
   StorageError,
   StorageFailure,
 } from "~/storage/types";
+import { versionProblem } from "~/storage/versions";
 import { createStore, type Store } from "./store";
 
 export type ConnectionStatus =
@@ -22,7 +23,8 @@ export type ConnectionStatus =
 export interface StorageConnection {
   readonly status: Store<ConnectionStatus>;
   /**
-   * Retries `operation` after a reopen only when it fails with a `failure`.
+   * Retries `operation` after a reopen only when it fails with a `failure`
+   * that isn't a `VersionProblem`, which is storage refusing and not failing.
    * An operation may fail with errors of its own besides `StorageError`, such
    * as `restore`'s `store_not_empty`; they pass through untouched.
    * The callback defines the retry boundary: guarded story writes supply their
@@ -73,6 +75,10 @@ export function createStorageConnection(
       const used = current;
       return operation(used).orElse((error) => {
         if (error.kind !== "failure") return errAsync(error);
+        // Storage works and said no, as to a name that is taken. Closing it
+        // and asking again would change nothing.
+        if (versionProblem(error as StorageFailure) !== null)
+          return errAsync(error);
         return reconnect(used).andThen(operation);
       });
     },
