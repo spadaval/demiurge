@@ -50,7 +50,7 @@ A change to the Worker or a migration has to be in place before `master` is push
 
 ## Report
 
-**Where this stands.** All of it is done, and nothing is left to do before review.
+**Where this stands.** All of it is done, and nothing is left to do before review. Round 1's four findings all held, and all four are fixed (`### Responses`).
 
 Discussions run on `pi-durable` 1.11.0, and everything they say, ask and change is kept in the world. **Neither the Worker nor the database has to change**, and `sync/combine/` is untouched.
 
@@ -72,9 +72,15 @@ Discussions run on `pi-durable` 1.11.0, and everything they say, ask and change 
 - Earlier turns of an old discussion lost their Undo line once it was gone on with.
 - A turn with an added message, taken up by another device, was answered before the model was given the second message.
 
+**What round 1 changed.** A message added to a running turn could be lost, because which messages a step was sent was worked out afterwards. Each step now records it by message ID when its request is built, and an answer counts only when it saw every message. No stored shape changed, and the trial with `c84bbb1a` passes again.
+
+- `turn.test.ts` now also presses Stop at every save of a turn with an added message, once with new words and once with words that repeat an earlier message. It closes the page at every save too, then tries again with and without a reload. On the reviewed code this found 98 wrong cases, and now none.
+- It found one more bug with the same cause: an answer saved just as Stop was pressed was shown to the writer but left out of later requests. The library's state is now made again from our records whenever it lacks their newest answer.
+
 **Known limits.**
 
 - The library's state takes about 260 MB on the device in a heavy year, and nothing deletes it. It could be dropped for idle discussions. This is worth an item.
+- If a single tool call takes up most of the window, the turn stops with "This request needs about 53306 tokens", because the newest call is never summed up. Try again and new messages then fail too, until a model with a larger window is chosen. Tried with a call of 72,000 characters in a window of 32,000 tokens. `c84bbb1a` summed nothing up.
 - With a window under about 20,000 tokens, the prompt and tools leave so little room that it sums up at nearly every step.
 - A turn that an old build left unfinished, once finished here, has two Undo entries, and its recorded answer lacks the text and calls from before.
 - What went to Trash is named with the next message, not with one that is tried again or added to a running turn.
@@ -86,6 +92,6 @@ Discussions run on `pi-durable` 1.11.0, and everything they say, ask and change 
 - No real model was used, so how good its summaries are, and whether it uses a message added during a turn well, is untried. "The co-author's later answers show what it kept" is shown with a scripted model that answers from what it is sent.
 - Not tried on the live site or on a phone.
 
-**Checked.** `bun run check` (5,918 tests), `bun run build`, `check:undo`, `check:script`, `check:sync`, the trial with `c84bbb1a`, and screenshots of the discussion pages. The build of `c84bbb1a` is still in `app/node_modules/.cache/today/app` (ignored by Git, 428 MB) for the reviewer to use, and can be deleted.
+**Checked.** `bun run check` (5,926 tests), `bun run build`, `check:undo`, `check:script`, `check:sync`, the trial with `c84bbb1a`, and screenshots of the discussion pages. The build of `c84bbb1a` is still in `app/node_modules/.cache/today/app` (ignored by Git, 428 MB) for the reviewer to use, and can be deleted.
 
 **Size of the change.** It is large. The commit that keeps the library's store in the world stands by itself and could be reviewed first. The Trash rule and the end of `approveMutations` are mixed into the second commit.
