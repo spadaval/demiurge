@@ -1097,6 +1097,19 @@ function checkMerge(options: {
   for (const text of now)
     if (!known.has(text) && !(offered.has(text) && !placed.has(text)))
       fail(`${text} is back, though it was gone or settled in both`);
+  // A passage that one deleted and the other keeps is there as that one has it:
+  // deleting it said nothing of its alternatives.
+  for (const [name, { parts }] of merged) {
+    const [a, b] = [into, from].map((w) => w.get(name)?.parts);
+    for (const part of parts.keys()) {
+      if (!part.startsWith("branch:") || a?.has(part) === b?.has(part))
+        continue;
+      const kept = `version:${part.slice("branch:".length)}/`;
+      for (const version of (a?.has(part) ? a : b)?.keys() ?? [])
+        if (version.startsWith(kept) && !parts.has(version))
+          fail(`${name} ${version} is lost from a passage that stays`);
+    }
+  }
   // An older text never replaces a newer one.
   for (const [name, { key, parts }] of merged) {
     if (isConflictKey(key)) continue;
@@ -1138,10 +1151,15 @@ export const RESTORES: readonly Act[] = [
 
 /** Mostly going back and settling: where a listing is a text's only record. */
 export const DISMISSALS: readonly Act[] = [
-  ...(["editBlock", "editBlock", "premise", "lose", "hear"] as const),
-  ...(["sync", "sync", "sync", "restore", "restore", "pull", "pull"] as const),
-  ...(["undo", "undo", "undo", "undo"] as const),
-  ...(["settle", "settle", "settle", "settle"] as const),
+  "editBlock",
+  "premise",
+  "sync",
+  "restore",
+  "pull",
+  "undo",
+  "lose",
+  "hear",
+  "settle",
 ];
 
 export interface MergeTrialOptions {
