@@ -16,10 +16,12 @@ export const sleep = (ms: number) =>
 
 /**
  * Serves `dist/` on a free port; the app routes by hash, so paths are files.
- * `also` may answer a request first, as a stub model does.
+ * `also` may answer a request first, as a stub model does, and `folder` may
+ * hold another build.
  */
 export function serveApp(
   also?: (request: Request) => Promise<Response | null>,
+  folder = dist,
 ) {
   return Bun.serve({
     port: 0,
@@ -28,7 +30,7 @@ export function serveApp(
       const answer = await also?.(request);
       if (answer) return answer;
       const path = new URL(request.url).pathname;
-      const file = Bun.file(join(dist, path === "/" ? "index.html" : path));
+      const file = Bun.file(join(folder, path === "/" ? "index.html" : path));
       return (await file.exists())
         ? new Response(file)
         : new Response("Not found", { status: 404 });
