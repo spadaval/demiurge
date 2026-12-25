@@ -2235,6 +2235,174 @@ test("the key opens it with the caret in the box, and closes it from inside", as
   expect(page().contains(document.activeElement)).toBe(true);
 });
 
+/** Asks for the co-author from the page, then closes it from inside. */
+async function opensAndCloses(lands: () => Element | null) {
+  await press({ key: "j", ctrlKey: true });
+  await until(
+    () => lands() !== null && document.activeElement === lands(),
+    "the focus in the co-author",
+  );
+  // Nothing is left to take the focus once a message box comes.
+  expect(services.coAuthor.wantsCaret.get()).toBe(false);
+  await press({ key: "j", ctrlKey: true }, lands() ?? undefined);
+  expect(query(".co-author")).toBeNull();
+  expect(page().contains(document.activeElement)).toBe(true);
+}
+
+test("with no model the key goes to the way to set one up, and closes from there", async () => {
+  await render(sceneOf("arrival"), keyValueStore());
+  await opensAndCloses(() => control("Set up a model", ".needs-model"));
+});
+
+test("the key goes to a closed conversation, and reopening it leaves the focus alone", async () => {
+  const { topic } = await raise("The log and the storm disagree");
+  await render(sceneOf("arrival"));
+  await archive(topic.id);
+  await act(async () => services.coAuthor.show(topic.id));
+  await until(() => query(".thread-closed") !== null, "the conversation");
+  await act(async () => services.coAuthor.setOpen(false));
+  await opensAndCloses(() => query(".thread-scroll"));
+  await act(async () => services.coAuthor.setOpen(true));
+  await click(control("Reopen"));
+  await until(() => query(".composer") !== null, "the message box");
+  expect(document.activeElement).not.toBe(query(".composer textarea"));
+});
+
+test("the key opens and closes a list that can only be read, and a conversation that is gone", async () => {
+  await raise("Read this conversation");
+  await render(sceneOf("arrival"), withProfile(), { reader: true });
+  await opensAndCloses(() => query(".conversations"));
+  await act(async () => services.coAuthor.show("gone"));
+  await until(() => query(".co-author-empty") !== null, "that it is gone");
+  await act(async () => services.coAuthor.setOpen(false));
+  await opensAndCloses(() => control("All conversations", ".co-author-empty"));
+});
+
+// ------------------------------------------------ What holds the writer here
+
+/** The rows under Unfinished: what each is called, and what it says of it. */
+const unfinished = () =>
+  queryAll(".conversations > section")
+    .filter((list) => list.querySelector("h3")?.textContent === "Unfinished")
+    .flatMap((list) => [...list.querySelectorAll(".conversation-row")])
+    .map((row) =>
+      [".conversation-title", ".conversation-about"].map(
+        (part) => row.querySelector(part)?.textContent ?? "",
+      ),
+    );
+const held = () => preventDeparture(services, "switching versions");
+
+/** Edits what the co-author is told of the world for the next message. */
+async function editSent(id: string) {
+  await click(control("What is sent", ".composer"));
+  const next = () => services.talk.nextTurns.get().get(id);
+  await until(() => next()?.kind === "ready", "what is sent");
+  await act(async () => {
+    const now = next();
+    if (now?.kind !== "ready") throw new Error("nothing to edit");
+    services.talk.setNextDraft(id, {
+      ...now.draft,
+      context: `${now.draft.context}\nThe lamp is out.`,
+    });
+  });
+  expect(control("What is sent, edited", ".composer")).not.toBeNull();
+}
+
+test("edits to what is sent stay in the list when Discuss begins another conversation", async () => {
+  await render(sceneOf("arrival"));
+  await click(query(".co-author-show"));
+  await editSent(services.coAuthor.state.get().fresh);
+  await click(query(".talk-action"));
+  // Discuss has a box of its own, and the edits still hold the writer here.
+  expect(control("What is sent, edited", ".composer")).toBeNull();
+  expect(held()).toContain("edits to what the co-author is sent");
+  expect(unfinished()).toEqual([
+    ["Nothing written yet", "1.1 Arrival · what is sent was edited"],
+  ]);
+  await click(query(".conversation-open"));
+  expect(control("What is sent, edited", ".composer")).not.toBeNull();
+  await click(control("Discard", ".composer"));
+  expect(held()).toBeNull();
+  expect(unfinished()).toEqual([]);
+});
+
+test("a conversation another device closed says it is unfinished, and gives the words back", async () => {
+  const { topic } = await raise("The log and the storm disagree");
+  await render("/overview");
+  await act(async () => services.coAuthor.show(topic.id));
+  await until(() => query(".composer") !== null, "the conversation");
+  await typed("Which is right?");
+  const elsewhere = createTalk({ storage, model: () => null });
+  (await elsewhere.setStatus(topic.id, "archived"))._unsafeUnwrap();
+  await act(async () => {
+    await services.talk.refresh();
+    await services.talk.open(topic.id);
+  });
+  expect(held()).toContain("unsent messages");
+  expect(query(".composer")).toBeNull();
+  expect(text(".thread-closed")).toContain("You left something unfinished");
+  await click(control("Back to all conversations"));
+  // It would be in the fold of closed ones, where nobody would look.
+  expect(unfinished()).toHaveLength(1);
+  expect(unfinished()[0]?.[0]).toBe(topic.title);
+  expect(unfinished()[0]?.[1]).toContain("message not sent");
+  expect(query(".closed-conversations")).toBeNull();
+  await click(query(".conversation-open"));
+  await click(control("Reopen"));
+  await until(() => query(".composer") !== null, "the message box");
+  expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
+    "Which is right?",
+  );
+  await typed("");
+  expect(held()).toBeNull();
+});
+
+test("words typed before the model was removed can still be read and cleared", async () => {
+  await render("/overview");
+  await click(query(".co-author-show"));
+  await typed("Who lit the lamp?");
+  await act(async () => {
+    const store = services.models.providers;
+    const [provider] = store.get().providers;
+    if (!provider) throw new Error("no model to remove");
+    store.save(updateProvider(store.get(), provider, []))._unsafeUnwrap();
+  });
+  expect(control("Set up a model", ".needs-model")).not.toBeNull();
+  expect(held()).toContain("unsent messages");
+  const box = query<HTMLTextAreaElement>(".composer textarea");
+  expect(box?.value).toBe("Who lit the lamp?");
+  expect(send()?.disabled).toBe(true);
+  expect(send()?.title).toBe("Set up a model first.");
+  await click(control("Discard", ".composer"));
+  expect(query(".composer")).toBeNull();
+  expect(held()).toBeNull();
+});
+
+test("a refused name is in the list until it is saved or let go", async () => {
+  const { topic } = await raise("Old name");
+  await render("/overview");
+  await act(async () => services.coAuthor.show(topic.id));
+  await until(() => query(".thread-title") !== null, "the conversation");
+  const { batch } = storage;
+  storage.batch = () =>
+    errAsync({ kind: "ownership_conflict", message: "Refused." });
+  const title = () => query<HTMLTextAreaElement>(".thread-title");
+  await act(() => title()?.focus());
+  await type(title(), "New name");
+  await act(() => title()?.blur());
+  await until(() => query(".co-author-problem") !== null, "the refusal");
+  storage.batch = batch;
+  await click(control("Back to all conversations"));
+  expect(held()).not.toBeNull();
+  expect(unfinished()[0]?.[1]).toContain("new name not saved");
+  await click(query(".conversation-open"));
+  await act(() => title()?.focus());
+  await act(() => title()?.blur());
+  await until(() => held() === null, "the name");
+  await click(control("Back to all conversations"));
+  expect(unfinished()).toEqual([]);
+});
+
 test("the focus stays in the co-author from the list to a conversation and back", async () => {
   await render(sceneOf("arrival"));
   await click(query(".co-author-show"));

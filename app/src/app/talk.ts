@@ -1024,6 +1024,39 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
   };
 }
 
+/** What a conversation holds that is neither sent nor saved. */
+export interface Unfinished {
+  /** What is typed in its message box. */
+  readonly message: string;
+  /** What is sent with the next message was edited. */
+  readonly isEdited: boolean;
+  /** A new name for it was typed and isn't saved. */
+  readonly isRenamed: boolean;
+}
+
+/**
+ * The conversations that leaving the world would lose something from. The
+ * guards ask this and the co-author's list shows it, so that whatever holds
+ * the writer here can be found, sent and discarded.
+ */
+export function unfinishedTalk({
+  unsent,
+  nextTurns,
+}: Pick<AppTalk, "unsent" | "nextTurns">): ReadonlyMap<string, Unfinished> {
+  const next = nextTurns.get();
+  const typed = unsent.get();
+  const found = new Map<string, Unfinished>();
+  for (const id of new Set([...typed.keys(), ...next.keys()])) {
+    const { text, title, renaming } = typed.get(id) ?? NOTHING_UNSENT;
+    const message = text.trim();
+    const isEdited = nextEdited(next.get(id));
+    const isRenamed = renaming === true || title !== "";
+    if (message !== "" || isEdited || isRenamed)
+      found.set(id, { message, isEdited, isRenamed });
+  }
+  return found;
+}
+
 /** Whether the writer has edited the next turn's request. */
 export function nextEdited(next: NextTurn | undefined): boolean {
   if (next?.kind !== "ready") return false;

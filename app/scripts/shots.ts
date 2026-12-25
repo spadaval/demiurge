@@ -315,6 +315,16 @@ const CO_AUTHOR: readonly Shot[] = [
       "Then she should do it to Aldric too, in the last scene, and he should let her. What would he be about to apologize for?",
     )}`,
   ),
+  beside(
+    "unfinished",
+    BEATS,
+    `${conversation("What Ardelia misses")} ${typeIn(
+      ".composer textarea",
+      "Then she should do it to Aldric too.",
+    )} ${press("Back to all conversations")}
+      if (!document.querySelector(".conversations h3")?.textContent.startsWith("Unfinished"))
+        throw new Error("a message not sent isn't first in the list");`,
+  ),
   beside("raised", BEATS, conversation("Where the Undertow sleeps")),
   beside(
     "resolved",

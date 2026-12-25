@@ -59,7 +59,13 @@ import { useRow } from "./row";
 import { RunChange, useTopicRuns } from "./run-change";
 import { subscribeEditor } from "./sources-model";
 import { SYNC_WORDS } from "./sync-words";
-import { type NextTurn, nextEdited, type RunningTurn } from "./talk";
+import {
+  type NextTurn,
+  nextEdited,
+  type RunningTurn,
+  type Unfinished,
+  unfinishedTalk,
+} from "./talk";
 import { useTitleKeys } from "./title-keys";
 import { when } from "./when";
 import "./co-author.css";
@@ -199,6 +205,36 @@ function Sidebar() {
   );
 }
 
+/**
+ * Takes the caret when the writer asks for the co-author, which is the
+ * message box's to take. Where there is none, what stands in its place takes
+ * it, so that the key always comes in here and closes it from here.
+ */
+function useCaret(
+  ref: RefObject<HTMLElement | null>,
+  options: { readonly takes?: boolean; readonly within?: string } = {},
+) {
+  const { takes = true, within } = options;
+  const { wantsCaret } = useServices().coAuthor;
+  const isWanted = useStore(wantsCaret);
+  useEffect(() => {
+    if (!isWanted || !takes) return;
+    wantsCaret.set(false);
+    const to = within
+      ? ref.current?.querySelector<HTMLElement>(within)
+      : ref.current;
+    to?.focus();
+  }, [isWanted, takes, wantsCaret, within, ref]);
+}
+
+/** What waits to be sent or saved, by conversation. */
+function useUnfinished(): ReadonlyMap<string, Unfinished> {
+  const { talk } = useServices();
+  useStore(talk.unsent);
+  useStore(talk.nextTurns);
+  return unfinishedTalk(talk);
+}
+
 /** What the message box names, kept in step with the page. */
 function useSubject(id: string): BoxSubject {
   const { coAuthor, talk, workspace, scratchpad } = useServices();
@@ -229,10 +265,12 @@ function Conversations({ fresh }: { fresh: string }) {
   const { talk, bible } = useServices();
   const topics = useStore(talk.topics);
   const subjects = useStore(talk.subjects);
-  const drafts = useStore(talk.drafts);
-  const unsent = useStore(talk.unsent);
+  const unfinished = useUnfinished();
   const running = useStore(talk.running);
+  const errors = useStore(talk.errors);
   const slip = useStore(talk.slips).get(fresh);
+  const scroll = useRef<HTMLDivElement>(null);
+  useCaret(scroll, { takes: talk.readOnly });
   const needsModel = useNeedsModel();
   const story = useStoryNow();
   const readProblem = useStore(bible.error);
@@ -250,20 +288,32 @@ function Conversations({ fresh }: { fresh: string }) {
       : [],
   );
   const isOpen = (topic: Topic) => topic.status === "open";
+  // What is being sent or saved goes by itself. The rest waits for the writer.
+  const waiting = new Map(
+    [...unfinished].filter(
+      ([id, { message, isEdited }]) =>
+        id !== fresh &&
+        (message !== "" || (isEdited ? !running.has(id) : errors.has(id))),
+    ),
+  );
+  const isStored = new Set(topics.map(({ id }) => id));
+  const begun = [...waiting].filter(([id]) => !isStored.has(id));
   // By the date each row shows, in every group.
-  const newest = [...topics].sort((a, b) => lastAt(b) - lastAt(a));
+  const all = [...topics].sort((a, b) => lastAt(b) - lastAt(a));
+  const left = all.filter(({ id }) => waiting.has(id));
+  const newest = all.filter(({ id }) => !waiting.has(id));
   const about = newest.filter((topic) => on.has(topic) && isOpen(topic));
   const rest = newest.filter((topic) => !on.has(topic) && isOpen(topic));
   const closed = newest.filter((topic) => !isOpen(topic));
-  const left = [...drafts.keys()].filter(
-    (id) =>
-      id !== fresh && !running.has(id) && (unsent.get(id)?.text ?? "") !== "",
-  );
   return (
     <>
       {!talk.readOnly && <Composer id={fresh} view={undefined} />}
       <div className="co-author-body">
-        <div className="co-author-scroll conversations">
+        <div
+          ref={scroll}
+          className="co-author-scroll conversations"
+          tabIndex={talk.readOnly ? -1 : undefined}
+        >
           {problem && (
             <p className="co-author-problem" role="alert">
               {problem}{" "}
@@ -278,10 +328,19 @@ function Conversations({ fresh }: { fresh: string }) {
               </button>
             </p>
           )}
-          {left.length > 0 && (
-            <ListSection name="Not sent yet">
-              {left.map((id) => (
-                <Unsent key={id} id={id} />
+          {waiting.size > 0 && (
+            <ListSection name="Unfinished">
+              {begun.map(([id, what]) => (
+                <Begun key={id} id={id} what={what} />
+              ))}
+              {left.map((topic) => (
+                <Row
+                  key={topic.id}
+                  topic={topic}
+                  story={story}
+                  isNamed={false}
+                  waits={waitingFor(waiting.get(topic.id))}
+                />
               ))}
             </ListSection>
           )}
@@ -311,7 +370,7 @@ function Conversations({ fresh }: { fresh: string }) {
             </details>
           )}
           {topics.length === 0 &&
-            left.length === 0 &&
+            waiting.size === 0 &&
             !problem &&
             !needsModel && (
               <div className="co-author-empty">
@@ -393,17 +452,33 @@ function Listed({
   );
 }
 
-function Unsent({ id }: { id: string }) {
-  const { talk, coAuthor } = useServices();
-  const text = useStore(talk.unsent).get(id)?.text ?? "";
+/** What a conversation waits for, in the words of its row. */
+function waitingFor(what: Unfinished | undefined): string | undefined {
+  if (!what) return undefined;
+  if (what.message !== "") return "message not sent";
+  return what.isEdited ? "what is sent was edited" : "new name not saved";
+}
+
+/** A conversation begun and not stored yet, by what is typed in it. */
+function Begun({ id, what }: { id: string; what: Unfinished }) {
+  const { coAuthor } = useServices();
+  const story = useStoryNow();
+  const { of } = useSubject(id);
   return (
     <li className="conversation-row">
       <button
         type="button"
         className="conversation-open"
+        data-conversation={id}
         onClick={() => coAuthor.show(id, { focus: true })}
       >
-        <span className="conversation-title">{text}</span>
+        <span className="conversation-title">
+          {what.message || "Nothing written yet"}
+        </span>
+        <span className="conversation-about">
+          {subjectName(story, of)}
+          {what.isEdited && " · what is sent was edited"}
+        </span>
       </button>
     </li>
   );
@@ -416,11 +491,14 @@ const Row = memo(function Row({
   topic,
   story,
   isNamed,
+  waits,
 }: {
   topic: Topic;
   story: Story | null;
   /** The list it is in says what it is about. */
   isNamed: boolean;
+  /** What the writer left unfinished in it. */
+  waits?: string | undefined;
 }) {
   const { talk, coAuthor } = useServices();
   const doing = useStore(talk.running).get(topic.id)?.doing;
@@ -435,6 +513,7 @@ const Row = memo(function Row({
       ...(canRename ? { rename: rename.start } : {}),
     });
   const about = [
+    waits ?? null,
     isNamed ? null : subjectName(story, topic.scope),
     topic.startedBy.kind === "model"
       ? `raised by ${topic.startedBy.profile}`
@@ -501,13 +580,19 @@ function Conversation({ id }: { id: string }) {
   useEffect(() => {
     if (!isDraft) void talk.open(id);
   }, [talk, id, isDraft]);
-  if (view === undefined && !isDraft)
+  const unread = useRef<HTMLButtonElement>(null);
+  const isUnread = view === undefined && !isDraft;
+  useCaret(unread, {
+    takes: isUnread && (missing || error !== undefined),
+  });
+  if (isUnread)
     return (
       <div className="co-author-body">
         {(missing || error) && (
           <div className="co-author-empty" role="alert">
             <p>{missing ? "This conversation is no longer here." : error}</p>
             <button
+              ref={unread}
               type="button"
               className="button"
               onClick={() =>
@@ -537,6 +622,7 @@ function Thread({ id, view }: { id: string; view: TopicView | undefined }) {
   const { first, earlier } = useEarlier(body, messages.length);
   const shown = messages.slice(first);
   useStaysAtEnd(body, running !== undefined);
+  useCaret(body, { takes: !isOpen || talk.readOnly });
   return (
     <>
       {topic && <ThreadHead topic={topic} running={running !== undefined} />}
@@ -759,12 +845,16 @@ function TitleField({ topic, typed }: { topic: Topic; typed: string | null }) {
 
 function Closed({ topic }: { topic: Topic }) {
   const { talk } = useServices();
+  // Closing asks for it to be finished first. Another device can't know.
+  const isUnfinished = useUnfinished().has(topic.id);
   return (
     <footer className="co-author-foot thread-closed">
       <Failure id={topic.id} />
       <p>
         {topic.status === "resolved" ? "Resolved" : "Archived"}{" "}
         {DATE.format(topic.closedAt ?? topic.updatedAt)}
+        {isUnfinished &&
+          ". You left something unfinished here. Reopen it to go on."}
       </p>
       <button
         type="button"
@@ -802,7 +892,7 @@ function Turns({
   before: TalkMessage | undefined;
   running: RunningTurn | undefined;
 }) {
-  const runs = useTopicRuns(view, shown);
+  const runs = useTopicRuns(view, shown, running !== undefined);
   const story = useStoryNow();
   const answered = new Set(shown.map((message) => runs.of(message)));
   let timed = Number.NEGATIVE_INFINITY;
@@ -1316,10 +1406,12 @@ function useNeedsModel(): boolean {
 }
 
 /** Where the message box will be, until there is a model to write to. */
-function NeedsModel({ id }: { id: string }) {
+function NeedsModel({ id, isAlone }: { id: string; isAlone: boolean }) {
+  const ref = useRef<HTMLElement>(null);
+  useCaret(ref, { takes: isAlone, within: "a" });
   return (
-    <footer className="co-author-foot needs-model">
-      <Failure id={id} />
+    <footer ref={ref} className="co-author-foot needs-model">
+      {isAlone && <Failure id={id} />}
       <p>
         With a model set up, the co-author answers questions about your world
         and changes it for you.
@@ -1332,7 +1424,17 @@ function NeedsModel({ id }: { id: string }) {
 }
 
 function Composer(props: { id: string; view: TopicView | undefined }) {
-  return useNeedsModel() ? <NeedsModel id={props.id} /> : <Box {...props} />;
+  const needsModel = useNeedsModel();
+  const left = useUnfinished().get(props.id);
+  if (!needsModel) return <Box {...props} />;
+  // What was written before the model went can still be read and let go of.
+  const isLeft = left !== undefined && (left.message !== "" || left.isEdited);
+  return (
+    <>
+      <NeedsModel id={props.id} isAlone={!isLeft} />
+      {isLeft && <Box {...props} />}
+    </>
+  );
 }
 
 function Box({ id, view }: { id: string; view: TopicView | undefined }) {
@@ -1344,20 +1446,23 @@ function Box({ id, view }: { id: string; view: TopicView | undefined }) {
   const slip = useStore(talk.slips).get(id);
   const draft = useStore(talk.drafts).get(id);
   const { mode } = useSubject(id);
+  const needsModel = useNeedsModel();
   const isEdited = nextEdited(next);
   const edits =
     next?.kind === "ready" ? nextTurnEdits(next.base, next.draft) : null;
   const blocked = talk.readOnly
     ? "This tab is read-only."
-    : running && !view
-      ? "Wait until your first message is saved."
-      : view?.topic.pending && !running
-        ? "Send the last message again first."
-        : text.trim() === ""
-          ? "Write something first."
-          : edits?.isErr()
-            ? "Fix what is sent first."
-            : null;
+    : needsModel
+      ? "Set up a model first."
+      : running && !view
+        ? "Wait until your first message is saved."
+        : view?.topic.pending && !running
+          ? "Send the last message again first."
+          : text.trim() === ""
+            ? "Write something first."
+            : edits?.isErr()
+              ? "Fix what is sent first."
+              : null;
   const form = useRef<HTMLFormElement>(null);
   const submit = () => {
     if (blocked) return;
@@ -1367,12 +1472,7 @@ function Box({ id, view }: { id: string; view: TopicView | undefined }) {
     if (!view && had && document.activeElement?.matches("textarea"))
       coAuthor.wantsCaret.set(true);
   };
-  const wantsCaret = useStore(coAuthor.wantsCaret);
-  useEffect(() => {
-    if (!wantsCaret) return;
-    coAuthor.wantsCaret.set(false);
-    form.current?.querySelector("textarea")?.focus();
-  }, [wantsCaret, coAuthor]);
+  useCaret(form, { within: "textarea" });
   // Only once there is something to lose.
   const discards =
     draft !== undefined &&

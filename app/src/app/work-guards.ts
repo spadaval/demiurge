@@ -1,7 +1,7 @@
 import type { AppServices } from "./hooks";
 import { pendingPageFields } from "./page-field";
 import { createPendingEdits } from "./pending-edits";
-import { nextEdited } from "./talk";
+import { unfinishedTalk } from "./talk";
 
 /** Session controls and operations, never the existence of saved proposals.
  * The review service holds `open` while its controls are attached, releasing
@@ -76,17 +76,14 @@ export function preventDeparture(
     return `Finish or discard pending document work from World home before ${destination}.`;
   if (services.reviewWork.open.pending())
     return `Close the story review before ${destination}. Its saved proposal will remain available.`;
-  if ([...services.talk.nextTurns.get().values()].some(nextEdited))
+  const talk = [...unfinishedTalk(services.talk).values()];
+  if (talk.some(({ isEdited }) => isEdited))
     return `Send or discard your edits to what the co-author is sent before ${destination}.`;
   const tree = services.trees.unfinished();
   if (tree) return `${tree} before ${destination}.`;
   if (services.titleDrafts.hasPending())
     return `Save or finish the edited title before ${destination}.`;
-  if (
-    [...services.talk.unsent.get().values()].some(
-      (draft) => draft.text || draft.title || draft.renaming,
-    )
-  )
+  if (talk.length > 0)
     return `Send or clear your unsent messages to the co-author before ${destination}.`;
   return null;
 }

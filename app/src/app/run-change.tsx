@@ -37,6 +37,7 @@ const NO_RUNS: SessionRuns = {
 export function useTopicRuns(
   { topic, messages, stop }: TopicView,
   shown: readonly TalkMessage[],
+  isRunning: boolean,
 ) {
   const { undo } = useServices();
   const [runs, setRuns] = useState(NO_RUNS);
@@ -54,8 +55,9 @@ export function useTopicRuns(
       ...(session === null ? [] : [session]),
     ]),
   ].join("\n");
-  // A turn that ends, or stops, may have written since the last look.
-  const turns = `${messages.length} ${stop?.reason ?? ""}`;
+  // A turn that ends, or stops, may have written since the last look. One
+  // tried again can stop as it did before, with nothing else to tell it by.
+  const turns = `${messages.length} ${stop?.reason ?? ""} ${isRunning}`;
   // Asked for once each: those of earlier messages, as they are shown.
   const wanted = shown
     .flatMap(({ author }) =>

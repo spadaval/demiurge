@@ -421,6 +421,23 @@ test("what a stopped turn did can be undone", async () => {
   expect((await mara())?.name).toBe("Mara");
 });
 
+test("a turn that stops again for the same reason shows what the second try did", async () => {
+  await open("/");
+  stub.script(failure(503, "overloaded"));
+  let id = "";
+  await act(async () => {
+    id = services.talk.draft({ kind: "world" });
+    await services.talk.start(id, "Changes", "Please change it.");
+    services.coAuthor.show(id);
+  });
+  await until(() => texts(".turn-stopped").length > 0, "the stop");
+  expect(line()).toBe("");
+  stub.script(streamedToolCalls(RENAME), failure(503, "overloaded"));
+  await act(() => services.talk.resume(id));
+  await until(() => line() !== "", "the line");
+  expect(things()).toEqual([["Marah", "Changed"]]);
+});
+
 test("undoes prose in an open scene, or says why it can't", async () => {
   const { path, session } = await ask(RENAME);
   const scene = documents.find((d) => d.id === "doc-arrival") as StoredDocument;
