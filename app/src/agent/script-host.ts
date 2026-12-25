@@ -59,7 +59,7 @@ self.onmessage = ({ ports: [port] }) => {
   const fail = (error) => {
     const thrown = error instanceof Error;
     // The two lines around the script come first in its function.
-    const line = thrown && /<anonymous>:(\\d+):\\d+/.exec(error.stack ?? "");
+    const line = thrown && /script\\.js:(\\d+)/.exec(error.stack ?? "");
     const at = line && Number(line[1]) > 2 ? "Line " + (Number(line[1]) - 2) + ": " : "";
     const what = !thrown ? "It threw " + text(error)
       : error.refused ? error.message : String(error);
@@ -93,7 +93,7 @@ self.onmessage = ({ ports: [port] }) => {
   };
   const run = async ({ code, names }) => {
     const Script = (async () => {}).constructor;
-    const script = new Script(...names, "console", code);
+    const script = new Script(...names, "console", code + "\\n//# sourceURL=script.js");
     const value = await script(
       ...names.map(caller),
       { log: print, info: print, warn: print, error: print, debug: print, table: print },
@@ -101,7 +101,9 @@ self.onmessage = ({ ports: [port] }) => {
     // Calls it didn't wait for are part of what it does.
     while (calls.size > 0)
       await Promise.all([...calls.values()].map(({ done }) => done));
-    await new Promise((resolve) => setTimeout(resolve));
+    // A browser reports an unhandled rejection in a task it queues once these
+    // microtasks end. The first timer may come before it, the second not.
+    await new Promise((resolve) => setTimeout(() => setTimeout(resolve)));
     if (lost) throw lost.error;
     port.postMessage({
       kind: "done",
@@ -170,7 +172,10 @@ export function runOver(
           const answer: ScriptAnswer =
             typeof name === "string" && names.includes(name)
               ? await call(name, args as JsonValue)
-              : { ok: false, message: `${String(name)} is not a function here` };
+              : {
+                  ok: false,
+                  message: `${String(name)} is not a function here`,
+                };
           if (!over) port.postMessage({ kind: "answer", id, ...answer });
         });
         last.catch((cause: unknown) => failed(String(cause)));

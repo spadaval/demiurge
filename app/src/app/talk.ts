@@ -99,6 +99,7 @@ export type NextTurn =
 export interface AppTalkOptions {
   readonly beforeContext?: TalkOptions["beforeContext"];
   readonly prose?: TalkOptions["prose"];
+  readonly scripts?: TalkOptions["scripts"];
   /** The workspace's connected storage. */
   readonly storage: StorageAdapter;
   /** `storage` for showing a request or session, which may be fetched. */
@@ -248,6 +249,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     storage,
     ...(options.beforeContext ? { beforeContext: options.beforeContext } : {}),
     ...(options.prose ? { prose: options.prose } : {}),
+    ...(options.scripts ? { scripts: options.scripts } : {}),
     defaults: options.defaults,
     model: () => {
       const current = profile.get();

@@ -52,6 +52,7 @@ import type {
   StoredAgentRecord,
   StoredDocument,
 } from "../storage/types";
+import type { StoryCommand } from "../story/commands";
 import { formatRef, parseRef } from "../story/refs";
 import { hasScratchpadPurpose, isScratchpadId } from "../story/scratchpad-id";
 import {
@@ -62,8 +63,6 @@ import {
   loadStoryInQueue,
   type StoryStoreError,
 } from "../story/store";
-import type { StoryCommand } from "../story/commands";
-import type { StoryPlan } from "../story/write";
 import { type Ref, refExists, resolveRef, type Story } from "../story/story";
 import {
   array,
@@ -76,6 +75,7 @@ import {
 import type { ShownProse, StoryToolResult, StoryToolRun } from "../story/tools";
 import { refLabel } from "../story/touches";
 import { activeStory } from "../story/trash";
+import type { StoryPlan } from "../story/write";
 import { passagesLost } from "../undo/passages";
 import type {
   OutsideError,
@@ -235,7 +235,8 @@ const linesOf = (document: ContentDocument, only?: ReadonlySet<string>) =>
         `[${block.id}] ${marker}${withoutRanges(text, cuts)}`,
     );
 
-const blocksOf = (document: ContentDocument) =>
+/** A document's paragraphs as `read` gives them to a script. */
+export const blocksOf = (document: ContentDocument) =>
   addressableBlocks(document).map(({ block, text, cuts }) => ({
     id: block.id,
     text: withoutRanges(text, cuts),

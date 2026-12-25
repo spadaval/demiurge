@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { errAsync, okAsync } from "neverthrow";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { getPassagesController } from "~/app/passages-controller";
 import {
   beatsAnnotationId,
@@ -28,6 +28,7 @@ import {
   addSceneWithDocument,
   executeStoryCommand,
   loadStory,
+  registerTrashGuard,
 } from "~/story/store";
 import type { StoryToolResult } from "~/story/tools";
 import { contentBlocks, passageSpans } from "~/talk/passage";
@@ -49,6 +50,7 @@ import type { ProseHost } from "./prose-tools";
 import { loadSessionLog } from "./records";
 import { replayModel } from "./replay";
 import { type Complete, createAgentRunner } from "./runner";
+import { scriptInPlace } from "./script-in-place";
 
 const profile = {
   name: "stub",
@@ -143,6 +145,7 @@ async function world(storage: StorageAdapter, prose?: ProseHost) {
     bindings,
     complete,
     now,
+    scripts: scriptInPlace,
     ...(prose ? { prose } : {}),
   });
   (
@@ -684,6 +687,7 @@ test("a run replays on a copy of the world, new block IDs and all", async () => 
     bindings,
     now: () => ++clock,
     complete: replayModel(steps),
+    scripts: scriptInPlace,
   });
   const outcome = (await replayed.send("s", ask))._unsafeUnwrap();
   expect(outcome.status).toBe("done");
@@ -1102,6 +1106,29 @@ test("a new paragraph takes the beat of the text it is put after", async () => {
   });
 });
 
+test("a script makes a scene and starts its text, and one Undo takes back both", async () => {
+  const w = await world(await open("memory"));
+  await w.scene("one", [p("a", "Rain.")]);
+  const { change } = await w.say(
+    "Write the scene after it",
+    {
+      name: "run",
+      args: {
+        code: `
+          await write({ scenes: [{ ref: "scene:two", title: "Two", after: "scene:one" }] });
+          await editProse({ ref: "scene:two", request: "Write the scene", insert: [{ after: null, text: "Snow." }] });`,
+      },
+    },
+    "Done.",
+  );
+  const story = async () => (await loadStory(w.storage))._unsafeUnwrap();
+  const id = (await story()).scenes.find((s) => s.id === "two")?.documentId;
+  expect(texts(await w.content(id ?? ""))).toEqual(["Snow."]);
+  (await undoChange(w.storage, change))._unsafeUnwrap();
+  expect((await story()).scenes.map((scene) => scene.id)).toEqual(["one"]);
+  expect((await w.storage.documents.load(id ?? "")).isErr()).toBe(true);
+});
+
 describe("under an open editor", () => {
   async function opened(...content: ReturnType<typeof p>[]) {
     const memory = await open("memory");
@@ -1222,6 +1249,51 @@ describe("under an open editor", () => {
           (
             await passages.switchAlternative(branch.id, version.id)
           )._unsafeUnwrap();
+  });
+
+  test("a script edits an open scene and removes another, as one change", async () => {
+    const w = await opened(p("a", "Rain."), p("b", "Mine"));
+    await w.scene("two", [p("two-a", "Gone.")]);
+    // As the app's guard does (`app/trash.ts`): it waits for every editor to
+    // save, so it must not be asked while the script's save holds them.
+    registerTrashGuard(w.storage, () =>
+      ResultAsync.fromSafePromise(
+        w.workspace.flushAll().then(() => ({
+          async afterCommit() {},
+          async rollback() {},
+        })),
+      ),
+    );
+    type(w.session, 1, " so far");
+    const { change, results } = await w.say(
+      "Make it snow",
+      {
+        name: "run",
+        args: {
+          code: `
+            const [{ prose }] = await read({ refs: ["scene:one"] });
+            await editProse({ ref: "scene:one", request: "make it snow", replace: [{ block: prose[0].id, text: "Snow." }] });
+            await write({ scenes: [{ ref: "scene:one", tags: ["snow"] }] });
+            await remove({ refs: ["scene:two"] });
+            return prose.map(({ text }) => text);`,
+        },
+      },
+      "Done.",
+    );
+    expect(results[0]).toMatchObject({
+      ok: true,
+      write: { changed: ["scene:one"], removed: ["scene:two"] },
+      prose: [{ of: "scene:one" }],
+    });
+    const story = async () => {
+      const { scenes, trash } = (await loadStory(w.storage))._unsafeUnwrap();
+      return [scenes[0]?.tags ?? [], (trash ?? []).map(({ id }) => id)];
+    };
+    expect(await story()).toEqual([["snow"], ["two"]]);
+    expect(shown(w.session)).toEqual(["Snow.", "Mine so far"]);
+    (await undoInWorkspace(w.workspace, w.storage, change))._unsafeUnwrap();
+    expect(await story()).toEqual([[], []]);
+    expect(shown(w.session)).toEqual(["Rain.", "Mine so far"]);
   });
 
   test("refuses a paragraph with unsaved typing it hasn't read", async () => {

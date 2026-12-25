@@ -55,6 +55,7 @@ const timed: Story = applyStoryCommands(
       { ref: "event:e-years", label: "y", when: { start: "10", end: "20" } },
       { ref: "event:e-at", label: "a", when: { start: "612.8" } },
     ],
+    scenes: [{ ref: "scene:loose", title: "Somewhere" }],
   }).commands,
   1,
 )._unsafeUnwrap().story;
@@ -97,11 +98,22 @@ describe("a record as write takes it", () => {
   test("written into an empty story, makes the same records", () => {
     const args = everything(timed);
     const made = applyStoryCommands(
-      newStory(),
-      plan(newStory(), args).commands,
+      newStory(""),
+      plan(newStory(""), args).commands,
       1,
     )._unsafeUnwrap().story;
-    expect(everything(made)).toEqual(args);
+    // Folders come back in the order they had to be made in, and scenes in
+    // the order of the telling, which `after` says and a record doesn't.
+    const byRef = (records: JsonObject | JsonObject[] = []) =>
+      [records]
+        .flat()
+        .sort((a, b) => String(a.ref).localeCompare(String(b.ref)));
+    const sorted = (all: ReturnType<typeof everything>) => ({
+      ...all,
+      folders: byRef(all.folders),
+      scenes: byRef(all.scenes),
+    });
+    expect(sorted(everything(made))).toEqual(sorted(args));
   });
 
   test("lists every kind search does, and leaves out what is in Trash", () => {

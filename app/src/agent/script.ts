@@ -11,9 +11,17 @@
  * Then nothing is merged: the script runs again on the world as it is.
  */
 
-import { err, errAsync, ok, okAsync, Result, ResultAsync } from "neverthrow";
-import { canonicalize } from "../editor/canonicalize";
-import type { JsonObject, JsonValue } from "../llm/types";
+import {
+  err,
+  errAsync,
+  ok,
+  okAsync,
+  type Result,
+  ResultAsync,
+} from "neverthrow";
+import { canonicalize } from "../content/canonicalize";
+import { validateDocument } from "../content/schema";
+import type { JsonValue } from "../llm/types";
 import { canonicalJson } from "../storage/canonical";
 import { createMemoryStorage } from "../storage/memory";
 import type {
@@ -24,6 +32,7 @@ import type {
   StoredDocument,
 } from "../storage/types";
 import type { StoryCommand } from "../story/commands";
+import { parseRef } from "../story/refs";
 import {
   executeStoryPlan,
   loadStory,
@@ -31,7 +40,6 @@ import {
   type StoryStoreError,
   withRemovals,
 } from "../story/store";
-import { parseRef } from "../story/refs";
 import type { Ref, Story } from "../story/story";
 import type {
   ProseResult,
@@ -65,9 +73,7 @@ const TRIES = 3;
 /** At most this much of what a script returned and printed goes back. */
 const RETURNED = 30_000;
 
-type Dispatch = (
-  input: LiveCall,
-) => ResultAsync<StoryToolRun, StoryStoreError>;
+type Dispatch = (input: LiveCall) => ResultAsync<StoryToolRun, StoryStoreError>;
 
 // ------------------------------------------------------------------ The copy
 
@@ -89,11 +95,13 @@ function copyWorld(
     storage.documents.list(),
     storage.annotations.list(),
   ] as const).andThen(([records, stored, annotations]) => {
-    const documents = stored.map((document) => {
+    const documents = stored.map((document): StoredDocument => {
       const open = host.live(document.id);
-      return open === undefined
-        ? document
-        : { ...document, content: canonicalize(open) };
+      if (open === undefined) return document;
+      return validateDocument(canonicalize(open)).match(
+        (content) => ({ ...document, content }),
+        () => document,
+      );
     });
     return copy
       .batch([
@@ -118,7 +126,7 @@ function copyWorld(
 }
 
 const says = (value: unknown) =>
-  canonicalJson(JSON.parse(JSON.stringify(value)) as JsonValue);
+  canonicalJson(JSON.parse(JSON.stringify(value)));
 
 // ----------------------------------------------------------------- The calls
 
@@ -150,7 +158,7 @@ const newDone = (): Done => ({
 });
 
 /** What a call gives the script. */
-function valueOf({ result }: StoryToolRun): ScriptAnswer {
+function answerOf({ result }: StoryToolRun): ScriptAnswer {
   if (!result.ok) {
     const { error } = result;
     return {
@@ -232,7 +240,7 @@ function answering(
       );
       done.shown.set(documentId, seen.shownProse[documentId] ?? []);
     }
-    return valueOf(ran.value);
+    return answerOf(ran.value);
   };
 }
 
@@ -350,9 +358,7 @@ export function runScript(
             );
       case "blocked":
       case "held":
-        return ok(
-          refused(tool, "busy", `Nothing was saved. ${error.message}`),
-        );
+        return ok(refused(tool, "busy", `Nothing was saved. ${error.message}`));
       case "invalid_command":
         return ok(
           refused(tool, error.kind, `Nothing was saved. ${error.message}`),
@@ -418,7 +424,7 @@ function save(
         write: written,
         prose,
       },
-      changes: write?.changes ?? [],
+      changes: [],
     };
   };
   if (done.commands.length === 0 && ids.length === 0)
@@ -454,12 +460,7 @@ function save(
               ? okAsync<StoryToolRun | null, StoryStoreError>(null)
               : editAnswer(copy.storage, tool, plan, executed)
             ).map((answer) => {
-              run = answered(
-                prose,
-                answer ?? null,
-              );
-              if (answer === null)
-                run = { ...run, changes: executed.changes };
+              run = { ...answered(prose, answer), changes: executed.changes };
               return log(run, executed.story);
             }),
         }).map(() => {
@@ -576,6 +577,3 @@ function shownNow(
     written.has(id) ? hash : (seen.get(id) ?? null),
   ]);
 }
-
-export type ScriptArguments = { readonly code: string };
-export type ScriptData = JsonObject;

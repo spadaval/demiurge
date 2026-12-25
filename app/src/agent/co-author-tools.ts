@@ -1,5 +1,5 @@
 /**
- * The six tools a live session has (docs/rebuild/story-agent.md, "The
+ * The tools a live session has (docs/rebuild/story-agent.md, "The
  * tools"): `search`, `read` and `check` say what the world holds, `write`
  * and `remove` change its records, and `editProse` its text.
  *
@@ -13,14 +13,15 @@
 
 import { err, ok, okAsync, type Result, type ResultAsync } from "neverthrow";
 import { projectProse } from "../content/projections";
+import { validateDocument } from "../content/schema";
 import { parseToolArguments } from "../llm/parse";
 import type { JsonObject, JsonValue, ToolDefinition } from "../llm/types";
 import type { StorageAdapter, StorageError } from "../storage/types";
-import type { StoryCommand } from "../story/commands";
-import { editReportLines, editSetReport } from "../story/edit-report";
-import { suspectLines } from "../story/queries";
+import { asWritten } from "../story/as-written";
 import {
+  allOf,
   checkStory,
+  headOf,
   isRecord,
   isThere,
   listAll,
@@ -29,23 +30,14 @@ import {
   readLines,
   SEARCH_KINDS,
   type SearchedProse,
-  searchLines,
+  searchRecords,
   toldLines,
 } from "../story/reading";
 import { formatRef, parseRef } from "../story/refs";
 import { isScratchpadId } from "../story/scratchpad-id";
 import { linkedSources } from "../story/sources";
-import {
-  executeStoryPlan,
-  loadStory,
-  type StoryExecuted,
-  type StoryStoreError,
-} from "../story/store";
-import {
-  type StoredProse,
-  storedProse,
-  unreadProse,
-} from "../story/stored-prose";
+import { loadStory, type StoryStoreError } from "../story/store";
+import { storedProse } from "../story/stored-prose";
 import type { Ref, Story } from "../story/story";
 import {
   array,
@@ -71,17 +63,18 @@ import {
   planWrite,
   type Removable,
   removeCommand,
-  type StoryPlan,
 } from "../story/write";
 import { idOf, isContainer, WRITE } from "../story/write-schema";
 import {
+  blocksOf,
   EDIT_PROSE,
   editProse,
   type LiveCall,
   type ProseRead,
   readProse,
-  refused,
 } from "./prose-tools";
+import { runScript } from "./script";
+import { edit, mistakes, unreadLines } from "./story-edit";
 
 /** `actor:mara`, `chapter:one`, or `world`. */
 const readable: Schema<Readable> = convert(
@@ -123,6 +116,10 @@ const REMOVE = object(
   { refs: array(removable), restore: array(removable) },
 );
 const CHECK = object({}, { refs: array(record) });
+const RUN = object({ code: string("The body of an async function") });
+
+/** The tool that is offered only where there is something to run it. */
+export const SCRIPT_TOOL = "run";
 
 interface CoAuthorTool {
   readonly name: string;
@@ -200,6 +197,18 @@ The answer says what changed, what it dropped or wrote over, contradictions it a
     CHECK,
     check,
   ),
+  tool(
+    SCRIPT_TOOL,
+    "edit",
+    `Run JavaScript that calls the other tools as functions, for work that repeats or depends on what is there: one change to many records, or a look through all of them by a rule. Await each call, and return what you want to see.
+They take the same arguments. search gives [{ref, text}], all of them unless you set a limit. read gives [{ref, list, record, text, prose: [{id, text}]}]: record holds the fields write takes, so change it and give it back with write({[list]: [record]}). check gives lines, and the others what they changed. A mistake throws.
+What it changed is saved as one edit when it ends, and you get one report of it. If it fails, nothing is saved. It has 15 seconds, and no page or network.`,
+    RUN,
+    (input, { code }) =>
+      runScript(input, code, runCoAuthorTool, (document) =>
+        validateDocument(document.content).match(blocksOf, () => []),
+      ),
+  ),
 ];
 
 const BY_NAME = new Map(CO_AUTHOR_TOOLS.map((each) => [each.name, each]));
@@ -247,26 +256,29 @@ export function toolTurnContent(result: StoryToolResult): string {
 
 // ------------------------------------------------------------------ Running
 
-/** Runs a call to one of the six. What the model can put right is refused. */
+/** Runs a call to one of them. What the model can put right is refused. */
 export function runCoAuthorTool(
   input: LiveCall,
 ): ResultAsync<StoryToolRun, StoryStoreError> {
   const { name } = input.call.function;
   const called = BY_NAME.get(name);
   if (called === undefined) throw new Error(`${name} is not a co-author tool`);
+  const saves = called.kind === "edit";
   const args = parseToolArguments(input.call);
   if (args.isErr())
-    return okAsync(mistakes(name, [{ path: "", message: args.error.message }]));
+    return okAsync(
+      mistakes(name, [{ path: "", message: args.error.message }], saves),
+    );
   const parsed = called.parameters.parse(args.value, "");
   return parsed.isErr()
-    ? okAsync(mistakes(name, parsed.error))
+    ? okAsync(mistakes(name, parsed.error, saves))
     : called.run(input, parsed.value);
 }
 
 const answer = (
   { call }: LiveCall,
   lines: string[],
-  data: JsonObject,
+  data: JsonValue,
   rest: Pick<StoryToolRun, "sources" | "prose">,
   unread: ReturnType<typeof notRead> = {},
 ): StoryToolRun => ({
@@ -312,14 +324,21 @@ function search(
                   : `There is no ${kind} yet.`,
               ]
             : cut(lines, most(LISTED), "Give a kind, some text, or a limit."),
-          {},
+          input.script
+            ? allOf(story, kind)
+                .slice(0, limit)
+                .map((each) => ({
+                  ref: readableText(each),
+                  text: headOf(story, each),
+                }))
+            : {},
           { sources },
         ),
       );
     }
     return storedProse(storage, story).andThen((prose) =>
       articleProse(storage, story).map((articles) => {
-        const lines = searchLines(
+        const found = searchRecords(
           story,
           text,
           [
@@ -333,6 +352,7 @@ function search(
           ],
           kind,
         );
+        const lines = found.map(({ line }) => line);
         return answer(
           input,
           [
@@ -343,7 +363,11 @@ function search(
               : cut(lines, most(FOUND), "Add words, a kind or a limit.")),
             ...unreadLines(prose),
           ],
-          {},
+          input.script
+            ? found
+                .slice(0, limit ?? found.length)
+                .map(({ ref, line }) => ({ ref, text: line }))
+            : {},
           { sources },
           notRead(prose),
         );
@@ -405,7 +429,7 @@ function read(
         ? [{ path: "at", message: `scene:${scene.value} does not exist` }]
         : []),
     ];
-    if (issues.length > 0) return okAsync(mistakes("read", issues));
+    if (issues.length > 0) return okAsync(mistakes("read", issues, false));
     // Only what the refs reach could be in the answer, unless one is a whole.
     const roots = refs.every(isRecord) && at === undefined;
     const sources = linkedSources(
@@ -442,7 +466,20 @@ function read(
           ...(lines.length > 0 && told.length > 0 ? [""] : []),
           ...told,
         ],
-        { refs: refs.map(readableText) },
+        input.script
+          ? refs.map((target, i) => {
+              const prose = found[i] ?? null;
+              return {
+                ref: readableText(target),
+                ...(asWritten(story, target) ?? {}),
+                text: readLines(story, target).join("\n"),
+                prose:
+                  prose === null || typeof prose === "string"
+                    ? []
+                    : prose.blocks.map(({ id, text }) => ({ id, text })),
+              };
+            })
+          : { refs: refs.map(readableText) },
         {
           sources,
           prose: found.flatMap((prose) =>
@@ -487,7 +524,7 @@ function check(
             },
           ],
     );
-    if (issues.length > 0) return okAsync(mistakes("check", issues));
+    if (issues.length > 0) return okAsync(mistakes("check", issues, false));
     return storedProse(input.storage, story).map((prose) => {
       const { lines, suspects } = checkStory(
         story,
@@ -507,4 +544,3 @@ function check(
     });
   });
 }
-

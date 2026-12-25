@@ -4,7 +4,7 @@
  * contradicts and what may now be out of date.
  */
 
-import { okAsync, err, type Result, type ResultAsync } from "neverthrow";
+import { err, okAsync, type Result, type ResultAsync } from "neverthrow";
 import type { StorageAdapter } from "../storage/types";
 import type { StoryCommand } from "../story/commands";
 import { editReportLines, editSetReport } from "../story/edit-report";
@@ -34,7 +34,7 @@ const NOT_SAVED = "Nothing was saved. Put these right and call again:";
  * One line for each mistake. One made again with another value, such as 28
  * dates written wrong in the same way, is explained once.
  */
-function mistakeLines(issues: readonly Issue[]): string[] {
+export function mistakeLines(issues: readonly Issue[]): string[] {
   const alike = new Map<string, { first: Issue; more: string[] }>();
   for (const issue of issues) {
     const value = /^"[^"]*"/.exec(issue.message)?.[0];
@@ -214,10 +214,12 @@ export function editAnswer(
           ({ ref, field, items }) =>
             `Dropped from ${ref} ${field}: ${items.join(", ")}.`,
         ),
-        ...plan.replaced.slice(0, REPLACED).map(
-          ({ ref, field, was }) =>
-            `Wrote over ${ref} ${field}, which said: "${was.length > WAS ? `${was.slice(0, WAS)}…` : was}"`,
-        ),
+        ...plan.replaced
+          .slice(0, REPLACED)
+          .map(
+            ({ ref, field, was }) =>
+              `Wrote over ${ref} ${field}, which said: "${was.length > WAS ? `${was.slice(0, WAS)}…` : was}"`,
+          ),
         ...(plan.replaced.length <= REPLACED
           ? []
           : [
