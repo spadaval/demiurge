@@ -96,3 +96,7 @@ For the last two I ran the reduced steps on this item's base with `conflicts.ts`
 | IndexedDB | 950000 to 950014 | 240 | deletions |
 
 **Checks.** `cd app && bun run check` passes, with 6,126 tests. The headless-Chrome checks were not run, as no page changed.
+
+### Responses
+
+- 1-trd2.1: fixed in cf7ad5454cdedaadda785082cd19e2a794328ece
