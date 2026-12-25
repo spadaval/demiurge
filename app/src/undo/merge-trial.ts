@@ -945,7 +945,8 @@ async function run(
     else {
       const first = done[side].findIndex((made) => made.change === root);
       // An undo that is undone in turn does the change again.
-      const again = (change.match(/undo\//g)?.length ?? 0) % 2 === 0;
+      const undos = change.slice(0, -root.length).match(/undo\//g);
+      const again = (undos?.length ?? 0) % 2 === 0;
       const since = done[side].slice(first);
       const cut = (since[0] as Done).cut[again ? 1 : 0];
       wentTo(side, before, cut, since.filter(isFirst));
