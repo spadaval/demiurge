@@ -44,3 +44,7 @@ A beat now has one way to get a draft at any moment. Draft goes away once there 
 Removing the button alone would have lost something. Regenerate sends the request that made the text, so after a beat was changed it would have written for the old plan, and only Redraft wrote for the new one. Regenerate now reads the stored request, and makes a new one when it asks for this beat in other words, or when the text on the page is known to be written for another plan (`regenerateText` in `beat-drafting.ts`, `regenerate` in `generation.ts` and `generator.ts`).
 
 A known limit: when a beat's text is part AI text and part the writer's, Regenerate still sends the request that part was made with, even if the beat changed since. "Change it to match" and "Ask for another draft…" cover the whole text.
+
+### Responses
+
+- 1-mj5g.1: fixed in 770d0867617df8c37c7a07282c4eccf2514354be
