@@ -189,6 +189,7 @@ function modelled(start: World): Kept {
           ? (begun[child - 1] as World)
           : (states.get(base.change) as World),
       ),
+      [worlds[child], worlds[child - 1] as World],
     );
   };
   /** Where a change stands in the log; null when it wrote nothing. */
@@ -410,7 +411,10 @@ export async function stored(
     async base(child) {
       const found = await value(versions.bases(SIDES[child]));
       return found
-        ? agreedBase(found.map((state) => worldOf(mergeable(state))))
+        ? agreedBase(
+            found.map((each) => worldOf(mergeable(each))),
+            [await state(child), await state((child - 1) as Side)],
+          )
         : fail("a base is gone");
     },
     async write(side, next, _, change) {

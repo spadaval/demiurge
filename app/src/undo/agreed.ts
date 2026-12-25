@@ -7,6 +7,12 @@
  */
 import type { JsonValue } from "../storage/types";
 import {
+  conflictRecord,
+  type ListedText,
+  listedKey,
+  readConflict,
+} from "../sync/combine/conflicts";
+import {
   type Held,
   isTime,
   nameOf,
@@ -17,10 +23,66 @@ import {
   type World,
 } from "../sync/combine/world";
 
-/** What `states` say alike: nothing at all when there are none. */
-export function agreedBase([first, ...rest]: readonly World[]): World {
-  return rest.reduce(agreeOn, first ?? new Map());
+/**
+ * What a merge between `sides` starts from: what `states` say alike, and
+ * nothing at all when there are none.
+ */
+export function agreedBase(
+  states: readonly World[],
+  sides: readonly [World, World],
+): World {
+  const [first, ...rest] = states;
+  if (first && rest.length === 0) return first;
+  return withSettled(rest.reduce(agreeOn, first ?? new Map()), states, sides);
 }
+
+/**
+ * `agreed` with what it has to say of conflicts for a text that one side
+ * settled and the other lists to stay listed, unless every base says the same
+ * of it. The other may list it again since, by undoing that.
+ */
+function withSettled(
+  agreed: World,
+  states: readonly World[],
+  [one, other]: readonly [World, World],
+): World {
+  const next = new Map(agreed);
+  for (const [name, held] of one) {
+    const [here, there] = [held, other.get(name)].map(readConflict);
+    if (!here || !there) continue;
+    const theirs = byKey(there.texts);
+    const known = states.map((state) =>
+      byKey(readConflict(state.get(name))?.texts ?? []),
+    );
+    const texts = here.texts.flatMap((text): ListedText[] => {
+      const key = listedKey(text);
+      const match = theirs.get(key);
+      if (!match) return [];
+      const [was, ...rest] = known.map((texts) => texts.get(key));
+      if (was && rest.every((each) => each && each.ended === was.ended))
+        return [was];
+      // It was settled before either began, so listing it is what is new.
+      if (!text.ended !== !match.ended) return [text.ended ? text : match];
+      return [];
+    });
+    if (texts.length === 0) next.delete(name);
+    else {
+      const kept = readConflict(agreed.get(name))?.kept;
+      const { collection, key, unit } = here;
+      next.set(
+        name,
+        conflictRecord(
+          { collection, key, unit, texts, ...(kept ? { kept } : {}) },
+          held.at,
+        ),
+      );
+    }
+  }
+  return next;
+}
+
+const byKey = (texts: readonly ListedText[]) =>
+  new Map(texts.map((text) => [listedKey(text), text]));
 
 const SCENE_ORDER: RecordName = nameOf("storyRecords", "sceneOrder");
 const sceneName = (id: string) =>

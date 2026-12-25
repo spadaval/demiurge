@@ -29,7 +29,11 @@ import { MAIN, type VersionList } from "../storage/versions";
 import { storyFromRecords } from "../story/store";
 import { trashedDocuments } from "../story/trash";
 import { isConflictKey, unitOfConflict } from "../sync/combine/conflicts";
-import { stateOfWorld, worldOf as worldIn } from "../sync/combine/world";
+import {
+  type World as CombineWorld,
+  stateOfWorld,
+  worldOf as worldIn,
+} from "../sync/combine/world";
 import {
   messageRecord,
   messageRecordId,
@@ -132,7 +136,14 @@ export const makeMain = (
         const state = await take(current.versions.state(id));
         if (state === null || name === undefined) return null;
         const bases = (await take(current.versions.bases(id))) ?? [];
-        const base = agreedBase(bases.map((each) => worldIn(mergeable(each))));
+        const live = await take(current.versions.state(active));
+        const [now, then] = [live ?? state, state].map((each) =>
+          worldIn(mergeable(each)),
+        ) as [CombineWorld, CombineWorld];
+        const base = agreedBase(
+          bases.map((each) => worldIn(mergeable(each))),
+          [now, then],
+        );
         const agreed = stateOfWorld(base).annotations.filter((record) =>
           isConflictKey(record.id),
         );

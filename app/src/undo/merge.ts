@@ -187,9 +187,12 @@ export function mergeVersion(
       if (live === null || theirs === null)
         throw new Error("a version has no records");
 
-      const began = agreedBase(bases.map((base) => worldOf(mergeable(base))));
       const brought = mergeable(theirs);
       const [into, other] = [worldOf(mergeable(live)), worldOf(brought)];
+      const began = agreedBase(
+        bases.map((base) => worldOf(mergeable(base))),
+        [into, other],
+      );
       const merged = combineVersions({
         base: began,
         change,
