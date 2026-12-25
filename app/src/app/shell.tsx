@@ -63,6 +63,7 @@ import { Rail } from "./rail";
 import { SceneCreationProblem } from "./scene-create";
 import { ScratchpadPage } from "./scratchpad";
 import { SettingsControl } from "./settings";
+import { useStorageAtRisk } from "./storage-notice";
 import { StoryTreePage } from "./story-tree-page";
 import {
   CLOSED_TOPICS_TAB,
@@ -1191,11 +1192,11 @@ function GenerationNotice() {
 /** Conditions the writer must know about: they affect whether work is kept. */
 function Notices() {
   const workspace = useWorkspace();
-  const { role, persistence, storage } = useEnvironment();
+  const { role, persistence } = useEnvironment();
   const connection = useStore(workspace.connection.status);
-  const { sync } = useServices();
-  // The server's copy outlasts what this browser removes.
-  const { onServer } = useStore(sync.state);
+  const { storageNotice } = useServices();
+  const atRisk = useStorageAtRisk();
+  const away = useStore(storageNotice);
   return (
     <>
       {role === "reader" && (
@@ -1212,28 +1213,34 @@ function Notices() {
           in one tab only, or one tab's changes will overwrite the other's.
         </p>
       )}
-      {storage === "indexeddb" &&
-        persistence !== "granted" &&
-        onServer === false && (
-          <div className="notice storage-notice">
-            <TriangleAlert size={18} aria-hidden="true" />
-            <span>
-              <strong>Storage isn’t guaranteed.</strong>{" "}
-              <span className="visually-hidden">
-                {persistence === "refused"
-                  ? "The browser refused persistent storage."
-                  : "This browser doesn't offer persistent storage."}{" "}
-              </span>
-              <span className="storage-why">
-                Your browser may remove this world if disk space runs low.
-              </span>
+      {atRisk && !away && (
+        <div className="notice storage-notice">
+          <TriangleAlert size={18} aria-hidden="true" />
+          <span>
+            <strong>Storage isn’t guaranteed.</strong>{" "}
+            <span className="visually-hidden">
+              {persistence === "refused"
+                ? "The browser refused persistent storage."
+                : "This browser doesn't offer persistent storage."}{" "}
             </span>
-            <Link to="/settings" search={{ section: "worlds" }}>
-              <Download size={15} aria-hidden="true" />
-              Back up world
-            </Link>
-          </div>
-        )}
+            <span className="storage-why">
+              Your browser may remove this world if disk space runs low.
+            </span>
+          </span>
+          <Link to="/settings" search={{ section: "worlds" }}>
+            <Download size={15} aria-hidden="true" />
+            Back up world
+          </Link>
+          <button
+            type="button"
+            className="notice-dismiss"
+            title="Settings, Worlds still says it"
+            onClick={storageNotice.putAway}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       {connection.kind === "lost" && (
         <p className="notice notice-error" role="alert">
           Storage is unavailable ({connection.error.message}). Your changes are

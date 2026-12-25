@@ -573,6 +573,14 @@ const SHOTS: readonly Shot[] = [
     at: "/talk?about=scene%3Ascene-4-2",
   },
   { name: "settings-worlds", at: "/settings?section=worlds" },
+  // The demo keeps nothing, so only a world of its own can be at risk.
+  { name: "storage-notice", at: "/overview", empty: true },
+  {
+    name: "storage-notice-dismissed",
+    at: "/settings?section=worlds",
+    empty: true,
+    act: `await press("Dismiss"); if (document.querySelector(".storage-notice")) throw new Error("the notice stayed");`,
+  },
   { name: "settings-role", at: "/settings?section=writing" },
   {
     // A llama.cpp server, with XTC and DRY open because one is in use.

@@ -14,6 +14,9 @@ export const SYNC_WORDS = {
   onBoth: "On this device and the server",
   onlyThere: "Only on the server",
   offHere: "Sync is off",
+  /** Under the open world, while the browser hasn't promised to keep it. */
+  atRisk:
+    "Your browser may remove it if disk space runs low. Export a backup now and then.",
   unfinished: "The first upload to the server isn't finished.",
   demo: "A demo, and nothing in it is saved",
   /** Shown before sync is turned on: what leaves the device. */

@@ -8,6 +8,7 @@ import { Cloud, CloudAlert, CloudCheck, CloudOff } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { RegisteredWorld } from "~/storage/world-registry";
 import { useServices, useStore } from "./hooks";
+import { useStorageAtRisk } from "./storage-notice";
 import type { ShownConflict, SyncStatus } from "./sync";
 import { placeOf, SYNC_WORDS, statusHint, statusTitle } from "./sync-words";
 import { CONFLICTS_KEY } from "./undo";
@@ -83,7 +84,8 @@ export function OpenWorldSync({ here }: { here: RegisteredWorld | undefined }) {
   const usable =
     sync.possible && (who === "signed_in" || mode !== "none" || !!here?.sync);
   const place = placeOf(here);
-  const hints =
+  const atRisk = useStorageAtRisk();
+  const ofSync =
     mode === "on"
       ? [
           statusHint(status),
@@ -98,6 +100,7 @@ export function OpenWorldSync({ here }: { here: RegisteredWorld | undefined }) {
           : mode === "off"
             ? [place.hint, who === "signed_out" ? SYNC_WORDS.signInFirst : null]
             : [];
+  const hints = [atRisk ? SYNC_WORDS.atRisk : null, ...ofSync];
   return (
     <>
       <div aria-live="polite">
