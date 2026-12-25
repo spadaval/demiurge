@@ -42,3 +42,11 @@ Left open, with the item that owns it:
 - Seed 1600006 (a listed copy goes off the list after Use as Main twice): worldcrafter-6sjz, which removes the overwrite.
 - `inDoubt`, `startInDoubt` and doubt from another device across every version: worldcrafter-9xrl.
 - Nothing thins bases. Each merge keeps 3.7 MB at day 290 of the `measure:history` world. worldcrafter-ey04 (snapshot thinning, waiting on Sumeet) is where a rule for them would go.
+
+## 2026-12-25: worldcrafter-x09s merged at `6ebbc0fb`; the mission waits on worldcrafter-giw1
+
+Two review rounds. Round 1 approved, and the second reader then reproduced one unlisted loss: a brought change that was brought onward replaced text. Bringing a brought change now brings the original. Round 2 approved.
+
+worldcrafter-0qti takes the two trial seeds round 2 found, which fail on the conflict list and lose no prose.
+
+worldcrafter-9xrl, and behind it worldcrafter-6sjz and worldcrafter-5vtw, wait on worldcrafter-giw1 of mission worldcrafter-ezlm. Its implementer thread was interrupted 20 seconds after it started on 2026-12-24 and has done nothing since: the branch holds only the start commit. This lead was told not to take it over.
