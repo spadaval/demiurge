@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-ciw4
 title: Let the storage warning be put away, and keep it in Settings
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
