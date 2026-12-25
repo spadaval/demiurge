@@ -82,6 +82,47 @@ function withSettled(
   return next;
 }
 
+/**
+ * What two versions have in common when a base is set without merging them, as
+ * by Use as Main: `agreed`, and each listed text that both had settled by then.
+ * Without that, undoing one's settling would lose to the other's at the next
+ * merge, which would look like the newer of the two.
+ */
+export function withSettledByBoth(
+  agreed: World,
+  [one, other]: readonly [World, World],
+): World {
+  const next = new Map(agreed);
+  for (const [name, held] of one) {
+    const [here, there] = [held, other.get(name)].map(readConflict);
+    if (!here || !there) continue;
+    const theirs = byKey(there.texts);
+    const known = readConflict(agreed.get(name));
+    const had = byKey(known?.texts ?? []);
+    const settled = here.texts.filter((text) => {
+      const key = listedKey(text);
+      return text.ended && theirs.get(key)?.ended && !had.has(key);
+    });
+    if (settled.length === 0) continue;
+    const { collection, key, unit } = here;
+    const kept = known?.kept;
+    next.set(
+      name,
+      conflictRecord(
+        {
+          collection,
+          key,
+          unit,
+          texts: [...had.values(), ...settled],
+          ...(kept ? { kept } : {}),
+        },
+        held.at,
+      ),
+    );
+  }
+  return next;
+}
+
 const byKey = (texts: readonly ListedText[]) =>
   new Map(texts.map((text) => [listedKey(text), text]));
 

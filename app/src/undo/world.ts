@@ -42,7 +42,7 @@ import {
   type Topic,
   topicRecord,
 } from "../talk/records";
-import { agreedBase } from "./agreed";
+import { agreedBase, withSettledByBoth } from "./agreed";
 import { doubtBases, type ReachingLabel, reachOfRestore } from "./bases";
 import { readingsBack } from "./passages";
 import {
@@ -141,8 +141,11 @@ export const makeMain = (
         const [now, then] = [live ?? state, state].map((each) =>
           worldIn(mergeable(each)),
         ) as [CombineWorld, CombineWorld];
-        const base = agreedBase(
-          bases.map((each) => worldIn(mergeable(each))),
+        const base = withSettledByBoth(
+          agreedBase(
+            bases.map((each) => worldIn(mergeable(each))),
+            [now, then],
+          ),
           [now, then],
         );
         const agreed = stateOfWorld(base).annotations.filter((record) =>

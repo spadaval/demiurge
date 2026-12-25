@@ -50,7 +50,7 @@ A file with history has format version 8, or 9 once two versions have been merge
 - Conversations are added to as for Use as Main and never combined. Model settings, requests and agent sessions aren't touched.
 - A result the app couldn't load is refused, and nothing is written.
 
-**The base** is what the two versions last had in common. At first it is the start of the newer one. After a merge it is the version that was brought in, as it was then. After Use as Main it is what Main then says. Conflict records are left out of that: Use as Main changes them in neither, so their base stays as it was.
+**The base** is what the two versions last had in common. At first it is the start of the newer one. After a merge it is the version that was brought in, as it was then. After Use as Main it is what Main then says. Conflict records are left out of that: Use as Main settles none in either, so their base stays as it was, with the texts that both had settled by then (`withSettledByBoth` in `undo/agreed.ts`).
 
 - The list is `bases` in the record of the version that was started from the other, whichever of the two was changed. Each state is in `historyStates` under `["base", <change>]`. It is not a start: replay never reads it, a rebase leaves it alone, and since its key has no device ID, a new device ID leaves it alone too.
 - **A base is sure only while both versions stand on it.** `app/src/undo/bases.ts` decides, for every kind of change, and puts a base in doubt unless the change is known to be safe.
@@ -67,10 +67,7 @@ A file with history has format version 8, or 9 once two versions have been merge
 
 `app/src/undo/merge-trial.ts` runs Main, a version of it and a version of that one through random edits, merges, undos and restores, and looks for every text afterwards. In every other run the versions start only shortly before they first meet, so that a restore can go back past their start. `bun run check` makes a short run. After a change to the rule or to which base counts, make long ones with `bun scripts/merge-trial.ts <rule|IndexedDB> <first seed> <seeds> <steps> [deletions|restores|dismissals]`.
 
-Known limits: a conversation that went on in both versions is copied again when they are merged back and forth, and undoing a merge can leave a conflict listed whose texts now say the same. A version started from a past moment loses what its source has deleted since, once the source is merged into it: an ordinary deletion is a change like any other. Two more concern a listed text that was already settled once:
-
-- A dismissal that was undone can be taken for a new one after Use as Main. Dismiss a listed text in Main, merge Main into the version, restore Main, use the version as Main, and undo the dismissal there. The text is listed again, and the next merge of the version into Main takes it off the list. It is in History. The base that Use as Main sets doesn't say that both versions had dismissed the text.
-- A listed text can be offered again. If one version takes it from the list and then deletes the page it is in, while the other changes the same place and so keeps the page, merging lists the text beside what the other wrote. Sync does the same for two devices.
+Known limits: a conversation that went on in both versions is copied again when they are merged back and forth, and undoing a merge can leave a conflict listed whose texts now say the same. A version started from a past moment loses what its source has deleted since, once the source is merged into it: an ordinary deletion is a change like any other. A listed text can also be offered again after it was settled. If one version takes it from the list and then deletes the page it is in, while the other changes the same place and so keeps the page, merging lists the text beside what the other wrote. Sync does the same for two devices.
 
 A base in doubt has a price, paid so that no text goes unlisted:
 

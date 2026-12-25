@@ -536,6 +536,24 @@ test("using a version as Main keeps a conflict that was opened again there", asy
   expect(await it.listed(MAIN)).toEqual(listed);
 });
 
+test("a dismissal undone after using a version as Main stays undone", async () => {
+  const it = await Versions.start();
+  await it.write(MAIN, say("b1", "mine"));
+  await it.write("v", say("b1", "other"));
+  await it.merge("v", MAIN);
+  const { last: seq } = await value(it.storage.sync.place());
+  await it.settle(MAIN, false);
+  const [settling] = (await value(it.storage.history.changes())).changes;
+  await it.merge(MAIN, "v");
+  await it.write(MAIN, say("b2", "since"));
+  await value(restoreWorld(it.storage, { version: MAIN, seq }));
+  await value(makeMain(it.storage, "v"));
+  await it.undo(MAIN, settling?.id ?? null);
+  expect(await it.has(MAIN, "mine")).toBe(true);
+  await it.merge("v", MAIN);
+  expect(await it.has(MAIN, "mine")).toBe(true);
+});
+
 test("using one version as Main takes back what another had brought there", async () => {
   const it = await Versions.start();
   await it.fork("w");

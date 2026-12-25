@@ -63,7 +63,7 @@ import {
   type World,
   worldOf,
 } from "../sync/combine/world";
-import { agreedBase } from "./agreed";
+import { agreedBase, withSettledByBoth } from "./agreed";
 import { doubtBases, type Reach, reachOfRestore } from "./bases";
 import { combineVersions, mergeProblem, mergeVersion } from "./merge";
 import { readingsBack } from "./passages";
@@ -81,7 +81,6 @@ import { makeMain, mergeable, restoreWorld } from "./world";
 type Side = 0 | 1 | 2;
 /** Each but the first is started from the one before it. */
 const SIDES = [MAIN, "version", "branch"] as const;
-const EVERY: readonly Side[] = [0, 1, 2];
 /** A version that was started from another. */
 type Child = 1 | 2;
 
@@ -345,7 +344,7 @@ function modelled(start: World): Kept {
     },
     async makeMain(from, at) {
       const change = `main-${at}`;
-      const agreed = base(1);
+      const agreed = withSettledByBoth(base(1), [worlds[0], worlds[1]]);
       // Of the pair itself, the base set now takes the place of the others.
       doubt(0, "unknown", from);
       if (from === 1)
@@ -675,16 +674,10 @@ async function run(
   const done = each((): Done[] => []);
   /** Whether a version has gone back, which puts bases in doubt. */
   let wentBack = false;
-  let usedAsMain = false;
-  /** The texts that were off each side's list once, for being dismissed. */
-  const dismissed = each(() => new Set<string>());
   let worlds = await pair.worlds();
   const now = (side: Side) => worlds[side];
   const read = async () => {
     worlds = await pair.worlds();
-    for (const side of EVERY)
-      for (const text of endedAs("dismissed", now(side)))
-        dismissed[side].add(text);
   };
   /** Notes what went from a side that said `before`, but for `given`. */
   const note = (
@@ -750,7 +743,6 @@ async function run(
     checkMerge({
       base,
       wentBack,
-      reopened: (text, side) => usedAsMain && dismissed[side].has(text),
       into,
       from,
       merged,
@@ -871,7 +863,6 @@ async function run(
       const was = now(0);
       const cut = new Map(removed[0]);
       const change = await pair.makeMain(from, at);
-      usedAsMain = true;
       await read();
       const had = copiesIn(was);
       wentTo(0, was, cutOf(from, 0, removed[from]), []);
@@ -988,11 +979,6 @@ function checkMerge(options: {
   readonly base: World;
   /** Whether a version has gone back, which puts bases in doubt. */
   readonly wentBack: boolean;
-  /**
-   * Whether a side's writer may have undone dismissing a text while Use as
-   * Main has set a base: the side had dismissed it before.
-   */
-  readonly reopened: (text: string, side: Side) => boolean;
   readonly into: World;
   readonly from: World;
   readonly merged: World;
@@ -1005,7 +991,7 @@ function checkMerge(options: {
   readonly deletedFrom: ReadonlyMap<string, Deleted>;
 }): void {
   const { base, wentBack, into, from, merged, cutInto, cutFrom } = options;
-  const { deletedInto, deletedFrom, sides, reopened } = options;
+  const { deletedInto, deletedFrom, sides } = options;
   const problem = loadProblem(merged);
   if (problem) fail(`the merged world doesn't load: ${problem}`);
   const [ours, theirs, now] = [into, from, merged].map(textsIn) as [
@@ -1017,15 +1003,10 @@ function checkMerge(options: {
   // Only the other version's writer can have taken it out. One that is listed
   // is also refused by writing over it where it stood there, and one that
   // stands by dismissing it where a merge had listed it.
-  for (const [world, side, by, against, whole] of [
-    [into, sides.into, cutFrom, from, deletedFrom],
-    [from, sides.from, cutInto, into, deletedInto],
+  for (const [world, side, by, whole] of [
+    [into, sides.into, cutFrom, deletedFrom],
+    [from, sides.from, cutInto, deletedInto],
   ] as const) {
-    // Use as Main sets a base that doesn't say that both had dismissed a text.
-    // If one side undoes that, so that the text is listed again, the other's old
-    // dismissal looks new and ends it once more. That is a known limit
-    // (`docs/rebuild/history.md`).
-    const dismissed = endedAs("dismissed", against);
     for (const copy of copiesIn(world))
       if (
         gone(textOf(copy)) &&
@@ -1041,11 +1022,6 @@ function checkMerge(options: {
         !(
           copy.startsWith("listed ") &&
           mayTake(by, `spare ${textOf(copy)}`, side)
-        ) &&
-        !(
-          copy.startsWith("listed ") &&
-          dismissed.has(textOf(copy)) &&
-          reopened(textOf(copy), side)
         )
       )
         fail(`${copy} is lost, and nobody took it out`);
