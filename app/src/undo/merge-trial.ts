@@ -1,9 +1,10 @@
 /**
- * Long random runs of two versions, and what must hold after each merge
- * between them (docs/rebuild/history.md, "Versions"). The steps are those of
- * sync's three-device runs. `rulePair` tries how versions combine and which
- * base counts, fast enough for thousands of seeds. `storedPair` does the same
- * through the app's own storage, undo and restore.
+ * Long random runs of Main, a version started from it and a third started
+ * from that one, and what must hold after each merge between two of them
+ * (docs/rebuild/history.md, "Versions"). The steps are those of sync's
+ * three-device runs. `modelled` tries how versions combine and which base
+ * counts, fast enough for thousands of seeds. `stored` does the same through
+ * the app's own storage, undo and restore.
  *
  * A run keeps for itself which texts each version's writer took out. So a
  * merge that starts from the wrong base is noticed: it takes a text for one
@@ -11,6 +12,7 @@
  */
 
 import type { ResultAsync } from "neverthrow";
+import { branchesAnnotationId } from "../app/passages-model";
 import type { HistoryEntry, RecordChange } from "../storage/change-log";
 import { recordedAs } from "../storage/origin";
 import type { StorageAdapter } from "../storage/types";
@@ -18,6 +20,7 @@ import {
   baseOf,
   MAIN,
   type MergeBase,
+  type VersionList,
   type WorldVersion,
   withBase,
   withoutBases,
@@ -46,62 +49,84 @@ import {
 import { baseWorld, loadProblem } from "../sync/combine/trial-world";
 import {
   changesBetween,
+  nameOf,
+  recordOf,
   same,
   stateOfWorld,
   type World,
   worldOf,
 } from "../sync/combine/world";
+import { endBases, type Reach, reachOfRestore } from "./bases";
 import { combineVersions, mergeProblem, mergeVersion } from "./merge";
-import { rootOf, undoChange } from "./undo";
+import { readingsBack } from "./passages";
+import { isContentPart, restoreMoment, rootOf, undoChange } from "./undo";
 import { makeMain, mergeable, restoreWorld } from "./world";
 
-type Side = 0 | 1;
-const SIDES = [MAIN, "version"] as const;
-const other = (side: Side): Side => (side === 0 ? 1 : 0);
+type Side = 0 | 1 | 2;
+/** Each but the first is started from the one before it. */
+const SIDES = [MAIN, "version", "branch"] as const;
+const EVERY: readonly Side[] = [0, 1, 2];
+/** A version that was started from another. */
+type Child = 1 | 2;
 
-/** Main and a version started from it, however they are kept. */
-interface Pair {
+const each = <T>(make: (side: Side) => T): [T, T, T] => [
+  make(0),
+  make(1),
+  make(2),
+];
+
+/** The versions, however they are kept. */
+interface Kept {
   /** What each says now. */
-  worlds(): Promise<readonly [World, World]>;
-  /** What the next merge starts from. */
-  base(): Promise<World>;
+  worlds(): Promise<[World, World, World]>;
+  /** What the next merge between `child` and its source starts from. */
+  base(child: Child): Promise<World>;
   write(side: Side, next: World, at: number, change: string): Promise<void>;
   /** Takes `change` back. Gives the change that did, if anything did. */
   undo(side: Side, change: string, at: number): Promise<string | null>;
-  /** Back to right after `to`, or to the start when it is null. */
-  restore(side: Side, to: string | null, at: number): Promise<string>;
-  /** Brings the other one's changes into `side`. Gives the merge's change. */
-  merge(side: Side, at: number): Promise<string>;
-  /** Makes Main say what the version says. */
-  makeMain(at: number): Promise<string>;
+  /** Back to right after change `to` of version `of`, itself or another. */
+  restore(side: Side, of: Side, to: string, at: number): Promise<string>;
+  /** Takes one document back to right after `to`, if it can. */
+  restoreDocument(
+    side: Side,
+    to: string,
+    document: string,
+    at: number,
+  ): Promise<string | null>;
+  /** Brings `from`'s changes into `side`. Gives the merge's change. */
+  merge(side: Side, from: Side, at: number): Promise<string>;
+  /** Makes Main say what `from` says. */
+  makeMain(from: Child, at: number): Promise<string>;
 }
 
 // ------------------------------------------------------------------ The rule
 
-function rulePair(start: World): Pair {
-  const worlds: [World, World] = [start, start];
-  const logs: [HistoryEntry[], HistoryEntry[]] = [[], []];
+function modelled(start: World): Kept {
+  const worlds = each(() => start);
+  const logs = each((): HistoryEntry[] => []);
   /** Of each base. */
   const states = new Map<string, World>();
   /** What a side said right after each change. */
-  const after = new Map<string, World>();
+  const after = each(() => new Map<string, World>());
   let seq = 0;
-  let details: WorldVersion = {
-    id: SIDES[1],
-    name: "Version",
-    archived: false,
-    note: null,
-    base: null,
-    createdAt: 1,
-    updatedAt: 1,
-  };
+  let versions = SIDES.map(
+    (id): WorldVersion => ({
+      id,
+      name: id,
+      archived: false,
+      note: null,
+      base: null,
+      createdAt: 1,
+      updatedAt: 1,
+    }),
+  );
   const save = (side: Side, next: World, at: number, change: string) => {
     const records: RecordChange[] = changesBetween(worlds[side], next);
-    after.set(change, next);
+    after[side].set(change, next);
     if (records.length === 0) return;
     logs[side].push({
       kind: "edit",
-      device: SIDES[side],
+      device: "device",
       seq: ++seq,
       change,
       version: SIDES[side],
@@ -111,22 +136,40 @@ function rulePair(start: World): Pair {
     });
     worlds[side] = next;
   };
-  const drop = (side: Side, after: number) => {
-    const left = withoutBases(details, after, SIDES[side], 1);
-    if (left) details = left.version;
+  /** Which bases go is the app's own rule. */
+  const end = (side: Side, reach: Reach) => {
+    const list: VersionList = {
+      active: SIDES[side],
+      versions,
+      moments: [],
+      dropped: null,
+      sources: { [SIDES[1]]: SIDES[0], [SIDES[2]]: SIDES[1] },
+    };
+    for (const write of endBases(list, reach))
+      if (write.kind === "dropBases")
+        versions = versions.map((version) =>
+          write.versions.includes(version.id)
+            ? (withoutBases(version, write.after, 1)?.version ?? version)
+            : version,
+        );
   };
-  const setBase = (side: Side, change: string, state: World) => {
+  const setBase = (child: Child, side: Side, change: string, state: World) => {
     const base: MergeBase = { change, into: SIDES[side], seq: seq + 1 };
-    details = withBase(details, base, 1);
+    versions = versions.map((version, index) =>
+      index === child ? withBase(version, base, 1) : version,
+    );
     states.set(change, state);
   };
-  const base = () => {
-    const last = baseOf(details);
+  const base = (child: Child) => {
+    const last = baseOf(versions[child] as WorldVersion);
     return last ? (states.get(last.change) as World) : start;
   };
+  /** Where a change stands in the log; null when it wrote nothing. */
+  const seqOf = (side: Side, change: string) =>
+    logs[side].find((entry) => entry.change === change)?.seq ?? null;
   return {
     worlds: async () => [...worlds],
-    base: async () => base(),
+    base: async (child) => base(child),
     async write(side, next, at, change) {
       save(side, next, at, change);
     },
@@ -138,47 +181,115 @@ function rulePair(start: World): Pair {
       if (loadProblem(next, worlds[side]) !== null) return null;
       if (changesBetween(worlds[side], next).length === 0) return null;
       const root = rootOf(change);
-      const first = logs[side].find((made) => made.change === root)?.seq ?? 0;
-      if (!isEdit(root)) drop(side, first - 1);
+      const first = seqOf(side, root);
+      end(side, isEdit(root) ? "edit" : first === null ? "unknown" : first - 1);
       const undo = undoOf(change, own);
       save(side, next, at, undo);
       return undo;
     },
-    async restore(side, to, at) {
-      const next = withConflicts(
-        (to === null ? undefined : after.get(to)) ?? start,
-        worlds[side],
-      );
-      drop(side, logs[side].find((e) => e.change === to)?.seq ?? 0);
+    async restore(side, of, to, at) {
+      const next = withConflicts(after[of].get(to) ?? start, worlds[side]);
+      end(side, (of === side ? seqOf(side, to) : null) ?? "unknown");
       save(side, next, at, `restore-${at}`);
       return `restore-${at}`;
     },
-    async merge(side, at) {
+    async restoreDocument(side, to, document, at) {
+      const [now, then] = [worlds[side], after[side].get(to)];
+      const next = then && documentBack(now, then, document, at);
+      if (!next || loadProblem(next, now) !== null) return null;
+      const changes = changesBetween(now, next);
+      if (changes.length === 0) return null;
+      const json = (world: World, name: ReturnType<typeof nameOf>) => {
+        const held = world.get(name);
+        return held && recordOf(held);
+      };
+      const records = changes.map(({ collection, key }) => {
+        const name = nameOf(collection, key);
+        const [current, after] = [json(now, name), json(next, name)];
+        return { collection, key, current, next: after };
+      });
+      end(
+        side,
+        reachOfRestore(seqOf(side, to), records, (...of) =>
+          json(then, nameOf(...of)),
+        ),
+      );
+      save(side, next, at, `document-${at}`);
+      return `document-${at}`;
+    },
+    async merge(side, other, at) {
       const change = `merge-${at}`;
-      const [into, from] = [worlds[side], worlds[other(side)]];
-      const began = base();
+      const [into, from] = [worlds[side], worlds[other]];
+      const child = Math.max(side, other) as Child;
+      const began = base(child);
       const merged = combineVersions({
         base: began,
         change,
         into,
         intoId: SIDES[side],
         from,
-        fromId: SIDES[other(side)],
+        fromId: SIDES[other],
         now: at,
       });
       const problem = mergeProblem(merged, into, from);
       if (problem) fail(`the merge was refused: ${problem}`);
-      if (changesBetween(began, from).length > 0) setBase(side, change, from);
+      if (changesBetween(began, from).length > 0)
+        setBase(child, side, change, from);
       save(side, merged, at, change);
       return change;
     },
-    async makeMain(at) {
+    async makeMain(from, at) {
       const change = `main-${at}`;
-      setBase(0, change, withConflicts(worlds[1], base()));
-      save(0, withConflicts(worlds[1], worlds[0]), at, change);
+      const agreed = base(1);
+      end(0, "unknown");
+      if (from === 1)
+        setBase(1, 0, change, withConflicts(worlds[from], agreed));
+      save(0, withConflicts(worlds[from], worlds[0]), at, change);
       return change;
     },
   };
+}
+
+/** `now` with what one document says as `then` had it (`restoreMoment`). */
+function documentBack(
+  now: World,
+  then: World,
+  document: string,
+  at: number,
+): World | null {
+  const name = nameOf("documents", document);
+  const [held, older] = [now.get(name), then.get(name)];
+  if (!held || !older) return null;
+  const parts = new Map(
+    [...held.parts].filter(([part]) => !isContentPart(part)),
+  );
+  for (const [part, value] of older.parts)
+    if (isContentPart(part)) parts.set(part, value);
+  const next = new Map(now);
+  next.set(name, { ...held, at, parts });
+  const key = branchesAnnotationId(document);
+  const passages = nameOf("annotations", key);
+  const [was, before] = [now.get(passages), then.get(passages)];
+  const back = readingsBack(
+    before?.parts ?? new Map(),
+    was?.parts ?? new Map(),
+    parts,
+  );
+  if (back.size > 0)
+    next.set(passages, {
+      collection: "annotations",
+      key,
+      at,
+      parts: new Map(back),
+    });
+  // AI text that comes back is waiting again.
+  for (const part of older.parts.keys()) {
+    if (!part.startsWith("children:") || held.parts.has(part)) continue;
+    const record = nameOf("annotations", part.slice("children:".length));
+    const waited = then.get(record);
+    if (waited) next.set(record, waited);
+  }
+  return next;
 }
 
 /** `world`, with the conflicts of `now`: only settling one changes it. */
@@ -212,35 +323,37 @@ const value = async <T, E>(result: ResultAsync<T, E>): Promise<T> =>
   );
 
 /** `storage` is a new world's, which this fills. */
-export async function storedPair(
+export async function stored(
   storage: StorageAdapter,
   start: World,
-): Promise<Pair> {
+): Promise<Kept> {
   const { versions, history, sync } = storage;
-  await value(storage.batch(writesBetween(new Map(), start)));
-  const main = (await value(sync.place())).last;
-  await value(
-    versions.create({
-      id: SIDES[1],
-      name: "Version",
-      from: { version: MAIN },
-    }),
-  );
-  const starts = [main, main + 1] as const;
-  const state = async (side: Side) => {
-    const found = await value(versions.state(SIDES[side]));
-    return found ? worldOf(mergeable(found)) : fail("a version is gone");
-  };
   const open = async (side: Side) => {
     const { device, last, version } = await value(sync.place());
     if (version !== SIDES[side])
       await value(versions.open(SIDES[side], { device, seq: last, version }));
   };
+  await value(storage.batch(writesBetween(new Map(), start)));
+  for (const child of [1, 2] as const)
+    await value(
+      versions.create({
+        id: SIDES[child],
+        name: SIDES[child],
+        from: { version: SIDES[child - 1] as string },
+      }),
+    );
+  const state = async (side: Side) => {
+    const found = await value(versions.state(SIDES[side]));
+    return found ? worldOf(mergeable(found)) : fail("a version is gone");
+  };
+  /** The last entry of a change. One that wrote nothing has none. */
+  const entryOf = async (side: Side, change: string) =>
+    (await value(history.entries(change, SIDES[side]))).at(-1);
   let renames = 0;
   return {
-    worlds: async () => [await state(0), await state(1)],
-    async base() {
-      const found = await value(versions.base(SIDES[1]));
+    worlds: async () => [await state(0), await state(1), await state(2)],
+    async base(child) {
+      const found = await value(versions.base(SIDES[child]));
       return found ? worldOf(mergeable(found)) : fail("a base is gone");
     },
     async write(side, next, _, change) {
@@ -262,16 +375,29 @@ export async function storedPair(
             : fail(`unexpected: ${JSON.stringify(error)}`),
       );
     },
-    async restore(side, to, at) {
+    async restore(side, of, to, at) {
       await open(side);
-      const version = SIDES[side];
-      const entries = to === null ? [] : await value(history.entries(to));
-      const seq = entries.at(-1)?.seq ?? starts[side];
+      const found = await entryOf(of, to);
+      if (!found) return `none-${at}`;
+      const moment = { version: SIDES[of], seq: found.seq };
       const hooks = { now: () => at, newId: () => `restore-${at}` };
-      await value(restoreWorld(storage, { version, seq }, hooks));
+      await value(restoreWorld(storage, moment, hooks));
       return `world/restore-${at}`;
     },
-    async merge(side, at) {
+    async restoreDocument(side, to, document, at) {
+      await open(side);
+      const entry = await entryOf(side, to);
+      if (!entry) return null;
+      const hooks = { now: () => at, newId: () => `document-${at}` };
+      return restoreMoment(storage, { document, entry }, hooks).match(
+        ({ outcome, change }) => (outcome === "undone" ? change : null),
+        (error) =>
+          error.kind === "refused"
+            ? null
+            : fail(`unexpected: ${JSON.stringify(error)}`),
+      );
+    },
+    async merge(side, from, at) {
       await open(side);
       // A copied browser profile gives this device's log another ID.
       if (at % 30 === 0) {
@@ -280,13 +406,13 @@ export async function storedPair(
         await value(sync.rename({ was, device, after: last - 1 }));
       }
       const hooks = { now: () => at, newId: () => `merge-${at}` };
-      await value(mergeVersion(storage, SIDES[other(side)], hooks));
+      await value(mergeVersion(storage, SIDES[from], hooks));
       return `world/merge-${at}`;
     },
-    async makeMain(at) {
+    async makeMain(from, at) {
       await open(0);
       const hooks = { now: () => at, newId: () => `main-${at}` };
-      await value(makeMain(storage, SIDES[1], hooks));
+      await value(makeMain(storage, SIDES[from], hooks));
       return `world/main-${at}`;
     },
   };
@@ -295,7 +421,7 @@ export async function storedPair(
 // ------------------------------------------------------------------ A run
 
 export interface MergeStats {
-  /** Changes written in the two versions. */
+  /** Changes written in the versions. */
   edits: number;
   merges: number;
   /** Merges, and what they brought, taken back by an undo or a restore. */
@@ -344,19 +470,22 @@ interface Done {
 /** Not the undoing of one, which has what the first one brought. */
 const isFirst = ({ change }: Done) => rootOf(change) === change;
 
-async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
+async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
   const stats = { edits: 0, merges: 0, undone: 0, first: 0, listing: 0 };
   /** The texts each side's writer took out, on purpose. */
-  const removed: [Set<Copy>, Set<Copy>] = [new Set(), new Set()];
+  const removed = each(() => new Set<Copy>());
   /** The texts each side's writer put there: typed, or took from a conflict. */
-  const wrote: [Set<string>, Set<string>] = [new Set(), new Set()];
+  const wrote = each(() => new Set<string>());
   const isTheirs = (side: Side, copy: Copy) =>
-    wrote[other(side)].has(textOf(copy)) && !wrote[side].has(textOf(copy));
-  const done: [Done[], Done[]] = [[], []];
-  let [main, version] = await pair.worlds();
-  const now = (side: Side) => (side === 0 ? main : version);
+    !wrote[side].has(textOf(copy)) &&
+    EVERY.some((other) => wrote[other].has(textOf(copy)));
+  const done = each((): Done[] => []);
+  /** Whether a base may be an older one, since something ended the last. */
+  let wentBack = false;
+  let worlds = await pair.worlds();
+  const now = (side: Side) => worlds[side];
   const read = async () => {
-    [main, version] = await pair.worlds();
+    worlds = await pair.worlds();
   };
   /** Notes what went from a side that said `before`, but for `given`. */
   const note = (side: Side, before: World, given: ReadonlySet<Copy>) => {
@@ -383,23 +512,30 @@ async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
       brought: new Set([...copiesIn(now(side))].filter((c) => !had.has(c))),
     });
   };
-  const merge = async (side: Side, at: number) => {
-    const [into, from] = [now(side), now(other(side))];
-    const base = await pair.base();
-    const change = await pair.merge(side, at);
+  const merge = async (side: Side, other: Side, at: number) => {
+    const [into, from] = [now(side), now(other)];
+    const base = await pair.base(Math.max(side, other) as Child);
+    const change = await pair.merge(side, other, at);
     await read();
     const merged = now(side);
-    if (changesBetween(from, now(other(side))).length > 0)
+    if (changesBetween(from, now(other)).length > 0)
       fail("a merge changed the version it brought in");
-    const wentBack = stats.undone > 0;
-    checkMerge({ base, wentBack, into, from, merged, removed, side });
+    checkMerge({
+      base,
+      wentBack,
+      into,
+      from,
+      merged,
+      cutInto: removed[side],
+      cutFrom: removed[other],
+    });
     joined(side, into, change);
     if (stats.merges++ === 0) {
       stats.first = openIn(merged);
       stats.listing = stats.first > 0 ? 1 : 0;
     }
     // Nothing has changed since, so there is nothing to bring.
-    await pair.merge(side, at + 1);
+    await pair.merge(side, other, at + 1);
     await read();
     if (changesBetween(merged, now(side)).length > 0)
       fail("the same merge, made twice, wrote something the second time");
@@ -428,6 +564,7 @@ async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
     );
     const is = copiesIn(now(side));
     for (const copy of cut) if (!is.has(copy)) removed[side].add(copy);
+    wentBack = true;
     if (merges.length > 0) stats.undone++;
   };
   const undo = async (side: Side, target: Done | undefined, at: number) => {
@@ -453,14 +590,16 @@ async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
   const last = steps.at(-1)?.id ?? 0;
   for (const step of steps) {
     const { id, act, device, pick } = step;
-    const side = (device === 2 ? id % 2 : device) as Side;
+    const side = device as Side;
     const at = 1000 + id * 10;
     const before = now(side);
     // Most of a run is written before the versions first meet.
     const meeting = id > 100 + (last - 100) * 0.7;
     const recent = done[side].slice(-PAST);
     if (act === "sync" || act === "send") {
-      if (meeting) await merge(side, at);
+      // The one in the middle meets both others.
+      const other = side === 1 ? (pick[2] % 2 === 0 ? 0 : 2) : 1;
+      if (meeting) await merge(side, other, at);
     } else if (act === "lose")
       await undo(
         side,
@@ -473,27 +612,56 @@ async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
     else if (act === "undo") await undo(side, choose(recent, pick[0]), at);
     else if (act === "hear") {
       if (!meeting || pick[1] % 3 !== 0) continue;
+      const from = pick[2] % 2 === 0 ? 1 : 2;
       const was = now(0);
-      const change = await pair.makeMain(at);
+      const cut = new Set(removed[0]);
+      const change = await pair.makeMain(from, at);
       await read();
-      joined(0, was, change);
-    } else if (act === "restore") {
-      const to = choose(recent, pick[0]);
+      const had = copiesIn(was);
+      wentTo(0, was, removed[from], []);
+      done[0].push({
+        change,
+        cut: [cut, new Set(removed[0])],
+        brought: new Set([...copiesIn(now(0))].filter((c) => !had.has(c))),
+      });
+    } else if (act === "restore" || act === "arrive") {
+      // Of itself, or of another version.
+      const of = (
+        act === "restore" ? side : (side + 1 + (pick[1] % 2)) % 3
+      ) as Side;
+      if (of !== side && (!meeting || pick[2] % 3 !== 0)) continue;
+      const to = choose(done[of].slice(-PAST), pick[0]);
       if (!to) continue;
       const cut = new Set(removed[side]);
-      const change = await pair.restore(side, to.change, at);
+      const then = new Set(to.cut[1]);
+      const change = await pair.restore(side, of, to.change, at);
       await read();
-      const since = done[side].slice(done[side].indexOf(to) + 1);
-      wentTo(side, before, to.cut[1], since.filter(isFirst));
+      const since =
+        of === side ? done[side].slice(done[side].indexOf(to) + 1) : [];
+      wentTo(side, before, then, since.filter(isFirst));
       // What was cut since then is no longer cut. An undo leaves that be, and
       // a restore leaves a conflict settled.
       for (const copy of removed[side])
         if (
           copy.startsWith("placed ") &&
           isTheirs(side, copy) &&
-          !to.cut[1].has(copy)
+          !then.has(copy)
         )
           removed[side].delete(copy);
+      done[side].push({ change, cut: [cut, new Set(removed[side])] });
+    } else if (act === "pull") {
+      const to = choose(recent, pick[0]);
+      const documents = [...before.values()].filter(
+        ({ collection }) => collection === "documents",
+      );
+      const document = choose(documents, pick[1])?.key;
+      if (!to || !document || !meeting) continue;
+      const cut = new Set(removed[side]);
+      const change = await pair.restoreDocument(side, to.change, document, at);
+      if (change === null) continue;
+      await read();
+      const since = done[side].slice(done[side].indexOf(to) + 1);
+      wentTo(side, before, to.cut[1], since.filter(isFirst));
       done[side].push({ change, cut: [cut, new Set(removed[side])] });
     } else if (act in WRITES && !TALK.has(act)) {
       const own = { device: { landed: [], unsent: [] }, past: [] };
@@ -516,8 +684,15 @@ async function run(pair: Pair, steps: readonly Step[]): Promise<MergeStats> {
     }
   }
   const at = 1000 + (last + 10) * 10;
-  await merge(0, at);
-  await merge(1, at + 10);
+  for (const [nth, [side, other]] of (
+    [
+      [1, 2],
+      [0, 1],
+      [1, 0],
+      [2, 1],
+    ] as const
+  ).entries())
+    await merge(side, other, at + nth * 10);
   return stats;
 }
 
@@ -539,15 +714,16 @@ const waiting = (world: World) => endedAs("gone", world);
 /** What must hold of a merge, whatever the rule says of each part. */
 function checkMerge(options: {
   readonly base: World;
-  /** Whether the base may be an older one, since a merge was taken back. */
+  /** Whether the base may be an older one than the last merge set. */
   readonly wentBack: boolean;
   readonly into: World;
   readonly from: World;
   readonly merged: World;
-  readonly removed: readonly [ReadonlySet<Copy>, ReadonlySet<Copy>];
-  readonly side: Side;
+  /** What each one's writer took out. */
+  readonly cutInto: Cut;
+  readonly cutFrom: Cut;
 }): void {
-  const { base, wentBack, into, from, merged, removed, side } = options;
+  const { base, wentBack, into, from, merged, cutInto, cutFrom } = options;
   const problem = loadProblem(merged);
   if (problem) fail(`the merged world doesn't load: ${problem}`);
   const [ours, theirs, now] = [into, from, merged].map(textsIn) as [
@@ -559,8 +735,8 @@ function checkMerge(options: {
   // Only the other version's writer can have taken it out. One that is listed
   // is also refused by writing over it where it stood there.
   for (const [world, by, against] of [
-    [into, removed[other(side)], from],
-    [from, removed[side], into],
+    [into, cutFrom, from],
+    [from, cutInto, into],
   ] as const) {
     // From an older base, a dismissal that one side has stands, though the
     // other had taken it back (`docs/rebuild/history.md`, the known limits).
@@ -615,7 +791,7 @@ async function outcomeOf(
 ): Promise<{ readonly stats: MergeStats } | { readonly failure: string }> {
   try {
     const start = worldOf(mergeable(stateOfWorld(baseWorld())));
-    const pair = open ? await storedPair(await open(), start) : rulePair(start);
+    const pair = open ? await stored(await open(), start) : modelled(start);
     return { stats: await run(pair, steps) };
   } catch (error) {
     if (error instanceof TrialError) return { failure: error.message };
