@@ -50,5 +50,6 @@ Running `bun scripts/merge-trial.ts rule 210063 1 900 deletions` fails with `‹
 ## Finding 3: Useful: Re-opened dismissed conflict listing dropped by another version's older `ended: "taken"` (`rule` `deletions` seed `210132`)
 
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3A1c5f0e53-c09c-4963-a8db-5e3bfa91bbf0%3Adelegate-task%3A7a0c9d88-13f0-4f27-903d-006f14643e30: Taken into worldcrafter-0qti with 2-ezwz.2
 
 Running `bun scripts/merge-trial.ts rule 210132 1 900 deletions` fails with `listed ‹723› is lost, and nobody took it out` (34 reduced steps; `IndexedDB` passes both the full 900-step run and the 34-step run). In `rule`, `S1` takes and overwrites `‹723›` (steps 807, 820) and later dismisses `‹723›` again (step 854); `S0` had merged `S1`'s `ended: "taken"` at step 822. After `S2` restores a document (putting `S1<->S2` bases in doubt), the final `merge(1, 2)` re-opens `‹723›` in `S1` from `S2`'s unsettled copy, and `merge(0, 1)` then resolves `joinTexts(base="dismissed", from=undefined, into="taken")` to `"taken"` using `S0`'s copy of `S1`'s earlier settlement. `checkMerge` rejects this because `S0`'s `spare ‹723›` came through `S1`. No in-place prose is lost (`‹723›` had already been explicitly overwritten and dismissed by `S1`'s writer), and the `joinTexts` rule in `app/src/sync/combine/conflicts.ts` is pre-existing.
