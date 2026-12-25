@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-34g9
 title: Choose whether a story tree sees the World and the Story
-status: open
+status: dropped
 mission: worldcrafter-n5hu
 labels: []
 priority: high
@@ -37,3 +37,7 @@ A tree can produce ideas that fit the world without having to match the story. E
 In: gathering world context for a tree, the switches and the context breakdown, reusing `app/src/context/`. Out: writing anything back to the world.
 
 An article can mention plot events in its own text. Don't try to detect that. Showing the text and letting the writer exclude it is the answer for now.
+
+## Report
+
+Dropped: Dropped with the story-tree trial (worldcrafter-9tuz), which Sumeet agreed to close on 2026-12-24 because the idea moved into the manuscript (worldcrafter-ab2l, szwu). Scenes in the manuscript already read the World.

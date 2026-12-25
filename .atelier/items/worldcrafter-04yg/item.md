@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-04yg
 title: Start a story tree from the start screen without naming a world first
-status: open
+status: dropped
 mission: worldcrafter-n5hu
 labels: []
 priority: high
@@ -36,3 +36,7 @@ A new idea doesn't have a world yet, and asking for its name is one more blank p
 ## Scope
 
 In: world creation in `app/src/app/world-management.ts`, the chooser and the switcher. Follow decision 10 of the mission. Out: sharing one set of model settings between worlds, moving a tree to another world, and naming the world with a model.
+
+## Report
+
+Dropped: Dropped with the story-tree trial (worldcrafter-9tuz), which Sumeet agreed to close on 2026-12-24 because the idea moved into the manuscript (worldcrafter-ab2l, szwu). The start screen still has no way to begin without naming a world; file that afresh if it is wanted for the manuscript.

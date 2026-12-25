@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-acfb
 title: Turn a path through a story tree into planned scenes
-status: open
+status: dropped
 mission: worldcrafter-n5hu
 labels: []
 priority: high
@@ -33,3 +33,7 @@ When a path through a tree is already a story, the writer can turn it into plann
 ## Scope
 
 In: planned scenes from one path. Out: several routes at once (backlog item worldcrafter-okm8), and drafting the scenes' prose.
+
+## Report
+
+Dropped: Dropped with the story-tree trial (worldcrafter-9tuz), which Sumeet agreed to close on 2026-12-24 because the idea moved into the manuscript (worldcrafter-ab2l, szwu). A scene planned at the end of the manuscript is already in it, so nothing has to be turned into one.

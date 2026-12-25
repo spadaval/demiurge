@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-gkw1
 title: Ask the agent to bring chosen parts of a story tree into the World
-status: open
+status: dropped
 mission: worldcrafter-n5hu
 labels: []
 priority: high
@@ -43,3 +43,7 @@ The writer says "I like this, this and this, add them to the world" and the agen
 In: tree access for the agent, and applying its changes to World records. Out: scenes, which are worldcrafter-acfb, and writing article prose, which is worldcrafter-h0zg. Until that lands, ideas arrive as article fields, summaries and notes.
 
 Share the planning and checks in `app/src/agent/proposal-plan.ts`. Don't stage through `createProposalService`, whose records belong to Saved reviews (decision 5).
+
+## Report
+
+Dropped: Dropped with the story-tree trial (worldcrafter-9tuz), which Sumeet agreed to close on 2026-12-24 because the idea moved into the manuscript (worldcrafter-ab2l, szwu). Bringing ideas into the World is not built anywhere else yet; file it afresh if it is wanted.
