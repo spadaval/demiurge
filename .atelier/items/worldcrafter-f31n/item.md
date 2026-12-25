@@ -64,9 +64,30 @@ After it lands the mission stops until Sumeet has tried it on both screens.
 ## Report
 
 **Done:** the co-author is a sidebar beside every page. It follows the writer or is pinned, says what it is doing by name, and lists what each turn changed with one Undo. Every line above is ticked but the design review.
-**Next:** the design review of the pictures by someone who saw none of the work, which the lead starts. They are in `~/f31n-shots/final` on the shared machine, outside the repository: `4k`, `fold`, `fold-side`, `fold-keyboard` and `fold-side-keyboard`. The co-author's start with `co-author-`.
+**Next:** a fresh design review of the new pictures by someone who saw none of the work, which the lead starts. They are in `~/f31n-shots/final2` on the shared machine, outside the repository: `4k`, `fold`, `fold-side`, `fold-keyboard` and `fold-side-keyboard`. The co-author's start with `co-author-`. The first review's pictures are still in `~/f31n-shots/final`.
 
 Nothing stored changes, so the Worker, the database and older builds are as they were. `scripts/sync-builds-trial.ts` passes against master's build.
+
+### What the first design review asked for
+
+I checked every point against its picture before changing anything. All 14 held.
+
+1. **The name in the message box** has a row of its own where the box is under 480 px wide, so "The whole world" and "4.2 The Sealed Door" are whole on the Fold. The × is 44 by 44 px on touch.
+2. **See changes** scrolls so that its head, with Hide changes and Undo, and the first change are in view, and takes the caret out of the message box. `bun run shots` fails if it doesn't. The conversation used to jump to its end when anything in it was opened, which hid them. In a window under 600 px high the two heads are one and the box starts as one line. A long title is cut after two lines there.
+3. **A row in the list** has the date on its second line, which wraps and is never cut. Only ··· is at the right.
+4. **Without a model** there is one sentence and one ordinary button, and no message box.
+5. **A short conversation** begins under its head. The line that says what the co-author is doing stands under its turn, and sticks to the edge above the box while the turn is out of sight.
+6. **That line** is worded to fit in two lines ("Adding The Low Ringers and 3 more, and changing 2 others"), has a light running along the rule over it, and has Stop as a filled button. With reduced motion the rule is lit and still. The row in the list says the same in place of "Working…".
+7. **What a model raised** is an amber dot on the button that opens the co-author. A screen reader still hears the number.
+8. **Wording**, changed in `undo/describe.ts` so that History, Versions and the co-author agree: Person, Organization, Name in place of Label, "Place in a group" in place of Membership, and several values on one line. The line that counts names every kind now, so "2 other records" reads "1 motivation" and "1 place in a group". In What was sent, the context packet is "From your world" with its sections inside it, the address is inside Model, and every line that opens has a chevron.
+9. **What a turn changed** has a rule over it and a head: "11 changes", See changes, Undo. New is on a fill and Changed is plain. "Show 5 more" has a chevron and goes once all are shown, and See changes puts the changes in place of the names. Scenes have their numbers.
+10. **The whole world** has no pin, on Home or after ×. × clears a pinned name too. "What is sent" has its words at every size.
+11. **The AI passage** stands 8 px in from the edge on a narrow page, and the word count is back. It goes only under 440 px. I left the story tree's outline.
+12. **The time** is under the last answer and under one that came more than an hour after the one before. Pointing at the foot of any answer shows it.
+13. **The tab** says Scratchpad, and so does its History.
+14. **Each group in the list** is sorted by the date its rows show, newest first. Renaming a conversation counts as its last change, as that date already did. No date of the last message alone is stored.
+
+The request slip of a passage, on a scene's page, still has its address in the line on top. It is another panel, and the review didn't look at it.
 
 ### Where to look
 

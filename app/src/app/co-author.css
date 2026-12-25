@@ -662,7 +662,8 @@ button.subject-link:hover {
    out of sight: what is read scrolls away behind it. */
 .doing {
   position: sticky;
-  bottom: 0;
+  /* The edge is the conversation's own, under the room it leaves at its end. */
+  bottom: -16px;
   z-index: 1;
   display: flex;
   align-items: center;

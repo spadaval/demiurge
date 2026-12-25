@@ -255,6 +255,27 @@ const CO_AUTHOR: readonly Shot[] = [
       ),
     "&stall",
   ),
+  // Reading further up, its turn is out of sight and what it does is not.
+  beside(
+    "working-above",
+    BEATS,
+    conversation("What Ardelia misses") +
+      ASK_FOR +
+      until(
+        `document.querySelector(".doing p")?.textContent.startsWith("Adding The")`,
+        "what it adds",
+      ) +
+      `{
+        const view = document.querySelector(".thread-scroll");
+        view.scrollTop -= 700;
+        await wait(300);
+        const { top, bottom } = view.getBoundingClientRect();
+        const line = document.querySelector(".doing").getBoundingClientRect();
+        if (line.top < top || line.bottom > bottom + 1) throw new Error("what it is doing went out of sight");
+        if (line.bottom < bottom - 1) throw new Error("the text shows under what it is doing");
+      }`,
+    "&stall",
+  ),
   beside("changed", BEATS, ASK_FOR + DONE),
   beside(
     "changes",
@@ -292,7 +313,7 @@ const CO_AUTHOR: readonly Shot[] = [
     BEATS,
     `document.querySelector(".closed-conversations summary").click(); ${conversation("Names for the ferryman")}`,
   ),
-  beside("sent", BEATS, press("What is sent")),
+  beside("sent", BEATS, `${press("What is sent")} ${press("From your world")}`),
   beside("taken-off", BEATS, press("Take ")),
   beside(
     "menu",
