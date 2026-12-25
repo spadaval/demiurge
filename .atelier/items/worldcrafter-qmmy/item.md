@@ -58,6 +58,25 @@ A writer can now bring one version's changes into the version it was started fro
 
 The merge is `app/src/undo/merge.ts`. In `app/src/sync/combine/` nothing changed except that `trial-checks.ts` exports `textsIn` and `merge.ts` exports `partsOfUnit`.
 
+### Since the fourth review
+
+Its one condition was real, and reproduced on IndexedDB as described. Undoing a restore could lose a text that the writer had taken from the list. The restore had removed the text's page, and a merge then brought the page back with the other version's words. `endsAgain` in `undo/undo.ts` took `gone` for settled, but a `gone` text is listed as soon as its page is back. It now counts as open. The test for the review's steps in `merge.test.ts` failed before the fix (`fae39354`).
+
+After it, 724 more runs of the trial lost nothing, in about four minutes:
+
+| Trial | Seeds | Steps |
+|---|---|---|
+| Rule | 1910001 to 1910141 | 900 |
+| Rule, dismissals | 1900001 to 1900168 | 900 |
+| Rule, dismissals | 1930001 to 1930020 | 2,600 |
+| Rule, restores | 1940001 to 1940153 | 900 |
+| Rule, deletions | 1950001 to 1950216 | 900 |
+| IndexedDB, restores | 1920001 to 1920010 | 300 |
+| IndexedDB, dismissals | 1960001 to 1960013 | 300 |
+| IndexedDB, deletions | 1970001 to 1970003 | 500 |
+
+The type check, Biome and all 6,075 tests pass. The browser checks under "What was run" are from before this fix and weren't run again.
+
 ### Since the third review
 
 All of its cases reproduced on real storage, and so did the two from the second reader. Each fix has a test that failed before it.
