@@ -228,6 +228,12 @@ export interface Side {
   readonly listed: readonly ListedText[];
   /** What it says there, deleted or not. A deletion says `GONE` as well. */
   readonly says: readonly Text[];
+  /**
+   * Whether `says` is only what was agreed on, of a record deleted since. A
+   * merge of versions compares states, so it can't know what stood there last,
+   * and a text that was settled needn't have been that.
+   */
+  readonly presumed?: boolean;
 }
 
 /** The texts a unit's conflict lists once two devices' changes are combined. */
@@ -265,13 +271,8 @@ export function combineTexts(
         has(agreed.says, text) &&
         !has(other.says, text) &&
         !has(open(other.listed), text)
-      ) {
+      )
         texts.set(key, withEnd(text, furthest(text.ended, "dismissed")));
-        // Dismissing it here as well leaves nobody to list it for. What this
-        // side says can't tell otherwise: of a document that a version deleted,
-        // a merge knows only what was agreed on, not what stood there last.
-        if (text.ended === "dismissed") continue;
-      }
       // Taken, and still what stands there: listing it again offers nothing.
       if (
         text.ended === "taken" &&
@@ -286,7 +287,8 @@ export function combineTexts(
       if (
         text.ended === old.get(key)?.ended ||
         furthest(text.ended, there) === there ||
-        !has(side.says, text)
+        !has(side.says, text) ||
+        (side.presumed && isSettled(text.ended))
       )
         continue;
       if (text.ended === "taken") again.push(signed(text, name));

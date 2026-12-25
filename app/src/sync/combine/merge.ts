@@ -812,11 +812,20 @@ export function mergeCluster(
         listed: listedIn(world, name),
         says: saysOf(unit, world),
       });
+      const changed = (world: KeptWorld, by: Sources): Side => {
+        const { listed, says } = side(world);
+        const isDeleted = world.get(nameOf(unit.collection, unit.key))?.deleted;
+        const presumed =
+          isDeleted === true &&
+          unit.unit !== null &&
+          says.every((text) => !sign(by, unit, text).from);
+        return { listed, says, presumed };
+      };
       const place = placeOf(unit, records as World);
       const texts = combineTexts(
         side(agreed),
-        side(server),
-        side(local),
+        changed(server, sources.server),
+        changed(local, sources.local),
         place,
         found.get(name) ?? [],
         (text, by) => sign(sources[by], unit, text),

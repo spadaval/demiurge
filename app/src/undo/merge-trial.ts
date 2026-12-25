@@ -35,7 +35,7 @@ import {
   listedKey,
   readConflict,
 } from "../sync/combine/conflicts";
-import { openConflict, placeOf } from "../sync/combine/merge";
+import { openConflict } from "../sync/combine/merge";
 import { writesBetween } from "../sync/combine/stored-trial";
 import {
   fail,
@@ -1178,19 +1178,6 @@ const endedAs = (as: Ended, world: World) =>
  */
 const waiting = (world: World) => endedAs("gone", world);
 
-/** Texts that `world` took from its list for a place it then deleted. */
-const takenThenDeleted = (world: World, other: World) =>
-  [...world.values()].flatMap((held) => {
-    const conflict = readConflict(held);
-    return conflict &&
-      placeOf(conflict, world) === null &&
-      placeOf(conflict, other) !== null
-      ? conflict.texts
-          .filter(({ ended }) => ended === "taken")
-          .flatMap((text) => [...textsOf(text)])
-      : [];
-  });
-
 /** The records that have a text in place. */
 const placesOf = (world: World, text: string): RecordName[] =>
   [...withoutConflicts(world)].flatMap(([name, held]) =>
@@ -1357,16 +1344,8 @@ function checkMerge(options: {
     // It is rare: three seeds of a long sweep with deletions had it.
     ...(wentBack ? textsIn(base) : []),
   ]);
-  // Sync's rule offers a text again that one took from the list, though it
-  // then deleted what the text was in, if the other has changed the place and
-  // so keeps it.
-  const offered = new Set([
-    ...takenThenDeleted(into, from),
-    ...takenThenDeleted(from, into),
-  ]);
-  const placed = textsIn(withoutConflicts(merged));
   for (const text of now)
-    if (!known.has(text) && !(offered.has(text) && !placed.has(text)))
+    if (!known.has(text))
       fail(`${text} is back, though it was gone or settled in both`);
   // A passage that one deleted and the other keeps is there as that one has it:
   // deleting it said nothing of its alternatives.

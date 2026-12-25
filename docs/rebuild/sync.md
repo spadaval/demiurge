@@ -144,7 +144,7 @@ A conflict is a record, so it travels, is recorded and reaches a new device like
 A settled text is listed again if:
 
 - it was dismissed while the document or passage it is about was deleted, and that is back;
-- it was settled because it stood in place, and another device that hadn't heard has something else there. One dismissed isn't, if it is what both last agreed on and the other device wrote over it: nobody wants it then;
+- it was settled because it stood in place, and another device that hadn't heard has something else there;
 - a later combination leaves the same text of the same change out again.
 
 Now and then one returns for no such reason, which loses nothing. The three-device test counts those and names their seeds, and doesn't fail on them.
