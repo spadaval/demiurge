@@ -1186,10 +1186,9 @@ function writeContainers(
 
 /** The sibling an `after` names, or undefined for the start. */
 function siblingId(kind: WriteKind, after: string | undefined) {
-  if (after === undefined || after === "start" || after === "")
-    return undefined;
-  const prefix = nameOf(kind, "");
-  return after.startsWith(prefix) ? after.slice(prefix.length) : after;
+  return after === undefined || after === "start"
+    ? undefined
+    : after.slice(nameOf(kind, "").length);
 }
 
 function placeHeading(
@@ -1976,7 +1975,17 @@ export function planRemove(
     if (!there.has(text)) {
       if (target.kind === "candidate")
         draft.fail(path, `${text} does not exist.`);
-      else draft.one(path, target.kind, target.id);
+      else {
+        // Not there before the restores, and found now.
+        const found = draft.one(path, target.kind, target.id);
+        if (found === target.id)
+          draft.fail(path, `${text} is also in restore. Give one of the two.`);
+        else if (found !== undefined)
+          draft.fail(
+            path,
+            `${text} was merged into ${nameOf(target.kind, found)}. To take that one away, give its ref.`,
+          );
+      }
       continue;
     }
     // One that went with another in the list is gone as asked.

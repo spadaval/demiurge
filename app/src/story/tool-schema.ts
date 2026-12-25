@@ -281,7 +281,7 @@ export function convert<T, U>(
           ? [{ path, message: e }]
           : e.map((issue) => ({
               ...issue,
-              path: path === "" ? issue.path : `${path}.${issue.path}`,
+              path: [path, issue.path].filter((part) => part !== "").join("."),
             })),
       ),
     ),
