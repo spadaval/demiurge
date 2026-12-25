@@ -155,6 +155,8 @@ function say(
   at: number,
   text: string,
   change: (topic: Json, index: number) => Json,
+  /** What the message is about, when not the discussion's subject. */
+  about?: Json,
 ): World {
   const topic = topicIn(world);
   if (topic === undefined) return world;
@@ -170,7 +172,7 @@ function say(
     at,
     () => ({
       ...message,
-      data: { ...message.data, createdAt: at },
+      data: { ...message.data, createdAt: at, ...(about ? { about } : {}) },
       updatedAt: at,
     }),
   );
@@ -385,17 +387,42 @@ export const WRITES = {
       ...record,
       facts: { born: textOf(step) },
     })),
-  reply: (world, step, at) =>
-    // The app asks for the waiting question to be tried again first.
-    isObject(topicIn(world)?.pending)
-      ? world
-      : say(world, at, textOf(step), (topic, index) => ({
+  reply: (world, step, at) => {
+    const about =
+      step.pick[2] % 2
+        ? { kind: "chapter", chapter: `c${step.id}` }
+        : undefined;
+    const pending = topicIn(world)?.pending;
+    // Another message joins the turn that is running.
+    if (isObject(pending))
+      return say(
+        world,
+        at,
+        textOf(step),
+        (topic, index) => ({
           ...topic,
-          session: topic.session ?? `session${step.id}`,
-          ...(step.pick[1] % 2
-            ? { pending: pendingAt(index, Number(topic.answered) + 1) }
-            : {}),
-        })),
+          pending: {
+            ...pending,
+            first: pending.first ?? pending.messageId,
+            messageId: messageAt(index, "").id,
+          } as Json,
+        }),
+        about,
+      );
+    return say(
+      world,
+      at,
+      textOf(step),
+      (topic, index) => ({
+        ...topic,
+        session: topic.session ?? `session${step.id}`,
+        ...(step.pick[1] % 2
+          ? { pending: pendingAt(index, Number(topic.answered) + 1) }
+          : {}),
+      }),
+      about,
+    );
+  },
   answer: (world, step, at) => {
     const pending = topicIn(world)?.pending;
     if (!isObject(pending)) return world;

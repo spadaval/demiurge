@@ -278,6 +278,14 @@ const heard = (sent: readonly ChatMessage[]) =>
       : [],
   );
 
+/** What the context of each message is about; null for one without any. */
+const contexts = (sent: readonly ChatMessage[]) =>
+  sent.flatMap(({ role, content }) =>
+    role === "user"
+      ? [/^# Context: (.*)$/m.exec(content ?? "")?.[1] ?? null]
+      : [],
+  );
+
 describe("a turn is cut off at any save, with a message added to it", () => {
   const FIRST = "Who goes?";
   const REPEATED = "Keep it short.";
@@ -312,8 +320,17 @@ describe("a turn is cut off at any save, with a message added to it", () => {
       : answer(text, { name: "search", args: { text: "lamp" } });
   };
 
+  /** What the two messages are about, in a conversation about the world. */
+  type Subjects = { first?: TopicScope; added?: TopicScope };
+  const asking = ({ first }: Subjects) => (first ? { about: first } : {});
+
   /** One turn, with `adds` sent during model call `during`. */
-  async function turn({ at, how }: Cut, adds: string, during: number) {
+  async function turn(
+    { at, how }: Cut,
+    adds: string,
+    during: number,
+    subjects: Subjects,
+  ) {
     const controller = new AbortController();
     const gone = () => errAsync(failure({ operation: "save" }, "Closed"));
     let batches = 0;
@@ -344,22 +361,36 @@ describe("a turn is cut off at any save, with a message added to it", () => {
         return new ResultAsync(
           (async () => {
             const said = next(sent);
-            if (requests.length === during) await service.add("t", adds);
+            if (requests.length === during)
+              await service.add("t", adds, subjects.added);
             return okAsync(said);
           })(),
         );
       },
     });
-    await service.send("t", FIRST, { signal: controller.signal });
+    await service.send("t", FIRST, {
+      signal: controller.signal,
+      ...asking(subjects),
+    });
     return batches;
   }
 
-  for (const adds of ["Not Mara.", REPEATED])
+  const CASES: { adds: string; subjects: Subjects }[] = [
+    { adds: "Not Mara.", subjects: {} },
+    {
+      adds: REPEATED,
+      subjects: {
+        first: { kind: "scene", scene: "arrival" },
+        added: { kind: "record", ref: "actor:mara" },
+      },
+    },
+  ];
+  for (const { adds, subjects } of CASES)
     for (const during of [1, 2])
       test(`“${adds}”, during call ${during}`, async () => {
         await before();
         const never = { at: Number.POSITIVE_INFINITY, how: "" };
-        const all = await turn(never, adds, during);
+        const all = await turn(never, adds, during, subjects);
         expect(all).toBeGreaterThan(10);
         /** The kinds of thing that happened, so the test isn't empty. */
         const seen = new Set<string>();
@@ -371,13 +402,13 @@ describe("a turn is cut off at any save, with a message added to it", () => {
                 expect([where, found]).toEqual([where, expected]);
               answers = 0;
               await before();
-              await turn({ at, how }, adds, during);
+              await turn({ at, how }, adds, during, subjects);
               const again = talk(next);
               if (loads) await value(again.load("t"));
               await value(again.resume("t"));
               // The question itself was lost with the page, and is sent again.
               if (!(await bodies()).includes(FIRST))
-                await value(again.send("t", FIRST));
+                await value(again.send("t", FIRST, asking(subjects)));
               const { topic, messages } = await value(loadTopic(storage, "t"));
               is(topic.pending, undefined);
               const human = messages.flatMap(({ author, body }) =>
@@ -389,6 +420,14 @@ describe("a turn is cut off at any save, with a message added to it", () => {
               // All of it reached the model as it was sent, once and in order.
               const sent = requests.at(-1) ?? [];
               is(heard(sent), human);
+              // Each with the context of what it is about, if that is new.
+              if (subjects.first)
+                is(contexts(sent).slice(-human.length), [
+                  "the whole story",
+                  null,
+                  "scene:arrival",
+                  ...(added ? ["actor:mara"] : []),
+                ]);
               // The answer is to all of it, and says nothing twice.
               const answered = messages.at(-1);
               is(answered?.author.kind, "model");

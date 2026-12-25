@@ -98,9 +98,10 @@ const samePassage = (a: PassageAnchor | null, b: PassageAnchor | null) =>
 function useTalkOpener(target: TopicTarget | null) {
   const { talk, bible, workspace } = useServices();
   const topics = useStore(talk.topics);
+  const subjects = useStore(talk.subjects);
   const bibleState = useStore(bible.state);
   const story = bibleState.kind === "ready" ? bibleState.story : undefined;
-  const on = target === null ? [] : topicsOn(topics, target, story);
+  const on = target === null ? [] : topicsOn(topics, subjects, target, story);
   return {
     open: on.filter((topic) => topic.status === "open").length,
     /**
@@ -355,10 +356,12 @@ export function SelectionToolbar({
 export function RecordTalk({ subject }: { subject: Ref }) {
   const { talk, bible } = useServices();
   const topics = useStore(talk.topics);
+  const subjects = useStore(talk.subjects);
   const bibleState = useStore(bible.state);
   const target = refTarget(subject);
   const open = openTopicsOn(
     topics,
+    subjects,
     target,
     bibleState.kind === "ready" ? bibleState.story : undefined,
   );

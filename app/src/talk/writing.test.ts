@@ -217,6 +217,7 @@ for (const adapter of ["memory", "indexeddb"])
       expect(
         topicsOn(
           [sent.log.topic],
+          new Map(),
           { kind: "chapter", chapter: "same-name" },
           story,
         ),

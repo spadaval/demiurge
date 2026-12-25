@@ -71,7 +71,6 @@ import {
   type ContextError,
   type ContextPacket,
   packetText,
-  scopeName,
 } from "./context";
 import {
   answerId,
@@ -123,7 +122,7 @@ import {
   type StepError,
   sessionRecordId,
 } from "./records";
-import { sameAgentScope, scopeVersion } from "./scope";
+import { scopeVersion } from "./scope";
 import type { ScriptHost } from "./script-host";
 
 /** How the runner calls a model; `send` unless a test or replay says. */
@@ -194,9 +193,9 @@ export type RunOptions = {
 export type MessageOptions = RunOptions & {
   messageId?: string;
   /**
-   * The context to send instead of a fresh packet: `packet`, assembled for
-   * this session's scope and shown to the writer, and `text`, the packet as
-   * the writer left it. When `text` differs from `packetText(packet)` it is
+   * The context to send instead of a fresh packet of the session's scope:
+   * `packet`, assembled for what the message is about and shown to the writer,
+   * and `text`, the packet as the writer left it. When `text` differs from `packetText(packet)` it is
    * sent in the packet's place and kept on the run as `editedContext`.
    */
   context?: { packet: ContextPacket; text: string };
@@ -570,16 +569,6 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         });
       }
       const given = run.context;
-      if (
-        given !== undefined &&
-        !sameAgentScope(given.packet.scope, session.scope)
-      ) {
-        return err({
-          kind: "not_ready",
-          id,
-          message: `The context given is for ${scopeName(given.packet.scope)}, and this session is about ${scopeName(session.scope)}`,
-        });
-      }
       let packet: ContextPacket;
       if (given === undefined) {
         const built = await buildContextPacket(storage, session.scope);

@@ -6,8 +6,10 @@
  *     <topic>/topic                Topic
  *     <topic>/message/000001       TalkMessage
  *
- * A topic is about exactly one thing, its scope: the world, a scene, a
- * passage of a scene, or one bible record. A message is signed by its author:
+ * A topic is about one thing, its scope: the world, a scene, a passage of a
+ * scene, a chapter, one bible record or a Scratchpad excerpt. A message of the
+ * writer's can be about something else (`about`), so one conversation can
+ * follow them from page to page. A message is signed by its author:
  * the writer, or a model, with the profile and model it ran on, the stored
  * request its answer came from (an agent step record, `agent/records.ts`),
  * and the steps of the run that made it (its tool-call trace).
@@ -130,6 +132,11 @@ export type PendingTurn = {
     model: string | null;
     sampler: Sampler | null;
   };
+  /**
+   * What the first message is sent with. The packet names the topic's scope
+   * also when the message has a subject of its own, since earlier builds refuse
+   * another there. Its sections and text are the message's.
+   */
   context: { packet: ContextPacket; text: string };
 };
 
@@ -168,12 +175,26 @@ export type TalkMessage = {
   /** From 1, in the order the turns were taken. */
   index: number;
   author: TalkAuthor;
+  /**
+   * What it is about, when that isn't its topic's scope (`subjectOf`). Only
+   * the writer's messages have one. It stands here and nowhere else in the
+   * talk records: builds before it let a field they don't know through, but
+   * stop syncing at a topic, or a `pending` packet, about something that they
+   * don't expect there.
+   */
+  about?: TopicScope;
   /** Markdown. */
   body: string;
   /** The tool calls a model made in this turn, in order. */
   calls: TurnCall[];
   createdAt: number;
 };
+
+/** What a message is about. */
+export const subjectOf = (
+  topic: Pick<Topic, "scope">,
+  message: { about?: TopicScope | undefined } | undefined,
+): TopicScope => message?.about ?? topic.scope;
 
 export const topicRecordId = (topic: string) => `${topic}/topic`;
 
@@ -412,8 +433,19 @@ export function readMessage(
     return invalid("no tool calls");
   }
   // The fields the app reads were checked above.
-  return ok(data as unknown as TalkMessage);
+  const message = data as unknown as TalkMessage;
+  if (data.about === undefined || subjectIn(data)) return ok(message);
+  // A later build's kind of subject. What was said can still be read.
+  const { about: _, ...rest } = message;
+  return ok(rest);
 }
+
+/** The subject of a stored message's own, if this build knows its kind. */
+const subjectIn = (data: unknown): TopicScope | undefined =>
+  isObject(data) && topicScopeShapeProblem(data.about, 2) === undefined
+    ? // Its shape was checked just now.
+      (data.about as TopicScope)
+    : undefined;
 
 /** The stored topic `id` without its messages, or null when there is none. */
 export function loadTopicRecord(
@@ -449,6 +481,26 @@ export function listTopics(
       );
       return ok(topics);
     });
+}
+
+/** What the messages of each topic are about, beside its own scope. */
+export type TopicSubjects = ReadonlyMap<string, readonly TopicScope[]>;
+
+/** The subjects of every message that has one of its own, by topic. */
+export function listSubjects(
+  storage: StorageAdapter,
+): ResultAsync<TopicSubjects, StorageError> {
+  return storage.talkRecords.listOfKind("message").map((records) => {
+    const subjects = new Map<string, TopicScope[]>();
+    for (const { topicId, data } of records) {
+      const about = subjectIn(data);
+      if (about === undefined) continue;
+      const known = subjects.get(topicId);
+      if (known) known.push(about);
+      else subjects.set(topicId, [about]);
+    }
+    return subjects;
+  });
 }
 
 /** A topic with its messages, in order. */

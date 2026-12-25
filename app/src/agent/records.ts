@@ -57,6 +57,11 @@ export type StopReason = "step_limit" | "model_error";
 export type JoinedMessage = {
   messageId?: string;
   message: string;
+  /**
+   * The context of what it is about, when no earlier message of the turn was
+   * about that.
+   */
+  context?: ContextPacket;
   at: number;
 };
 
@@ -74,7 +79,8 @@ export type AgentRun = {
   message: string;
   /**
    * The packet assembled for this message: the one the writer was shown and
-   * edited, when they edited it.
+   * edited, when they edited it. Its scope is what the message is about, which
+   * need not be the session's.
    */
   context: ContextPacket;
   /**

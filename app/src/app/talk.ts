@@ -25,12 +25,14 @@ import type { Fetch } from "~/llm/types";
 import type { StorageAdapter } from "~/storage/types";
 import { loadStory } from "~/story/store";
 import type { Story } from "~/story/story";
-import type {
-  ModelAuthor,
-  Topic,
-  TopicScope,
-  TopicStatus,
-  TurnCall,
+import {
+  listSubjects,
+  type ModelAuthor,
+  type Topic,
+  type TopicScope,
+  type TopicStatus,
+  type TopicSubjects,
+  type TurnCall,
 } from "~/talk/records";
 import {
   discussionSubject,
@@ -124,6 +126,8 @@ export interface AppTalk {
   readonly defaults: AgentDefaultsStore;
   /** Every stored topic, newest first. */
   readonly topics: Store<readonly Topic[]>;
+  /** What their messages are about, for `topicsOn`. */
+  readonly subjects: Store<TopicSubjects>;
   /** The story bible as last read; null until read or when it can't be. */
   readonly story: Store<Story | null>;
   /** Discussions opened with "New discussion" and not sent yet, by ID: their scope. */
@@ -271,6 +275,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     ...(options.now === undefined ? {} : { now: options.now }),
   });
   const topics = createStore<readonly Topic[]>([]);
+  const subjects = createStore<TopicSubjects>(new Map());
   const story = createStore<Story | null>(null);
   const drafts = createStore<ReadonlyMap<string, TopicScope>>(new Map());
   const composers = createStore<ReadonlyMap<string, string>>(new Map());
@@ -500,18 +505,22 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
 
   async function refresh() {
     const since = revision;
-    const [listed, read] = await Promise.all([
+    const [listed, about, read] = await Promise.all([
       talk.list(),
+      listSubjects(storage),
       loadStory(storage).map(activeStory),
     ]);
     if (listed.isOk())
       topics.set(listed.value.map((topic) => withRename(topic, since)));
+    if (about.isOk()) subjects.set(about.value);
     if (read.isOk()) story.set(read.value);
     const failure = listed.isErr()
       ? describeTalkError(listed.error)
-      : read.isErr()
-        ? `The world could not be read. ${describeTalkError(read.error)}`
-        : null;
+      : about.isErr()
+        ? describeTalkError(about.error)
+        : read.isErr()
+          ? `The world could not be read. ${describeTalkError(read.error)}`
+          : null;
     problem.set(failure);
   }
 
@@ -700,6 +709,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     readOnly: options.readOnly,
     defaults: options.defaults,
     topics,
+    subjects,
     story,
     drafts,
     composers,

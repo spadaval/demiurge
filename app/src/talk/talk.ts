@@ -23,6 +23,7 @@ import {
   type ContextPacket,
   packetText,
   type ScopeError,
+  scopeName,
 } from "../agent/context";
 import { answersAll } from "../agent/conversation";
 import {
@@ -41,6 +42,7 @@ import {
   type AgentRecordError,
   type AgentSession,
   type AgentStep,
+  type JoinedMessage,
   loadSessionLog,
   type SessionLog,
   type StepCall,
@@ -75,6 +77,7 @@ import {
   messageRecordId,
   type PendingTurn,
   saveTalk,
+  subjectOf,
   TALK_RECORD_VERSION,
   type TalkMessage,
   type TalkRecordError,
@@ -84,6 +87,7 @@ import {
   type TopicStatus,
   type TurnCall,
   talkQueue,
+  topicScopeShapeProblem,
   topicVersion,
 } from "./records";
 import {
@@ -215,6 +219,16 @@ const saidBefore = (
     ? messages.filter(({ id }) => id < firstPending(pending))
     : [...messages];
 
+/** What the writer has said in the pending turn, in order. */
+const saidInTurn = (
+  messages: readonly TalkMessage[],
+  pending: PendingTurn | undefined,
+) =>
+  messages.filter(
+    ({ id, author }) =>
+      pending && author.kind === "human" && id >= firstPending(pending),
+  );
+
 /** Whether the last run ended with an answer to all the writer said in it. */
 const hasAnswer = (session: AgentSession, steps: readonly AgentStep[]) =>
   session.runs.at(-1)?.endedByRemoval || answersAll(session.runs, steps);
@@ -262,6 +276,11 @@ export type TurnOptions = {
    * be shown and renamed before its reply arrives.
    */
   onStored?: (topic: Topic, message: TalkMessage) => void;
+  /**
+   * What a message sent with `start` or `send` is about, when that isn't the
+   * topic's scope. The co-author is given the context of this instead.
+   */
+  about?: TopicScope;
   /**
    * The writer's edits from the next-turn slip, sent with the message
    * (`agent/next-turn.ts`), applied before the message is stored. A system
@@ -336,8 +355,13 @@ export interface Talk {
    * Adds a message to the turn running in a topic. The model gets it with the
    * results of the calls it is making, and answers it in the same turn. Null,
    * with nothing stored, when no turn is there to take it: `send` it then.
+   * `about` is as in `TurnOptions`.
    */
-  add(id: string, message: string): ResultAsync<TalkMessage | null, TalkError>;
+  add(
+    id: string,
+    message: string,
+    about?: TopicScope,
+  ): ResultAsync<TalkMessage | null, TalkError>;
   /** Goes on with a turn that stopped (a failed call, the step limit). */
   resume(id: string, run?: TurnOptions): ResultAsync<TurnOutcome, TalkError>;
   rename(id: string, title: string): ResultAsync<Topic, TalkError>;
@@ -347,11 +371,13 @@ export interface Talk {
   raise(topic: RaisedTopic): ResultAsync<TopicLog, TalkError>;
   /**
    * What topic `id`'s next turn would send. `unsent` describes the topic
-   * when it isn't stored yet (a new topic before its first Send).
+   * when it isn't stored yet (a new topic before its first Send). `about` is
+   * as in `TurnOptions`.
    */
   nextTurn(
     id: string,
     unsent?: UnsentTopic,
+    about?: TopicScope,
   ): ResultAsync<NextTurnRequest, TalkError>;
 }
 
@@ -700,7 +726,7 @@ export function createTalk(options: TalkOptions): Talk {
       ...(topic.scope.kind === "scratchpad"
         ? {
             scratchpad: {
-              history: history(saidBefore(messages, topic.pending)),
+              history: history(topic, saidBefore(messages, topic.pending)),
             },
           }
         : {}),
@@ -735,13 +761,27 @@ export function createTalk(options: TalkOptions): Talk {
     return ok({ log, status: outcome.status, stop });
   }
 
-  /** The topic's turns so far, as the conversation a new session takes up. */
-  const history = (messages: readonly TalkMessage[]): ChatMessage[] =>
-    messages.map((message) =>
+  /**
+   * The topic's turns so far, as the conversation a new session takes up.
+   * The contexts they were sent with are in the old one, so in a topic whose
+   * messages aren't all about one thing, each says what it was about.
+   */
+  const history = (
+    topic: Pick<Topic, "scope">,
+    messages: readonly TalkMessage[],
+  ): ChatMessage[] => {
+    const several = messages.some(({ about }) => about !== undefined);
+    return messages.map((message) =>
       message.author.kind === "human"
-        ? { role: "user", content: message.body }
+        ? {
+            role: "user",
+            content: several
+              ? `(About ${scopeName(agentScope(subjectOf(topic, message)))})\n\n${message.body}`
+              : message.body,
+          }
         : { role: "assistant", content: message.body },
     );
+  };
 
   /**
    * Stores the writer's message (and the topic, with its session) and runs
@@ -755,18 +795,25 @@ export function createTalk(options: TalkOptions): Talk {
   ): Promise<Result<TurnOutcome, TalkError>> {
     const agent = runner(model);
     const id = fresh.id;
-    const { edits, onStored, ...options } = run;
+    const { edits, onStored, about: asked, ...options } = run;
+    const own = ownSubject(fresh.scope, asked);
+    if (own.isErr()) return err(own.error);
+    const about = own.value;
+    const subject = subjectOf(fresh, { about });
     // Check before creating a session, applying defaults or consuming the draft.
     // A failed first topic write may already have saved its empty session.
     const existing = await loadSession(fresh.session ?? topicSessionId(id));
     if (existing.isErr()) return err(existing.error);
-    const prepared = await optionsForContext(fresh.scope);
+    const before = await saidIn(id);
+    if (before.isErr()) return err(before.error);
+    const prepared = await optionsForContext(subject);
     if (prepared.isErr()) return err(prepared.error);
     const packet =
       edits?.context === undefined
         ? await turnContext(
             storage,
             fresh.scope,
+            subject,
             trashBefore(fresh, existing.value),
           )
         : ok(edits.context.packet);
@@ -775,7 +822,9 @@ export function createTalk(options: TalkOptions): Talk {
       packet: packet.value,
       text: packetText(packet.value),
     };
-    const allowed = sameSubject(fresh, existing.value, context.packet);
+    const allowed = samePacket(subject, context.packet).andThen(() =>
+      sameSubject(fresh, existing.value, before.value),
+    );
     if (allowed.isErr()) return err(allowed.error);
     // An unused one that an earlier build kept whole is left as it is.
     const usable = existing.value?.whole ? null : existing.value;
@@ -783,14 +832,6 @@ export function createTalk(options: TalkOptions): Talk {
     if (session === null) {
       const story = await loadStory(storage);
       if (story.isErr()) return err(story.error);
-      // What was said before the first turn (a raised topic's opening).
-      const earlier = await loadTopic(storage, id);
-      const said = earlier.isOk()
-        ? earlier.value.messages
-        : earlier.error.kind === "no_topic"
-          ? []
-          : null;
-      if (said === null && earlier.isErr()) return err(earlier.error);
       const sessionId = existing.value
         ? `${topicSessionId(id)}-${newId()}`
         : topicSessionId(id);
@@ -799,7 +840,8 @@ export function createTalk(options: TalkOptions): Talk {
         role: "plan",
         scope: agentScope(fresh.scope),
         ...newSession(model, story.value, fresh.title, fresh.scope),
-        history: history(said ?? []),
+        // What was said before the first turn (a raised topic's opening).
+        history: history(fresh, before.value),
       });
       if (started.isErr()) return err(started.error);
       session = sessionId;
@@ -857,6 +899,7 @@ export function createTalk(options: TalkOptions): Talk {
         topic: id,
         index,
         author: { kind: "human" },
+        ...(about === undefined ? {} : { about }),
         body: text,
         calls: [],
         createdAt: at,
@@ -872,7 +915,10 @@ export function createTalk(options: TalkOptions): Talk {
             messageId: message.id,
             run: nextRun,
             request,
-            context,
+            context: {
+              ...context,
+              packet: { ...context.packet, scope: agentScope(base.scope) },
+            },
           },
         },
         messages: [message],
@@ -892,27 +938,61 @@ export function createTalk(options: TalkOptions): Talk {
     return options.beforeContext ? options.beforeContext() : ok(undefined);
   }
 
+  /** The messages of topic `id`; none when it isn't stored yet. */
+  async function saidIn(id: string): Promise<Result<TalkMessage[], TalkError>> {
+    const log = await loadTopic(storage, id);
+    if (log.isOk()) return ok(log.value.messages);
+    return log.error.kind === "no_topic" ? ok([]) : err(log.error);
+  }
+
+  /** What a message says of its subject: nothing, when it is the topic's. */
+  function ownSubject(
+    scope: TopicScope,
+    about: TopicScope | undefined,
+  ): Result<TopicScope | undefined, TalkError> {
+    if (about === undefined || sameScope(scope, about)) return ok(undefined);
+    const problem = topicScopeShapeProblem(about, topicVersion(about));
+    return problem === undefined
+      ? ok(structuredClone(about))
+      : err({ kind: "invalid_scope", message: problem });
+  }
+
+  const samePacket = (
+    subject: TopicScope,
+    packet: ContextPacket,
+  ): Result<void, TalkError> =>
+    sameAgentScope(agentScope(subject), packet.scope)
+      ? ok(undefined)
+      : err({
+          kind: "invalid_scope",
+          message: "The request context belongs to a different subject.",
+        });
+
   /**
-   * Refuses to go on when the topic, its session and its context aren't about
-   * the same thing, as after a backup restored in part.
+   * Refuses to go on when the topic and its session aren't about the same
+   * thing, or a Scratchpad topic's runs aren't about what its messages are, as
+   * after a backup restored in part.
    */
   function sameSubject(
     topic: Topic,
     session: AgentSession | null,
-    packet?: ContextPacket,
+    messages: readonly TalkMessage[],
   ): Result<void, TalkError> {
-    const scope = agentScope(topic.scope);
-    if (packet && !sameAgentScope(scope, packet.scope))
-      return err({
-        kind: "invalid_scope",
-        message: "The request context belongs to a different subject.",
-      });
     if (
       session &&
-      (!sameAgentScope(scope, session.scope) ||
+      (!sameAgentScope(agentScope(topic.scope), session.scope) ||
         (topic.scope.kind === "scratchpad" &&
           session.runs.some(
-            (r) => !sameAgentScope(session.scope, r.context.scope),
+            ({ messageId, context }) =>
+              !sameAgentScope(
+                agentScope(
+                  subjectOf(
+                    topic,
+                    messages.find(({ id }) => id === messageId),
+                  ),
+                ),
+                context.scope,
+              ),
           )))
     )
       return err({
@@ -921,6 +1001,26 @@ export function createTalk(options: TalkOptions): Talk {
           "The saved conversation belongs to a different excerpt or subject. Start a separate discussion.",
       });
     return ok(undefined);
+  }
+
+  /**
+   * The context a message that joins a turn brings: that of its subject, if
+   * nothing `said` before it in the turn was about that.
+   */
+  async function joinedContext(
+    topic: Topic,
+    said: readonly TalkMessage[],
+    message: { about?: TopicScope | undefined },
+  ): Promise<Result<Pick<JoinedMessage, "context">, TalkError>> {
+    const subject = subjectOf(topic, message);
+    if (said.some((each) => sameScope(subjectOf(topic, each), subject)))
+      return ok({});
+    const prepared = await optionsForContext(subject);
+    if (prepared.isErr()) return err(prepared.error);
+    // What went to Trash meanwhile is for the next message to say.
+    return (await turnContext(storage, topic.scope, subject, undefined)).map(
+      (context) => ({ context }),
+    );
   }
 
   /** What was in Trash at the last message, for `turnContext`. */
@@ -983,7 +1083,7 @@ export function createTalk(options: TalkOptions): Talk {
       ...start,
       id: nextId,
       // A question still waiting for its answer is sent again as a turn.
-      history: history(saidBefore(messages, pending)),
+      history: history(topic, saidBefore(messages, pending)),
     });
     return started.isErr() ? err(started.error) : rejoined(topic, nextId);
   }
@@ -1065,13 +1165,35 @@ export function createTalk(options: TalkOptions): Talk {
     if (currentTopic.status !== "open")
       return err({ kind: "topic_closed", id, status: currentTopic.status });
     if (!model) return err({ kind: "no_model" });
-    const same = sameSubject(currentTopic, session, pending?.context.packet);
+    const same = (
+      pending
+        ? samePacket(currentTopic.scope, pending.context.packet)
+        : ok<void, TalkError>(undefined)
+    ).andThen(() => sameSubject(currentTopic, session, messages));
     if (same.isErr()) return err(same.error);
     /** What the writer said in the pending turn after message `after`. */
-    const since = (after: string) =>
-      messages
-        .filter((m) => m.author.kind === "human" && m.id > after)
-        .map((m) => ({ messageId: m.id, message: m.body, at: m.createdAt }));
+    const since = async (
+      after: string,
+    ): Promise<Result<JoinedMessage[], TalkError>> => {
+      const said = saidInTurn(messages, pending);
+      const joined: JoinedMessage[] = [];
+      for (const [index, message] of said.entries()) {
+        if (message.id <= after) continue;
+        const brings = await joinedContext(
+          currentTopic,
+          said.slice(0, index),
+          message,
+        );
+        if (brings.isErr()) return err(brings.error);
+        joined.push({
+          messageId: message.id,
+          message: message.body,
+          ...brings.value,
+          at: message.createdAt,
+        });
+      }
+      return ok(joined);
+    };
     const agent = runner(model);
     if (
       pending &&
@@ -1101,11 +1223,20 @@ export function createTalk(options: TalkOptions): Talk {
           message:
             "The saved question is missing. Restore a consistent backup before retrying.",
         });
+      const joined = await since(first);
+      if (joined.isErr()) return err(joined.error);
       outcome = await agent.send(session.id, message.body, {
         ...run,
-        context: pending.context,
+        context: {
+          ...pending.context,
+          // Its own subject again, which `pending` can't name.
+          packet: {
+            ...pending.context.packet,
+            scope: agentScope(subjectOf(currentTopic, message)),
+          },
+        },
         messageId: first,
-        joined: since(first),
+        joined: joined.value,
       });
     } else {
       if (pending && !isPendingRun(pending, session))
@@ -1115,22 +1246,44 @@ export function createTalk(options: TalkOptions): Talk {
             "This turn no longer matches its saved run. Restore a consistent backup before retrying.",
         });
       const answered = answeredMessage(session);
+      const joined = answered === undefined ? ok([]) : await since(answered);
+      if (joined.isErr()) return err(joined.error);
       outcome = await agent.resume(session.id, {
         ...run,
         retryCancelled: !!pending,
-        joined: pending && answered !== undefined ? since(answered) : [],
+        joined: joined.value,
       });
     }
     if (outcome.isErr()) return err(outcome.error);
     return finish(id, model, outcome.value, run);
   }
 
+  let adding: Promise<unknown> = Promise.resolve();
   async function add(
     id: string,
     text: string,
+    asked?: TopicScope,
   ): Promise<Result<TalkMessage | null, TalkError>> {
     const body = text.trim();
     if (body === "") return err({ kind: "empty_message" });
+    // Its context is read first, so that messages reach the run in the order
+    // they are stored in.
+    const log = await loadTopic(storage, id);
+    if (log.isErr())
+      return log.error.kind === "no_topic" ? ok(null) : err(log.error);
+    const { topic: read, messages } = log.value;
+    if (!running.has(id) || !read.pending) return ok(null);
+    const turn = firstPending(read.pending);
+    const own = ownSubject(read.scope, asked);
+    if (own.isErr()) return err(own.error);
+    const about = own.value;
+    const brings = await joinedContext(
+      read,
+      saidInTurn(messages, read.pending),
+      { about },
+    );
+    if (brings.isErr()) return err(brings.error);
+    let another = false;
     let message: TalkMessage | undefined;
     let given: ReturnType<ReturnType<typeof runner>["join"]> | undefined;
     const landed = await commit(
@@ -1139,6 +1292,8 @@ export function createTalk(options: TalkOptions): Talk {
         // `pending` goes in the write that records the answer, so a message
         // stored while it is there is always seen by the turn (`finish`).
         if (!running.has(id) || !stored?.pending) return ok(null);
+        another = firstPending(stored.pending) !== turn;
+        if (another) return ok(null);
         if (stored.status !== "open")
           return err({ kind: "topic_closed", id, status: stored.status });
         const at = now();
@@ -1149,6 +1304,7 @@ export function createTalk(options: TalkOptions): Talk {
           topic: id,
           index,
           author: { kind: "human" },
+          ...(about === undefined ? {} : { about }),
           body,
           calls: [],
           createdAt: at,
@@ -1175,11 +1331,14 @@ export function createTalk(options: TalkOptions): Talk {
         given = runner(model).join(topic.session, {
           messageId: message.id,
           message: body,
+          ...brings.value,
           at: message.createdAt,
         });
       },
     );
     if (landed.isErr()) return err(landed.error);
+    // The next turn began meanwhile, and may have been about something else.
+    if (another) return add(id, text, asked);
     // Whether or not the run could still take it: when it is over, the turn
     // finds what it wasn't given in the topic, and goes on with that.
     await given;
@@ -1361,7 +1520,12 @@ export function createTalk(options: TalkOptions): Talk {
       });
     },
 
-    add: (id, message) => new ResultAsync(add(id, message)),
+    add(id, message, about) {
+      // One after another: reading a context mustn't let a later one pass.
+      const added = adding.then(() => add(id, message, about));
+      adding = added.catch(() => undefined);
+      return new ResultAsync(added);
+    },
 
     resume(id, run = {}) {
       return exclusive(id, async () => {
@@ -1390,7 +1554,7 @@ export function createTalk(options: TalkOptions): Talk {
         });
       }),
 
-    nextTurn: (id, unsent) =>
+    nextTurn: (id, unsent, asked) =>
       new ResultAsync(
         (async (): Promise<Result<NextTurnRequest, TalkError>> => {
           const model = modelNow();
@@ -1454,13 +1618,17 @@ export function createTalk(options: TalkOptions): Talk {
           ) {
             const log = await loadTopic(storage, id);
             if (log.isErr()) return err(log.error);
-            past = history(log.value.messages);
+            past = history(stored.value, log.value.messages);
           }
-          const prepared = await optionsForContext(topic.scope);
+          const own = ownSubject(topic.scope, asked);
+          if (own.isErr()) return err(own.error);
+          const subject = subjectOf(topic, { about: own.value });
+          const prepared = await optionsForContext(subject);
           if (prepared.isErr()) return err(prepared.error);
           const packet = await turnContext(
             storage,
             topic.scope,
+            subject,
             trashBefore(stored.value, session.value),
           );
           if (packet.isErr()) return err(packet.error);

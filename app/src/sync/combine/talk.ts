@@ -7,8 +7,9 @@
  * When only one device replied, it is that device's. When both did, no agent
  * session has seen everything said, so the topic has none and the next reply
  * starts one (decision 10). A question of this device's that still waits for
- * its answer waits on as the last message; one of the server's no longer is
- * the last, and stays as a question the discussion moved on from.
+ * its answer waits on as the last message, with those added to it since; one
+ * of the server's no longer is the last, and stays as a question the
+ * discussion moved on from.
  */
 import type { JsonValue } from "../../storage/types";
 import { messageRecordId } from "../../talk/records";
@@ -170,7 +171,15 @@ export function mergeDiscussion(
     if (id !== end || !records.get(nameOf("talkRecords", id)))
       turns.delete("data:pending");
     else if (both)
-      turns.set("data:pending", { ...pending, messageId: id, run: 1 });
+      turns.set("data:pending", {
+        ...pending,
+        messageId: id,
+        run: 1,
+        // The message the turn began with has a new number too.
+        ...(typeof pending.first === "string"
+          ? { first: renamed.get(pending.first) ?? pending.first }
+          : {}),
+      });
   }
   const parts = new Map([...merged.parts, ...turns]);
   records.set(
