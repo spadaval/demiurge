@@ -254,6 +254,7 @@ function saidLines(end: ScriptEnd): string[] {
       : typeof end.value === "string"
         ? [end.value]
         : Array.isArray(end.value) &&
+            end.value.length > 0 &&
             end.value.every((each) => typeof each === "string")
           ? end.value
           : [JSON.stringify(end.value)];

@@ -98,6 +98,57 @@ describe("what a script gets", () => {
   });
 });
 
+describe("what a script reads and gives back", () => {
+  test("what the reader knows by a scene, in the lines read has", async () => {
+    for (const at of ["end", "scene:confession"]) {
+      const { said } = await run(
+        `const lines = await read({ at: "${at}" });
+return [String(Array.isArray(lines) && lines.length > 0), ...lines];`,
+      );
+      const read = (
+        await runCoAuthorTool({
+          storage,
+          host: STORED_PROSE,
+          session: { id: "s", runs: [] } as unknown as LiveCall["session"],
+          call: {
+            id: "direct",
+            type: "function",
+            function: { name: "read", arguments: JSON.stringify({ at }) },
+          },
+          now: () => 5,
+          log: () => [],
+        })
+      )._unsafeUnwrap();
+      expect(said).toBe(`true\n${toolTurnContent(read.result)}`);
+    }
+    const { said } = await run(
+      `return await read({ refs: ["actor:mara"], at: "end" });`,
+    );
+    expect(said).toContain("Line 1: read: - at: in a script, read the records");
+  });
+
+  test("an empty list, which is not the same as nothing", async () => {
+    expect((await run("return [];")).said).toBe("[]");
+    expect((await run(`console.log("none"); return [];`)).said).toBe(
+      "none\n[]",
+    );
+    expect((await run("")).said).toContain("It returned nothing");
+  });
+
+  test("why a text can't be read, beside its record", async () => {
+    const arrival = documents.find(({ id }) => id === "doc-arrival");
+    if (arrival === undefined) throw new Error("no arrival");
+    (
+      await storage.documents.save({ ...arrival, content: "broken" })
+    )._unsafeUnwrap();
+    const { said } = await run(
+      `const [{ prose, text }] = await read({ refs: ["scene:arrival"] });
+return [String(prose.length), text.split("\\n").at(-1)];`,
+    );
+    expect(said).toMatch(/^0\nprose: .+/);
+  });
+});
+
 describe("what a script changes", () => {
   test("a change by a rule to many records is one edit with one report", async () => {
     const { said, result, changes, logged } = await run(`

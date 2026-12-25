@@ -201,7 +201,7 @@ The answer says what changed, what it dropped or wrote over, contradictions it a
     SCRIPT_TOOL,
     "edit",
     `Run JavaScript that calls the other tools as functions, for work that repeats or depends on what is there: one change to many records, or a look through all of them by a rule. Await each call, and return what you want to see.
-They take the same arguments. search gives [{ref, text}], all of them unless you set a limit. read gives [{ref, list, record, text, prose: [{id, text}]}]: record holds the fields write takes, so change it and give it back with write({[list]: [record]}). check gives lines, and the others what they changed. A mistake throws.
+They take the same arguments. search gives [{ref, text}], all of them unless you set a limit. read gives [{ref, list, record, text, prose: [{id, text}]}]: record holds the fields write takes, so change it and give it back with write({[list]: [record]}). read with at takes no refs and gives lines. check gives lines, and the others what they changed. A mistake throws.
 What it changed is saved as one edit when it ends, and you get one report of it. If it fails, nothing is saved. It has 15 seconds, and no page or network.`,
     RUN,
     (input, { code }) =>
@@ -414,6 +414,16 @@ function read(
       ...(refs.length === 0 && at === undefined
         ? [{ path: "refs", message: "give at least one ref" }]
         : []),
+      // Records and lines can't both be what one call gives a script.
+      ...(input.script && refs.length > 0 && at !== undefined
+        ? [
+            {
+              path: "at",
+              message:
+                "in a script, read the records in one call and give at, with no refs, in another",
+            },
+          ]
+        : []),
       ...refs.flatMap((target, i) =>
         isThere(story, target)
           ? []
@@ -466,20 +476,25 @@ function read(
           ...(lines.length > 0 && told.length > 0 ? [""] : []),
           ...told,
         ],
-        input.script
-          ? refs.map((target, i) => {
-              const prose = found[i] ?? null;
-              return {
-                ref: readableText(target),
-                ...(asWritten(story, target) ?? {}),
-                text: readLines(story, target).join("\n"),
-                prose:
-                  prose === null || typeof prose === "string"
-                    ? []
-                    : prose.blocks.map(({ id, text }) => ({ id, text })),
-              };
-            })
-          : { refs: refs.map(readableText) },
+        input.script && at !== undefined
+          ? told
+          : input.script
+            ? refs.map((target, i) => {
+                const prose = found[i] ?? null;
+                return {
+                  ref: readableText(target),
+                  ...(asWritten(story, target) ?? {}),
+                  text: [
+                    ...readLines(story, target),
+                    ...(typeof prose === "string" ? [`prose: ${prose}`] : []),
+                  ].join("\n"),
+                  prose:
+                    prose === null || typeof prose === "string"
+                      ? []
+                      : prose.blocks.map(({ id, text }) => ({ id, text })),
+                };
+              })
+            : { refs: refs.map(readableText) },
         {
           sources,
           prose: found.flatMap((prose) =>

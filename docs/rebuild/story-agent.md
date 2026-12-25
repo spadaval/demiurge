@@ -73,7 +73,7 @@ Three queries have no counterpart. `span` is answered by the dates `read` prints
 
 A change to every scene Mara is in would take a call for each batch of records read, and then all of them written out again. With `run` the model writes JavaScript instead, which finds the records, changes them and writes them back, and it reads one short answer.
 
-**What a script has.** The six tools as functions, and `console`. They take the arguments the tools take, and throw where a tool would refuse. `search` and `read` give data instead of lines. `read` gives a record as `write` takes it (`story/as-written.ts`), so a script changes a field and hands the record back. A test hands back every record of two full worlds and nothing changes. What a record leaves out is its place in the telling: moving a scene takes `after`.
+**What a script has.** The six tools as functions, and `console`. They take the arguments the tools take, and throw where a tool would refuse. `search` and `read` give data instead of lines. `read` gives a record as `write` takes it (`story/as-written.ts`), so a script changes a field and hands the record back. A test hands back every record of two full worlds and nothing changes. What a record leaves out is its place in the telling: moving a scene takes `after`. `read` with `at` gives lines, and takes no refs in a script.
 
 **What the answer says.** What the script returned or printed, at most 30,000 characters of it, then one report of the whole edit, in the words `write` and `editProse` use. A text the script only read doesn't count as read by the model, so it has to `read` that text before it edits it with `editProse` itself.
 
