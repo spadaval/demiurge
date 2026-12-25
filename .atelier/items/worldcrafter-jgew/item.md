@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-jgew
 title: Offer Draft only on a beat with no text, and Regenerate after that
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
