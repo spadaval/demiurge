@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-qmmy
 title: Bring a version's changes into the version it came from, and the other way
-status: approved
+status: in_review
 mission: worldcrafter-mtnr
 labels: []
 priority: high
