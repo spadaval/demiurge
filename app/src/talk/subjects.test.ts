@@ -17,12 +17,13 @@ import { parseStory } from "../story/story";
 import { fromBackup, versionsOf } from "../test/versions";
 import { makeMain } from "../undo/world";
 import {
-  listSubjects,
+  createSubjectReader,
   listTopics,
   loadTopic,
   messageRecordId,
   readMessage,
   subjectOf,
+  type Topic,
   type TopicScope,
 } from "./records";
 import { type TopicTarget, topicsOn } from "./scope";
@@ -340,8 +341,9 @@ test("a conversation is listed on every page it was about", async () => {
       message: "Too soon?",
     }),
   );
-  const topics = await value(listTopics(storage));
-  const subjects = await value(listSubjects(storage));
+  let topics = await value(listTopics(storage));
+  const read = createSubjectReader(storage);
+  let subjects = await value(read(topics));
   const on = (target: TopicTarget) =>
     topicsOn(topics, subjects, target)
       .map(({ id }) => id)
@@ -352,6 +354,43 @@ test("a conversation is listed on every page it was about", async () => {
   expect(on(chapter as TopicTarget)).toEqual(["t"]);
   expect(on({ kind: "scratchpad" })).toEqual(["t"]);
   expect(on({ kind: "record", ref: "actor:mara" })).toEqual([]);
+
+  // Only what has changed is read again.
+  const { listForTopic, listOfKind } = storage.talkRecords;
+  const again: string[] = [];
+  storage.talkRecords.listForTopic = (id) => {
+    again.push(id);
+    return listForTopic(id);
+  };
+  storage.talkRecords.listOfKind = (kind) => {
+    again.push(kind);
+    return listOfKind(kind);
+  };
+  expect(await value(read(topics))).toEqual(subjects);
+  expect(again).toEqual([]);
+  await value(
+    talk().send("own", "And her?", {
+      about: { kind: "record", ref: "actor:mara" },
+    }),
+  );
+  topics = await value(listTopics(storage));
+  again.length = 0;
+  subjects = await value(read(topics));
+  expect(again).toEqual(["own"]);
+  expect(on({ kind: "record", ref: "actor:mara" })).toEqual(["own"]);
+  expect(on({ kind: "scene", scene: "arrival" })).toEqual(["own", "t"]);
+  // Many at once are read in one go, to the same end.
+  expect(
+    await value(
+      createSubjectReader(storage)([
+        ...topics,
+        ...Array.from({ length: 30 }, (_, at) => ({
+          ...(topics[0] as Topic),
+          id: `gone-${at}`,
+        })),
+      ]),
+    ),
+  ).toEqual(subjects);
 });
 
 describe("the subject is kept", () => {
@@ -404,6 +443,7 @@ describe("the subject is kept", () => {
     await value(
       storage.batch([{ kind: "saveTalkRecord" as const, record: later }]),
     );
-    expect((await value(listSubjects(storage))).size).toBe(0);
+    const topics = await value(listTopics(storage));
+    expect((await value(createSubjectReader(storage)(topics))).size).toBe(0);
   });
 });

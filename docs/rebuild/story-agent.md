@@ -14,7 +14,7 @@ Process and bookkeeping don't run here. Process has a loop of its own (`conversa
 A session has a role and a scope, fixed when it starts, and a system prompt, model and sampler the writer can change.
 
 - **Role.** `plan` is structural work and talk: outlining, reworking, weighing open questions. It offers all [the tools](#the-tools) by default. `prose` is drafting a scene, and offers no tools by default. Each role is bound to its own backend profile and sampler (`ProfileBindings` in `profiles.ts`), so planning can go to a reasoning model and drafting to a finetune or a local model. A binding can narrow or widen its tools (`all`, `queries`, `none`) and can stream. Bindings are browser configuration like the backend profile: the runner is given them, and a session records only its role, so no API key is stored.
-- **Scope.** The whole story, one scene, or one bible record (`drive:keep-light`). A scope the bible doesn't have is refused when the session starts.
+- **Scope.** The whole story, one scene, or one bible record (`drive:keep-light`). A scope the bible doesn't have is refused when the session starts. A message can be about something else: `send` takes the context of that, whose scope the run keeps ([talk pages](talk-pages.md#what-a-message-is-about)).
 - **History.** A session can start with a conversation already under way (`history`: writer and model turns without packets), as a talk page that the model raised does.
 - **System prompt, model and sampler.** A session starts with its profile's defaults for the role (`defaults.ts`: what the writer saved as "Profile default", else the built-in prompt, the profile's model and no sampler of its own). `configure` changes any of them for the session's next model calls and keeps the change on the session record. The session's model replaces its profile's, on the profile's server; its sampler is laid over its binding's. Earlier steps keep the requests they sent. The built-in default for `plan` is `.agents/skills/story-sketch/craft.md` word for word, then that skill's mechanics rewritten for the tools; a test fails when craft.md changes and the copy in `prompt.ts` doesn't. The default for `prose` is drafting guidance drawn from the skill's "Writing a scene".
 
@@ -36,7 +36,7 @@ One runner at a time owns a session on a storage adapter. While a run goes on, a
 
 ### A message sent during a run
 
-`join` gives the run a message while it works. The model sees it with the results of the calls it is making, under "The writer adds, while you work". It has no context packet of its own, because the run has one. If the model was about to finish, it is called once more. Each step records how many of the added messages its request held (`joined`), taken from the messages' IDs when the request is built. An answer ends the run only when its request held all of them. So a message still waiting when the writer presses Stop is sent with Try again, also when its words repeat an earlier one's. Undo takes back what came of it together with the run's own work. `join` answers false when no run can take the message any more, and the caller sends it as the next one.
+`join` gives the run a message while it works. The model sees it with the results of the calls it is making, under "The writer adds, while you work". It has a context packet of its own only when it is about something the run has no context of. If the model was about to finish, it is called once more. Each step records how many of the added messages its request held (`joined`), taken from the messages' IDs when the request is built. An answer ends the run only when its request held all of them. So a message still waiting when the writer presses Stop is sent with Try again, also when its words repeat an earlier one's. Undo takes back what came of it together with the run's own work. `join` answers false when no run can take the message any more, and the caller sends it as the next one.
 
 ### Summing up a long conversation
 
@@ -53,7 +53,7 @@ A session is kept in the `agentRecords` collection as pieces that are written on
 | `<session>/start` | Role, scope, step limit, and what was said before it began |
 | `<session>/settings/000001` | The prompt, model and sampler from then on |
 | `<session>/run/000001` | A message of the writer's and its context |
-| `<session>/joined/000001` | A message sent during a run |
+| `<session>/joined/000001` | A message sent during a run, with its context if it has one |
 | `<session>/step/000001` | A model call: the request, the answer, and the result of each tool call |
 | `<session>/conversation` | The head: how many there are of each, and the next move |
 

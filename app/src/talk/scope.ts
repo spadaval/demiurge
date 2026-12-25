@@ -390,7 +390,7 @@ export function targetScope(target: TopicTarget): TopicScope | null {
 /**
  * Every topic about `target`, open or not, in the order given: the world's,
  * a scene's own and its passages', or a record's. A topic is about its own
- * scope, and about what any message in it is about (`listSubjects`). With
+ * scope, and about what any message in it is about (`createSubjectReader`). With
  * `story`, a topic on a record since folded into `target` is listed too.
  */
 export function topicsOn(

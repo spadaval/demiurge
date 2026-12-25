@@ -21,7 +21,7 @@ import {
   ok,
   okAsync,
   type Result,
-  type ResultAsync,
+  ResultAsync,
 } from "neverthrow";
 import type { ContextPacket } from "../agent/context";
 import {
@@ -486,21 +486,56 @@ export function listTopics(
 /** What the messages of each topic are about, beside its own scope. */
 export type TopicSubjects = ReadonlyMap<string, readonly TopicScope[]>;
 
-/** The subjects of every message that has one of its own, by topic. */
-export function listSubjects(
+/** Above this many changed topics, all messages are read at once. */
+const FEW = 20;
+
+/**
+ * Reads what the messages of `topics` are about, for `topicsOn`. It keeps
+ * what it read, and reads only the topics that have changed since: a year of
+ * messages takes some 200 ms. A message is always saved with its topic, so
+ * the topic shows whether there is one to read.
+ */
+export function createSubjectReader(
   storage: StorageAdapter,
-): ResultAsync<TopicSubjects, StorageError> {
-  return storage.talkRecords.listOfKind("message").map((records) => {
-    const subjects = new Map<string, TopicScope[]>();
-    for (const { topicId, data } of records) {
-      const about = subjectIn(data);
-      if (about === undefined) continue;
-      const known = subjects.get(topicId);
-      if (known) known.push(about);
-      else subjects.set(topicId, [about]);
-    }
-    return subjects;
-  });
+): (topics: readonly Topic[]) => ResultAsync<TopicSubjects, StorageError> {
+  const stampOf = ({ messages, updatedAt }: Topic) =>
+    `${messages} ${updatedAt}`;
+  let known = new Map<string, { stamp: string; about: TopicScope[] }>();
+  return (topics) => {
+    const changed = topics.filter(
+      (topic) => known.get(topic.id)?.stamp !== stampOf(topic),
+    );
+    const { talkRecords } = storage;
+    const reading: ResultAsync<StoredTalkRecord[], StorageError> =
+      changed.length > FEW
+        ? talkRecords.listOfKind("message")
+        : ResultAsync.combine(
+            changed.map(({ id }) => talkRecords.listForTopic(id)),
+          ).map((records) => records.flat());
+    return reading.map((records) => {
+      const read = new Map(
+        changed.map((topic) => [
+          topic.id,
+          { stamp: stampOf(topic), about: [] as TopicScope[] },
+        ]),
+      );
+      for (const { topicId, kind, data } of records) {
+        const about = kind === "message" ? subjectIn(data) : undefined;
+        if (about) read.get(topicId)?.about.push(about);
+      }
+      known = new Map(
+        topics.flatMap(({ id }) => {
+          const subjects = read.get(id) ?? known.get(id);
+          return subjects ? [[id, subjects]] : [];
+        }),
+      );
+      return new Map(
+        [...known].flatMap(([id, { about }]) =>
+          about.length > 0 ? [[id, about]] : [],
+        ),
+      );
+    });
+  };
 }
 
 /** A topic with its messages, in order. */
