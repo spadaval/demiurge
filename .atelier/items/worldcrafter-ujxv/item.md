@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-ujxv
 title: Find why sync's combine trial loses a listed text at seed 18747 with deletions
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
