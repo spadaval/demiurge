@@ -175,3 +175,4 @@ On the merged branch, `2114a70c` but for one line of `PRODUCT.md`:
 - 2-uvvq.1: fixed in 1b540d8497b371385b42c92b8ee3f5fb516ad034
 - 2-uvvq.2: fixed in 1b540d8497b371385b42c92b8ee3f5fb516ad034
 - 3-2yt8.3: fixed in 7295c964001fdbe833cb3213828576fb04c0cc9e
+- 3-2yt8.4: fixed in 7295c964001fdbe833cb3213828576fb04c0cc9e
