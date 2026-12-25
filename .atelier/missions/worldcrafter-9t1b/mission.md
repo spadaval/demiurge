@@ -86,7 +86,7 @@ Sumeet decided on 2026-12-24:
 - A tool that runs code: "Should we just introduce a code-mode tool? That would likely be better than whatever is in there..." It runs in a sandboxed iframe, not on Cloudflare: "I guess the iframe will do for now then."
 - Build it: "Implement both the versioning thing and this tool simplification misison."
 
-The lead decides reversible engineering and layout. Ask Sumeet for the Fold's inner size before worldcrafter-f31n starts, and to try the sidebar once it lands (Scope, 3). Ask him before deleting a world's saved conversations or history, spending on models or using credentials beyond what he gave for the test in criterion 3, and widening the scope. Pushing `master` deploys the live site, so every item leaves the app usable. No dev servers, watches or skipped checks.
+The lead decides reversible engineering and layout. Ask Sumeet to try the sidebar once it lands (Scope, 3). Ask him before deleting a world's saved conversations or history, spending on models or using credentials beyond what he gave for the test in criterion 3, and widening the scope. Pushing `master` deploys the live site, so every item leaves the app usable. No dev servers, watches or skipped checks.
 
 ## Plan responses
 

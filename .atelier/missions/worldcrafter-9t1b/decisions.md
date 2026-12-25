@@ -68,7 +68,7 @@ Undo takes back one turn and keeps later work. Restore, in the history, takes th
 
 ## 6. Two screens
 
-Pages were designed and checked at 1440 by 900 and at phone widths, and a check failed any panel that moved the prose. New things were squeezed into margins and popups. That rule and its check go. `bun run shots` takes 4K and the Fold's inner display by default. Public figures for the Fold disagree, at 984 by 1092 and 750 by 832 CSS pixels, so Sumeet is asked for its size, read on the phone itself, before worldcrafter-f31n starts.
+Pages were designed and checked at 1440 by 900 and at phone widths, and a check failed any panel that moved the prose. New things were squeezed into margins and popups. That rule and its check go. `bun run shots` takes 4K and the Fold's inner display by default. The Fold's inner display is 875 by 971 CSS pixels at a ratio of 2.25, read from Sumeet's own phone for another project of his in 2026. Public figures (984 by 1092, 750 by 832) are for other display settings. The browser's own bars take some of the height.
 
 ## 7. A script tool beside the six
 
