@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-bdt3
 title: Rename Versions to Worldlines (Prime default) in UI copy and docs
-status: in_review
+status: approved
 mission: worldcrafter-4jvf
 labels: []
 priority: high
