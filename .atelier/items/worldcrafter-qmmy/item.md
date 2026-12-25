@@ -56,79 +56,90 @@ Known, and left for later unless they lose text (findings 7 and 8 of the plan's 
 
 A writer can now bring one version's changes into the version it was started from, or the other way, and keep what both wrote. In Versions, choose the other version and press **Bring its changes in…**. It is one change with one Undo. Where both changed the same text, the text brought in goes in place and the other is listed under Settings, Worlds, where sync's conflicts are. That list now also shows in a world that doesn't sync.
 
-The merge is `app/src/undo/merge.ts`. Nothing in `app/src/sync/combine/` changed except that `trial-checks.ts` exports `textsIn`.
+The merge is `app/src/undo/merge.ts`. In `app/src/sync/combine/` nothing changed except that `trial-checks.ts` exports `textsIn`.
 
-### Where this goes further than decision 4
+### Since the second review
 
-The trial found three ways to lose a text or hide a conflict. Each is fixed and has a test.
+Both findings were real. They were two cases of one mistake: a base was dropped only on the paths somebody had thought of. Dropping the base was then shown to lose text too, in four ordinary steps, so decision 4 changed and this follows it.
 
-- **A dropped base stays in the list, marked `dropped`.** Only its state is deleted. A merge can be undone after its base was already dropped, and the bases made since then have to go too. Without the entry nothing said which ones those were, and a text was lost.
-- **After Use this version as Main, the base is what Main then says,** not the version's own state. Main doesn't take everything from the version: its conflicts and some kept passage alternatives stay behind. With the version's state as the base, those looked deleted by Main, and the next merge lost them.
-- **A listed text is named after the merge that listed it,** not after the base. Otherwise, after an undo and a second merge, a conflict could look as if it had already been settled.
+- **One function decides which bases are in doubt:** `doubtBases` in `undo/bases.ts`. Every change that isn't an ordinary edit asks it, for either version of the pair, and doubt is the default. A new label that puts an older state back has to be named there or it doesn't compile.
+- **A base in doubt keeps its state,** and the merge uses only what the newest sure base and all those in doubt after it say alike (`undo/agreed.ts`). Nothing is deleted on the word of a base in doubt.
+- **A version's own start can be in doubt,** as when Main goes back to before the version was started. If no sure base was set since, no part has a base.
+- **Redoing a merge could lose a text without any listing.** The trial found this last, at seed 300050, and it reproduced on real storage: bring `w` into `v`, undo that, dismiss the listed copy that now says what is in place, and redo the merge. The text was gone and not listed, and the next merge took it from Main as well. Redoing a merge now lists such a text again (`listAgain` in `undo/undo.ts`), with two tests that failed before.
 
-worldcrafter-9xrl syncs the list, so it has to carry the `dropped` entries too.
+The reviewers' four cases are in `merge.test.ts`, with the ones for a start in doubt.
 
-### After the first review
+### Where the rule needed more than decision 4 says
 
-A second reader found that redoing a restore could lose a text from both versions, unlisted. It reproduced as described, and looking for the cause turned up more cases. Each has a test that failed before its fix.
+- **Lists.** The order of paragraphs, scenes, beats and alternatives agrees on the items that all the bases have and say alike, in the oldest base's order. A scene the bases differ on has no place in the agreed scene order.
+- **Records that can't be compared part by part** are left out of the base unless all bases say the same.
+- **Listed texts.** When one version settled a text and the other still lists it, it stays listed unless every base says the same of it (`5d351b1b`).
+- **States are never deleted.** A later change can put the newest base in doubt, and then the ones before it are compared again.
+- **After Use this version as Main, the base is what Main then says,** without conflict records. Those stay as the bases before had them.
+- **A listed text is named after the merge that listed it,** not after the base.
 
-- **A base outlived the text it counted on.** A base counts only while the version still holds what the merge brought. Undoing or redoing a restore, or Use as Main, can take that away, and only the undo of a merge dropped bases. Now undoing or redoing any whole-world change drops the bases from that change on (`undoChange`, `withoutBases`).
-- **The same with the merge the other way.** Restore Main, undo that, merge Main into the version, redo the restore: that base is not into Main, so dropping only bases into Main would have kept it, and the text was lost. Four of the eight cases tested are of this kind, and one needs no redo of a restore. Once a merge into a version was taken back, bases the other way are dropped as well.
-- **A restore that closes a passage** lost the alternative texts another version had written for it, since an older merge had brought them. It now drops every base into the version.
-- **Use as Main** left conflicts out of its base, so one dismissed and then opened again in the version was dismissed once more. Their base now stays what it was.
+### Done when: one line reads differently now
 
-**Why the trial missed them:** it took every text that an undo or restore removed for one the writer had cut. It now knows which side put each text there, and what was cut at the moment a side goes back to. With the first rule put back it fails at seed 1, and with only bases into Main dropped it fails at seed 198.
+"Merging again then gives the first result" holds for what is in place. Undoing a merge puts its base in doubt, so merging again also lists the text it writes over.
 
-**From the review:** finding 1 is fixed. A backup has file version 9 whenever a version lists a merge, undone or not. Finding 2 stays deferred. This fix doesn't make it matter: an entry-less base has a `seq` one too high, so it is only ever dropped too early, which loses nothing.
+### The trial
 
-**For worldcrafter-9xrl and worldcrafter-giw1:** the rule compares `seq`s of this device's own log. Once `undoChange` can undo another device's restore, that restore's `seq` can't be compared, and all bases into the version have to go.
+`undo/merge-trial.ts` now runs three versions, each started from the one before. Half the runs start them late, so a restore can go past a start. These were errors in the trial, and are fixed:
+
+- The model kept what combining remembers of deleted text, which storage never does.
+- Going back handed a writer's own deletion to the other version (seed 120134), and a deletion that a merge had carried over counted as the version's own.
+- A dismissal was forgotten when it passed through a version that still had the same words in place (seed 420362).
+
+**What it lets through.** Each of these is a listed text. None excuses a text that was in place.
+
+| Allowance | Only when | Found at |
+|---|---|---|
+| A listed text goes off the list and isn't in place | Use as Main happened earlier in the run, this version had the text dismissed at some time before, and the other version says dismissed | 300107, 300122 |
+| A listed text goes off the list | A version went back, the other version says it was taken, and the text is in place somewhere, listed in the third version or taken out by a writer | 100495 |
+| A text in neither version is listed, and not in place | One version took it from the list and deleted the place, and the other still has the place | 310127 |
+| A text in neither version comes back | A version went back, and the agreed base has the text | 210204, 210564, 210635 |
+
+The first is looser than the known limit in one way: it doesn't check that a writer undid the dismissal, only that the text had been dismissed there before, by hand or by a merge. Taking out the first or the third makes the trial fail at the seeds given.
+
+**It still catches wrong rules.** With `restores`, it fails when only the older base is used (seed 7), only the newest (1), none is ever in doubt (1), only the started version's pair is doubted (1), a closed passage is ignored (3), or a start is never in doubt (2). Without the redo fix it fails at 300050.
 
 ### What was run
 
-On the final code, all with nothing lost:
+On the final code, nothing was lost:
 
 | Trial | Seeds | Steps |
 |---|---|---|
-| Rule | 1 to 500 | 900 |
-| Rule | 80001 to 80060 | 2,600 |
-| Rule, deletions | 81001 to 81500 | 900 |
-| IndexedDB | 601 to 604 | 500 |
-| IndexedDB, deletions | 701 to 703 | 500 |
-| IndexedDB, mostly restores, undos and passages | 1 to 17 and 1001 to 1016 | 300 |
+| Rule | 600001 to 600097, 700001 to 700207 | 900 |
+| Rule, deletions | 610001 to 610205, 710001 to 710394 | 900 |
+| Rule, restores | 620001 to 620173, 720001 to 720177 | 900 |
+| Rule | 630001 to 630022, 730001 to 730056 | 2,600 |
+| IndexedDB | 600001 to 600005 | 500 |
+| IndexedDB, deletions | 620001 to 620003 | 500 |
+| IndexedDB, restores | 610001 to 610011, 630001 to 630010 | 300 |
 
-IndexedDB seeds 401 to 410 and 501 to 510 were clean too, before the last fix to Use as Main. The runs below are from before the first review, with the weaker check.
+It took about 10 minutes, with two at a time. The 15 seeds that had failed before, among them 410808, are clean too. Seed 410808 failed only with a fix that was tried and not taken.
 
-| Trial | Seeds | Steps | Edits a run | Result |
-|---|---|---|---|---|
-| Rule, deletions | 20001 to 20300 | 900 | 155 | nothing lost |
-| Rule | 30001 to 30060 | 2,600 | 725 | nothing lost |
-| Rule | 1 to 400 | 2,600 | 695, about 350 a side | nothing lost |
-| Rule, deletions | 2001 to 3000 | 900 | | nothing lost |
-| Rule | 10001 to 10700 | 900 | | nothing lost |
-| IndexedDB | 1 to 8 | 500 | 97 to 209 | nothing lost |
-| IndexedDB, deletions | 101 to 108 | 500 | 88 to 132 | nothing lost |
+A run has 160 to 260 edits at 900 steps and about 520 to 540 at 2,600, which is 80 to 260 merges. The first merge leaves a median of 0 to 4 conflicts open; the 90th percentile is 3 to 12, and the most was 17.
 
-Edits include moves and deletions; a run marked "deletions" does little else than delete what the other version writes in. The first 70% or so of a run is written before the versions first meet. After that they merge many times in both directions, take merges back, restore, and use the version as Main. The rule runs model storage in memory. The IndexedDB runs go through the app's own storage, undo and restore, and also change the device ID.
+- The type check, Biome and all 6,006 tests pass. I ran the parts of `bun run check` separately, with the tests in two shards, because of this machine's limits.
+- `bun run build`, `bun run check:versions` and `bun run check:undo` pass.
 
-**Conflicts in a typical run:** the first merge leaves a median of 6 open, after roughly 250 edits a side. The 90th percentile is 14 and the most was 21, over seeds 1 to 400 at 2,600 steps.
+**Cost:** one base adds 3.7 MB at day 290 of the `measure:history` world, whose log is 117.7 MB for the year. Every base is kept, so ten merges at that size keep 37 MB. Nothing thins them yet. Comparing takes about 75 ms for each base in doubt on a world of 4.6 MB.
 
-While writing the trial I also relaxed its check six times (seeds 22, 47, 290, 304, 2040 and 2719), because it was stricter than the rule in `sync.md`. The reviewer should look at those allowances in `app/src/undo/merge-trial.ts`, since a wrong one would hide a loss. The new check has two more allowances: a text the writer took from a conflict counts as theirs to take away again, and the first known limit below.
-
-**Checks:**
-
-- The type check, Biome and all 5,848 tests pass. I ran the three parts of `bun run check` separately, with the tests in two shards, because of this machine's limits. `check` includes a short run of the trial.
-- `bun run build` passes.
-- `bun run check:versions` passes at 320, 860 and 1400 px. It now also merges Main into the open version and undoes it. I looked at the question at all three widths and at the result at 1400 px.
-
-**Cost:** one base adds 3.7 MB at day 290 of the `measure:history` world, whose log is 117.7 MB for the year. Every base that counts is kept, because undoing the last merge needs the one before, so ten merges at that size keep 37 MB. Nothing thins them yet.
-
-**Time:** bringing 5,000 changes into another version took 705 ms. `check:versions` fails above 3 seconds for this, while the other actions keep their limit of 1 second.
+**Time:** bringing 5,000 changes into another version took 681 ms.
 
 ### Known limits
 
-- A text that was dismissed, merged, and then listed again by undoing that is dismissed once more by the next merge if a restore or an undo dropped the base in between. The trial found it (IndexedDB, restore-heavy). The writer had dismissed the text once, and History has it, so I left it. A fix would have to keep a base for the conflicts apart from the rest.
-- Taking a listed text and then restoring to before that doesn't list it again, as `sync.md` says of restores. The next merge brings that to the other version.
-- Undoing a merge or a restore can also drop the base of another version merged into the same one since. Its next merge may list some texts again.
-- A backup with history has file version 9 once two versions have been merged, and older builds refuse it. Without a merge it stays at 8, which the build before this one still reads.
-- Doing an undone merge again doesn't bring its base back. The next merge can list a text a second time, but loses none.
+- **An undone dismissal can be taken for a new one after Use as Main.** Dismiss a listed text in Main, merge Main into the version, restore Main, use the version as Main, undo the dismissal in Main, and merge the version into Main. The text goes off the list and isn't in place. History has it. worldcrafter-6sjz removes the overwrite this needs.
+- **A listed text can be offered again** when one version took it and then deleted the page, and the other had changed the same place. This is sync's own rule, and needs no base in doubt.
+- **A base in doubt has a price** (decision 4): more texts are listed after a restore or a whole-world undo, the older text can be the one in place with the newer listed, a paragraph deleted on purpose can come back once, and the states of bases in doubt stay stored.
+- Dismissing a merge's listed text, then undoing and redoing that merge, lists the text once more.
+- Taking a listed text and then restoring to before that doesn't list it again, as `sync.md` says of restores, and the next merge brings that to the other version (seed 100495).
+- A backup with history has file version 9 once two versions have been merged, and older builds refuse it. Without a merge it stays at 8.
 - As the item says: a conversation that went on in both versions is copied again when they are merged back and forth, and undoing a merge can leave a conflict listed whose texts now match.
+
+### For later items
+
+- **worldcrafter-9xrl** syncs the list of bases, so it has to carry `inDoubt` and `startInDoubt`.
+- **worldcrafter-giw1 and worldcrafter-9xrl:** which bases are in doubt is decided by comparing `seq`s of this device's own log. Once another device's change can be undone or restored past, its `seq` can't be compared, and all bases of the pair have to be in doubt.
+- **Findings left deferred:** the first review's finding 2 does no harm, since a `seq` one too high only puts a base in doubt too early. The second review's finding 3 is about the trial: undoing a settlement still counts the text as cut. Its other half is gone, as that allowance now needs Use as Main and a dismissal in both versions.
