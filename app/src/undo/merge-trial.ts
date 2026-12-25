@@ -556,12 +556,18 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
       cutInto: removed[side],
       cutFrom: removed[other],
       accounted: (text) =>
-        EVERY.some(
-          (each) =>
-            copiesIn(now(each)).has(`placed ${text}`) ||
-            removed[each].has(`placed ${text}`) ||
-            removed[each].has(`listed ${text}`),
-        ),
+        EVERY.some((each) => {
+          const has = copiesIn(now(each));
+          const placed: Copy = `placed ${text}`;
+          const listed: Copy = `listed ${text}`;
+          const third = each !== side && each !== other;
+          return (
+            has.has(placed) ||
+            (third && has.has(listed)) ||
+            removed[each].has(placed) ||
+            removed[each].has(listed)
+          );
+        }),
     });
     joined(side, into, change);
     if (stats.merges++ === 0) {
@@ -757,7 +763,10 @@ function checkMerge(options: {
   /** What each one's writer took out. */
   readonly cutInto: Cut;
   readonly cutFrom: Cut;
-  /** Whether a text is in place in any version, or a writer took it out. */
+  /**
+   * Whether a text is in place in any version, listed in the third one, or
+   * taken out by a writer.
+   */
   readonly accounted: (text: string) => boolean;
 }): void {
   const { base, wentBack, into, from, merged, cutInto, cutFrom, accounted } =
