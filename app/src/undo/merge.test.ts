@@ -703,6 +703,29 @@ test("an ordinary edit and its undo keep the base", async () => {
   expect(await it.listed("v")).toEqual([]);
 });
 
+// Known to fail: dropping the base makes the version's copy of Main's own
+// change look like the version's, so the merge does it to Main again. Which
+// base should count instead is open (worldcrafter-qmmy, decision 4).
+describe("what Main got back by a restore, after the version took the change", () => {
+  for (const [name, edit] of [
+    ["deleted", cut("b2")],
+    ["replaced", say("b2", "newer")],
+  ] as const)
+    test.failing(`a paragraph Main had ${name} isn't lost`, async () => {
+      const it = await Versions.start();
+      const seq = await it.write(MAIN, say("b1", "early"));
+      await it.write(MAIN, edit);
+      await it.merge(MAIN, "v");
+      await it.open(MAIN);
+      await value(restoreWorld(it.storage, { version: MAIN, seq }));
+      expect(await it.says(MAIN)).toContain("b2: ‹b2›");
+
+      await it.merge("v", MAIN);
+      const found = [await it.says(MAIN), await it.listed(MAIN)];
+      expect(JSON.stringify(found)).toContain("‹b2›");
+    });
+});
+
 test.each([
   "the world",
   "a document",
