@@ -24,6 +24,7 @@ import {
   isBrought,
   MAIN,
   type MergeBase,
+  reaches,
   type VersionList,
   type WorldVersion,
   withBase,
@@ -309,7 +310,11 @@ function modelled(start: World): Kept {
       const first = seqOf(side, root);
       doubt(
         side,
-        isEdit(root) ? "edit" : first === null ? "unknown" : first - 1,
+        !reaches(root, labelOf(root))
+          ? "edit"
+          : first === null
+            ? "unknown"
+            : first - 1,
       );
       const undo = undoOf(change, own);
       save(side, next, at, undo);
