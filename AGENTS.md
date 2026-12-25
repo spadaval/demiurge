@@ -62,7 +62,7 @@ The app is hosted on Cloudflare (`app/wrangler.jsonc`). The root `vercel.json` t
 
 ## File Structure
 - `app/`: the application. `app/src/` is organised by area: `app/` (shell, routes, pages), `editor/`, `content/`, `storage/`, `world/` (entries, kinds, names, facts), `story/`, `time/`, `outline/`, `trees/` (story trees, `docs/rebuild/story-trees.md`), `layers/`, `context/` and `generate/` (model context and generation), `agent/` (the story agent runner, `docs/rebuild/story-agent.md`), `talk/` (talk pages and the World inbox, `docs/rebuild/talk-pages.md`), `undo/` (taking back one recorded change, and taking the whole world to a moment, `docs/rebuild/history.md`), `llm/`, `workspace/`, `sync/` (the sync client), `account/` (who is signed in) and `worker/` (the Cloudflare Worker: sync API and static assets, `docs/rebuild/sync.md`). `app/scripts/` holds the story CLI and the check, screenshot and measurement scripts.
-- `docs/`: `glossary.md` defines the words for history, versions and sync, `rebuild/` holds the design of the current app, `shaping/` the analyses written before a design decision (what was found, what was recommended, and why), `rounds/`, `strategies/` and `verdicts/` hold the story-model trial rounds and their results, and `philosophy.md` the product's principles.
+- `docs/`: `rebuild/` holds the design of the current app, `rounds/`, `strategies/` and `verdicts/` hold the story-model trial rounds and their results, and `philosophy.md` the product's principles.
 - `PRODUCT.md`, `DESIGN.md` and `README.md` describe the product and its design. `.atelier/` holds work tracking and `.impeccable/` design-system metadata.
 
 ## Rules
