@@ -43,6 +43,7 @@ In `app/src/undo/bring.ts:164-173`, `aroundChange` checks `(held?.at ?? null) !=
 ## Finding 2: Useful: A dismissed text from a pre-merge brought change is re-listed after deleting the document (`rule` `deletions` seed `210063`)
 
 Recommendation: defer
+Taken: worldcrafter-0qti by thread:delegated-task:command%3Amcp%3A1c5f0e53-c09c-4963-a8db-5e3bfa91bbf0%3Adelegate-task%3A7a0c9d88-13f0-4f27-903d-006f14643e30
 
 Running `bun scripts/merge-trial.ts rule 210063 1 900 deletions` fails with `‹e2› is back, though it was gone or settled in both` (10 reduced steps; the isolated 10-step sequence reproduces the same re-listing on `IndexedDB`, while the full 900-step `IndexedDB` run passes). `C` brings a clashing change from `B` before any merge (listing `base`'s `‹e2›`), dismisses `‹e2›`, and then deletes `d2`. When `B` merges `C` into `B` (keeping `d2` for `B`'s edit `‹485›`), `remember(base, [changesBetween(base, C)])` records `base`'s `‹e2›` on `C`'s deleted `d2`, causing `combineTexts` (`app/src/sync/combine/conflicts.ts:264-273`) to treat `‹e2›` as dismissed while standing in place and re-list it. Nothing is lost and `d2/e2` keeps `‹485›` in place, so this is a rare repeated listing rather than data loss.
 
