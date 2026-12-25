@@ -32,6 +32,7 @@ import {
 import {
   type Ended,
   isConflictKey,
+  isSettled,
   listedKey,
   readConflict,
   sameText,
@@ -734,8 +735,8 @@ interface Done {
   readonly said: ReadonlySet<Copy>;
   /** Of a merge: the texts it brought. */
   readonly brought?: ReadonlySet<Copy>;
-  /** Of the writer's own: the listings it settled (`listingsOf`). */
-  readonly settled?: ReadonlySet<string>;
+  /** Of the writer's own: the listings it settled (`listingsOf`), and how. */
+  readonly settled?: ReadonlyMap<string, Ended>;
 }
 
 /** Not the undoing of one, which has what the first one brought. */
@@ -934,24 +935,26 @@ async function run(
   /**
    * Notes the texts the writer settled after a merge that is now undone, while
    * that merge listed the same words once more. They were still listed then,
-   * so only now are they off the list.
+   * so only now are they off the list. Who took one, or still has it in place,
+   * refused only the spare listing.
    */
   const noteSettledSince = (
     side: Side,
     before: World,
     since: readonly Done[],
   ) => {
-    const settled = new Set(since.flatMap((made) => [...(made.settled ?? [])]));
+    const settled = new Map(since.flatMap((made) => [...(made.settled ?? [])]));
     const is = copiesIn(now(side));
-    for (const copy of copiesIn(before))
-      if (
-        copy.startsWith("listed ") &&
-        !is.has(copy) &&
-        listingsOf(now(side), textOf(copy)).some(
-          ({ id, ended }) => ended && settled.has(id),
-        )
-      )
-        removed[side].set(copy, OWN);
+    for (const copy of copiesIn(before)) {
+      if (!copy.startsWith("listed ") || is.has(copy)) continue;
+      const text = textOf(copy);
+      const how = listingsOf(now(side), text).flatMap(({ id, ended }) =>
+        isSettled(ended) ? (settled.get(id) ?? []) : [],
+      );
+      if (how.length === 0) continue;
+      const refused = how.includes("dismissed") && !is.has(`placed ${text}`);
+      removed[side].set(refused ? copy : `spare ${text}`, OWN);
+    }
   };
   /** What `from` had cut, for `to` that now says the same. */
   const cutOf = (from: Side, to: Side, cut: Cut): Cut =>
@@ -1250,9 +1253,9 @@ const listingsOf = (world: World, text: string) =>
     ),
   );
 
-/** The listings that were open in `before` and have ended in `after`. */
-const settledIn = (before: World, after: World): ReadonlySet<string> =>
-  new Set(
+/** The listings that were open in `before` and settled in `after`, and how. */
+const settledIn = (before: World, after: World): ReadonlyMap<string, Ended> =>
+  new Map(
     [...before].flatMap(([name, held]) => {
       const is = new Map(
         readConflict(after.get(name))?.texts.map((text) => [
@@ -1260,11 +1263,12 @@ const settledIn = (before: World, after: World): ReadonlySet<string> =>
           text.ended,
         ]),
       );
-      return (readConflict(held)?.texts ?? []).flatMap((text) =>
-        !text.ended && is.get(listedKey(text))
-          ? [`${name} ${listedKey(text)}`]
-          : [],
-      );
+      return (readConflict(held)?.texts ?? []).flatMap((text) => {
+        const ended = is.get(listedKey(text));
+        return !text.ended && ended && isSettled(ended)
+          ? [[`${name} ${listedKey(text)}`, ended] as const]
+          : [];
+      });
     }),
   );
 
@@ -1284,21 +1288,31 @@ function wentWithRecord(
   const settled = new Map(
     listingsOf(other, text).map(({ id, ended }) => [id, ended]),
   );
-  return [...side].every(([name, held]) => {
+  let found = false;
+  const all = [...side].every(([name, held]) => {
     const conflict = readConflict(held);
-    const listings = (conflict?.texts ?? []).filter(
-      (listed) => !listed.ended && textsOf(listed).includes(text),
+    if (!conflict) return true;
+    // Open as `openConflict` has it, but with every listing of the same words.
+    const isThere = placeOf(conflict, side) !== null;
+    const listings = conflict.texts.filter(
+      (listed) =>
+        (!listed.ended || (listed.ended === "gone" && isThere)) &&
+        textsOf(listed).includes(text),
     );
-    if (!conflict || listings.length === 0) return true;
+    if (listings.length === 0) return true;
+    found = true;
     const about = nameOf(conflict.collection, conflict.key);
     const gone = deleted.get(about);
     return (
       gone?.through === OWN &&
       gone.said.has(text) &&
       !merged.has(about) &&
-      listings.every((listed) => settled.get(`${name} ${listedKey(listed)}`))
+      listings.every((listed) =>
+        isSettled(settled.get(`${name} ${listedKey(listed)}`)),
+      )
     );
   });
+  return found && all;
 }
 
 /**

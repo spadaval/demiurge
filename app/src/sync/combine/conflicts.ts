@@ -184,7 +184,7 @@ const furthest = (a: Ended | undefined, b: Ended | undefined) =>
   ORDER.indexOf(a) > ORDER.indexOf(b) ? a : b;
 
 /** Off the list for good, and not only while its place is gone. */
-const isSettled = (ended: Ended | undefined) =>
+export const isSettled = (ended: Ended | undefined) =>
   ended === "dismissed" || ended === "taken";
 
 const byKey = (texts: readonly ListedText[]) =>

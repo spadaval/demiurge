@@ -19,6 +19,7 @@ import {
   conflictName,
   GONE,
   isConflictKey,
+  isSettled,
   type ListedText,
   listedKey,
   readConflict,
@@ -1045,7 +1046,7 @@ function checkFields(
       unsentIn(name),
       (unit, text) =>
         readConflict(local.get(conflictName({ ...now, unit })))?.texts.some(
-          (one) => one.ended && listedKey(one) === listedKey(text),
+          (one) => isSettled(one.ended) && listedKey(one) === listedKey(text),
         ) ?? false,
     );
   }
