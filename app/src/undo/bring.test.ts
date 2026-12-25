@@ -649,7 +649,7 @@ describe("a brought change, brought onward, is the change that was first made", 
     expect(await it.says("v")).toEqual(but("b1: ‹old›"));
     expect(await refusal(it, "v", MAIN, change as string)).toEqual({
       kind: "blocked",
-      message: "That change was made in this version, so it is already here.",
+      message: "That change was made in this worldline, so it is already here.",
     });
     const other = await Versions.start();
     await write(other, MAIN, turn(), say("b1", "old"));
@@ -658,7 +658,7 @@ describe("a brought change, brought onward, is the change that was first made", 
     expect(await refusal(other, "v", MAIN, copy.change as string)).toEqual({
       kind: "blocked",
       message:
-        "That change was made in this version and undone here. Use Redo beside it instead.",
+        "That change was made in this worldline and undone here. Use Redo beside it instead.",
     });
   });
 });

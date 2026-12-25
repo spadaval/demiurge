@@ -1,7 +1,7 @@
 /**
  * Takes the whole world to a moment, or makes another version Main's text, as
  * one change that `undoChange` can take back (docs/rebuild/history.md,
- * "Versions"). What the world should be is read from the log in the step that
+ * "Worldlines"). What the world should be is read from the log in the step that
  * writes, so nothing can be written between the two.
  *
  * Conversations, requests and agent sessions are never taken away: they are
@@ -25,7 +25,11 @@ import type {
   StorageError,
   StoredTalkRecord,
 } from "../storage/types";
-import { MAIN, type VersionList } from "../storage/versions";
+import {
+  displayWorldlineName,
+  MAIN,
+  type VersionList,
+} from "../storage/versions";
 import { storyFromRecords } from "../story/store";
 import { trashedDocuments } from "../story/trash";
 import { isConflictKey, unitOfConflict } from "../sync/combine/conflicts";
@@ -131,7 +135,7 @@ export const makeMain = (
         if (active !== MAIN)
           throw new Halt<UndoError>({
             kind: "blocked",
-            message: "Switch to Main first.",
+            message: "Switch to Prime first.",
           });
         const name = versions.find((version) => version.id === id)?.name;
         const state = await take(current.versions.state(id));
@@ -469,7 +473,7 @@ export function gainedTalk(
     const topic: Topic = {
       ...other,
       id: copy,
-      title: `${other.title} (from ${from.name})`,
+      title: `${other.title} (from ${displayWorldlineName(from)})`,
       // The agent goes on in Main's conversation. This one is for reading,
       // and a new question in it starts a session of its own.
       session: null,

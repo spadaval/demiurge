@@ -1,124 +1,124 @@
-# History and versions
+# History and worldlines
 
-Every save is kept, so a writer can look at the world as it was at any moment, go back to it, or try a different direction beside it. To try a new ending that changes a character's motives, start another version of the whole world. To compare two ways of writing one paragraph, use **Outline** in the editor: those alternatives travel with the world.
+Every save is kept, so a writer can look at the world as it was at any moment, go back to it, or try a different direction beside it. To try a new ending that changes a character's motives, start another worldline, which is another copy of the whole world. To compare two ways of writing one paragraph, use **Outline** in the editor: those alternatives travel with the world.
 
 ## Working and recovering
 
-1. Open **Versions**, the branch icon at the foot of the sidebar. The check marks the version you are writing in. Choosing another one shows it, and your work stays open.
-2. **Changes** lists what was done to that version, by day and by who did it. **Only the agent's** leaves the rest out. Open a change to see what it did and to undo it alone.
-3. **See the world then** shows everything as it was right after that change. From there you can name the moment, compare it with now, start another version from it, or **Restore this moment**.
-4. **New version** starts a version from the world as it is now. **Switch to this version** reopens the workspace on it. Finish generation and save unfinished fields first; the switch is refused until you have.
-5. **Use this version as Main** makes Main say what the version says now. It first says how often Main has changed since the two were last the same.
+1. Open **Worldlines**, the branch icon at the foot of the sidebar. The check marks the worldline you are writing in. Choosing another one shows it, and your work stays open.
+2. **Changes** lists what was done to that worldline, by day and by who did it. **Only the agent's** leaves the rest out. Open a change to see what it did and to undo it alone.
+3. **See the world then** shows everything as it was right after that change. From there you can name the moment, compare it with now, start another worldline from it, or **Restore this moment**.
+4. **New worldline** starts a worldline from the world as it is now. **Switch to this worldline** reopens the workspace on it. Finish generation and save unfinished fields first; the switch is refused until you have.
+5. **Use this worldline as Prime** makes Prime say what the worldline says now. It first says how often Prime has changed since the two were last the same.
 
-Restoring a moment and using a version as Main are each one change. **Undo** on its row brings back what was there before, and keeps whatever you have written since. Neither takes away a discussion, a stored request or an agent session, because those are what was said and asked, and text may still name them.
+Restoring a moment and using a worldline as Prime are each one change. **Undo** on its row brings back what was there before, and keeps whatever you have written since. Neither takes away a discussion, a stored request or an agent session, because those are what was said and asked, and text may still name them.
 
-**To join two versions that both moved on**, open the one that should gain the other's changes, choose the other under Versions, and press **Bring its changes in…**. It works between a version and the one it was started from, either way. Everything each wrote is kept. Where both changed the same text, the one brought in goes in place and the other is listed under **Settings → Worlds**, where you choose. It is one change with one Undo, and the version you brought in stays as it is. A version from before Demiurge kept what versions began with can't be joined this way, and says so.
+**To join two worldlines that both moved on**, open the one that should gain the other's changes, choose the other under Worldlines, and press **Bring its changes in…**. It works between a worldline and the one it was started from, either way. Everything each wrote is kept. Where both changed the same text, the one brought in goes in place and the other is listed under **Settings → Worlds**, where you choose. It is one change with one Undo, and the worldline you brought in stays as it is. A worldline from before Demiurge kept what worldlines began with can't be joined this way, and says so.
 
-The demo is kept in memory and has one version. Changing versions needs the browser's writer lock, so a second tab can only read.
+The demo is kept in memory and has one worldline. Changing worldlines needs the browser's writer lock, so a second tab can only read.
 
 ## Backups
 
-Browser storage can be cleared or evicted, so keep a copy somewhere else. **Settings → Worlds → Export as JSON** saves the world with the history of every version, archived ones included. That history can hold text you have since deleted. Turn off **Include the history of every version** for a file you mean to share: it then has only the version that is open. Prompts and discussions are in both. Provider settings, keys and open tabs are in neither.
+Browser storage can be cleared or evicted, so keep a copy somewhere else. **Settings → Worlds → Export as JSON** saves the world with the history of every worldline, archived ones included. That history can hold text you have since deleted. Turn off **Include the history in the backup** for a file you mean to share: it then has only the worldline that is open. Prompts and discussions are in both. Provider settings, keys and open tabs are in neither.
 
-**Import JSON…** always makes a separate world. With history, it has every version, every named moment and every change, and undo works on all of them. Without, it starts a history of its own.
+**Import JSON…** always makes a separate world. With history, it has every worldline, every named moment and every change, and undo works on all of them. Without, it starts a history of its own.
 
-A file with history has format version 8, or 9 once two versions have been merged, because an older build would refuse what a merge leaves. A file without one keeps the number its contents need, 3 to 7, so older builds still read it. `app/src/storage/world-file.ts` says what each number means, and `history-file.ts` checks a history before anything is written. The lookup indexes are left out to keep the file small, and a restore works them out again. If a file's log doesn't lead to its records, as in one edited by hand, the records win and the history goes on from them.
+A file with history has format version 8, or 9 once two worldlines have been merged, because an older build would refuse what a merge leaves. A file without one keeps the number its contents need, 3 to 7, so older builds still read it. `app/src/storage/world-file.ts` says what each number means, and `history-file.ts` checks a history before anything is written. The lookup indexes are left out to keep the file small, and a restore works them out again. If a file's log doesn't lead to its records, as in one edited by hand, the records win and the history goes on from them.
 
-## Versions
+## Worldlines
 
 `app/src/storage/versions.ts` has the types and the logic, and `indexeddb-versions.ts` stores them. `storage.versions` is the way in.
 
-**A version is what the log's entries say of it.** Its own record adds only what no entry does: the name, whether it is archived, an old proposal's note, and `base`. `base` is the last entry of Main whose changes the version has, and Main's later changes are counted from there. Main's ID is `main` in every world, and a version's ID never changes.
+**A worldline is what the log's entries say of it.** The code and the stored records call it a version (`WorldVersion`), and Prime's stored name is "Main": `displayWorldlineName` says what to show. Its own record adds only what no entry does: the name, whether it is archived, an old proposal's note, and `base`. `base` is the last entry of Prime whose changes the worldline has, and Prime's later changes are counted from there. Prime's ID is `main` in every world, and a worldline's ID never changes.
 
-**A named moment** is the ID of a change, its version and a `seq`. It copies nothing from the log.
+**A named moment** is the ID of a change, its worldline and a `seq`. It copies nothing from the log.
 
-**Only the open version's records are in the world's stores.** The rest is rebuilt from the log. The version that was open before is also set aside exactly as it was left, because it can hold changes from another device that this device's log doesn't have.
+**Only the open worldline's records are in the world's stores.** The rest is rebuilt from the log. The worldline that was open before is also set aside exactly as it was left, because it can hold changes from another device that this device's log doesn't have.
 
-**Switching** happens on a new page, before any editor or agent has the world. The dialog leaves a one-time ticket in `sessionStorage` that says what to do and where the log stood. Startup spends it under the writer lock (`app/src/app/history-session.ts`). If anything was written in between, nothing is switched and the page says so. Using a version as Main from inside another version opens Main and changes it in the same step.
+**Switching** happens on a new page, before any editor or agent has the world. The dialog leaves a one-time ticket in `sessionStorage` that says what to do and where the log stood. Startup spends it under the writer lock (`app/src/app/history-session.ts`). If anything was written in between, nothing is switched and the page says so. Using a worldline as Prime from inside another worldline opens Prime and changes it in the same step.
 
-**Restoring and using a version as Main** are in `app/src/undo/world.ts`:
+**Restoring and using a worldline as Prime** are in `app/src/undo/world.ts`:
 
 - What the world should be is read from the log in the step that writes, so nothing can be written between the two. Both go through the queues and the single transaction that undo uses, and through `Workspace.writeOutside`, since documents may be open.
 - The change has an ID under `world/`. `undoChange` takes it back part by part like any other, except that text in Trash goes back too, because the change moved whole documents in and out of Trash itself.
-- No passage is left naming a block that isn't in its document. `readingsBack` in `undo/passages.ts` closes a passage with no version in the text, by the rule `passagesLost` applies to an agent's edit. After a restore, the alternatives made since are kept. After Use as Main, Main has the version's.
-- Main gains the version's conversations. One Main lacks is added, and one that only went on in the version goes on in Main. One that went on in both is added beside Main's under the version's name, and a new question there starts a session of its own.
+- No passage is left naming a block that isn't in its document. `readingsBack` in `undo/passages.ts` closes a passage with no version in the text, by the rule `passagesLost` applies to an agent's edit. After a restore, the alternatives made since are kept. After Use as Prime, Prime has the worldline's.
+- Prime gains the worldline's conversations. One Prime lacks is added, and one that only went on in the worldline goes on in Prime. One that went on in both is added beside Prime's under the worldline's name, and a new question there starts a session of its own.
 
-**Merging** is `mergeVersion` in `app/src/undo/merge.ts`. It is what sync does for two devices that wrote apart ([Combining](sync.md#combining)), with the version brought in as the device that combines, so its text stays in place where both changed one:
+**Merging** is `mergeVersion` in `app/src/undo/merge.ts`. It is what sync does for two devices that wrote apart ([Combining](sync.md#combining)), with the worldline brought in as the device that combines, so its text stays in place where both changed one:
 
-- It changes the open version, in one `edit` with an ID under `world/`, which `undoChange` takes back like the two above. The conflicts are the records sync writes, and the same screen settles them, in a world that doesn't sync too.
-- Undoing it puts back the text it wrote over and leaves that listed. So a text can be in place and listed at once, and dismissing that listing refuses nothing. Whatever then goes back over the text, and isn't an ordinary edit or the undoing of one, lists it again (`listAgain` in `undo/undo.ts`): a restore of the world, a document or a paragraph, Use as Main, and undoing or redoing any of these or a merge. For the same reason an undo ends a listing again only if its text is back in place (`endsAgain`): when somebody has written over the paragraph since, the text stays listed.
-- Conversations are added to as for Use as Main and never combined. Model settings, requests and agent sessions aren't touched.
+- It changes the open worldline, in one `edit` with an ID under `world/`, which `undoChange` takes back like the two above. The conflicts are the records sync writes, and the same screen settles them, in a world that doesn't sync too.
+- Undoing it puts back the text it wrote over and leaves that listed. So a text can be in place and listed at once, and dismissing that listing refuses nothing. Whatever then goes back over the text, and isn't an ordinary edit or the undoing of one, lists it again (`listAgain` in `undo/undo.ts`): a restore of the world, a document or a paragraph, Use as Prime, and undoing or redoing any of these or a merge. For the same reason an undo ends a listing again only if its text is back in place (`endsAgain`): when somebody has written over the paragraph since, the text stays listed.
+- Conversations are added to as for Use as Prime and never combined. Model settings, requests and agent sessions aren't touched.
 - A result the app couldn't load is refused, and nothing is written.
 
-**The base** is what the two versions last had in common. At first it is the start of the newer one. After a merge it is the version that was brought in, as it was then. After Use as Main it is what Main then says. Conflict records are left out of that: Use as Main settles none in either, so their base stays as it was, with the texts that both had settled by then (`withSettledByBoth` in `undo/agreed.ts`).
+**The base** is what the two worldlines last had in common. At first it is the start of the newer one. After a merge it is the worldline that was brought in, as it was then. After Use as Prime it is what Prime then says. Conflict records are left out of that: Use as Prime settles none in either, so their base stays as it was, with the texts that both had settled by then (`withSettledByBoth` in `undo/agreed.ts`).
 
-- The list is `bases` in the record of the version that was started from the other, whichever of the two was changed. Each state is in `historyStates` under `["base", <change>]`. It is not a start: replay never reads it, a rebase leaves it alone, and since its key has no device ID, a new device ID leaves it alone too.
-- **A base is sure only while both versions stand on it.** `app/src/undo/bases.ts` decides, for every kind of change, and puts a base in doubt unless the change is known to be safe.
+- The list is `bases` in the record of the worldline that was started from the other, whichever of the two was changed. Each state is in `historyStates` under `["base", <change>]`. It is not a start: replay never reads it, a rebase leaves it alone, and since its key has no device ID, a new device ID leaves it alone too.
+- **A base is sure only while both worldlines stand on it.** `app/src/undo/bases.ts` decides, for every kind of change, and puts a base in doubt unless the change is known to be safe.
 - An ordinary edit, and undoing one, leave the bases sure: they come after the base, and the next merge carries them. Bringing one change across is such an edit. Undoing or redoing that isn't ([Bringing one change across](#bringing-one-change-across)).
-- Every other change puts in doubt the bases set since the moment it reaches back to, of every pair the changed version is in, as the one started or the one it was started from. Those are a restore of the world, a document or a paragraph, putting back a text an undo had left, Use as Main, and undoing or redoing any of these, a merge or a change brought across. It reaches all the way when that moment is another version's or isn't known, and when the change takes away something the moment had, as a passage it closes. Use as Main reaches all the way too, and then sets a base of its own.
-- What a version began with is in doubt in the same way (`startInDoubt`), as when Main goes back to before the version was started. A version started from a past moment begins in doubt when its source has gone back since then. In a world that syncs, any going back that another device ever sent counts, as this device's log doesn't say when it arrived.
-- What sync brings from another device puts every base of the open version in doubt, unless all of it is ordinary edits, undone edits and merges (`reachOfReceived`). It can't be compared with this device's own log how far another device went back.
-- **With a base in doubt, a merge goes by what the bases agree on** (`undo/agreed.ts`): the newest sure one, or the start, and every one in doubt after it. A part they differ on has no base. If both versions have it and differ, the one brought in goes in place and the other is listed. If only one has it, it stays. A listed text that one version settled and the other still lists stays listed. One that was dismissed because its paragraph was gone counts as listed in a version that has the paragraph. With the start in doubt, and no sure base since, no part has a base.
-- No single state would do. Say a paragraph is deleted in Main, Main is merged into a version, and Main is restored to before the deletion. By the older base the version deleted the paragraph, and the next merge would take it from Main again. By the newer one, what a merge had brought to a version that then went back would look deleted there.
+- Every other change puts in doubt the bases set since the moment it reaches back to, of every pair the changed worldline is in, as the one started or the one it was started from. Those are a restore of the world, a document or a paragraph, putting back a text an undo had left, Use as Prime, and undoing or redoing any of these, a merge or a change brought across. It reaches all the way when that moment is another worldline's or isn't known, and when the change takes away something the moment had, as a passage it closes. Use as Prime reaches all the way too, and then sets a base of its own.
+- What a worldline began with is in doubt in the same way (`startInDoubt`), as when Prime goes back to before the worldline was started. A worldline started from a past moment begins in doubt when its source has gone back since then. In a world that syncs, any going back that another device ever sent counts, as this device's log doesn't say when it arrived.
+- What sync brings from another device puts every base of the open worldline in doubt, unless all of it is ordinary edits, undone edits and merges (`reachOfReceived`). It can't be compared with this device's own log how far another device went back.
+- **With a base in doubt, a merge goes by what the bases agree on** (`undo/agreed.ts`): the newest sure one, or the start, and every one in doubt after it. A part they differ on has no base. If both worldlines have it and differ, the one brought in goes in place and the other is listed. If only one has it, it stays. A listed text that one worldline settled and the other still lists stays listed. One that was dismissed because its paragraph was gone counts as listed in a worldline that has the paragraph. With the start in doubt, and no sure base since, no part has a base.
+- No single state would do. Say a paragraph is deleted in Prime, Prime is merged into a worldline, and Prime is restored to before the deletion. By the older base the worldline deleted the paragraph, and the next merge would take it from Prime again. By the newer one, what a merge had brought to a worldline that then went back would look deleted there.
 - A list, as the paragraphs of a document or the scene order, agrees on the items all the bases have and say alike, in the oldest one's order. A record whose content can't be compared part by part is left out unless they say the same. The alternatives of a passage are left out with the passage, and fields that mean nothing apart, as a scene's book and chapter, are compared as one.
 - A merge that completes sets a new sure base, and the ones before it no longer count. Doing an undone merge again doesn't make its base sure.
 - Every base is kept with its state, in doubt or not: a later change can put the newest in doubt, and the ones before it are compared again. [What it costs](#what-it-costs) has the size.
 - A new kind of change in `app/src/undo/` that puts an older state back has to be named in `REACHING` in `storage/versions.ts`, or it doesn't compile.
 
-`app/src/undo/merge-trial.ts` runs Main, a version of it and a version of that one through random edits, merges, single changes brought across, undos and restores, and looks for every text afterwards. In every other run the versions start only shortly before they first meet, so that a restore can go back past their start. `bun run check` makes a short run. After a change to the rule or to which base counts, make long ones with `bun scripts/merge-trial.ts <rule|IndexedDB> <first seed> <seeds> <steps> [deletions|restores|dismissals]`.
+`app/src/undo/merge-trial.ts` runs Prime, a worldline of it and a worldline of that one through random edits, merges, single changes brought across, undos and restores, and looks for every text afterwards. In every other run the worldlines start only shortly before they first meet, so that a restore can go back past their start. `bun run check` makes a short run. After a change to the rule or to which base counts, make long ones with `bun scripts/merge-trial.ts <rule|IndexedDB> <first seed> <seeds> <steps> [deletions|restores|dismissals]`.
 
-Known limits: a conversation that went on in both versions is copied again when they are merged back and forth, and undoing a merge can leave a conflict listed whose texts now say the same. A version started from a past moment loses what its source has deleted since, once the source is merged into it: an ordinary deletion is a change like any other. A listed text can also be offered again after it was settled. If one version settles it, by taking or dismissing it, and then deletes the page it is in, and what both began with had that text in place, merging can list it once more. It does so also where the version had other words there by then, since a merge compares states and doesn't know what stood on the page last (seed 210063 of the trial's rule, with deletions). It may be a text that a third version still relies on finding listed, so it is offered again and not left out. Sync does the same for two devices.
+Known limits: a conversation that went on in both worldlines is copied again when they are merged back and forth, and undoing a merge can leave a conflict listed whose texts now say the same. A worldline started from a past moment loses what its source has deleted since, once the source is merged into it: an ordinary deletion is a change like any other. A listed text can also be offered again after it was settled. If one worldline settles it, by taking or dismissing it, and then deletes the page it is in, and what both began with had that text in place, merging can list it once more. It does so also where the worldline had other words there by then, since a merge compares states and doesn't know what stood on the page last (seed 210063 of the trial's rule, with deletions). It may be a text that a third worldline still relies on finding listed, so it is offered again and not left out. Sync does the same for two devices.
 
 A base in doubt has a price, paid so that no text goes unlisted:
 
-- The next merge lists more. It lists every part that the bases and the two versions differ on, with the older text where only one of them had changed it. Merging, undoing that and merging again lists what the merge writes over.
+- The next merge lists more. It lists every part that the bases and the two worldlines differ on, with the older text where only one of them had changed it. Merging, undoing that and merging again lists what the merge writes over.
 - The older text can be the one in place, with the newer listed, since the one brought in always wins.
 - A paragraph deleted on purpose can come back once, and so can a listed text that was settled.
 - The states of bases in doubt stay stored, as every base's does.
 
 ### Bringing one change across
 
-`bringChange` in `app/src/undo/bring.ts` takes one change of any other version, such as one agent turn of five, and makes it in the open version. The source isn't changed. In the app it is **Bring into “<the open version>”**, on a change in Versions.
+`bringChange` in `app/src/undo/bring.ts` takes one change of any other worldline, such as one agent turn of five, and makes it in the open worldline. The source isn't changed. In the app it is **Bring into “<the open worldline>”**, on a change in Worldlines.
 
-- **It is a merge of three states**, with the construction a merge uses: the source as it was before the change, the source with the change alone, and the open version now. The change goes in place where the two clash, and what it wrote over is listed with the other conflicts.
+- **It is a merge of three states**, with the construction a merge uses: the source as it was before the change, the source with the change alone, and the open worldline now. The change goes in place where the two clash, and what it wrote over is listed with the other conflicts.
 - **The change is taken whole and alone.** When others wrote between two of its entries, each part of it is brought onto the parts before it, so what the others wrote stays out unless the change went on to write in it.
 - **It becomes a new change**, `brought/<id>/<the change it was>`, with the same author, label and `why`. `why.fromVersion` and `why.fromChange` say where it came from, and the lists say it in the title: "Edited, from “Darker”". `madeAs` gives back the ID it was made under, which is how the agent's mark and the request behind a text are found for it.
-- **A brought change, brought onward, is the first one again.** The copy's own "before" is what it wrote over, which the change never meant to replace. So `originalOf` follows the link and brings the change from the version it was made in, and `why` names that version too. Bringing it back there is refused: it is already there, or was undone there and Redo is beside it.
+- **A brought change, brought onward, is the first one again.** The copy's own "before" is what it wrote over, which the change never meant to replace. So `originalOf` follows the link and brings the change from the worldline it was made in, and `why` names that worldline too. Bringing it back there is refused: it is already there, or was undone there and Redo is beside it.
 - **Undo works as on any change.** Each of the two has its own undos, undo reports and dismissed marks, so taking one back leaves the other.
-- **The list of conflicts is only added to.** What the change itself had listed in its version stays listed there, and comes with a merge like the rest of that version's list. No text of the open version goes off its list.
+- **The list of conflicts is only added to.** What the change itself had listed in its worldline stays listed there, and comes with a merge like the rest of that worldline's list. No text of the open worldline goes off its list.
 - **Conversations** follow the rule of a merge, for the ones the change belongs to: those it wrote in, the one it names, and the one its agent was answering. Model settings, requests and agent sessions aren't touched.
 
 It is refused, with the reason and with nothing written, when:
 
-- it is a start, a switch, a merge, a restore, Use as Main or an older text put back, or undoes one of these or a change brought across. Undoing an ordinary edit can be brought;
+- it is a start, a switch, a merge, a restore, Use as Prime or an older text put back, or undoes one of these or a change brought across. Undoing an ordinary edit can be brought;
 - the app made it for its own records;
 - this device's log can't tell what was there before it, as when another device's changes came in between;
-- it was itself brought from another version, and this device's log doesn't have the change it is a copy of;
+- it was itself brought from another worldline, and this device's log doesn't have the change it is a copy of;
 - the result would name something that isn't there, or couldn't be loaded. That is so when it builds on another change that wasn't brought.
 
-**Bringing a change leaves the bases sure, and undoing or redoing that doesn't.** Bringing one is an edit made after the base, and a merge afterwards finds the same text in both versions. Undoing it is another matter once the two have merged. Say a paragraph of version V is brought into Main, Main is merged into V, and the change is undone in Main. By the new base, Main has deleted the paragraph, and the next merge would take it from V, whose own writing it is. So `reaches` in `storage/versions.ts` names it with the undoing of a merge, and the bases set since the change was brought go in doubt.
+**Bringing a change leaves the bases sure, and undoing or redoing that doesn't.** Bringing one is an edit made after the base, and a merge afterwards finds the same text in both worldlines. Undoing it is another matter once the two have merged. Say a paragraph of worldline V is brought into Prime, Prime is merged into V, and the change is undone in Prime. By the new base, Prime has deleted the paragraph, and the next merge would take it from V, whose own writing it is. So `reaches` in `storage/versions.ts` names it with the undoing of a merge, and the bases set since the change was brought go in doubt.
 
 Known limits:
 
 - A paragraph that was brought across and then edited in one of the two is listed at the next merge, because the base has neither. Deleted in one of the two, it comes back.
-- Bringing a deletion makes it the open version's own. Undoing it in the source doesn't take it back here, and a later merge can carry it to the source.
-- Bringing the same change again writes nothing, with one exception: where the open version had some of the same new items in another order, the second time can put them in the change's order.
-- In a world that syncs, the first change made here to a document or record after another device's change to it arrived can't be brought, and neither can a later one to a paragraph that arrived so, until that paragraph has been changed here once. The log that a version is replayed from has only this device's changes. For someone who writes one scene on two devices in turns that is about one change for each scene and each switch, and nearly every change while both write in it at once. In a world that doesn't sync it doesn't happen.
-- When a turn writes something, the writer edits it, and the same turn then deletes it, the turn's draft is brought and not the deletion. Nothing of the open version is lost.
-- A version began with everything its source had, so a change made in the source before that is offered too. Bringing it puts it in place again where the version has changed it since, with that listed, and otherwise writes nothing.
+- Bringing a deletion makes it the open worldline's own. Undoing it in the source doesn't take it back here, and a later merge can carry it to the source.
+- Bringing the same change again writes nothing, with one exception: where the open worldline had some of the same new items in another order, the second time can put them in the change's order.
+- In a world that syncs, the first change made here to a document or record after another device's change to it arrived can't be brought, and neither can a later one to a paragraph that arrived so, until that paragraph has been changed here once. The log that a worldline is replayed from has only this device's changes. For someone who writes one scene on two devices in turns that is about one change for each scene and each switch, and nearly every change while both write in it at once. In a world that doesn't sync it doesn't happen.
+- When a turn writes something, the writer edits it, and the same turn then deletes it, the turn's draft is brought and not the deletion. Nothing of the open worldline is lost.
+- A worldline began with everything its source had, so a change made in the source before that is offered too. Bringing it puts it in place again where the worldline has changed it since, with that listed, and otherwise writes nothing.
 
-**Worlds from before this.** Versions used to live in Git, inside the browser's storage. Step 13 of the upgrade reads Git's list once and gives a record to each version the log had met: the one that was open, and any switched to since recording began. The other versions, and all checkpoints, are no longer shown, and Versions says so once. If Main was one of those, the version that was open becomes Main. The step deletes nothing.
+**Worlds from before this.** Worldlines used to live in Git, inside the browser's storage. Step 13 of the upgrade reads Git's list once and gives a record to each worldline the log had met: the one that was open, and any switched to since recording began. The other worldlines, and all checkpoints, are no longer shown, and Worldlines says so once. If Prime was one of those, the worldline that was open becomes Prime. The step deletes nothing.
 
 **Removing what older builds kept.** After a world has opened in the tab that may write, `clearOldHistory` (`app/src/app/old-history.ts`) removes what nothing reads any more:
 
-- Git's objects, its list of versions (`refs`), its record of the open version (`working`) and the Recovery list, and the copies of documents that builds before the log took. These go as they are, not as changes to the world. Git's list goes only once step 13 has read it. The `creationToken` beside them stays: it is what stops a new world from opening another one's storage.
+- Git's objects, its list of worldlines (`refs`), its record of the open worldline (`working`) and the Recovery list, and the copies of documents that builds before the log took. These go as they are, not as changes to the world. Git's list goes only once step 13 has read it. The `creationToken` beside them stays: it is what stops a new world from opening another one's storage.
 - The replaced text that the regeneration archive stored: `replaces.content`, and the archived copies of output. A record that says which request wrote a text keeps that. This one is a recorded change to the world, "Removed old copies of regenerated text", so what the log had already recorded of that text stays in the log.
 
 It is done on open and not in an upgrade step, because an upgrade that fails keeps the world shut, and because an upgrade also runs in a read-only tab. One that fails or stops halfway changes nothing the app reads, and the next open finishes it. The emptied stores stay in the schema.
 
 ## The change log
 
-Every write to a world is also recorded as a change: who made it, what asked for it, and what each part said before and after. The line under an agent's turn shows a change from it and can take it back ([Undoing a change](#undoing-a-change)). [Versions](#versions), a document's History and the agent's mark all read it.
+Every write to a world is also recorded as a change: who made it, what asked for it, and what each part said before and after. The line under an agent's turn shows a change from it and can take it back ([Undoing a change](#undoing-a-change)). [Worldlines](#worldlines), a document's History and the agent's mark all read it.
 
 The format and the logic both adapters share are in `app/src/storage/change-log.ts`. `indexeddb-history.ts` and `memory-history.ts` store it. Recording happens inside the write's own transaction, so a record and its history land together or not at all.
 
@@ -139,7 +139,7 @@ A regeneration is one change, `generation:<new segment ID>`. It holds the new se
 
 ### Entries and changes
 
-An **entry** is one storage transaction. It is never removed, and it is permanent once it is on the server. `device` and `seq` name it. Until sync has sent it, two things can still change it ([sync](sync.md)). It says different differences once another device's changes have gone in before it, and it can be left with none. It gets a new name when a copied browser profile turns out to use the same one. An entry also holds the time, the version of the world, the parts of each record that changed, and the keys of any requests or session records written with it.
+An **entry** is one storage transaction. It is never removed, and it is permanent once it is on the server. `device` and `seq` name it. Until sync has sent it, two things can still change it ([sync](sync.md)). It says different differences once another device's changes have gone in before it, and it can be left with none. It gets a new name when a copied browser profile turns out to use the same one. An entry also holds the time, the worldline, the parts of each record that changed, and the keys of any requests or session records written with it.
 
 A **change** is every entry with the same change ID: one thing somebody did. An agent run is one change however many steps it takes, through failures, stops and resumes. Typing in one open document is one change until the writer pauses for a minute, five minutes pass, the document closes or someone else changes it.
 
@@ -154,7 +154,7 @@ Entries are in the order that device committed them. Don't compare the `seq` or 
 | Passage beats and alternatives | Each beat, assignment or alternative |
 | Anything else | The whole record |
 
-Two kinds of entry are not edits. A **start** holds a version's whole state, as it was when the log first met it: a new or imported world, an upgrade, or a switch to a version it hadn't recorded. A version started by the writer begins with one too. A **checkout** records a switch to a version the log knows, as `switchVersion`. In older logs it can also be `restoreVersion`, `adoptVersion` or `restoreActivity`, from when Versions ran on Git.
+Two kinds of entry are not edits. A **start** holds a worldline's whole state, as it was when the log first met it: a new or imported world, an upgrade, or a switch to a worldline it hadn't recorded. A worldline started by the writer begins with one too. A **checkout** records a switch to a worldline the log knows, as `switchVersion`. In older logs it can also be `restoreVersion`, `adoptVersion` or `restoreActivity`, from when worldlines ran on Git.
 
 Stored requests and agent sessions are linked and never copied. One that another device wrote is fetched when it is opened ([sync](sync.md), "Requests and sessions"). A link this device wrote must lead to a record the world stores, since entries are never removed; `brokenLinks` in `app/src/test/change-log.ts` checks it in tests. A write that changes nothing is not recorded.
 
@@ -164,12 +164,12 @@ Stored requests and agent sessions are linked and never copied. One that another
 
 - `changes({ document, block, before, limit })` lists changes, newest first, a page at a time.
 - `entries(change)` gives one change's entries.
-- `worldAt({ version, seq })` rebuilds a version as it was after an entry.
+- `worldAt({ version, seq })` rebuilds a worldline as it was after an entry.
 - `recordAt(entry, collection, key)` rebuilds one record as it was, reading only the entries that touched it.
 
 ### Undoing a change
 
-`undoChange` in `app/src/undo/undo.ts` takes back any one change and keeps everything written since. It goes part by part, with the parts of the table above. A part goes back only if it still says what the change left. Otherwise the newer version stays, and the result lists the part with its older text and why it stayed:
+`undoChange` in `app/src/undo/undo.ts` takes back any one change and keeps everything written since. It goes part by part, with the parts of the table above. A part goes back only if it still says what the change left. Otherwise what is newer stays, and the result lists the part with its older text and why it stayed:
 
 | Reason | What it means |
 |---|---|
@@ -199,9 +199,9 @@ An undo is a change of its own, `undo/<n>/<change>`, whose `why.undoes` names th
 
 ### The agent's mark
 
-A paragraph an agent last wrote has a mark beside it (decision 11 of mission `worldcrafter-cele`; "The Agent's Mark" in `DESIGN.md`). Nothing in the document says so. `app/src/undo/agent-marks.ts` works it out from the log: for each block, every change an agent's run made and what the block said after it. It reads every version's changes, because the log lists a change only in the version it was made in, and a version started later, or Main after using one, has the paragraph too. The mark shows while the block says what one of them left, and leads to the newest that did. So it goes when the writer edits the paragraph or the change is undone, and comes back with a redo.
+A paragraph an agent last wrote has a mark beside it (decision 11 of mission `worldcrafter-cele`; "The Agent's Mark" in `DESIGN.md`). Nothing in the document says so. `app/src/undo/agent-marks.ts` works it out from the log: for each block, every change an agent's run made and what the block said after it. It reads every worldline's changes, because the log lists a change only in the worldline it was made in, and a worldline started later, or Prime after using one, has the paragraph too. The mark shows while the block says what one of them left, and leads to the newest that did. So it goes when the writer edits the paragraph or the change is undone, and comes back with a redo.
 
-Dismissing one is a decision of the writer's, so it is stored: an agent record under `agent-marks/<document>/`, naming the document, the block and the change ID. It holds no text, no entry ID and no `seq`, so it still fits if the entry is rewritten or arrives from another device. Agent records belong to the whole world, so a dismissal holds in every version, after a restore, and in a world made from a file with history. A later change by an agent to the same block has another change ID, and its mark shows.
+Dismissing one is a decision of the writer's, so it is stored: an agent record under `agent-marks/<document>/`, naming the document, the block and the change ID. It holds no text, no entry ID and no `seq`, so it still fits if the entry is rewritten or arrives from another device. Agent records belong to the whole world, so a dismissal holds in every worldline, after a restore, and in a world made from a file with history. A later change by an agent to the same block has another change ID, and its mark shows.
 
 ### A document's history
 
@@ -211,7 +211,7 @@ Dismissing one is a decision of the writer's, so it is stored: an agent record u
 - **A scene or an article goes by its record's name.** The document's own title is left over from when it was made, so neither the text of a moment nor a row's detail mentions it. Only a loose document has its title in its history. `linkedName` finds the record, also in Trash, and for a document that is gone the deletion itself says whether its scene or article went with it.
 - **Marks are the change's own.** The text is `recordAt` of the change's last entry. What it is compared with is each part's `before`, not the text one entry earlier, so what someone else wrote in the middle of an agent's run isn't shown as the run's.
 - **A paragraph is its block ID.** Its wordings are the entries that wrote `block:<id>`, so they go on through a split, a join, a move and out of an AI segment. A paragraph that got a new ID starts a new history.
-- **The request behind a wording** is the change's `why`, or for an agent's run its turn. A version of a passage the writer switched to names its own request; one from before versions did leads to the change that made it. A wording that comes back is still the one the request wrote. The other versions are searched too, because a version started later, and Main after using one, has the words but not the change that wrote them.
+- **The request behind a wording** is the change's `why`, or for an agent's run its turn. A version of a passage the writer switched to names its own request; one from before versions did leads to the change that made it. A wording that comes back is still the one the request wrote. The other worldlines are searched too, because a worldline started later, and Prime after using one, has the words but not the change that wrote them.
 - **Deleted documents** are found by reading the changes that aren't typing. Trash does it after showing its rows.
 
 `restoreMoment` in `undo.ts` takes a document or one paragraph back to a moment, through the same queues, checks and single write as undo and `putBack`:
@@ -242,7 +242,7 @@ Never call it from inside the story queue: saving a session waits in that queue.
 
 `bun run measure:history` measures this in headless Chrome, over the real storage. It writes three whole days from a year of heavy writing and multiplies their average by 300. Each day has 2,000 new words, 40 paragraphs gone back over and 10 edits to story records, in about 290 saves. By the end the world holds 290 scenes and 100 story records.
 
-A year of writing adds 118 MB to the log. The Git checkpoints and document snapshots it replaced took 314 MB for the same year. These are the bytes the app stores, before any compression by the browser. A start adds one copy of the version's records on top, about 4 MB at the end of that year for each version the log meets. Each merge keeps another copy as its [base](#versions), 3.7 MB at the same point.
+A year of writing adds 118 MB to the log. The Git checkpoints and document snapshots it replaced took 314 MB for the same year. These are the bytes the app stores, before any compression by the browser. A start adds one copy of the worldline's records on top, about 4 MB at the end of that year for each worldline the log meets. Each merge keeps another copy as its [base](#worldlines), 3.7 MB at the same point.
 
 | Saving a scene, median | Before the log (`2d6935f1`) | With it |
 |---|---|---|
@@ -251,4 +251,4 @@ A year of writing adds 118 MB to the log. The Git checkpoints and document snaps
 
 Figures from 2026-12-22, on a 12-core Linux desktop.
 
-With 5,000 changes over a year to 100 scenes of 40 paragraphs, `bun run check:versions` measured 103 ms to open Versions, 110 ms to narrow it to the agent's changes, 55 ms to show an old moment and 142 ms to make a backup with history, of 6.7 MB. That was on 2026-12-23, on the same desktop. Bringing all 5,000 changes into another version took 705 ms the day after.
+With 5,000 changes over a year to 100 scenes of 40 paragraphs, `bun run check:versions` measured 103 ms to open Worldlines, 110 ms to narrow it to the agent's changes, 55 ms to show an old moment and 142 ms to make a backup with history, of 6.7 MB. That was on 2026-12-23, on the same desktop. Bringing all 5,000 changes into another worldline took 705 ms the day after.

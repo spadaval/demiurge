@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { MAIN } from "~/storage/versions";
 import type { HistorySession } from "./history-session";
 import { type AppServices, useServices } from "./hooks";
 import { generating, preventDeparture } from "./work-guards";
@@ -18,7 +19,7 @@ const HistoryContext = createContext<ReactNode>(null);
 
 export { generating };
 export function preventSwitch(services: AppServices) {
-  return preventDeparture(services, "switching versions");
+  return preventDeparture(services, "switching worldlines");
 }
 
 /** One controller for the workspace lifetime, independent of the rail and the page. */
@@ -31,8 +32,8 @@ export function HistoryControl({ children }: { children: ReactNode }) {
       <HistoryContext
         value={
           <p className="versions-muted">
-            Versions · {history.name} ·{" "}
-            {history.warning ?? "Versions need a writer lock"}
+            Worldlines · {history.name} ·{" "}
+            {history.warning ?? "Worldlines need a writer lock"}
           </p>
         }
       >
@@ -64,7 +65,7 @@ function WriterHistory({
   useEffect(() => {
     if (!open && restoreFocus.current) {
       restoreFocus.current = false;
-      // A resize while Versions is open can put its trigger inside a closed
+      // A resize while Worldlines is open can put its trigger inside a closed
       // drawer or a collapsed sidebar. Return to the visible opener then.
       const opener = document.querySelector<HTMLButtonElement>(
         '.rail-toggle[aria-expanded="false"]',
@@ -82,7 +83,7 @@ function WriterHistory({
       () => {
         if (!disposed) {
           setOpen(false);
-          setProblem("Versions could not load. Reload to try again.");
+          setProblem("Worldlines could not load. Reload to try again.");
         }
       },
     );
@@ -102,14 +103,16 @@ function WriterHistory({
               restoreFocus.current = true;
               setOpen(true);
             }}
-            aria-label={`Versions, ${name}`}
-            title={`Versions · ${name}`}
+            aria-label={`Worldlines, ${name}`}
+            title={`Worldlines · ${name}`}
             aria-haspopup="dialog"
           >
             <GitBranch size={16} aria-hidden="true" />
           </button>
           {/* The icon can't say which one is being written in. */}
-          {name !== "Main" && <p className="versions-muted">Version: {name}</p>}
+          {session.active !== MAIN && (
+            <p className="versions-muted">Worldline: {name}</p>
+          )}
           {problem && (
             <p role="alert" className="versions-alert">
               {problem}
@@ -122,7 +125,7 @@ function WriterHistory({
               className="button"
               onClick={() => setOpen(false)}
             >
-              Cancel loading versions
+              Cancel loading worldlines
             </button>
           )}
         </div>

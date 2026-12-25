@@ -1,7 +1,7 @@
 /**
  * Long random runs of Main, a version started from it and a third started
  * from that one, and what must hold after each merge between two of them
- * (docs/rebuild/history.md, "Versions"). The steps are those of sync's
+ * (docs/rebuild/history.md, "Worldlines"). The steps are those of sync's
  * three-device runs. `modelled` tries how versions combine and which base
  * counts, fast enough for thousands of seeds. `stored` does the same through
  * the app's own storage, undo and restore.

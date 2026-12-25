@@ -1,12 +1,12 @@
 /**
- * Tries Versions in headless Chrome, against the built app, at 320, 860 and
+ * Tries Worldlines in headless Chrome, against the built app, at 320, 860 and
  * 1,400 pixels (worldcrafter-0e3x). It guards what the tests can't see
  * without a layout and a real page: nothing scrolls sideways, targets are
  * large enough to touch, focus goes where the writer does, a restore reaches
- * the scene that is open, a switch reloads the world on another version, and
- * one version's changes come into another and go again. It also opens Versions
+ * the scene that is open, a switch reloads the world on another worldline, and
+ * one worldline's changes come into another and go again. It also opens Worldlines
  * on a year of 5,000 changes, and fails when that or an old moment takes over a
- * second, or bringing the year into another version over three.
+ * second, or bringing the year into another worldline over three.
  *
  * Run `bun run build` first, then `bun run check:versions`. With a folder as
  * its argument it saves a screenshot of each view there.
@@ -113,7 +113,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
   };
   const idle = async () => {
     await sleep(60);
-    await page.until(IDLE, "Versions to finish");
+    await page.until(IDLE, "Worldlines to finish");
     const alert = await page.evaluate(
       `document.querySelector(".versions-alert")?.textContent ?? null`,
     );
@@ -148,7 +148,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
   const openVersions = async () => {
     await drawer();
     await tap(`document.querySelector(".versions-open")`);
-    await page.until(IDLE, "Versions");
+    await page.until(IDLE, "Worldlines");
   };
   const submit = async (name: string) => {
     await page.until(
@@ -169,7 +169,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await page.evaluate(`trial.rewrite("${SCENE}", ${quoted(AGENTS)})`);
     await reload();
 
-    // The writer types, and opens Versions before that is saved.
+    // The writer types, and opens Worldlines before that is saved.
     await page.evaluate(`location.hash = "#/doc/${SCENE}"`);
     await page.until(`(${SHOWN}).includes("barrel")`, "the scene");
     const block = `[...document.querySelectorAll(${quoted(`${PROSE} [data-slate-node=element]`)})].findLast((b) => b.textContent.includes("barrel"))`;
@@ -246,10 +246,10 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
       await page.evaluate(SHOWN),
     );
 
-    // Another version, from the moment that has a name.
+    // Another worldline, from the moment that has a name.
     await tap(named("See the world then: Before the typing"));
     await idle();
-    await tap(named("New version from here"));
+    await tap(named("New worldline from here"));
     await submit("Without the typing");
     await tap(named("Compare with current"));
     await idle();
@@ -270,41 +270,41 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
         .then((is) => is === true),
     );
 
-    // Switched to: another page, on that version, and back to Main with it.
+    // Switched to: another page, on that worldline, and back to Prime with it.
     await openVersions();
     await tap(version("Without the typing"));
     await idle();
-    await enter(named("Switch to this version"));
+    await enter(named("Switch to this worldline"));
     await page.evaluate("globalThis.trial = undefined; true");
     await enter(named("Switch"));
     await reloaded();
     const text = async () =>
       (await page.evaluate(`trial.text("${SCENE}")`)) as string;
-    expect("the world is the other version", !(await text()).includes(TYPED));
+    expect("the world is the other worldline", !(await text()).includes(TYPED));
     await openVersions();
     expect(
-      "Versions opens on it",
+      "Worldlines opens on it",
       (await page.evaluate(
         `document.querySelector(".versions-summary h2").textContent`,
       )) === "Without the typing",
     );
 
-    // One change of Main's comes into it, whole and alone, and goes again.
-    await tap(version("Main"));
+    // One change of Prime's comes into it, whole and alone, and goes again.
+    await tap(version("Prime"));
     await idle();
-    await laidOut("another version");
+    await laidOut("another worldline");
     await enter(row("Typing"));
     await laidOut("a change that can be brought in");
     await enter(named("Bring into “Without the typing”"));
     await idle();
     await laidOut("one change brought in");
-    expect("Main's typing should be in", (await text()).includes(TYPED));
-    await enter(row("from “Main”"));
+    expect("Prime's typing should be in", (await text()).includes(TYPED));
+    await enter(row("from “Prime”"));
     await tap(named("Undo"));
     await page.until(`!!(${named("Redo")})`, "the undo");
     expect("undoing takes it out", !(await text()).includes(TYPED));
-    // All of Main's typing comes in as one change, and goes again.
-    await tap(version("Main"));
+    // All of Prime's typing comes in as one change, and goes again.
+    await tap(version("Prime"));
     await idle();
     await enter(named("Bring its changes in…"));
     await page.until(`!!(${named("Bring in")})`, "the question");
@@ -312,32 +312,32 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await enter(named("Bring in"));
     await idle();
     await laidOut("brought in");
-    expect("Main's changes should be in", (await text()).includes(TYPED));
-    await enter(row("Brought in another version's changes"));
+    expect("Prime's changes should be in", (await text()).includes(TYPED));
+    await enter(row("Brought in another worldline's changes"));
     await tap(named("Undo"));
     await page.until(`!!(${named("Redo")})`, "the undo");
     expect("undoing takes them out", !(await text()).includes(TYPED));
 
     await tap(named("Actions for Without the typing"));
-    await tap(named("Use this version as Main…"));
+    await tap(named("Use this worldline as Prime…"));
     await page.until(
-      `(${TEXT}).includes("Main has changed")`,
-      "how much Main changed",
+      `(${TEXT}).includes("Prime has changed")`,
+      "how much Prime changed",
     );
-    await laidOut("use as Main");
+    await laidOut("use as Prime");
     await page.evaluate("globalThis.trial = undefined; true");
-    await enter(named("Use as Main"));
+    await enter(named("Use as Prime"));
     await reloaded();
     const list = JSON.parse(
       (await page.evaluate("trial.versions()")) as string,
     );
-    expect("Main is open", list.active === "main", list.active);
-    expect("Main says what it did", !(await text()).includes(TYPED));
+    expect("Prime is open", list.active === "main", list.active);
+    expect("Prime says what it did", !(await text()).includes(TYPED));
     await openVersions();
-    await enter(row("Used another version as Main"));
+    await enter(row("Used another worldline as Prime"));
     await tap(named("Undo"));
     await page.until(`!!(${named("Redo")})`, "the undo");
-    expect("undoing gives Main back", (await text()).includes(TYPED));
+    expect("undoing gives Prime back", (await text()).includes(TYPED));
     await key(page, "Escape");
 
     // A year of work. Its layout doesn't change the cost.
@@ -372,24 +372,24 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
         ms: number;
         megabytes: number;
       };
-      // All of the year, into the version that was left behind.
+      // All of the year, into the worldline that was left behind.
       await tap(version("Without the typing"));
       await idle();
-      await tap(named("Switch to this version"));
+      await tap(named("Switch to this worldline"));
       await page.evaluate("globalThis.trial = undefined; true");
       await tap(named("Switch"));
       await reloaded();
       await openVersions();
-      await tap(version("Main"));
+      await tap(version("Prime"));
       await idle();
       await tap(named("Bring its changes in…"));
       await page.until(`!!(${named("Bring in")})`, "the question");
       const merged = await time(
         `(${named("Bring in")}).click()`,
-        `${IDLE} && !!(${row("Brought in another version's changes")})`,
+        `${IDLE} && !!(${row("Brought in another worldline's changes")})`,
       );
       console.log(
-        `A year of ${CHANGES.toLocaleString("en")} changes to 100 scenes: Versions opens in ${cold} ms, the agent's changes in ${agents} ms, an old moment in ${then} ms, all of it comes into another version in ${merged} ms, and its backup of ${file.megabytes} MB is made in ${file.ms} ms`,
+        `A year of ${CHANGES.toLocaleString("en")} changes to 100 scenes: Worldlines opens in ${cold} ms, the agent's changes in ${agents} ms, an old moment in ${then} ms, all of it comes into another worldline in ${merged} ms, and its backup of ${file.megabytes} MB is made in ${file.ms} ms`,
       );
       for (const [what, ms] of [
         ["opening", cold],

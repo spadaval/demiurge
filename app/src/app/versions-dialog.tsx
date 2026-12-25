@@ -1,5 +1,5 @@
 /**
- * Versions: the world's versions, every change to it, and the world as it was
+ * Worldlines: the world's versions, every change to it, and the world as it was
  * at any moment (DESIGN.md, Sidebar). Looking changes nothing.
  */
 import { ArrowLeft, Bookmark, Check, Plus, X } from "lucide-react";
@@ -8,8 +8,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { HistoryChange, WorldState } from "~/storage/change-log";
 import type { StorageError } from "~/storage/types";
 import {
+  displayWorldlineName,
   MAIN,
   type NamedMoment,
+  openWorldlineName,
   type VersionList,
   type VersionPlace,
   versionProblem,
@@ -214,7 +216,7 @@ export default function VersionsDialog({
   };
   const stateOf = async (id: string): Promise<WorldState> => {
     const state = value(await storage.versions.state(id));
-    if (!state) throw new Problem("This version can't be read.");
+    if (!state) throw new Problem("This worldline can't be read.");
     return state;
   };
 
@@ -228,7 +230,7 @@ export default function VersionsDialog({
     const selected =
       list.versions.find((version) => version.id === id) ??
       list.versions.find((version) => version.id === list.active);
-    if (!selected) throw new Problem("Versions couldn't be read.");
+    if (!selected) throw new Problem("Worldlines couldn't be read.");
     const agentOnly = options.agentOnly ?? view?.agentOnly ?? false;
     const names = namesOf(await stateOf(selected.id));
     const { rows, next } = value(
@@ -245,10 +247,7 @@ export default function VersionsDialog({
       rows,
       next,
     });
-    onName(
-      list.versions.find((version) => version.id === list.active)?.name ??
-        "Main",
-    );
+    onName(openWorldlineName(list));
   };
   const start = useRef(() => run(() => show()));
   useEffect(() => {
@@ -275,7 +274,7 @@ export default function VersionsDialog({
 
   /** Refuses while anything would be lost, and saves what can be saved. */
   const settle = async (
-    doing: "switching versions" | "changing the whole world",
+    doing: "switching worldlines" | "changing the whole world",
   ) => {
     const guard = () => {
       const problem = preventDeparture(services, doing);
@@ -293,7 +292,7 @@ export default function VersionsDialog({
   /** Hands the world to a new page, which has nothing open in it yet. */
   const leave = async (action: "switch" | "main", id: string) => {
     if (!view) return;
-    await settle("switching versions");
+    await settle("switching worldlines");
     const place = await placeNow();
     if (
       place.version !== view.place.version ||
@@ -333,11 +332,11 @@ export default function VersionsDialog({
     setForm(next);
   };
 
-  const askSwitch = ({ id, name }: WorldVersion) =>
+  const askSwitch = (version: WorldVersion) =>
     ask({
-      text: `Switch to “${name}”? The workspace reloads on it. This version stays as it is, for when you come back.`,
+      text: `Switch to “${displayWorldlineName(version)}”? The workspace reloads on it. This worldline stays as it is, for when you come back.`,
       yes: "Switch",
-      work: () => leave("switch", id),
+      work: () => leave("switch", version.id),
     });
 
   const askMain = async ({ id, name, base }: WorldVersion) => {
@@ -346,13 +345,13 @@ export default function VersionsDialog({
       base === null ? null : value(await mainChangesSince(storage, base));
     const since =
       count === null
-        ? "This version is from before Demiurge kept where a version left Main, so it can't count what Main has changed since."
+        ? "This worldline is from before Demiurge kept where a worldline left Prime, so it can't count what Prime has changed since."
         : count === 0
-          ? "Main hasn't changed since they were last the same."
-          : `Main has changed ${count > COUNTED ? `more than ${COUNTED} times` : count === 1 ? "once" : `${count} times`} since they were last the same. Those changes stay in its history, and undoing this brings them back.`;
+          ? "Prime hasn't changed since they were last the same."
+          : `Prime has changed ${count > COUNTED ? `more than ${COUNTED} times` : count === 1 ? "once" : `${count} times`} since they were last the same. Those changes stay in its history, and undoing this brings them back.`;
     ask({
-      text: `Make Main say what “${name}” says now? ${since} Main keeps its conversations and gains this version's.${view.list.active === MAIN ? "" : " The workspace reloads on Main."}`,
-      yes: "Use as Main",
+      text: `Make Prime say what “${name}” says now? ${since} Prime keeps its conversations and gains this worldline's.${view.list.active === MAIN ? "" : " The workspace reloads on Prime."}`,
+      yes: "Use as Prime",
       work: () =>
         view.list.active === MAIN
           ? command(() => undo.makeMain(id))
@@ -360,12 +359,14 @@ export default function VersionsDialog({
     });
   };
 
-  const askMerge = ({ id, name }: WorldVersion) => {
+  const askMerge = (version: WorldVersion) => {
     if (!view) return;
-    const { active, versions } = view.list;
+    const { id } = version;
+    const { active } = view.list;
     const pair = mergePair(view.list, id);
     if ("problem" in pair) throw new Problem(pair.problem);
-    const into = versions.find((version) => version.id === active)?.name;
+    const name = displayWorldlineName(version);
+    const into = openWorldlineName(view.list);
     ask({
       text: `Bring what changed in “${name}” into “${into}”? “${name}” stays as it is. Where both changed the same text, the one from “${name}” goes in place and the other is listed under Settings, Worlds, for you to choose. It is one change, which you can undo.`,
       yes: "Bring in",
@@ -417,8 +418,8 @@ export default function VersionsDialog({
   const compare = (from: string, before: () => Promise<WorldState>) =>
     run(async () => {
       if (!view) return;
-      const { active, versions } = view.list;
-      const to = versions.find(({ id }) => id === active)?.name ?? "Main";
+      const { active } = view.list;
+      const to = openWorldlineName(view.list);
       const held = compareStates(await before(), await stateOf(active));
       reset({ kind: "compare", from, to, held });
     });
@@ -435,7 +436,7 @@ export default function VersionsDialog({
         value(
           await storage.versions.create({
             id,
-            name: text || `Version ${view.list.versions.length + 1}`,
+            name: text || `Worldline ${view.list.versions.length + 1}`,
             from: {
               version: form.from,
               ...(form.at ? { seq: form.at.seq } : {}),
@@ -502,14 +503,14 @@ export default function VersionsDialog({
     <dialog
       ref={modal}
       className="dialog versions-dialog"
-      aria-label="Versions"
+      aria-label="Worldlines"
       {...modalEscape(() => {
         if (!task.current) close();
       })}
     >
       <header className="dialog-head versions-header">
         <h1 className="dialog-title" tabIndex={-1}>
-          Versions
+          Worldlines
         </h1>
         <button
           type="button"
@@ -522,7 +523,7 @@ export default function VersionsDialog({
         <button
           type="button"
           className="icon-button"
-          aria-label="Close versions"
+          aria-label="Close worldlines"
           title="Close"
           disabled={busy}
           onClick={close}
@@ -538,10 +539,10 @@ export default function VersionsDialog({
       <output className="versions-output">
         {note?.kind === "done" ? note.text : ""}
       </output>
-      {busy && <progress aria-label="Updating versions" />}
+      {busy && <progress aria-label="Updating worldlines" />}
       {view && selected && (
         <fieldset className="versions-body" disabled={busy}>
-          <nav aria-label="World versions">
+          <nav aria-label="Worldlines">
             {view.list.versions.map((version) => (
               <button
                 key={version.id}
@@ -551,7 +552,7 @@ export default function VersionsDialog({
                 aria-current={version.id === selected.id ? "true" : undefined}
                 onClick={() => void run(() => show({ id: version.id }))}
               >
-                <span>{version.name}</span>
+                <span>{displayWorldlineName(version)}</span>
                 {version.id === active ? (
                   <Check size={16} aria-label="Open now" />
                 ) : (
@@ -570,7 +571,7 @@ export default function VersionsDialog({
               }
             >
               <Plus size={16} aria-hidden="true" />
-              <span>New version</span>
+              <span>New worldline</span>
             </button>
           </nav>
           <section
@@ -599,7 +600,7 @@ export default function VersionsDialog({
             )}
             <div className="versions-summary">
               <header className="versions-head">
-                <h2>{selected.name}</h2>
+                <h2>{displayWorldlineName(selected)}</h2>
                 {!current && (
                   <div className="actions">
                     {!selected.archived && (
@@ -608,14 +609,16 @@ export default function VersionsDialog({
                         className={main}
                         onClick={() => askSwitch(selected)}
                       >
-                        Switch to this version
+                        Switch to this worldline
                       </button>
                     )}
                     <button
                       type="button"
                       className="button"
                       onClick={() =>
-                        void compare(selected.name, () => stateOf(selected.id))
+                        void compare(displayWorldlineName(selected), () =>
+                          stateOf(selected.id),
+                        )
                       }
                     >
                       Compare with current
@@ -641,7 +644,7 @@ export default function VersionsDialog({
                           run: () => begin({ kind: "rename" }),
                         },
                         !selected.archived && {
-                          label: "Use this version as Main…",
+                          label: "Use this worldline as Prime…",
                           run: () => void run(() => askMain(selected)),
                         },
                         !current && {
@@ -663,7 +666,7 @@ export default function VersionsDialog({
               </header>
               {(current || selected.archived) && (
                 <p className="versions-status">
-                  {current ? "Open now" : "Archived version"}
+                  {current ? "Open now" : "Archived worldline"}
                 </p>
               )}
               {selected.note && <blockquote>{selected.note}</blockquote>}
@@ -727,8 +730,8 @@ export default function VersionsDialog({
                   view.rows.length === 0 && (
                     <p className="empty">
                       {view.agentOnly
-                        ? "The agent hasn't changed this version."
-                        : "Nothing has changed in this version yet."}
+                        ? "The agent hasn't changed this worldline."
+                        : "Nothing has changed in this worldline yet."}
                     </p>
                   )
                 )}
@@ -760,7 +763,7 @@ export default function VersionsDialog({
                       })
                     }
                   >
-                    New version from here
+                    New worldline from here
                   </button>
                   <button
                     type="button"
@@ -829,7 +832,7 @@ function droppedText(names: readonly string[]): string {
     "Checkpoints from before Demiurge recorded every change are no longer kept";
   if (names.length === 0) return `${older}.`;
   const versions = LIST.format(names.map((name) => `“${name}”`));
-  return `${older}, nor ${names.length === 1 ? "is the version" : "are the versions"} ${versions}, which you hadn't opened since.`;
+  return `${older}, nor ${names.length === 1 ? "is the worldline" : "are the worldlines"} ${versions}, which you hadn't opened since.`;
 }
 
 function NameForm({
@@ -847,12 +850,12 @@ function NameForm({
   const held = form.kind === "moment" ? form.held?.name : undefined;
   const label =
     form.kind === "rename"
-      ? "Version name"
+      ? "Worldline name"
       : form.kind === "moment"
         ? "Name for this moment"
         : form.at
-          ? `Name for a version from ${when(form.at.at)}`
-          : "Name for a version of the world as it is now";
+          ? `Name for a worldline from ${when(form.at.at)}`
+          : "Name for a worldline from the world as it is now";
   return (
     <form
       className="versions-form"
@@ -884,7 +887,7 @@ function NameForm({
           Cancel
         </button>
         <button type="submit" className="button button-primary">
-          {form.kind === "version" ? "Create version" : "Save name"}
+          {form.kind === "version" ? "Create worldline" : "Save name"}
         </button>
       </div>
     </form>
@@ -1026,9 +1029,8 @@ function Chosen({
   onBring,
 }: RowActions & { row: WorldRow }) {
   const { bible, undo } = useServices();
-  const { active, versions } = view.list;
-  const live = view.selected.id === active;
-  const into = versions.find(({ id }) => id === active)?.name ?? "Main";
+  const live = view.selected.id === view.list.active;
+  const into = openWorldlineName(view.list);
   const [records, setRecords] = useState<readonly ShownRecord[] | null>(null);
   const [problem, setProblem] = useState("");
   // Undo works on the open version. Elsewhere this only says what was done.

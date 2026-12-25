@@ -223,7 +223,7 @@ If the record exists but is malformed, the document still opens: a sidecar probl
 
 Every save records what each changed part said before and after, in the same transaction as the save ([history.md](history.md), "The change log"). That is what makes text recoverable. Builds before the log took separate copies of whole documents instead; those copies are no longer written or read, and are removed when a world opens.
 
-- **Select all and delete**, saved: the change holds every deleted block. Undo in the document's History, or restoring an earlier moment in Versions, brings them back. This holds after the document is deleted too.
+- **Select all and delete**, saved: the change holds every deleted block. Undo in the document's History, or restoring an earlier moment in Worldlines, brings them back. This holds after the document is deleted too.
 - **Accepting AI text** is one change, and undoing it puts the segment back.
 - **Repair on load.** A document whose stored content is outside the schema is repaired as it opens, and stays as it was in storage until something is saved. The save that replaces it records the original exactly as it was stored. Undo refuses to put back content the editor can't open, so the original is read from the log.
 - **A change that can't be recorded isn't saved.** The two are one transaction. On a full disk a document opens and can be edited, the page says "Not saved", and saving is retried while the stored text stays as it was.

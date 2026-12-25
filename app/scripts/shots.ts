@@ -653,12 +653,12 @@ const SHOTS: readonly Shot[] = [
     act: press("World actions") + press("Download manuscript…"),
   },
   { name: "empty-home", at: "/overview", empty: true },
-  { name: "versions", at: "/overview", empty: true, act: press("Versions") },
+  { name: "versions", at: "/overview", empty: true, act: press("Worldlines") },
   {
     name: "versions-two",
     at: "/overview",
     empty: true,
-    act: `${press("Versions")} ${press("New version")}
+    act: `${press("Worldlines")} ${press("New worldline")}
       document.querySelector(".versions-form input").value = "What if she stays";
       document.querySelector(".versions-form [type=submit]").click();
       await wait(900);`,
@@ -667,7 +667,7 @@ const SHOTS: readonly Shot[] = [
     name: "versions-moment",
     at: "/overview",
     empty: true,
-    act: `${press("Versions")}
+    act: `${press("Worldlines")}
       document.querySelector(".versions-row").click();
       await wait(300);
       ${press("See the world then")} ${press("Name this moment")}`,

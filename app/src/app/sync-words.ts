@@ -42,7 +42,7 @@ export const SYNC_WORDS = {
   noLocks:
     "This browser can't tell whether another tab is writing in this world, so sync can't be used here.",
   notMain:
-    "Only Main syncs so far. Open Main under Versions, then turn sync on.",
+    "Only Prime syncs so far. Open Prime under Worldlines, then turn sync on.",
   notReady:
     "The World Wiki couldn't be prepared, so sync wasn't turned on. Reload the page and try again.",
   historyArriving:
@@ -54,7 +54,7 @@ export const SYNC_WORDS = {
 
   conflicts: "Written in two places",
   conflictsIntro:
-    "Two devices, or two versions, changed the same thing. One text is in place, and the other is kept here until you choose.",
+    "Two devices, or two worldlines, changed the same thing. One text is in place, and the other is kept here until you choose.",
   conflictsReturn:
     "Now and then something you have settled is listed again. Settle it again: nothing is lost.",
   noConflicts: "Nothing to settle.",
@@ -138,7 +138,7 @@ export function statusHint(status: SyncStatus): string | null {
     case "waiting":
       return `Changes from another device have arrived. ${status.reason}`;
     case "paused":
-      return "Only Main syncs so far. It goes on when you open Main again.";
+      return "Only Prime syncs so far. It goes on when you open Prime again.";
     case "attention":
       return status.message;
   }

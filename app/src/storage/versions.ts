@@ -1,12 +1,16 @@
 /**
  * The versions of a world and the moments in it that have a name
- * (docs/rebuild/history.md, "Versions"). Both belong to the change log: a
+ * (docs/rebuild/history.md, "Worldlines"). Both belong to the change log: a
  * version is what its entries say, and the records here add what no entry
  * does. Like `change-log.ts` this is the format and the logic both adapters
  * share, and does no I/O.
  *
  * A version keeps its ID for good, whatever it is called, and Main's is
  * `MAIN` in every world.
+ *
+ * On screen a version is a worldline and Main is Prime (docs/glossary.md).
+ * What is stored keeps the older words: Main's name stays "Main", and
+ * `displayWorldlineName` says what to show for it.
  */
 import type { ResultAsync } from "neverthrow";
 import type {
@@ -46,6 +50,28 @@ export interface WorldVersion {
   readonly bases?: readonly MergeBase[];
   /** What it began with is in doubt too, as `MergeBase.inDoubt` says. */
   readonly startInDoubt?: true;
+}
+
+/**
+ * Whether this is the worldline every world starts with, still under the name
+ * it is stored with. What is shown for it and which names it keeps for itself
+ * both go by this alone.
+ */
+const hasDefaultName = ({ id, name }: Pick<WorldVersion, "id" | "name">) =>
+  id === MAIN && name === "Main";
+
+/** What a worldline is called on screen. Its stored name stays as it is. */
+export const displayWorldlineName = (
+  version: Pick<WorldVersion, "id" | "name">,
+): string => (hasDefaultName(version) ? "Prime" : version.name);
+
+/** What the open worldline is called on screen. */
+export function openWorldlineName({
+  active,
+  versions,
+}: Pick<VersionList, "active" | "versions">): string {
+  const open = versions.find(({ id }) => id === active);
+  return displayWorldlineName(open ?? { id: MAIN, name: "Main" });
 }
 
 /**
@@ -290,10 +316,11 @@ export const versionProblem = (error: StorageError): string | null =>
     : null;
 
 export const MOVED_SINCE =
-  "The world changed since you chose this. Open Versions and try again.";
-export const NO_VERSION = "This version no longer exists.";
+  "The world changed since you chose this. Open Worldlines and try again.";
+export const NO_VERSION = "This worldline no longer exists.";
 export const NO_MOMENT = "The history doesn't have that moment.";
-export const ONE_VERSION = "This world is kept in memory and has no versions.";
+export const ONE_VERSION =
+  "This world is kept in memory and can't have other worldlines.";
 
 /** A name as it is kept, or a `VersionProblem`. */
 export function cleanName(text: string): string {
@@ -303,6 +330,26 @@ export function cleanName(text: string): string {
     .replace(/\s+/g, " ");
   if (name === "" || name.length > 200)
     throw new VersionProblem("Enter between 1 and 200 characters.");
+  return name;
+}
+
+/**
+ * A name a writer gives a worldline, as it is kept, or a `VersionProblem`.
+ * Neither name of the default worldline is free while it goes by them, in any
+ * case: two would look the same in the list and in every question.
+ */
+export function worldlineName(
+  text: string,
+  versions: readonly WorldVersion[],
+): string {
+  const name = cleanName(text);
+  if (
+    ["prime", "main"].includes(name.toLowerCase()) &&
+    versions.some(hasDefaultName)
+  )
+    throw new VersionProblem(
+      `“${name}” would be mistaken for the worldline every world starts with. Choose another name.`,
+    );
   return name;
 }
 
@@ -320,16 +367,19 @@ export const mainVersion = (at: number): WorldVersion => ({
 export function editVersion(
   version: WorldVersion,
   { name, archived, base }: Parameters<VersionStore["edit"]>[1],
-  active: string,
+  { active, versions }: Pick<VersionList, "active" | "versions">,
   now: number,
 ): WorldVersion {
   if (version.id === MAIN)
-    throw new VersionProblem("Main can't be renamed or archived.");
+    throw new VersionProblem("Prime can't be renamed or archived.");
   if (archived && version.id === active)
-    throw new VersionProblem("Switch versions before archiving this one.");
+    throw new VersionProblem("Switch worldlines before archiving this one.");
   return {
     ...version,
-    ...(name === undefined ? {} : { name: cleanName(name) }),
+    // One named before those names were kept can still be saved as it is.
+    ...(name === undefined || name === version.name
+      ? {}
+      : { name: worldlineName(name, versions) }),
     ...(archived === undefined ? {} : { archived }),
     ...(base === undefined ? {} : { base }),
     updatedAt: now,

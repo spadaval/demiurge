@@ -953,7 +953,7 @@ test("Import JSON… can create another world from a read-only source", async ()
   expect(text).not.toContain("right-key");
   expect(text).not.toContain(PROFILE.baseUrl);
   await click(history ?? null);
-  expect(file?.textContent).toContain("only the version that is open");
+  expect(file?.textContent).toContain("only the worldline that is open");
   // The manuscript goes out from the same place.
   expect(button("Download manuscript", file)).not.toBeNull();
 });

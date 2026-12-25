@@ -309,7 +309,10 @@ export function readWorldFile(
     recorded
       ? checkHistory(value.history, "history").andThen((history) =>
           worldFileVersion(records, history) > Number(value.version)
-            ? invalid("version", "Merged versions require world file version 9")
+            ? invalid(
+                "version",
+                "Merged worldlines require world file version 9",
+              )
             : ok({ records, history }),
         )
       : ok({ records, history: null }),

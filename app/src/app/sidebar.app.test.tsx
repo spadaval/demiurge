@@ -1638,9 +1638,9 @@ async function versionStorage() {
     storage,
     history: {
       active: "main",
-      name: "Main",
+      name: "Prime",
       tabs: "main",
-      warning: "The version wasn't switched. Review your saved work.",
+      warning: "The worldline wasn't switched. Review your saved work.",
     },
   };
 }
@@ -1665,7 +1665,7 @@ async function openVersions(view: HTMLElement) {
     () =>
       !!document.querySelector(".versions-body") &&
       !document.querySelector(".versions-dialog progress"),
-    "idle Versions dialog",
+    "idle Worldlines dialog",
   );
   return versionsDialog();
 }
@@ -1710,7 +1710,7 @@ for (const width of [320, 860, 1180, 1400])
     expect(half(view)).toBe("world");
   });
 
-test("Versions and the drawer return focus to a visible control across a resize", async () => {
+test("Worldlines and the drawer return focus to a visible control across a resize", async () => {
   viewport(1400);
   const { view } = await renderWorld(await versionStorage());
   const toggle = findElement(view, ".rail-toggle");
@@ -1727,7 +1727,7 @@ test("Versions and the drawer return focus to a visible control across a resize"
   expect(document.activeElement).toBe(toggle);
 });
 
-test("Versions says what stopped a switch, and gives focus back at every width", async () => {
+test("Worldlines says what stopped a switch, and gives focus back at every width", async () => {
   viewport(1400);
   const fixture = await versionStorage();
   const { view, services } = await renderWorld(fixture);
@@ -1756,17 +1756,17 @@ test("Versions says what stopped a switch, and gives focus back at every width",
   }
 });
 
-test("readers have a Versions warning and nothing to open", async () => {
+test("readers have a Worldlines warning and nothing to open", async () => {
   const fixture = await versionStorage();
   const { view } = await renderWorld({ ...fixture, readOnly: true });
   expect(view.querySelector(".versions-open")).toBeNull();
   expect(view.querySelector(".versions-muted")?.textContent).toContain(
-    "Versions",
+    "Worldlines",
   );
   expect(view.querySelectorAll(".versions-muted")).toHaveLength(1);
 });
 
-test("Versions guards a switch, and retries a failed flush", async () => {
+test("Worldlines guards a switch, and retries a failed flush", async () => {
   const fixture = await versionStorage();
   const { versions } = fixture.storage;
   const { view, services, workspace } = await renderWorld(fixture);
@@ -1784,7 +1784,7 @@ test("Versions guards a switch, and retries a failed flush", async () => {
   const active = async () => (await versions.list())._unsafeUnwrap().active;
   await click(control(dialog, "Existing named version"));
   await idle();
-  await click(control(dialog, "Switch to this version"));
+  await click(control(dialog, "Switch to this worldline"));
   await act(async () =>
     services.home.field("summary").type("Unfinished World home"),
   );
@@ -1828,7 +1828,7 @@ test("Versions guards a switch, and retries a failed flush", async () => {
   await click(control(dialog, "Refresh"));
   await idle();
   expect(dialog.querySelector(".versions-alert")).toBeNull();
-  await click(control(dialog, "Switch to this version"));
+  await click(control(dialog, "Switch to this worldline"));
   const replace = spyOn(location, "replace").mockImplementation(() => {});
   try {
     await click(control(dialog, "Switch"));
@@ -1848,7 +1848,7 @@ test("Versions guards a switch, and retries a failed flush", async () => {
   await pressEscape();
 });
 
-test("busy Versions consumes BODY Escape and workspace shortcuts until it has loaded", async () => {
+test("busy Worldlines consumes BODY Escape and workspace shortcuts until it has loaded", async () => {
   viewport(320);
   const fixture = await versionStorage();
   const { view, workspace, services } = await renderWorld(fixture);

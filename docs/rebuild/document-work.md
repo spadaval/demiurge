@@ -44,7 +44,7 @@ list for insertion validation. If a selected beat disappears, keep its unavailab
 choice visible until the writer chooses another beat or Free direction. Refuse
 Send without clearing the direction, previews or other tool work.
 
-The shared departure, Versions and browser-unload checks inspect these slots even
+The shared departure, Worldlines and browser-unload checks inspect these slots even
 when no toolbar is mounted. Failed document/annotation saves keep an operation guard and
 session hold until the ordinary session retry saves the pending writes. A removal
 hold also prevents starting another operation on its document.

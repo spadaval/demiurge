@@ -1,37 +1,37 @@
-# The version model
+# The worldline model
 
-How Demiurge represents the versions of a world, what is wrong with that today, and the model proposed to replace it. [History and versions](../rebuild/history.md) and [Sync between devices](../rebuild/sync.md) describe the app as built. This page is about where the model should go next.
+How Demiurge represents the worldlines of a world, what is wrong with that today, and the model proposed to replace it. [History and worldlines](../rebuild/history.md) and [Sync between devices](../rebuild/sync.md) describe the app as built. This page is about where the model should go next.
 
-**Status:** decided on 2026-12-25, as mission worldcrafter-mtnr. Its `decisions.md` has what was chosen. Two choices there go beyond this page as first written, and both are marked below: Main is a name that moves, and a merged version lives on. Code references are to master `9d3401b2`. Nothing here is built yet.
+**Status:** decided on 2026-12-25, as mission worldcrafter-mtnr. Its `decisions.md` has what was chosen. Two choices there go beyond this page as first written, and both are marked below: Prime is a name that moves, and a merged worldline lives on. Code references are to master `9d3401b2`. The code calls a worldline a version and stores Prime under the name "Main"; the page has used the words on screen since they changed on 2026-12-25 (`worldcrafter-bdt3`). Nothing here is built yet.
 
 ## Summary
 
-A version of a world is a branch of its change log: a stored copy of the world at the fork, followed by the version's own entries. Demiurge already stores versions this way. It does not yet merge them.
+A worldline is a branch of a world's change log: a stored copy of the world at the fork, followed by the worldline's own entries. Demiurge already stores worldlines this way. It does not yet merge them.
 
 The model has five parts.
 
-1. **Versions merge.** Bringing one version's changes into another combines three states by the rule sync already uses: what the two last had in common, and what each says now.
-2. **Main is a name on one version.** "Use this version as Main" moves the name and writes nothing. Today it overwrites Main.
+1. **Worldlines merge.** Bringing one worldline's changes into another combines three states by the rule sync already uses: what the two last had in common, and what each says now.
+2. **Prime is a name on one worldline.** "Use this worldline as Prime" moves the name and writes nothing. Today it overwrites Prime.
 3. **The copy made at a fork is the first merge base.** It stays, and it syncs as it already does.
-4. **A version drops `base`,** a number that only one device can read.
+4. **A worldline drops `base`,** a number that only one device can read.
 5. **Each push carries a fingerprint of the records it leaves,** so a device can tell that it has drifted from the server.
 
 Everything else stays: the change log, undo, the server's numbering of pushes, the rebase of unsent entries, and conflicts as records.
 
-This is a hybrid of the two classic models. Within a version, history is a log of named changes. Between versions, a branch point is a stored state and a merge compares states. [Figma's Branching](#document-apps-with-a-central-server) has the same shape.
+This is a hybrid of the two classic models. Within a worldline, history is a log of named changes. Between worldlines, a branch point is a stored state and a merge compares states. [Figma's Branching](#document-apps-with-a-central-server) has the same shape.
 
-## Two ways to model versions
+## Two ways to model worldlines
 
 Version control systems divide on what they store and what they work out.
 
 | | Version-based (Git, Fossil, Jujutsu) | Change-based (Pijul, Darcs) | Demiurge today |
 |---|---|---|---|
-| What has identity | A state. A commit is a snapshot plus its parents | A change. A state is a set of changes | A change (its change ID) and each entry (`device`, `seq`). A state is "version V after entry E" |
+| What has identity | A state. A commit is a snapshot plus its parents | A change. A state is a set of changes | A change (its change ID) and each entry (`device`, `seq`). A state is "worldline V after entry E" |
 | A change is | Worked out by comparing two states | Stored, immutable, with its dependencies | Stored, with before and after for each part, and rewritten until it is sent |
 | A state is | Stored | Worked out by applying a set of changes | Worked out by replaying entries in order from a stored start |
 | A branch is | A pointer to a commit | A set of changes | A full copy at the fork, then its own entries |
-| Merge | Three-way, from a base found in the ancestry | Union of the two sets | None for versions. Three-way for sync |
-| The same change in two branches | Two unrelated commits | One change, present in both | Not possible. An entry has one version |
+| Merge | Three-way, from a base found in the ancestry | Union of the two sets | None for worldlines. Three-way for sync |
+| The same change in two branches | Two unrelated commits | One change, present in both | Not possible. An entry has one worldline |
 | Undo of an old change | A new commit that reverses it | Remove it if nothing depends on it, or record its inverse | A new change that puts back each part that still says what the change left |
 | A conflict | A failure to resolve before committing (Git), or stored in the commit (Jujutsu) | A state like any other | A record, listed until settled |
 | Order | Partial: the ancestry graph | None needed between independent changes | Total: the server's revisions |
@@ -43,53 +43,53 @@ Version control systems divide on what they store and what they work out.
 
 It is not change-based where it counts. Entries mean something only when replayed in order: `createReplay.apply` in `change-log.ts` sets each part to its `after` and never reads `before`. Mission worldcrafter-ezlm chose this on purpose. Decision 2 turned down a design where every device works out the same world from the same entries, "because every build would then need identical rules for ever".
 
-## How versions work today
+## How worldlines work today
 
-### What a version is
+### What a worldline is
 
-- **A details row,** `["details", id]` in `historyMeta`: `id`, `name`, `archived`, `note`, `base`, `createdAt`, `updatedAt`, and `was` for a version that was renamed to Main (`app/src/storage/versions.ts`).
+- **A details row,** `["details", id]` in `historyMeta`: `id`, `name`, `archived`, `note`, `base`, `createdAt`, `updatedAt`, and `was` for a worldline that was renamed to Prime (`app/src/storage/versions.ts`).
 - **A `start` entry** with `reason: "version"` and `from: <source version>`. The whole world at that moment is stored with it, record by record, in `historyStates` under `[device, seq, collection, key]` (`createVersion` in `indexeddb-versions.ts`).
 - **Every later entry** whose `version` field is its ID.
-- **A parked copy,** if the version has been open before and is not open now: a second full copy under `["parked", version, …]`. Only the open version's records are in the world's own stores.
+- **A parked copy,** if the worldline has been open before and is not open now: a second full copy under `["parked", version, …]`. Only the open worldline's records are in the world's own stores.
 
-Conversations belong to a version. Stored requests and agent sessions belong to the whole world.
+Conversations belong to a worldline. Stored requests and agent sessions belong to the whole world.
 
 ### Forking
 
 A fork is a full copy. `createVersion` reads the source's state, as it is now or replayed to a `seq`, and stores all of it. [History](../rebuild/history.md) measures about 4 MB for each start at the end of a simulated year of heavy writing.
 
-The start entry names the source version and not the entry it forked at. `base` records that, but only against Main: a version made from another version inherits that version's `base`, and where it left its real parent is recorded nowhere.
+The start entry names the source worldline and not the entry it forked at. `base` records that, but only against Prime: a worldline made from another worldline inherits that worldline's `base`, and where it left its real parent is recorded nowhere.
 
-A version's history begins at its fork. Changes are indexed by `[device, version, change]`, and `worldAt` answers null for a version before its start. Text from before the fork has no change in that version, so `undo/agent-marks.ts` and the History page search every version's changes to find who wrote it.
+A worldline's history begins at its fork. Changes are indexed by `[device, version, change]`, and `worldAt` answers null for a worldline before its start. Text from before the fork has no change in that worldline, so `undo/agent-marks.ts` and the History page search every worldline's changes to find who wrote it.
 
-### Main
+### Prime
 
-Main is special in these places.
+Prime is special in these places.
 
-- Its ID is `main` in every world, and it is the open version when none is recorded.
+- Its ID is `main` in every world, and it is the open worldline when none is recorded.
 - `editVersion` refuses to rename or archive it. Its `base` is null.
-- Every other version's `base` counts Main's changes. No version is related to any version but Main.
-- Sync runs only while Main is open (`onMain` in `app/src/sync/client.ts`), and the first upload and download name it.
-- Shared model settings are written only on Main (`generate/shared-settings.ts`).
-- `makeMain` requires Main to be open, and writes to it.
-- A backup without Main is refused (`history-file.ts`), and the in-memory demo has only Main.
-- Upgrade step 13 renames the open version to `main` in a world whose Main the log never met.
-- Other versions keep their open tabs under a key of their own (`draftTabs` in `app/history-session.ts`).
-- It is listed first, and the Versions dialog hides the version actions for it.
-- `scripts/sync-server` checks only Main's records. The first upload's `finish` step counts `records` rows across all versions (`worker/worlds.ts`).
+- Every other worldline's `base` counts Prime's changes. No worldline is related to any worldline but Prime.
+- Sync runs only while Prime is open (`onMain` in `app/src/sync/client.ts`), and the first upload and download name it.
+- Shared model settings are written only on Prime (`generate/shared-settings.ts`).
+- `makeMain` requires Prime to be open, and writes to it.
+- A backup without Prime is refused (`history-file.ts`), and the in-memory demo has only Prime.
+- Upgrade step 13 renames the open worldline to `main` in a world whose Prime the log never met.
+- Other worldlines keep their open tabs under a key of their own (`draftTabs` in `app/history-session.ts`).
+- It is listed first, and the Worldlines dialog hides the worldline actions for it.
+- `scripts/sync-server` checks only Prime's records. The first upload's `finish` step counts `records` rows across all worldlines (`worker/worlds.ts`).
 
-### Switching, restoring and using a version as Main
+### Switching, restoring and using a worldline as Prime
 
 **Switching** (`openVersion`) checks that nothing was written since the dialog opened, parks the live records, installs the target's from its parked copy or a replay, and adds a `checkout` entry. It runs on a fresh page under the writer lock.
 
 **Restoring a moment** (`restoreWorld` in `app/src/undo/world.ts`) reads the moment with `worldAt`, plans every record from now to then, and writes the differences as one change, `world/<id>`.
 
-**Using a version as Main** (`makeMain`) does the same with the version's current state as the target.
+**Using a worldline as Prime** (`makeMain`) does the same with the worldline's current state as the target.
 
-- Every undoable record of Main becomes the version's. Nothing is merged.
-- Conflict records, conversations and agent records are not undoable (`undoable` in `undo/plan.ts`) and are left alone. Conversations are the one thing combined: `gainedTalk` adds those Main lacks and copies one that went on in both.
-- The dialog first says how often Main has changed since `base`. `mainChangesSince` reads only this device's index, so on a synced world it leaves out what another device wrote to Main.
-- `countFromHere` then moves the version's `base` to Main's last entry, and the version lives on.
+- Every undoable record of Prime becomes the worldline's. Nothing is merged.
+- Conflict records, conversations and agent records are not undoable (`undoable` in `undo/plan.ts`) and are left alone. Conversations are the one thing combined: `gainedTalk` adds those Prime lacks and copies one that went on in both.
+- The dialog first says how often Prime has changed since `base`. `mainChangesSince` reads only this device's index, so on a synced world it leaves out what another device wrote to Prime.
+- `countFromHere` then moves the worldline's `base` to Prime's last entry, and the worldline lives on.
 - Undo takes the change back part by part and keeps later work.
 
 ### Names and order
@@ -99,17 +99,17 @@ Main is special in these places.
 - A change ID is 128 random bits shared by the change's entries, or is derived from the change it undoes.
 - Across devices, the order is that of the server's revisions. Clocks order nothing.
 
-### Versions and sync
+### Worldlines and sync
 
-Sync refuses to run on any version but Main. More of a version travels than that suggests.
+Sync refuses to run on any worldline but Prime. More of a worldline travels than that suggests.
 
 | Already travels | Does not |
 |---|---|
-| Every version's entries. `nextEntries` does not filter by version | A version's name, archive state and `base` |
-| The full state stored with each `start` entry, which `storage.sync.details` attaches | Current `records` rows on the server for any version but Main |
-| `checkout` entries | Agreed records on a device for any version but Main |
+| Every worldline's entries. `nextEntries` does not filter by worldline | A worldline's name, archive state and `base` |
+| The full state stored with each `start` entry, which `storage.sync.details` attaches | Current `records` rows on the server for any worldline but Prime |
+| `checkout` entries | Agreed records on a device for any worldline but Prime |
 
-Other devices store what arrives. Combining leaves the entries of other versions alone: `asDifferences` in `combine/stored.ts` filters by version.
+Other devices store what arrives. Combining leaves the entries of other worldlines alone: `asDifferences` in `combine/stored.ts` filters by worldline.
 
 ### Checking a device against the server
 
@@ -117,13 +117,13 @@ Nothing does. The pushing device sends the records it worked out, and every othe
 
 ## What is wrong
 
-**Using a version as Main undoes Main's later work.** A typo fixed in chapter 1 of Main after the fork is put back when the version with the new ending is used as Main. The dialog warns with a count, and on a synced world the count leaves out other devices. Once versions sync, a version and Main will be edited on different devices as a matter of course, and this case stops being rare.
+**Using a worldline as Prime undoes Prime's later work.** A typo fixed in chapter 1 of Prime after the fork is put back when the worldline with the new ending is used as Prime. The dialog warns with a count, and on a synced world the count leaves out other devices. Once worldlines sync, a worldline and Prime will be edited on different devices as a matter of course, and this case stops being rare.
 
 **`base` cannot sync.** It is a `seq` in one device's log.
 
 **Two devices can drift apart unnoticed.** A fault in replay or combining on one build would leave a phone and a laptop holding different worlds, with no error. That is one of the two faults the prototype bar says must block sync.
 
-**The model is a branching model that isn't called one.** It has a fork point (`base`), a source (`from`), a line of entries for each branch, a parked working copy and a warning about how far Main has moved. The merge is the part left out.
+**The model is a branching model that isn't called one.** It has a fork point (`base`), a source (`from`), a line of entries for each branch, a parked working copy and a warning about how far Prime has moved. The merge is the part left out.
 
 ## What the model must do
 
@@ -132,18 +132,18 @@ Nothing does. The pushing device sends the records it worked out, and every othe
 | Undo any one change later and keep newer work | Firm, shipped | Mission worldcrafter-cele, outcome and criterion 2 |
 | See who made each change and why | Firm, shipped | Same, decision 3 |
 | The world as it was at any moment | Firm, shipped | Same, decision 6 |
-| Versions beside each other: name a moment, start a version, switch, compare, archive | Firm, shipped | Same, decision 6 |
+| Worldlines beside each other: name a moment, start a worldline, switch, compare, archive | Firm, shipped | Same, decision 6 |
 | An agent that acts with no approval step | Firm | Same, decision 2 |
-| Two devices that wrote apart end the same, with clashes listed | Firm, shipped for Main | Mission worldcrafter-ezlm, criterion 1 |
+| Two devices that wrote apart end the same, with clashes listed | Firm, shipped for Prime | Mission worldcrafter-ezlm, criterion 1 |
 | One history across devices, and undo of another device's change | Firm, being built | worldcrafter-giw1, worldcrafter-m2op |
-| Every version on every device | Planned, not started | worldcrafter-9xrl |
+| Every worldline on every device | Planned, not started | worldcrafter-9xrl |
 | The server's records readable as plain JSON, for MCP and publishing | Firm, as a constraint | Mission worldcrafter-ezlm, decisions 1 and 7 |
-| Merging two versions | Not asked for. Out of scope in mission worldcrafter-cele | See "What is wrong" for why it matters anyway |
-| Carrying one change from a version into Main without the rest | Not asked for | |
+| Merging two worldlines | Not asked for. Out of scope in mission worldcrafter-cele | See "What is wrong" for why it matters anyway |
+| Carrying one change from a worldline into Prime without the rest | Not asked for | |
 | A device checking that it matches the server | Not asked for | |
 | Several people writing in one world | Out of scope in both missions | |
 
-**Branching manuscripts (worldcrafter-okm8) are not a version need.** Their routes are all canon at once, in one world, and a reader chooses between them. That is a graph of scenes inside one state of the world, like a story tree. A version is another state of the whole world, of which one is Main. Routes modelled as versions could never be read side by side as one story.
+**Branching manuscripts (worldcrafter-okm8) are not a worldline need.** Their routes are all canon at once, in one world, and a reader chooses between them. That is a graph of scenes inside one state of the world, like a story tree. A worldline is another state of the whole world, of which one is Prime. Routes modelled as worldlines could never be read side by side as one story.
 
 ## Options
 
@@ -152,17 +152,17 @@ Nothing does. The pushing device sends the records it worked out, and every othe
 | Undo one old change | Weak. A change has no identity and is rebuilt by comparing states. Demiurge left Git for this | Strong | Met | Met, unchanged |
 | Who and why | For a commit only | For each change | Met | Met |
 | The world at any moment | Natural | Awkward. With no order, a moment needs a recorded tag | Met | Met |
-| Versions beside each other | Natural | Natural | Met, with a full copy at each fork | Met, with the same copy |
+| Worldlines beside each other | Natural | Natural | Met, with a full copy at each fork | Met, with the same copy |
 | Devices end the same | A merge or a rebase on every sync | Natural, but every build must apply changes identically for ever | Met | Met, unchanged |
 | No approval step | Neutral | Neutral | Met | Met |
-| Use a version as Main and keep Main's later work | Three-way merge | Union | Not met | Met by the combine rule |
-| A version's history shows where its text came from | Follow the parents | The change is in both | Not met. Readers search every version | Not met. See [Later](#later) |
-| Every version syncs | Natural | Natural | Not built | Small. The entries and fork copies already travel |
+| Use a worldline as Prime and keep Prime's later work | Three-way merge | Union | Not met | Met by the combine rule |
+| A worldline's history shows where its text came from | Follow the parents | The change is in both | Not met. Readers search every worldline | Not met. See [Later](#later) |
+| Every worldline syncs | Natural | Natural | Not built | Small. The entries and fork copies already travel |
 | Cost from today | Store snapshots, then rebuild undo and provenance on top. This reverses mission worldcrafter-cele | Make every entry immutable and independent of order, stop rewriting unsent entries, and redo replay, undo, combining and "the world at a moment" | None | One merge function over three states, and one fingerprint |
 
 **Why not version-based throughout.** Demiurge was version-based until mission worldcrafter-cele: Git checkpointed the whole world about once a minute. Undoing one thing the agent did threw away everything written since, and a change had no author or reason of its own.
 
-**Why not change-based throughout.** The attraction is real: a change the agent made in a version would arrive in Main as itself, with its request and its own Undo. Three things stand in the way.
+**Why not change-based throughout.** The attraction is real: a change the agent made in a worldline would arrive in Prime as itself, with its request and its own Undo. Three things stand in the way.
 
 - An unsent entry is rewritten when it is rebased, so it has no fixed content to be named by.
 - A set of changes has no "moment". History, named moments and restores are all built on one. Pijul and Darcs both added tags or snapshots to get it back.
@@ -172,21 +172,21 @@ Nothing does. The pushing device sends the records it worked out, and every othe
 
 ### A fork
 
-Unchanged. A fork stores the whole world at that moment with its `start` entry. That stored state is the version's **base**: what Main and the version last had in common.
+Unchanged. A fork stores the whole world at that moment with its `start` entry. That stored state is the worldline's **base**: what Prime and the worldline last had in common.
 
-### Main as a name
+### Prime as a name
 
-Main is a name that one version carries. Making a version Main moves the name. Nothing is written to the world, what was Main stays as a version, and moving the name back undoes it. The name is one value for the whole world, and if two devices move it while apart, the one that syncs second wins.
+Prime is a name that one worldline carries. Making a worldline Prime moves the name. Nothing is written to the world, what was Prime stays as a worldline, and moving the name back undoes it. The name is one value for the whole world, and if two devices move it while apart, the one that syncs second wins.
 
-About ten places read the ID `main` to mean Main today ([Main](#main)). Most read the name instead. Stored keys and old upgrade steps keep the ID, and the model settings must not follow the name: each version holds its own old copy of them, API keys included.
+About ten places read the ID `main` to mean Prime today ([Prime](#prime)). Most read the name instead. Stored keys and old upgrade steps keep the ID, and the model settings must not follow the name: each worldline holds its own old copy of them, API keys included.
 
-A device stays on the version it has open when Main moves, and says so.
+A device stays on the worldline it has open when Prime moves, and says so.
 
-Edits made to the old Main after a version was started stay on the old Main. To have them too, the writer merges.
+Edits made to the old Prime after a worldline was started stay on the old Prime. To have them too, the writer merges.
 
 ### Merging
 
-A version merges with the version it was started from, in either direction. It is a three-way merge of the base **S**, the version changed **M**, and the version brought in **V**, by the rule in `app/src/sync/combine/`:
+A worldline merges with the worldline it was started from, in either direction. It is a three-way merge of the base **S**, the worldline changed **M**, and the worldline brought in **V**, by the rule in `app/src/sync/combine/`:
 
 ```
 server  = remember(worldOf(S), [one entry: changesBetween(S, M)])
@@ -194,12 +194,12 @@ entries = [one entry: changesBetween(S, V)]
 result  = rebase(worldOf(S), server, entries)
 ```
 
-`result.world` is what M becomes, and `result.conflicts` is what to list. The version takes the place sync gives the combining device, so its text wins a clash.
+`result.world` is what M becomes, and `result.conflicts` is what to list. The worldline takes the place sync gives the combining device, so its text wins a clash.
 
 | Since the fork | Result |
 |---|---|
-| Main changed one part and the version another | Both stay, nothing listed |
-| Both changed the same part | The version's text in place, Main's listed |
+| Prime changed one part and the worldline another | Both stay, nothing listed |
+| Both changed the same part | The worldline's text in place, Prime's listed |
 | One side deleted what the other left alone | Gone, nothing listed |
 | One side deleted what the other edited | It stays with the edit, and the deletion is listed |
 | Both added paragraphs to one document, or scenes to the scene order | All are there |
@@ -208,37 +208,37 @@ result  = rebase(worldOf(S), server, entries)
 Around the merge:
 
 - **One change, one Undo,** written by the path `makeMain` uses today for its overwrite.
-- **A merge changes the open version.** Storage writes only there.
+- **A merge changes the open worldline.** Storage writes only there.
 - **Conflict records need a write of their own,** since that path leaves them alone. Undoing the merge leaves them listed until they are dismissed, as [sync](../rebuild/sync.md) says of any undo.
 - **Conversations and agent records are taken out first.** Conversations keep `gainedTalk`, and model settings are not merged at all.
 - **The result is checked with `combinedProblem`** before it is written. `rebase` does not check that a world loads.
 - **The two entries have fixed, made-up IDs.** A listed text is known by its words and the change it came from (`listedKey` in `combine/conflicts.ts`), so a new ID at each merge would list the same text twice. Every listed text then names the merge as its source, and not the change that wrote it. Naming the real change is a lookup in the log that can be added later.
 
-### Merging a version twice
+### Merging a worldline twice
 
-A second merge from the same base is wrong. The version's older text replaces a newer edit of Main's, and a paragraph Main deleted since comes back unlisted.
+A second merge from the same base is wrong. The worldline's older text replaces a newer edit of Prime's, and a paragraph Prime deleted since comes back unlisted.
 
-There are two ways to prevent it. The second is chosen, because with Main a name that moves, a version is merged by a writer who means to go on with both.
+There are two ways to prevent it. The second is chosen, because with Prime a name that moves, a worldline is merged by a writer who means to go on with both.
 
-1. **Merging a version archives it.** To carry on, the writer starts a new version. Figma's Branching does this.
-2. **Each merge stores the version's state as the next base.** A base stops counting when its merge is undone, in whole or in part, or the changed version is restored to a moment before it, and the base before it applies again. A version then lives on after it is merged, as it does today, at the cost of one more copy of the world for each merge. Merging the other way is the same function with the sides swapped, and moves the base in the same way.
+1. **Merging a worldline archives it.** To carry on, the writer starts a new worldline. Figma's Branching does this.
+2. **Each merge stores the worldline's state as the next base.** A base stops counting when its merge is undone, in whole or in part, or the changed worldline is restored to a moment before it, and the base before it applies again. A worldline then lives on after it is merged, as it does today, at the cost of one more copy of the world for each merge. Merging the other way is the same function with the sides swapped, and moves the base in the same way.
 
 ### `base`
 
 Removed from `WorldVersion`. The merge reads the stored state, and the dialog no longer counts.
 
-### Syncing versions (worldcrafter-9xrl)
+### Syncing worldlines (worldcrafter-9xrl)
 
-- **What is new:** a version's name and archive state, `records` rows on the server for each version, and agreed records on each device for each version.
+- **What is new:** a worldline's name and archive state, `records` rows on the server for each worldline, and agreed records on each device for each worldline.
 - **The name** can be carried by the fork entry. Renaming and archiving are small entries, or one small record for the world merged by `updatedAt`, which `WorldVersion.updatedAt` allows for.
-- **Combining** needs no new rule. It already works one version at a time.
-- **A merge** is an ordinary change to one version, and a device with unsent changes to that version rebases them over it like any other. Its base has to travel too. **Making a version Main** is one value that syncs.
-- **`checkout` entries** say which version a device has open. They travel, and a device that receives one must not act on it.
-- **`finish` and `sync-server check`** become per version.
+- **Combining** needs no new rule. It already works one worldline at a time.
+- **A merge** is an ordinary change to one worldline, and a device with unsent changes to that worldline rebases them over it like any other. Its base has to travel too. **Making a worldline Prime** is one value that syncs.
+- **`checkout` entries** say which worldline a device has open. They travel, and a device that receives one must not act on it.
+- **`finish` and `sync-server check`** become per worldline.
 
 ### A fingerprint on each push
 
-Each push carries two fingerprints of the version's agreed records: as the push found them, and as it leaves them. The server refuses a push whose first doesn't match what it holds, and stores the second beside the revision. A device that has applied a pull works out its own and compares. If they differ, sync stops for that world and says so.
+Each push carries two fingerprints of the worldline's agreed records: as the push found them, and as it leaves them. The server refuses a push whose first doesn't match what it holds, and stores the second beside the revision. A device that has applied a pull works out its own and compares. If they differ, sync stops for that world and says so.
 
 It catches a replay or a combination that comes out different on one device. It does not catch storage changed behind the app's back, which would take hashing the whole world at every sync.
 
@@ -253,22 +253,22 @@ It catches a replay or a combination that comes out different on one device. It 
 - `undoChange`, and its rule that a part goes back only if it still says what the change left.
 - Conflicts as records, and deleted records that keep what they last said.
 - The full copy at a fork.
-- The ID `main` of the first version, and the rule that a version merges only with the version it came from.
+- The ID `main` of the first worldline, and the rule that a worldline merges only with the worldline it came from.
 - Requests and agent sessions belonging to the whole world.
 
 ### Later
 
 The second is the mission's last step. The first is not planned.
 
-- **Where a version came from.** The fork entry could name its source moment as a named moment does, by version, change ID and `seq`. History could then go on from a version's first entry into its parent, and the search across versions in `agent-marks.ts` could go.
-- **One change brought into another version.** It is a merge of three states: the source before the change, after it, and the target now. In the target it is a new change with its own ID, the same author and request, and a link to the change it came from. It can't keep the change ID, because undo's reports and dismissed marks are kept for the whole world under it.
+- **Where a worldline came from.** The fork entry could name its source moment as a named moment does, by worldline, change ID and `seq`. History could then go on from a worldline's first entry into its parent, and the search across worldlines in `agent-marks.ts` could go.
+- **One change brought into another worldline.** It is a merge of three states: the source before the change, after it, and the target now. In the target it is a new change with its own ID, the same author and request, and a link to the change it came from. It can't keep the change ID, because undo's reports and dismissed marks are kept for the whole world under it.
 
 ## Why a fork cannot be a pointer
 
-A fork that named its parent entry, and copied nothing, would save 4 MB a version. It fails on a world that syncs.
+A fork that named its parent entry, and copied nothing, would save 4 MB a worldline. It fails on a world that syncs.
 
-- **Entries move.** An unsent entry is rewritten when it is rebased. If a version forks from Main at an unsent entry, replaying Main to that entry later gives a state the version never started from.
-- **Replay reads one device.** `replayTo` reads this device's entries only, so "Main at entry E" leaves out other devices' work. worldcrafter-giw1 changes that, and not the point above.
+- **Entries move.** An unsent entry is rewritten when it is rebased. If a worldline forks from Prime at an unsent entry, replaying Prime to that entry later gives a state the worldline never started from.
+- **Replay reads one device.** `replayTo` reads this device's entries only, so "Prime at entry E" leaves out other devices' work. worldcrafter-giw1 changes that, and not the point above.
 - **The server keeps no past.** Its `records` rows are the newest state.
 
 The same holds for a base that is a position in a log, which is what `base` is today. A branch point has to be a stored state.
@@ -279,9 +279,9 @@ A content hash can do five jobs. Demiurge needs it for one.
 
 | Job | Needed? |
 |---|---|
-| Name a state when no authority numbers them, which is why Git has them | No. The world, the version and the server's revision name a state |
+| Name a state when no authority numbers them, which is why Git has them | No. The world, the worldline and the server's revision name a state |
 | Tell that a push landed, or landed twice | No. An entry is named by `device` and `seq`, and the server refuses a push that doesn't follow the last |
-| Store unchanged content once across branches | Not yet. Storing each record under its hash would let a fork share what didn't change, at the cost of a second storage layout, to save 4 MB a version |
+| Store unchanged content once across branches | Not yet. Storing each record under its hash would let a fork share what didn't change, at the cost of a second storage layout, to save 4 MB a worldline |
 | Show tampering | No. There is one writer and one server |
 | Notice that two copies have drifted apart | Yes. This is the fingerprint above |
 
@@ -292,7 +292,7 @@ Removing Git lost none of this. Git's hashes named checkpoints inside one browse
 The merge was run on small hand-made worlds, in a script outside the repository, with the construction under [Merging](#merging). Every row of that table came out as shown, except the last, which follows from the rule and was not run. Two more cases were run:
 
 - Merge, undo, merge again from the same base: the same result as the first time, and the conflict record is not duplicated.
-- A second merge from the same base without an undo: wrong, as [Merging a version twice](#merging-a-version-twice) says. With the version's state at the first merge as the base, it came out right with nothing listed.
+- A second merge from the same base without an undo: wrong, as [Merging a worldline twice](#merging-a-worldline-twice) says. With the worldline's state at the first merge as the base, it came out right with nothing listed.
 
 One difference gave the same result as separate entries in the two cases compared: a part edited twice, and a part edited and then put back.
 
@@ -302,21 +302,21 @@ Not tried:
 - `combinedProblem` on a merged world.
 - A world of real size.
 - Two states that have drifted for weeks. Sync's trials cover minutes. How scene order comes out after a large restructure, and how many conflicts are listed, are the main unknowns. They need a trial on a real world.
-- Main as a name. Nothing of it was tried.
+- Prime as a name. Nothing of it was tried.
 - The fingerprint. None of it is built.
 
 No test in the repository covers any of this yet.
 
 ## What was decided
 
-1. **Does "Use this version as Main" merge, or replace?** Neither. It moves a name, and merging is a separate action.
-2. **Does a version end when it is merged?** No. Each merge stores the next base.
+1. **Does "Use this worldline as Prime" merge, or replace?** Neither. It moves a name, and merging is a separate action.
+2. **Does a worldline end when it is merged?** No. Each merge stores the next base.
 3. **Can one change be brought across by itself?** Yes, as the last step ([Later](#later)).
 
 ## Decisions this builds on
 
 - Mission worldcrafter-cele, decision 2: undo afterwards, no approval step.
-- Mission worldcrafter-cele, decision 6: versions stay, on the log. "Propose to Main" went, and **Use this version as Main** replaced it.
+- Mission worldcrafter-cele, decision 6: worldlines stay, on the log. "Propose to Prime" went, and **Use this worldline as Prime** replaced it.
 - Mission worldcrafter-ezlm, decision 2: the server numbers pushes, and the device that syncs second combines.
 - Mission worldcrafter-ezlm, decisions 3 and 16: the combine rule, and deleted things that keep what they last said.
 
@@ -350,7 +350,7 @@ Each system below is described from its own documentation, linked beside each st
 - Stores an "unordered set of immutable artifacts" named by hash, with the tables a cache that can be rebuilt ([overview](https://fossil-scm.org/home/doc/trunk/www/tech_overview.wiki)).
 - The manifest of a check-in lists its parents in the P card and, in the Q card, check-ins "cherry-picked for inclusion in or exclusion from" it ([file format](https://fossil-scm.org/home/doc/trunk/www/fileformat.wiki)). So a cherry-pick and a backout are recorded, which Git does not do.
 - It has no rebase on purpose: a rebase is "a merge that forgets where it came from" ([rebase considered harmful](https://fossil-scm.org/home/doc/trunk/www/rebaseharm.md)).
-- Lesson for Demiurge: recording where a merge or a copied change came from is one field. Demiurge's fork entry names its source version but not the moment, and "Use as Main" records nothing about what it took.
+- Lesson for Demiurge: recording where a merge or a copied change came from is one field. Demiurge's fork entry names its source worldline but not the moment, and "Use as Prime" records nothing about what it took.
 
 ### Change-based
 
@@ -398,7 +398,7 @@ These are the systems in Demiurge's own family: a central server orders the chan
 - The server keeps nothing of a deleted object. Its properties stay in the undo buffer of the client that deleted it.
 - A journal numbers every change per file ([reliability post](https://www.figma.com/blog/making-multiplayer-more-reliable/)). What users see as history is checkpoints about every 30 minutes, and named versions.
 
-**Figma, Branching.** The closest shipped product to what Demiurge's versions are.
+**Figma, Branching.** The closest shipped product to what Demiurge's worldlines are.
 - A branch is "an exact replica of the main file in its current state" ([guide](https://help.figma.com/hc/en-us/articles/360063144053-Guide-to-branching)). You cannot branch a branch ([best practices](https://www.figma.com/best-practices/branching-in-figma/)).
 - Updating from main is all or nothing, and so is merging. A conflict is an element changed on both sides. Main and branch are shown side by side and the user picks one for each, or one side for all ([updates](https://help.figma.com/hc/en-us/articles/5665728006423-Get-updates-from-main-files)).
 - A merge appears in main's history as one checkpoint, and the detail stays in the branch.

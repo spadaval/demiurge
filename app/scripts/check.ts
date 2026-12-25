@@ -35,6 +35,7 @@ const wanted = process.argv.slice(2);
  */
 const SPLIT: Readonly<Record<string, number | readonly string[]>> = {
   "scripts/story.test.ts": 4,
+  "src/undo/merge.test.ts": 3,
   "src/app/manuscript-titles.app.test.tsx": [
     "^memory: sidebar",
     "^indexeddb: sidebar",
