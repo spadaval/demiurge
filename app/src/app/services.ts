@@ -39,6 +39,7 @@ import { createRenames } from "./renames";
 import { createScratchpad } from "./scratchpad";
 import { createScratchpadProcess } from "./scratchpad-process";
 import { createSidebarStore } from "./sidebar";
+import { createStorageNoticeStore } from "./storage-notice";
 import { createStoryReviews } from "./story-reviews";
 import { createAppTrees } from "./story-trees";
 import { createAppSync } from "./sync";
@@ -399,6 +400,7 @@ export async function createAppServices(
     manuscript,
     layers: createLayerStore(keyValue, workspace.worldId),
     pageView: createPageViewStore(keyValue, workspace.worldId),
+    storageNotice: createStorageNoticeStore(keyValue),
     sidebar,
     layerSource: input.layerSource,
     environment: input.environment,

@@ -8,13 +8,11 @@ import type { StorageAdapter } from "~/storage/types";
 import { applyStoryCommand, type StoryCommand } from "~/story/commands";
 import { saveStory } from "~/story/store";
 import { newStory } from "~/story/story";
-import { pickMenu } from "~/test/menu";
 import { createStorageConnection } from "~/workspace/connection";
 import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
-import { beatsAnnotationId, serializeBeatsRecord } from "./passages-model";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
 
@@ -65,30 +63,6 @@ async function seed() {
       content: [{ type: "p", id: "p1", children: [{ text: "It was foggy." }] }],
       updatedAt: 1,
     })
-  )._unsafeUnwrap();
-  (
-    await storage.annotations.save(
-      serializeBeatsRecord(
-        "prose",
-        {
-          version: 1,
-          anchors: { p1: "b1" },
-          beats: [
-            {
-              id: "b1",
-              name: "Discovery",
-              summary: "",
-              purpose: "Set a trap",
-              learns: "A differently worded discovery",
-              holdsBack: "A planned secret",
-              createdAt: 1,
-              updatedAt: 1,
-            },
-          ],
-        },
-        1,
-      ),
-    )
   )._unsafeUnwrap();
   return storage;
 }
@@ -154,26 +128,6 @@ async function openCheck(view: HTMLElement) {
   await settle();
 }
 
-const SCENE_MENU = "[aria-label='Scene actions']";
-
-async function openDetails(pane: Element) {
-  await until(() => pane.querySelector(SCENE_MENU) !== null);
-  await pickMenu(pane, "Scene actions", "Scene details");
-  await until(() => pane.querySelector(".scene-check") !== null);
-}
-
-async function checkHistory(
-  router: ReturnType<typeof createAppRouter>,
-  pane: Element,
-) {
-  await act(async () => router.history.back());
-  await until(() => pane.querySelector(SCENE_MENU) !== null);
-  expect(router.state.location.pathname).toBe("/doc/prose");
-  await act(async () => router.history.forward());
-  await until(() => pane.querySelector(".scene-check") !== null);
-  expect(router.state.location.pathname).toBe("/world");
-}
-
 for (const readOnly of [false, true]) {
   test(`a planned scene check is on demand without creating a session or document (${readOnly ? "reader" : "writer"})`, async () => {
     const storage = await seed();
@@ -186,9 +140,6 @@ for (const readOnly of [false, true]) {
     expect(view.querySelector(".scene-check-body")).toBeNull();
     await openCheck(view);
     expect(view.querySelector(".scene-check")?.textContent).toContain(
-      "This scene has no prose yet",
-    );
-    expect(view.querySelector(".scene-check")?.textContent).toContain(
       "Nothing in this scene is placed in time yet",
     );
     expect(view.querySelector(".scene-check")?.textContent).toContain(
@@ -199,87 +150,40 @@ for (const readOnly of [false, true]) {
     expect(requests()).toBe(0);
   });
 
-  test(`writing links to the same check, without a tool of its own (${readOnly ? "reader" : "writer"})`, async () => {
+  test(`a written scene has the same check in its Details, beside its text (${readOnly ? "reader" : "writer"})`, async () => {
     const storage = await seed();
-    const { view, requests, router } = await render(
+    const { view, requests, router, workspace } = await render(
       storage,
       "/doc/prose",
       readOnly,
     );
+    const ways = () => [
+      ...view.querySelectorAll<HTMLElement>(".document-ways button"),
+    ];
     expect(
-      [...view.querySelectorAll(".document-ways button")].map(
-        (b) => b.getAttribute("aria-label") ?? b.textContent,
-      ),
-    ).toEqual([...(readOnly ? [] : ["Check scene", "Links"]), "History"]);
+      ways().map((b) => b.getAttribute("aria-label") ?? b.textContent),
+    ).toEqual([...(readOnly ? [] : ["Check scene"]), "Details", "History"]);
     const before = (await storage.dump())._unsafeUnwrap();
-    await openDetails(view);
+    await act(async () =>
+      ways()
+        .find((b) => b.textContent === "Details")
+        ?.click(),
+    );
     await openCheck(view);
-    await until(
-      () =>
-        view
-          .querySelector(".scene-check-beats")
-          ?.textContent?.includes("A planned secret") === true,
-    );
-    expect(view.querySelector(".scene-check-beats")?.textContent).toContain(
-      "The reader learns",
-    );
-    expect(view.querySelector(".scene-check-beats")?.textContent).toContain(
-      "A differently worded discovery",
-    );
     expect(view.querySelector(".scene-check-body")?.textContent).toContain(
       "The lamp was out: held back",
     );
-    expect(view.querySelector(".scene-check-body")?.textContent).not.toContain(
-      "A differently worded discovery: revealed",
-    );
     expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
-    await checkHistory(router, view);
+    // An old address of its record leads to the same place, in the same tab.
+    await act(() =>
+      router.navigate({ to: "/world", search: { at: "scene:written" } }),
+    );
+    await until(() => router.state.location.pathname === "/doc/prose");
+    expect(workspace.tabs.get().open).toEqual(["prose"]);
+    expect(view.querySelector(".scene-details")).not.toBeNull();
     expect(requests()).toBe(0);
   });
 }
-
-test("absent notes are distinct from unreadable notes and explicit retry reads a later save", async () => {
-  const storage = await seed();
-  const saved = (
-    await storage.annotations.load(beatsAnnotationId("prose"))
-  )._unsafeUnwrap();
-  (await storage.annotations.delete(saved.id))._unsafeUnwrap();
-  const { view, services } = await render(storage, "/world?at=scene:written");
-  await openCheck(view);
-  await until(
-    () =>
-      view
-        .querySelector(".scene-check-beats")
-        ?.textContent?.includes("No beats yet.") === true,
-  );
-  expect(view.querySelector(".scene-check-beats")?.textContent).not.toContain(
-    "couldn’t be read",
-  );
-  await act(async () => {
-    (
-      await services.bible.storage.annotations.save({ ...saved, data: null })
-    )._unsafeUnwrap();
-    await services.bible.refresh();
-  });
-  await until(
-    () =>
-      view
-        .querySelector(".scene-check-beats")
-        ?.textContent?.includes("damaged") === true,
-  );
-  (await storage.annotations.save(saved))._unsafeUnwrap();
-  await act(async () =>
-    [...view.querySelectorAll<HTMLButtonElement>(".scene-check button")]
-      .find((b) => b.textContent === "Try again")
-      ?.click(),
-  );
-  await until(
-    () =>
-      view
-        .querySelector(".scene-check-beats")
-        ?.textContent?.includes("A planned secret") === true,
-  );
-});
 
 test("an open check follows disclosure moves, removal and restoration", async () => {
   const { view, services } = await render(
@@ -337,94 +241,56 @@ test("an open check follows disclosure moves, removal and restoration", async ()
   expect(view.querySelector(".scene-check-body")).toBeNull();
 });
 
-for (const failure of [
-  "missing prose",
-  "unreadable prose",
-  "unreadable notes",
-  "failed notes",
-  "failed prose",
-] as const) {
-  test(`a check handles ${failure} without writing`, async () => {
-    const base = await seed();
-    if (failure === "missing prose")
-      (await base.documents.delete("prose"))._unsafeUnwrap();
-    if (failure === "unreadable prose")
-      (
-        await base.documents.save({
-          id: "prose",
-          title: "Bad prose",
-          content: { invalid: true },
-          updatedAt: 1,
-        })
-      )._unsafeUnwrap();
-    if (failure === "unreadable notes")
-      (
-        await base.annotations.save({
-          id: beatsAnnotationId("prose"),
-          documentId: "prose",
-          kind: "passage_beats",
-          data: null,
-          updatedAt: 1,
-        })
-      )._unsafeUnwrap();
-    const storage: StorageAdapter = {
-      ...base,
-      close: () => {},
-      documents: {
-        ...base.documents,
-        load: (id) =>
-          failure === "failed prose"
-            ? errAsync({
-                kind: "failure",
-                operation: "load",
-                message: "Read failed",
-                cause: null,
-              })
-            : base.documents.load(id),
-      },
-      annotations: {
-        ...base.annotations,
-        load: (id) =>
-          failure === "failed notes"
-            ? errAsync({
-                kind: "failure",
-                operation: "load",
-                message: "Read failed",
-                cause: null,
-              })
-            : base.annotations.load(id),
-      },
-    };
-    const { view, workspace, requests } = await render(
-      storage,
-      "/world?at=scene:written",
-    );
-    const before = (await storage.dump())._unsafeUnwrap();
-    await openCheck(view);
-    const notice =
-      failure === "missing prose"
-        ? "This scene’s prose is missing"
-        : failure === "unreadable prose"
-          ? "This scene’s prose is damaged"
-          : failure === "unreadable notes"
-            ? "The beats are damaged"
-            : failure === "failed notes"
-              ? "The beats couldn’t be read"
-              : "This scene’s prose couldn’t be read";
-    await until(
-      () =>
-        view
-          .querySelector(".scene-check-beats")
-          ?.textContent?.includes(notice) === true,
-    );
-    expect(view.querySelector(".scene-check-body")?.textContent).toContain(
-      "The lamp was out: held back",
-    );
-    expect(workspace.loaded.get().size).toBe(0);
-    expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
-    expect(requests()).toBe(0);
-  });
-}
+test("a scene whose prose is gone opens on its page, with the check", async () => {
+  const storage = await seed();
+  (await storage.documents.delete("prose"))._unsafeUnwrap();
+  const { view, workspace, router } = await render(
+    storage,
+    "/world?at=scene:plan",
+  );
+  const before = (await storage.dump())._unsafeUnwrap();
+  const row = [...view.querySelectorAll<HTMLElement>(".rail a")].find((a) =>
+    a.textContent?.includes("A written scene"),
+  );
+  await act(async () => row?.click());
+  await until(
+    () => view.querySelector(".sheet-title")?.textContent === "A written scene",
+  );
+  expect(router.state.location.search).toEqual({ at: "scene:written" });
+  expect(view.querySelector(".page-meta")?.textContent).toContain(
+    "its prose document was removed",
+  );
+  await openCheck(view);
+  expect(view.querySelector(".scene-check-body")?.textContent).toContain(
+    "The lamp was out: held back",
+  );
+  // An old address of the text leads there too.
+  await act(() =>
+    router.navigate({
+      to: "/doc/$documentId",
+      params: { documentId: "prose" },
+    }),
+  );
+  await until(() => router.state.location.pathname === "/world");
+  expect(router.state.location.search).toEqual({ at: "scene:written" });
+  expect(workspace.tabs.get().open).not.toContain("prose");
+  expect(workspace.loaded.get().size).toBe(0);
+  expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
+});
+
+test("prose removed after it was listed doesn't send its scene back and forth", async () => {
+  const storage = await seed();
+  const { view, router } = await render(storage, "/world?at=scene:plan");
+  (await storage.documents.delete("prose"))._unsafeUnwrap();
+  await act(() =>
+    router.navigate({ to: "/world", search: { at: "scene:written" } }),
+  );
+  await until(
+    () => view.querySelector(".sheet-title")?.textContent === "A written scene",
+  );
+  await settle();
+  expect(router.state.location.search).toEqual({ at: "scene:written" });
+});
 
 test("failed story reads withhold the old check until a successful retry", async () => {
   const base = await seed();

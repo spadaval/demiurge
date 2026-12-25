@@ -14,6 +14,7 @@ import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
+import { createStorageNoticeStore } from "./storage-notice";
 import type { AppSync, ShownConflict, SyncStatus, SyncView } from "./sync";
 import { SYNC_WORDS, statusTitle } from "./sync-words";
 import type { Turning, WorldManagement } from "./world-management";
@@ -118,7 +119,7 @@ async function render(
   );
   // The account has answered.
   await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-  return { calls, sync };
+  return { calls, sync, keys };
 }
 
 const sections = () =>
@@ -319,6 +320,32 @@ test("the storage notice shows for a world that doesn't sync, and not for one th
   expect(notice()).toBeNull();
   await say({ mode: "off", onServer: false });
   expect(notice()).not.toBeNull();
+});
+
+test("the storage notice can be put away for good, and the world's row still says it", async () => {
+  const notice = () => container?.querySelector(".storage-notice");
+  const row = () => section()?.querySelector("li[aria-current]")?.textContent;
+  const { sync, keys } = await render(
+    { mode: "none" },
+    { account: answering(signedIn), persistence: "refused" },
+  );
+  await act(async () =>
+    notice()?.querySelector<HTMLElement>("button")?.click(),
+  );
+  expect(notice()).toBeNull();
+  expect(row()).toContain(SYNC_WORDS.atRisk);
+  // The next visit, and any other world in this browser.
+  const again = createStorageNoticeStore({
+    getItem: (key) => keys.get(key) ?? null,
+    setItem: () => {},
+  });
+  expect(again.get()).toBe(true);
+  // A copy on the server is safe from this browser.
+  const state = sync.state as ReturnType<typeof createStore<SyncView>>;
+  await act(async () =>
+    state.set({ ...state.get(), mode: "on", onServer: true }),
+  );
+  expect(row()).not.toContain(SYNC_WORDS.atRisk);
 });
 
 test.each([

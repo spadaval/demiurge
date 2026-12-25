@@ -925,6 +925,19 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   margin-top: 48px;
 }
 
+.article-link-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 8px;
+}
+
+.article-link-form > select {
+  width: auto;
+  max-width: 100%;
+}
+
 .article-scenes .record-row {
   align-items: center;
 }
@@ -947,6 +960,8 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   grid-column: 3;
   grid-row: 1 / span 3;
   min-width: 0;
+  /* On a wide window a row's "+" stays near what it adds to. */
+  max-width: 480px;
   padding: 8px 24px 0 32px;
   font-size: var(--text-sm);
 }
@@ -964,10 +979,6 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   margin: 0;
   font: 600 var(--text-sm) / 1.4 var(--font-apparatus);
   color: var(--ink-3);
-}
-
-.infobox .record-gaps {
-  margin-top: 16px;
 }
 
 .infobox .record-row {
@@ -1038,6 +1049,7 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   .infobox {
     grid-column: 1;
     grid-row: auto;
+    max-width: none;
     margin-top: 32px;
     padding: 24px 0 0;
     border-top: 1px solid var(--rule);

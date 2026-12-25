@@ -1,20 +1,14 @@
-import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { validateDocument } from "~/content/schema";
 import type { TellingHow } from "~/story/learning";
-import { formatRef, refKey } from "~/story/refs";
+import { refKey } from "~/story/refs";
 import { sceneCheck, viewpointTurnKey } from "~/story/scene-check";
 import type { Ref, Story } from "~/story/story";
 import { refLabel } from "~/story/touches";
 import { useServices, useStore } from "./hooks";
-import {
-  type Beat,
-  beatsAnnotationId,
-  parseBeatsRecord,
-} from "./passages-model";
+import { RecordRef } from "./inspector-parts";
 import { heldWords } from "./story-words";
 
-/** No DocumentSession or editable annotation controller is needed here. */
+/** What has happened and who knows what as a scene opens, on demand. */
 export function SceneCheck({ sceneId }: { sceneId: string }) {
   const [open, setOpen] = useState(false);
   const { bible } = useServices();
@@ -51,9 +45,9 @@ export function SceneCheck({ sceneId }: { sceneId: string }) {
 
 function EvidenceRef({ story, subject }: { story: Story; subject: Ref }) {
   return (
-    <Link className="ref" to="/world" search={{ at: formatRef(subject) }}>
+    <RecordRef subject={subject}>
       {refLabel(story, subject).replace(/\.$/, "")}
-    </Link>
+    </RecordRef>
   );
 }
 
@@ -264,7 +258,6 @@ function SceneCheckBody({ story, sceneId }: { story: Story; sceneId: string }) {
           </>
         )}
       </details>
-      <SavedBeatIntentions story={story} sceneId={sceneId} />
     </div>
   );
 }
@@ -278,111 +271,3 @@ const TOLD: Record<TellingHow, string> = {
   plants: "planted",
   paysOff: "paid off",
 };
-
-type SavedBeats = {
-  attempt: number;
-  story: Story;
-  beats: readonly Beat[];
-  notices: string[];
-};
-
-function SavedBeatIntentions({
-  story,
-  sceneId,
-}: {
-  story: Story;
-  sceneId: string;
-}) {
-  const { bible } = useServices();
-  const documentId = story.scenes.find((s) => s.id === sceneId)?.documentId;
-  const [saved, setSaved] = useState<SavedBeats | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    if (!documentId) return;
-    let current = true;
-    setSaved(null);
-    void (async () => {
-      const [document, annotation] = await Promise.all([
-        bible.storage.documents.load(documentId),
-        bible.storage.annotations.load(beatsAnnotationId(documentId)),
-      ]);
-      if (!current) return;
-      const notices: string[] = [];
-      if (document.isErr())
-        notices.push(
-          document.error.kind === "not_found"
-            ? "This scene’s prose is missing."
-            : "This scene’s prose couldn’t be read.",
-        );
-      else if (validateDocument(document.value.content).isErr())
-        notices.push("This scene’s prose is damaged.");
-      let beats: readonly Beat[] = [];
-      if (annotation.isErr()) {
-        if (annotation.error.kind !== "not_found")
-          notices.push("The beats couldn’t be read.");
-      } else {
-        const parsed = parseBeatsRecord(annotation.value);
-        if (annotation.value.documentId !== documentId || parsed.isErr())
-          notices.push("The beats are damaged.");
-        else beats = parsed.value.beats;
-      }
-      setSaved({ story, beats, notices, attempt });
-    })();
-    return () => {
-      current = false;
-    };
-    // The explicit retry re-reads saved data without creating a controller.
-  }, [bible, story, documentId, attempt]);
-  return (
-    <details className="scene-check-beats">
-      <summary>Beats</summary>
-      {!documentId ? (
-        <p>No beats. This scene has no prose yet.</p>
-      ) : !saved || saved.story !== story || saved.attempt !== attempt ? (
-        <output>Reading the beats…</output>
-      ) : (
-        <>
-          {saved.notices.map((notice) => (
-            <output key={notice}>{notice}</output>
-          ))}
-          {saved.notices.length > 0 && (
-            <button
-              className="text-button"
-              type="button"
-              onClick={() => setAttempt((n) => n + 1)}
-            >
-              Try again
-            </button>
-          )}
-          {saved.beats.length === 0 ? (
-            saved.notices.length === 0 && <p>No beats yet.</p>
-          ) : (
-            <ul>
-              {saved.beats.map((beat) => (
-                <li key={beat.id}>
-                  <strong>{beat.name || "Untitled beat"}</strong>
-                  <dl>
-                    {[
-                      ["Summary", beat.summary],
-                      ["Purpose", beat.purpose],
-                      ["The reader learns", beat.learns],
-                      ["Holds back", beat.holdsBack],
-                    ].map(
-                      ([label, value]) =>
-                        value && (
-                          <div key={label}>
-                            <dt>{label}</dt>
-                            <dd>{value}</dd>
-                          </div>
-                        ),
-                    )}
-                  </dl>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-    </details>
-  );
-}

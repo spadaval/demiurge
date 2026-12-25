@@ -9,8 +9,8 @@
  * words it is to change, and is in the bar only while it holds work.
  */
 import {
-  BookMarked,
   ClipboardCheck,
+  Info,
   Layers2,
   PenLine,
   UserRound,
@@ -24,6 +24,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { sceneOfDocument } from "~/story/scenes";
 import type { DocumentSession } from "~/workspace/document-session";
 import { Bookkeeping } from "./bookkeeping";
 import { EarlierVersions, hiddenVersions } from "./earlier-versions";
@@ -34,8 +35,8 @@ import { PAGE_VIEWS } from "./page-view";
 import { getPassagesController } from "./passages-controller";
 import { Reference } from "./reference";
 import { SaveIcon } from "./save-status";
+import { SceneDetails } from "./scene-details";
 import { Segmented } from "./segmented";
-import { Sources } from "./sources";
 import { SceneWritingCount } from "./writing-count";
 import { WritingTools } from "./writing-tools";
 
@@ -49,7 +50,7 @@ const TOOLS = [
     work: "bookkeeping",
     listed: true,
   },
-  { title: "Links", icon: BookMarked, work: "links", listed: true },
+  { title: "Details", icon: Info, work: "links", listed: true },
   { title: "Earlier versions", icon: Layers2, work: "versions", listed: false },
 ] as const;
 type Tool = (typeof TOOLS)[number]["work"];
@@ -58,30 +59,39 @@ const VIEW_NAMES = { beats: "Beats", both: "Both", text: "Text" } as const;
 export function DocumentTools({
   session,
   scene = false,
+  links = true,
   readOnly = false,
 }: {
   session: DocumentSession | null;
   /** It is a scene's text, so it has beats, a length and a check. */
   scene?: boolean;
+  /** Its details are a tool. An article has them on its page. */
+  links?: boolean;
   /** The document can't be written now. */
   readOnly?: boolean;
 }) {
   const id = useId();
-  const { documentWork, generation, pageView } = useServices();
+  const { bible, documentWork, generation, pageView } = useServices();
   const panels = useStore(documentWork.panels);
   const pending = useStore(documentWork.all);
   const requested = useStore(documentWork.requested);
   const slip = useStore(generation.slip);
   const view = useStore(pageView);
   const locked = readOnly || (session?.readOnly ?? false);
+  const story = useStore(bible.state);
+  /** What can be opened in a tab that can only read. */
+  const readable = (work: string) =>
+    work === "reference" ||
+    work === "versions" ||
+    (work === "links" &&
+      links &&
+      session?.readOnly === true &&
+      story.kind === "ready" &&
+      sceneOfDocument(story.story, session.documentId) !== undefined);
   const kept = session ? panels.get(session.documentId) : undefined;
   const active =
-    TOOLS.find(
-      ({ work }) =>
-        work === kept &&
-        // Nothing to do here in a tab that can only read.
-        (!locked || work === "reference" || work === "versions"),
-    )?.work ?? null;
+    TOOLS.find(({ work }) => work === kept && (!locked || readable(work)))
+      ?.work ?? null;
   const bar = useRef<HTMLDivElement>(null);
   /** The text opened it, so leaving it goes back there. */
   const fromProse = useRef(false);
@@ -144,7 +154,10 @@ export function DocumentTools({
   const [reference, setReference] = useState<string | null>(null);
   useEffect(() => {
     if (!session || requested?.documentId !== session.documentId) return;
-    const tool = TOOLS.find(({ work }) => work === requested.tool)?.work;
+    const onPage = requested.tool === "links" && !links;
+    const tool = onPage
+      ? undefined
+      : TOOLS.find(({ work }) => work === requested.tool)?.work;
     if (tool) {
       setActive(tool);
       fromProse.current = requested.action !== undefined;
@@ -155,7 +168,7 @@ export function DocumentTools({
     // One that asks for more is cleared by what does it.
     if (!requested.action || tool === "reference")
       documentWork.requested.set(null);
-  }, [session, requested, setActive, documentWork, pageView]);
+  }, [session, requested, links, setActive, documentWork, pageView]);
   // A request put together here takes the column.
   const slipHere = slip !== null && slip.documentId === session?.documentId;
   useEffect(() => {
@@ -219,7 +232,7 @@ export function DocumentTools({
       case "bookkeeping":
         return <Review session={held} />;
       case "links":
-        return <Sources session={held} />;
+        return <SceneDetails session={held} active={active === "links"} />;
       case "versions":
         return <EarlierVersions session={held} />;
     }
@@ -274,6 +287,7 @@ export function DocumentTools({
           )}
           <div className="document-ways">
             {TOOLS.map(({ title, icon: Icon, work, listed }) => {
+              if (work === "links" && !links) return null;
               const waiting = pending.some(
                 (p) => p.documentId === session?.documentId && p.panel === work,
               );
@@ -313,7 +327,9 @@ export function DocumentTools({
                   )
                 );
               if (work === "bookkeeping" && !scene && !waiting) return null;
-              return (listed && !locked) || waiting ? button : null;
+              return (listed && (!locked || readable(work))) || waiting
+                ? button
+                : null;
             })}
             {session && <HistoryMenu session={session} className="" />}
           </div>

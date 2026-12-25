@@ -127,7 +127,7 @@ A topic is started from the thing it is about (`app/src/app/anchored-talk.tsx`):
 
 - On a scene sheet, Talk opens the scene’s discussion page. Talk about selection quotes the selected words. It records which occurrence the writer chose when words repeat and includes each paragraph’s part when a selection crosses paragraphs.
 - On a chapter sheet, Talk opens the chapter’s discussion page. The complete chapter ID is the subject, even when titles repeat or contain URL punctuation. Scope links return to the chapter sheet, and saved subject and topic tabs retain their IDs.
-- A record's detail in the World inspector has a "Talk" field: its open topics, each a reference to its sheet, then "Talk about this record". A scene's record talks about the scene, so the topic is the same as one started from the scene's prose.
+- A record's detail in the World inspector has a "Talk" field: its open topics, each a reference to its sheet, then "Talk about this record". A planned scene's page talks about the scene, so the topic is the same as one started from the scene's prose.
 
 A subject with no saved topics opens a focused composer, except Scratchpad, which requires an explicit text choice. New topic starts another discussion or returns to the current draft. A scene and its selected passage share one subject route. The scene’s Talk action preserves the selected passage, even before typing. A different selection cannot replace an unfinished question or edited request. The writer can send or discard it first. If the scene moves to Trash, the writer can still copy or discard the question. Restoring the scene returns the selection.
 

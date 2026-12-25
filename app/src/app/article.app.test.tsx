@@ -20,6 +20,7 @@ import { ARTICLE_KINDS } from "~/story/metadata";
 import { formatRef } from "~/story/refs";
 import { executeStoryCommand, loadStory, saveStory } from "~/story/store";
 import { defaultFolder, reconcileArticles, wikiTree } from "~/story/wiki";
+import { pickMenu } from "~/test/menu";
 import { createStorageConnection } from "~/workspace/connection";
 import { type KeyValueStore, worldTab } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -457,11 +458,9 @@ test("typing at every step of an article's first save keeps every key in one foc
   });
   await openArticle(view, router);
   const toolbar = view.querySelector(".document-toolbar");
-  // An article has no beats, count or scene to check.
-  expect(
-    [...(toolbar?.querySelectorAll("button") ?? [])].map((b) => b.textContent),
-  ).toEqual(["Links"]);
-  expect(toolbar?.querySelectorAll("button:disabled")).toHaveLength(1);
+  // An article has no beats, count or scene to check, and its links and
+  // citations are on its page.
+  expect(toolbar?.querySelectorAll("button")).toHaveLength(0);
   expect(view.querySelector(".beats")).toBeNull();
   expect(toolbar?.querySelectorAll("button[aria-controls]")).toHaveLength(0);
   const field = view.querySelector<HTMLElement>(".article-prose .prose");
@@ -604,19 +603,7 @@ test("first-write failure and retry keep the article controls, editor and every 
     ),
   ).toContain("Storm front.");
   expect(services.articleDrafts.problem(PLACE).get()).toBeNull();
-  const control = button(toolbar as HTMLElement, "Links");
-  expect(control.disabled).toBe(false);
-  expect(control.tabIndex).toBe(0);
-  await act(async () => {
-    control.focus();
-    control.click();
-  });
-  expect(document.activeElement).toBe(control);
-  expect(control.getAttribute("aria-expanded")).toBe("true");
-  expect(
-    document.getElementById(control.getAttribute("aria-controls") ?? "")
-      ?.hidden,
-  ).toBe(false);
+  expect(button(toolbar as HTMLElement, "History").disabled).toBe(false);
 });
 
 test("leaving an article during its first save and coming back loses nothing", async () => {
@@ -2207,3 +2194,147 @@ for (const looseId of [
     expect(await names()).toEqual(["Article kept", "Loose renamed"]);
   });
 }
+
+/** An article with a line of its own, a scene and another article. */
+async function openWritten(readOnly = false) {
+  const storage = createMemoryStorage();
+  const first = await renderWorld(storage);
+  await run(first.services, {
+    type: "addEntity",
+    id: "saltcombe",
+    name: "Saltcombe",
+    kind: "place",
+    notes: "",
+  });
+  await run(first.services, {
+    type: "addActor",
+    id: "ardelia",
+    name: "Ardelia Voss",
+    kind: "person",
+    notes: "Aliases: the Red Queen",
+  });
+  for (const [id, title] of [
+    ["ferry", "The Ferry"],
+    ["quay", "The Quay"],
+  ] as const)
+    await run(first.services, { type: "addScene", id, title, summary: "" });
+  await openArticle(first.view, first.router);
+  const draft = first.services.articleDrafts.editor(PLACE);
+  await act(async () =>
+    draft.tf.insertText("The Red Queen built its harbour.", {
+      at: { path: [0, 0], offset: 0 },
+    }),
+  );
+  await until(() => first.workspace.loaded.get().size === 1, "its document");
+  await act(() => first.workspace.flushAll());
+  if (!readOnly) return { ...first, storage };
+  const again = await renderWorld(storage, true);
+  await openArticle(again.view, again.router);
+  await until(() => again.workspace.loaded.get().size === 1, "its document");
+  await settle();
+  return { ...again, storage };
+}
+
+const part = (view: HTMLElement, title: string) =>
+  [...view.querySelectorAll<HTMLElement>(".infobox-part")].find(
+    (p) => p.querySelector("h2")?.textContent === title,
+  ) ?? null;
+
+test("an article says what its text names and cites, and Cite on its words opens the citation there", async () => {
+  const { view, workspace } = await openWritten();
+  const [id = ""] = workspace.loaded.get();
+  const session = workspace.session(id);
+  if (!session) throw new Error("no session");
+  await until(() => part(view, "Mentioned in the text") !== null, "mentions");
+  const mentions = part(view, "Mentioned in the text");
+  expect(link(mentions as HTMLElement, "Ardelia Voss")).toBeDefined();
+  expect(mentions?.textContent).toContain("as “the Red Queen”");
+  // Its own name is no mention.
+  expect(mentions?.textContent).not.toContain("Saltcombe");
+
+  await act(async () =>
+    session.editor.tf.select({
+      anchor: { path: [0, 0], offset: 4 },
+      focus: { path: [0, 0], offset: 13 },
+    }),
+  );
+  const over = view.querySelector<HTMLElement>(".selection-toolbar");
+  expect([...(over?.children ?? [])].map((b) => b.textContent)).toEqual([
+    "Rewrite",
+    "Cite",
+  ]);
+  await act(async () => button(over as HTMLElement, "Cite").click());
+  const title = () =>
+    part(view, "Citations")?.querySelector<HTMLInputElement>(
+      'input[name="title"]',
+    ) ?? null;
+  await until(() => document.activeElement === title(), "the caret in it");
+  expect(view.querySelector(".document-tools")?.hasAttribute("data-open")).toBe(
+    false,
+  );
+  await type(title(), "Harbour rolls");
+  // It isn't a tool here, so the bar has nothing to say of it.
+  expect(view.querySelector(".document-toolbar")?.textContent).not.toContain(
+    "Details",
+  );
+  await type(
+    view.querySelector('.infobox input[name="url"]'),
+    "https://rolls.test",
+  );
+  await act(async () => button(view, "Save citation").click());
+  await until(() => title() === null, "the save");
+  const cited = part(view, "Citations");
+  expect(link(cited as HTMLElement, "Harbour rolls").href).toBe(
+    "https://rolls.test/",
+  );
+  expect(cited?.textContent).toContain("Red Queen");
+});
+
+test("a scene is linked and unlinked where the article lists its scenes", async () => {
+  const { view, storage } = await openWritten();
+  const section = () =>
+    view.querySelector<HTMLElement>(".article-backlinks") as HTMLElement;
+  expect(section().textContent).toContain("No scenes linked yet.");
+  const add = section().querySelector<HTMLElement>(
+    '[aria-label="Link a scene"]',
+  );
+  await act(async () => add?.click());
+  const [scene, kind] = section().querySelectorAll("select");
+  if (!scene || !kind) throw new Error("no form");
+  await act(async () => {
+    scene.value = "quay";
+    scene.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => {
+    kind.value = "plants";
+    kind.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => button(section(), "Link").click());
+  await until(
+    () => section().querySelector(".article-scenes li") !== null,
+    "the scene",
+  );
+  expect(section().textContent).toContain("The Quay");
+  expect(section().textContent).toContain("planted here");
+  expect(section().querySelector("form")).toBeNull();
+  const quay = async () =>
+    (await loadStory(storage))
+      ._unsafeUnwrap()
+      .scenes.find((s) => s.id === "quay");
+  expect((await quay())?.plants).toEqual([PLACE]);
+
+  await pickMenu(section(), "More actions for The Quay", "Unlink");
+  await until(
+    () => section().querySelector(".article-scenes li") === null,
+    "it to go",
+  );
+  expect((await quay())?.plants).toEqual([]);
+});
+
+test("a read-only tab shows an article's mentions, and offers no link or citation", async () => {
+  const { view } = await openWritten(true);
+  await until(() => part(view, "Mentioned in the text") !== null, "mentions");
+  expect(part(view, "Citations")).toBeNull();
+  expect(view.querySelector('[aria-label="Link a scene"]')).toBeNull();
+  expect(view.querySelector(".article-backlinks")).toBeNull();
+});

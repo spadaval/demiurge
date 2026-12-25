@@ -186,29 +186,29 @@ test("one tool is open at a time, off the scrolling page, and Escape or its butt
   expect(query(".page .document-tools")).toBeNull();
   expect(query(".page-frame > .document-tools")).not.toBeNull();
 
-  await click("Links", ".document-toolbar");
+  await click("Details", ".document-toolbar");
   expect(openTool()).toBe("links");
   await press(query(".sources"), { key: "Escape" });
   expect(openTool()).toBeNull();
-  expect(document.activeElement).toBe(button("Links", ".document-toolbar"));
+  expect(document.activeElement).toBe(button("Details", ".document-toolbar"));
 
-  await click("Links", ".document-toolbar");
+  await click("Details", ".document-toolbar");
   await click("Close");
   expect(openTool()).toBeNull();
 });
 
 test("Write is in the bar only while it holds work", async () => {
-  tools("Check scene", "Links");
+  tools("Check scene", "Details");
   await act(async () => services.documentWork.open("doc1", "writing"));
   expect(openTool()).toBe("writing");
-  tools("Check scene", "Links");
+  tools("Check scene", "Details");
   await typeIn(".writing-body textarea", "Colder");
   await press(query(".prose"), { key: "Escape" });
   expect(openTool()).toBeNull();
-  tools("Write · Pending", "Check scene", "Links");
+  tools("Write · Pending", "Check scene", "Details");
 
   // Neither another tool nor leaving the page takes it.
-  await click("Links", ".document-toolbar");
+  await click("Details", ".document-toolbar");
   await leaveAndReturn("Write");
   expect(openTool()).toBe("writing");
   const direction = query<HTMLTextAreaElement>(".writing-body textarea");
@@ -216,7 +216,7 @@ test("Write is in the bar only while it holds work", async () => {
   expect(direction?.value).toBe("Colder");
   await click("Discard writing work");
   await click("Close");
-  tools("Check scene", "Links");
+  tools("Check scene", "Details");
 });
 
 test("Escape closes the tools from the prose or from nowhere, and leaves the caret where it is", async () => {
@@ -272,7 +272,7 @@ test("a request takes the tool's place, and the shortcut shows a covered request
   await until(() => query(".request-slip") !== null, "the request");
   expect(openTool()).toBeNull();
 
-  await click("Links", ".document-toolbar");
+  await click("Details", ".document-toolbar");
   expect(openTool()).toBe("links");
   const shortcut = { key: "Enter", ctrlKey: true };
   await press(query(".prose"), shortcut);
