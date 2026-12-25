@@ -65,6 +65,8 @@ A writer now sees **Worldlines** and **Prime** everywhere the app said Versions 
 - Upgrading a world from the Git days can still store the name "Unnamed version", where Git's list had lost the name. That is a stored name, so it was left.
 - A conversation copied by a merge is titled "(from Prime)". One copied earlier as "(from Main)" gets the new title the next time that conversation is copied.
 
+*Lead takeover note:* Mission lead took over after conditional approval (`1-lnvn`) solely to apply the 1-line conditional wording fix in `PRODUCT.md:95` (`8ee64b34`), record `1-lnvn.1`, and merge.
+
 ### Responses
 
 - 1-lnvn.1: fixed in 8ee64b3458c1892444d6caa6f586c5c6dc1d6da9
