@@ -312,6 +312,67 @@ export function listAll(story: Story, kind?: SearchKind): string[] {
   });
 }
 
+/** Every record of a kind, or of every kind: scenes in telling order. */
+export function allOf(whole: Story, kind?: SearchKind): Readable[] {
+  const story = activeStory(whole);
+  if (kind === undefined) return SEARCH_KINDS.flatMap((k) => allOf(story, k));
+  const refs = <K extends Exclude<Ref["kind"], "candidate"> | ContainerKind>(
+    of: K,
+    items: readonly { id: string }[],
+  ) => items.map(({ id }): Readable => ({ kind: of, id }) as Readable);
+  switch (kind) {
+    case "actor":
+      return refs("actor", story.actors);
+    case "drive":
+      return refs("drive", story.drives);
+    case "event":
+      return refs("event", story.timeline.events);
+    case "book":
+      return refs("book", containersInOrder(story, "book"));
+    case "chapter":
+      return refs("chapter", [
+        ...story.books.flatMap(({ id }) =>
+          containersInOrder(story, "chapter", id),
+        ),
+        ...containersInOrder(story, "chapter"),
+      ]);
+    case "scene":
+      return refs("scene", story.scenes);
+    case "fact":
+      return refs("fact", story.facts);
+    case "reader-question":
+      return refs("readerQuestion", story.readerQuestions);
+    case "open-question":
+      return refs("openQuestion", story.openQuestions);
+    case "candidate":
+      return story.openQuestions.flatMap(({ id: questionId, candidates }) =>
+        candidates.map(
+          ({ id }): Readable => ({ kind: "candidate", questionId, id }),
+        ),
+      );
+    case "version":
+      return refs("version", story.versions);
+    case "knowledge":
+      return refs("knowledge", story.knowledge);
+    case "object":
+      return refs("object", story.objects);
+    case "entity":
+      return refs("entity", story.entities);
+    case "count":
+      return refs("count", story.counts);
+    case "folder":
+      return refs("folder", story.folders);
+  }
+}
+
+/** One record on a line: its ref, and its name or how it starts. */
+export const headOf = (story: Story, target: Readable): string =>
+  target.kind === "world"
+    ? "world"
+    : isRecord(target)
+      ? describe(story, target)
+      : describeContainer(story, target.kind, target.id);
+
 /** Prose to search: a scene's or an article's, by its record. */
 export type SearchedProse = { of: Ref; text: string };
 
@@ -337,28 +398,34 @@ function around(text: string, words: readonly string[]) {
  * The records and prose with every word of `text`, best first: the phrase in
  * a name, the phrase anywhere, then the words apart.
  */
-export function searchLines(
+export function searchRecords(
   whole: Story,
   text: string,
   prose: readonly SearchedProse[],
   kind?: SearchKind,
-): string[] {
+): { ref: string; line: string }[] {
   const story = activeStory(whole);
   const phrase = fold(text).trim().replace(/\s+/g, " ");
   const words = [...new Set(phrase.split(" "))].filter((word) => word !== "");
   if (words.length === 0) return [];
   type Field = { name: string; value: string };
-  const records = new Map<string, { head: string; fields: Field[] }>();
-  const add = (key: string, head: string, name: string, value: string) => {
+  type Found = { ref: string; head: string; fields: Field[] };
+  const records = new Map<string, Found>();
+  const add = (of: Readable, name: string, value: string) => {
     if (value.trim() === "") return;
-    const record = records.get(key) ?? { head, fields: [] };
+    const key = readableText(of);
+    const record = records.get(key) ?? {
+      ref: key,
+      head: headOf(story, of),
+      fields: [],
+    };
     record.fields.push({ name, value });
     records.set(key, record);
   };
   const wanted = (each: string) => kind === undefined || kind === each;
   const named = (ref: Ref) => formatRef(ref).split(":")[0] ?? "";
   for (const { ref, field: name, value } of storyTexts(story))
-    if (wanted(named(ref))) add(refKey(ref), describe(story, ref), name, value);
+    if (wanted(named(ref))) add(ref, name, value);
   for (const [of, articles] of [
     ["actor", story.actors],
     ["object", story.objects],
@@ -367,13 +434,8 @@ export function searchLines(
     for (const { id, aliases, tags } of articles) {
       if (!wanted(of)) continue;
       const ref: Ref = { kind: of, id };
-      add(
-        refKey(ref),
-        describe(story, ref),
-        "aliases",
-        aliases?.join(", ") ?? "",
-      );
-      add(refKey(ref), describe(story, ref), "tags", tags?.join(", ") ?? "");
+      add(ref, "aliases", aliases?.join(", ") ?? "");
+      add(ref, "tags", tags?.join(", ") ?? "");
     }
   for (const of of ["book", "chapter", "folder"] as const) {
     if (!wanted(of)) continue;
@@ -384,22 +446,20 @@ export function searchLines(
           ? story.chapters
           : story.folders;
     for (const c of containers) {
-      const key = nameOf(of, c.id);
-      const head = describeContainer(story, of, c.id);
-      add(key, head, "name", "title" in c ? c.title : c.name);
+      const container = { kind: of, id: c.id };
+      add(container, "name", "title" in c ? c.title : c.name);
       if ("synopsis" in c) {
-        add(key, head, "synopsis", c.synopsis);
-        add(key, head, "notes", c.notes);
-      } else add(key, head, "description", c.description ?? "");
+        add(container, "synopsis", c.synopsis);
+        add(container, "notes", c.notes);
+      } else add(container, "description", c.description ?? "");
     }
   }
   for (const { of, text: written } of prose)
-    if (wanted(named(of)))
-      add(refKey(of), describe(story, of), "prose", written);
+    if (wanted(named(of))) add(of, "prose", written);
 
   const NAMES = new Set(["name", "title", "label", "aliases"]);
   return [...records.values()]
-    .flatMap(({ head, fields }) => {
+    .flatMap(({ ref, head, fields }) => {
       const folded = fields.map((f) => ({ ...f, folded: fold(f.value) }));
       if (!words.every((word) => folded.some((f) => f.folded.includes(word))))
         return [];
@@ -411,13 +471,14 @@ export function searchLines(
       const from = best.folded.includes(phrase) ? [phrase] : words;
       return [
         {
+          ref,
           score: score(best),
           line: `${head} ${best.name}: "${around(best.value, from)}"`,
         },
       ];
     })
     .sort((a, b) => b.score - a.score)
-    .map(({ line }) => line);
+    .map(({ ref, line }) => ({ ref, line }));
 }
 
 // ----------------------------------------------------------------- Checking

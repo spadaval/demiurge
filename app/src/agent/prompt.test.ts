@@ -31,17 +31,18 @@ test("the prose prompt is the drafting guidance", () => {
   expect(prompt).not.toContain(CRAFT_GUIDANCE.trim());
 });
 
-test("the mechanics teach the six tools, their fields, and no tool that is gone", () => {
-  const six = new Set(CO_AUTHOR_TOOLS.map(({ name }) => name));
-  expect([...six]).toEqual([
+test("the mechanics teach the tools, their fields, and no tool that is gone", () => {
+  const tools = new Set(CO_AUTHOR_TOOLS.map(({ name }) => name));
+  expect([...tools]).toEqual([
     "search",
     "read",
     "write",
     "editProse",
     "remove",
     "check",
+    "run",
   ]);
-  for (const name of six)
+  for (const name of tools)
     expect(TOOL_MECHANICS).toMatch(new RegExp(`\\b${name}\\b`));
   // The camelCase words are tools, or fields the tools take.
   const sent = JSON.stringify(CO_AUTHOR_TOOLS.map(coAuthorToolDefinition));
@@ -84,5 +85,5 @@ test("every story command is reached by a tool, or listed with why not", async (
 
 test("the definitions stay small: they go with every request", () => {
   const sent = JSON.stringify(CO_AUTHOR_TOOLS.map(coAuthorToolDefinition));
-  expect(estimateTokens(sent)).toBeLessThan(6000);
+  expect(estimateTokens(sent)).toBeLessThan(6500);
 });

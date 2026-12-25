@@ -6,7 +6,7 @@ The app runs its own tool-calling loop between a model and the story bible (`app
 
 A session has a role and a scope, fixed when it starts, and a system prompt, model and sampler the writer can change.
 
-- **Role.** `plan` is structural work and talk: outlining, reworking, weighing open questions. It offers all [six tools](#the-tools) by default. `prose` is drafting a scene, and offers no tools by default. Each role is bound to its own backend profile and sampler (`ProfileBindings` in `profiles.ts`), so planning can go to a reasoning model and drafting to a finetune or a local model. A binding can narrow or widen its tools (`all`, `queries`, `none`) and can stream. Bindings are browser configuration like the backend profile: the runner is given them, and a session records only its role, so no API key is stored.
+- **Role.** `plan` is structural work and talk: outlining, reworking, weighing open questions. It offers all [the tools](#the-tools) by default. `prose` is drafting a scene, and offers no tools by default. Each role is bound to its own backend profile and sampler (`ProfileBindings` in `profiles.ts`), so planning can go to a reasoning model and drafting to a finetune or a local model. A binding can narrow or widen its tools (`all`, `queries`, `none`) and can stream. Bindings are browser configuration like the backend profile: the runner is given them, and a session records only its role, so no API key is stored.
 - **Scope.** The whole story, one scene, or one bible record (`drive:keep-light`). A scope the bible doesn't have is refused when the session starts.
 - **History.** A session can start with a conversation already under way (`history`: writer and model turns without packets), as a talk page that the model raised does.
 - **System prompt, model and sampler.** A session starts with its profile's defaults for the role (`defaults.ts`: what the writer saved as "Profile default", else the built-in prompt, the profile's model and no sampler of its own). `configure` changes any of them for the session's next model calls and keeps the change on the session record. The session's model replaces its profile's, on the profile's server; its sampler is laid over its binding's. Earlier steps keep the requests they sent. The built-in default for `plan` is `.agents/skills/story-sketch/craft.md` word for word, then that skill's mechanics rewritten for the tools; a test fails when craft.md changes and the copy in `prompt.ts` doesn't. The default for `prose` is drafting guidance drawn from the skill's "Writing a scene".
@@ -37,7 +37,7 @@ Older unanswered edits may have committed without their log. Even a step stopped
 
 ## The tools
 
-The agent has six tools (`agent/co-author-tools.ts`). They replaced one tool for each story command and query, 111 in all, because one outline then took about 30 commands (`docs/rounds/`, rounds 3 to 5) and the definitions alone came to about 26,000 tokens in every request. The six come to about 5,950. Both are by the app's own estimate, which counts high (`estimateTokens`, two bytes a token). A test keeps them under 6,000.
+The agent has six tools (`agent/co-author-tools.ts`), and `run`, which calls them from a script ([Scripts](#scripts)). They replaced one tool for each story command and query, 111 in all, because one outline then took about 30 commands (`docs/rounds/`, rounds 3 to 5) and the definitions alone came to about 26,000 tokens in every request. The six come to about 5,950, and 6,400 with `run`. Both are by the app's own estimate, which counts high (`estimateTokens`, two bytes a token). A test keeps them under 6,500.
 
 | Tool | What it does |
 |---|---|
@@ -47,6 +47,7 @@ The agent has six tools (`agent/co-author-tools.ts`). They replaced one tool for
 | `editProse` | Replaces, inserts and deletes paragraphs of a text, or starts one ([Editing prose](#editing-prose)). |
 | `remove` | Takes records away, to Trash where there is one, and restores from it. |
 | `check` | Lists contradictions and gaps. For given records, also what may depend on them. |
+| `run` | Runs a script that calls the others, and saves all it did as one edit ([Scripts](#scripts)). |
 
 **What `write` takes** (`story/write-schema.ts`). A list for each kind of record, each record under its ref with the fields it should have. The fields are named as `read` prints them. A ref that exists is changed and a new one is created. A field left out stays, `""` clears one, and a list replaces the whole list. Replacing a list never deletes another record: drives, versions, knowledge and candidates are records of their own, taken away only with `remove`.
 
@@ -54,7 +55,7 @@ The agent has six tools (`agent/co-author-tools.ts`). They replaced one tool for
 
 **How it is saved.** `executeStoryPlan` (`story/store.ts`) plans and saves in the story's queue, so no other edit comes between. The records, the session and the step go in one batch, which is one entry in the change log. The answer covers the whole set once: what was created and changed, what the lists dropped, what a text that was written over used to say, contradictions it added, and what may still say the old version. The model gets it as plain lines.
 
-**Sessions from before.** A session keeps its prompt, so an old one still teaches the old tools. The runner adds a paragraph saying which tools there are now to what it sends (`promptForTools`), and leaves the stored prompt alone. An old call to a tool that is gone stays in the conversation, and a new one is refused with the names of the six.
+**Sessions from before.** A session keeps its prompt, so an old one still teaches the old tools. The runner adds a paragraph saying which tools there are now to what it sends (`promptForTools`), and leaves the stored prompt alone. An old call to a tool that is gone stays in the conversation, and a new one is refused with the names of the ones there are.
 
 The one-per-command tools (`STORY_TOOLS`) are still what Process, bookkeeping and the story CLI use.
 
@@ -67,6 +68,30 @@ Every other story command can be reached through `write` or `remove`; a test com
 - `removeDocument` and `restoreDocument`: these are for loose text the bible has no record of, which the agent isn't shown.
 
 Three queries have no counterpart. `span` is answered by the dates `read` prints, `render` was for the CLI's own output, and `check` on a record says what `touches` did, with the prose besides.
+
+## Scripts
+
+A change to every scene Mara is in would take a call for each batch of records read, and then all of them written out again. With `run` the model writes JavaScript instead, which finds the records, changes them and writes them back, and it reads one short answer.
+
+**What a script has.** The six tools as functions, and `console`. They take the arguments the tools take, and throw where a tool would refuse. `search` and `read` give data instead of lines. `read` gives a record as `write` takes it (`story/as-written.ts`), so a script changes a field and hands the record back. A test hands back every record of two full worlds and nothing changes. What a record leaves out is its place in the telling: moving a scene takes `after`. `read` with `at` gives lines, and takes no refs in a script.
+
+**What the answer says.** What the script returned or printed, at most 30,000 characters of it, then one report of the whole edit, in the words `write` and `editProse` use. A text the script only read doesn't count as read by the model, so it has to `read` that text before it edits it with `editProse` itself.
+
+**How it is run** (`agent/script.ts`). The script never has the world. Each call is answered in the app, by the tool itself, on a copy of the world in memory that has unsaved typing in it. When the script ends, the commands and texts its calls made on the copy are saved to the world as one edit, with the session and its step in the same batch. A script that throws, is stopped, or runs past 15 seconds saves nothing, and the answer names the line.
+
+**When the world changed meanwhile.** The writer can go on writing while a script runs. Nothing is merged then: the script runs again on the world as it is, at most twice more. If it changes each time, the call is refused with `changed`.
+
+**The order of a save.** What goes to Trash is prepared first, then open editors are held, then the batch is written in the story's queue. Preparing a removal waits for every open editor to save, so doing it while one is held would wait forever.
+
+**What keeps a script in** (`agent/script-sandbox.ts`). It runs in a worker, inside a sandboxed frame made for it and thrown away after.
+
+- The frame has an origin of its own, so there is no storage behind it. The app's storage holds API keys.
+- The frame's policy allows no connections, and the worker is under it too.
+- A script in the frame itself could still send the frame to an address with the story in it, which no policy stops, and a loop could freeze the app. In a worker it can do neither.
+
+`bun run check:script` tries all of this in the built app. A script still has what any tool call has: it can change the story, and one Undo takes that back.
+
+Outside a browser there is no such sandbox. `agent/script-in-place.ts` runs scripts with nothing around them, for tests and for trials whose scripts you trust. A runner made without `scripts` doesn't offer `run`.
 
 ## Editing prose
 
@@ -96,7 +121,7 @@ Topic sheets host it (`worldcrafter-ywt3`, `app/src/app/topics.tsx`): a model tu
 
 ## What it does not do yet
 
-- Running sessions in the Worker (`worldcrafter-ji5d`).
+- Running sessions in the Worker (`worldcrafter-ji5d`). Scripts would need a sandbox there.
 - A running turn's slip: the slip opens on a turn once it is recorded, not while it runs.
 - Putting the prose role's answer in the document: it is in the log and the conversation, and placing it is the editor's job. The `plan` role starts texts with `editProse`.
 - Completion-endpoint models: every role uses chat. A finetune served only as raw completions would need a prompt layout for the conversation.

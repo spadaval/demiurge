@@ -1944,6 +1944,81 @@ export const removeCommand = (target: Removable): StoryCommand =>
       }
     : { type: REMOVES[target.kind], id: target.id };
 
+/** The ref a `removeCommand` was made from, as text. */
+export const removedBy = (command: StoryCommand): string | undefined => {
+  if (command.type === "removeCandidate")
+    return formatRef({
+      kind: "candidate",
+      questionId: command.questionId,
+      id: command.id,
+    });
+  const kind = (Object.keys(REMOVES) as (keyof typeof REMOVES)[]).find(
+    (each) => REMOVES[each] === command.type,
+  );
+  return kind === undefined || !("id" in command)
+    ? undefined
+    : nameOf(kind, command.id);
+};
+
+/**
+ * What several plans did, made one after another, as one: a record made and
+ * then changed was made, and one made and then removed never was.
+ */
+export function onePlan(plans: readonly StoryPlan[]): StoryPlan {
+  const created = new Set<string>();
+  const removed = new Set<string>();
+  const restored = new Set<string>();
+  const changed = new Map<string, Set<string>>();
+  for (const plan of plans) {
+    for (const ref of plan.created)
+      if (!removed.delete(ref)) created.add(ref);
+      else changed.set(ref, new Set(["everything"]));
+    for (const ref of plan.restored)
+      if (!removed.delete(ref)) restored.add(ref);
+    for (const { ref, fields } of plan.changed)
+      if (!created.has(ref))
+        changed.set(ref, new Set([...(changed.get(ref) ?? []), ...fields]));
+    for (const ref of plan.removed) {
+      changed.delete(ref);
+      if (!created.delete(ref) && !restored.delete(ref)) removed.add(ref);
+    }
+  }
+  const field = (of: { ref: string; field: string }) =>
+    JSON.stringify([of.ref, of.field]);
+  const replaced = new Map<string, StoryPlan["replaced"][number]>();
+  const dropped = new Map<string, Dropped>();
+  // Said of a record that was there before and still is.
+  const kept = ({ ref }: { ref: string }) => changed.has(ref);
+  for (const plan of plans) {
+    // What the first one wrote over is what was there to begin with.
+    for (const each of plan.replaced)
+      if (kept(each) && !replaced.has(field(each)))
+        replaced.set(field(each), each);
+    for (const each of plan.dropped)
+      if (kept(each))
+        dropped.set(field(each), {
+          ...each,
+          items: distinct([
+            ...(dropped.get(field(each))?.items ?? []),
+            ...each.items,
+          ]),
+        });
+  }
+  return {
+    commands: plans.flatMap(({ commands }) => commands),
+    created: [...created],
+    changed: [...changed].map(([ref, fields]) => ({
+      ref,
+      fields: [...fields],
+    })),
+    removed: [...removed],
+    restored: [...restored],
+    dropped: [...dropped.values()],
+    replaced: [...replaced.values()],
+    notes: distinct(plans.flatMap(({ notes }) => notes)),
+  };
+}
+
 export function planRemove(
   story: Story,
   {
