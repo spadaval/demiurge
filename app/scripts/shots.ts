@@ -1066,6 +1066,11 @@ async function browser(): Promise<Chrome> {
   await chrome.page.send("Emulation.setFocusEmulationEnabled", {
     enabled: true,
   });
+  // Chrome starts to promise lasting storage once a site has been used enough,
+  // which part of the way through a run would take the notice about it away.
+  await chrome.page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `StorageManager.prototype.persist = StorageManager.prototype.persisted = async () => false;`,
+  });
   return chrome;
 }
 

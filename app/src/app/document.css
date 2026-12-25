@@ -774,6 +774,8 @@ textarea.title-field:focus-visible {
   position: absolute;
   left: var(--gutter-width);
   right: 16px;
+  /* As wide as what else opens in the column (`.tool`). */
+  max-width: 440px;
   visibility: hidden;
   opacity: 0;
   transition:
@@ -1528,6 +1530,7 @@ div.writing-quote {
 
   .gloss-note {
     position: static;
+    max-width: none;
     margin-top: 16px;
   }
 

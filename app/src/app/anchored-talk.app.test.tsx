@@ -257,7 +257,9 @@ test("a scene's Discuss pins a conversation to it, which carries the scene's pac
   // The open conversation is a Talk note on the scene's Notes layer.
   await until(() => query('.gloss-note[data-layer="notes"]') !== null, "note");
   const note = query('.gloss-note[data-layer="notes"]');
-  expect(note?.querySelector(".gloss-head")?.textContent).toContain("Talk");
+  expect(note?.querySelector(".gloss-head")?.textContent).toContain(
+    "Conversation",
+  );
   expect(note?.querySelector(".gloss-authority")?.textContent).toBe("yours");
   expect(note?.querySelector(".gloss-body")?.textContent).toBe(
     "Is the storm too early?",

@@ -177,7 +177,7 @@ The model's context follows from the scope: a scene's or passage's topic gets th
 
 What is sent can be read and changed before it goes. If the writer hasn't changed it, it is put together again on Send; what they changed is kept. Loading a discussion sends nothing. Generated topic instructions stay out of profile defaults, while earlier prompts, request edits stay as they are.
 
-Open topics show where they are anchored. On a scene sheet they are Talk notes on the Notes layer (`app/src/layers/talk.ts`): a passage's beside its words, a scene's (and a passage's whose words have gone) after the scene's last line, with "Open" to open the topic. A page's Discuss carries the number of open ones about it. The co-author lists every topic.
+Open topics show where they are anchored. On a scene sheet they are notes headed Conversation on the Notes layer (`app/src/layers/talk.ts`): a passage's beside its words, a scene's (and a passage's whose words have gone) after the scene's last line, with "Open" to open the topic. A page's Discuss carries the number of open ones about it. The co-author lists every topic.
 
 Not built yet: a tool for the agent to raise a topic itself (`Talk.raise` is the command it would call), proposals in a turn ("Record as fact").
 
