@@ -82,6 +82,19 @@ What the second review asked for, by its numbers:
 9. **A short window's message box** is 14 px lower with its targets still 44 px, and "Raised by …" stands under the title.
 10. Nothing to change: what it is doing already ends in "…" and not in three full stops. The interface face draws the two alike.
 
+### The code review
+
+The first round approved it on two conditions. Both held, and both are fixed in `4cf73a2b`. Each has a test that fails without its fix.
+
+- **Ctrl+J with no message box** (finding 1). What stands in the box's place now takes the focus: Set up a model, or the conversation or list that can only be read. The key then closes the co-author from there, and no focus is left waiting for a later box.
+- **An edit nobody could reach** (finding 2). The guard on leaving and the list each had their own idea of what is unsent. Both now ask `unfinishedTalk` in `app/src/app/talk.ts`, and the list shows all of it first, under Unfinished (it was Not sent yet). Three more ways to be held with nothing to find are fixed with it:
+  - words typed before the model was removed or turned off had no box. The box stays until they are sent, cleared or discarded.
+  - a message in a conversation another device closed was in the fold of closed ones. It is under Unfinished, and the conversation says so beside Reopen.
+  - a refused name, or a message left in one conversation among many, had no mark in the list.
+- **A turn that stops twice for the same reason** (finding 3, deferred) was one argument to fix, so it is fixed too.
+
+Undo and going back in time never remove a conversation, so nothing is stranded that way. White space alone no longer holds the writer. The new pictures are `co-author-unfinished.png` and `co-author-model-off.png` at each size in `~/f31n-shots/fix1`. No design reviewer has seen those two states.
+
 ### Where to look
 
 - `app/src/app/co-author.ts` decides what a message is about, `co-author-view.tsx` and `co-author.css` are the sidebar, `run-change.tsx` lists what a turn changed, and `app/src/agent/doing.ts` words what it is doing.
@@ -94,7 +107,7 @@ Headless Chrome over the built app on the shared machine, with a stub model.
 
 | A conversation of 500 messages | Opens in | A key shows, co-author idle | A key shows, co-author working |
 | --- | --- | --- | --- |
-| The last 30 turns run by the app, the rest copied in | 82 ms | 8 ms (95% within 17, worst 38) | 17 ms (95% within 24, worst 28) |
+| The last 30 turns run by the app, the rest copied in | 91 ms | 7 ms (95% within 11, worst 43) | 17 ms (95% within 26, worst 37) |
 | All 250 turns run by the app (`--whole`), before the design changes | 298 ms | 6 ms (95% within 10) | 13 ms (95% within 68, worst 71) |
 
 ### What a reviewer should know
@@ -118,6 +131,8 @@ Headless Chrome over the built app on the shared machine, with a stub model.
 
 ### Checks
 
-All passed on 2026-12-25 on the last code: `bun run check` (5,980 tests), `bun run build`, `bun run shots` (388 pictures), `check:co-author`, `check:undo`, `check:script`, `check:history`, `check:versions`, `check:regenerate`, `check:settings`, `check:first-prose`, `check:sync`, `check:story-trees`, and `scripts/sync-builds-trial.ts` against a build of master from before this item landed.
+All passed on 2026-12-25. After the code review's fixes: `bun run check` (5,988 tests), `bun run build`, `check:co-author`, `check:undo`, `check:sync`, and `bun run shots` for the co-author's 22 pictures at all five sizes. Only the script that takes the pictures changed after that check, and it was linted and type-checked again.
+
+Before those fixes, and not run again because they touch none of it: the other pictures of `bun run shots` (388 in all then), `check:script`, `check:history`, `check:versions`, `check:regenerate`, `check:settings`, `check:first-prose`, `check:story-trees`, and `scripts/sync-builds-trial.ts` against a build of master from before this item landed.
 
 An earlier `check:story-trees` failed on one slow unfold (154 ms) while the machine was busy. It has passed both times it ran by itself.
