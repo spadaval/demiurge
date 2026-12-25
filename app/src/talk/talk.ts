@@ -24,6 +24,7 @@ import {
   packetText,
   type ScopeError,
 } from "../agent/context";
+import { answersAll } from "../agent/conversation";
 import {
   type AgentDefaultsStore,
   createAgentDefaultsStore,
@@ -214,15 +215,9 @@ const saidBefore = (
     ? messages.filter(({ id }) => id < firstPending(pending))
     : [...messages];
 
-/** Whether the last run ended with the model saying something and no more. */
-function hasAnswer(session: AgentSession, steps: readonly AgentStep[]) {
-  if (session.runs.at(-1)?.endedByRemoval) return true;
-  const last = steps.filter((step) => !step.summary).at(-1);
-  return (
-    last?.response.ok === true &&
-    last.response.completion.toolCalls.length === 0
-  );
-}
+/** Whether the last run ended with an answer to all the writer said in it. */
+const hasAnswer = (session: AgentSession, steps: readonly AgentStep[]) =>
+  session.runs.at(-1)?.endedByRemoval || answersAll(session.runs, steps);
 
 /**
  * True when `session` went on after the point `topic` is at: Versions brought

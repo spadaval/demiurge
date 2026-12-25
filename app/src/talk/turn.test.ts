@@ -16,6 +16,7 @@ import type { StoryCommand } from "../story/commands";
 import documents from "../story/fixtures/lighthouse.documents.json";
 import { executeStoryCommand, loadStory, saveStory } from "../story/store";
 import { parseStory } from "../story/story";
+import { agentRecords, closePage } from "../test/interrupt";
 import { undoChange } from "../undo/undo";
 import { loadTopic, type TopicScope } from "./records";
 import { createTalk, type TalkModel } from "./talk";
@@ -259,6 +260,217 @@ await editProse(${JSON.stringify(add("Una rowed.").args)});`,
     await value(talk(next).start(world(QUESTION)));
     // Two edits, and the script's two as one.
     expect(kinds).toEqual(Array(3).fill(["step", "conversation"]));
+  });
+});
+
+/**
+ * A model that answers each message by its number among those it was sent, so
+ * an answer says what it had seen, and one that is said twice shows.
+ */
+const heard = (sent: readonly ChatMessage[]) =>
+  sent.flatMap(({ role, content }) =>
+    role === "user"
+      ? [
+          content
+            ?.split(/# The writer (?:says|adds, while you work)\n\n/)
+            .at(-1) ?? "",
+        ]
+      : [],
+  );
+
+describe("a turn is cut off at any save, with a message added to it", () => {
+  const FIRST = "Who goes?";
+  const REPEATED = "Keep it short.";
+  /** Stop, or the page closing with that save stored or lost. */
+  const CUTS = ["stop before", "stop after", "close stored", "close lost"];
+  type Cut = { at: number; how: string };
+  /** What was said before, with the words that are to be said again. */
+  const EARLIER = ["Hello?", REPEATED];
+  const before = async () => {
+    storage = await lighthouse();
+    requests = [];
+    const service: ReturnType<typeof talk> = talk(async () => {
+      if (requests.length === 1) await value(service.add("t", REPEATED));
+      return answer(`Earlier ${requests.length}.`);
+    });
+    await value(service.start(world("Hello?")));
+    expect(await bodies()).toEqual([...EARLIER, "Earlier 1.\n\nEarlier 2."]);
+    requests = [];
+  };
+  let answers = 0;
+  /**
+   * Calls a tool, then answers. Each answer has its own number, and says how
+   * many messages it had seen.
+   */
+  const next = (sent: ChatMessage[]): Completion => {
+    answers++;
+    const text = `Answer ${answers} to ${heard(sent).length}.`;
+    return sent.some(
+      (each) => "tool_calls" in each && each.content?.startsWith("Answer"),
+    )
+      ? answer(text)
+      : answer(text, { name: "search", args: { text: "lamp" } });
+  };
+
+  /** One turn, with `adds` sent during model call `during`. */
+  async function turn({ at, how }: Cut, adds: string, during: number) {
+    const controller = new AbortController();
+    const gone = () => errAsync(failure({ operation: "save" }, "Closed"));
+    let batches = 0;
+    const page: StorageAdapter = {
+      ...storage,
+      batch: (writes, origin) => {
+        batches++;
+        const now = batches === at;
+        if (how.startsWith("close") && batches > at) return gone();
+        if (now && how === "close lost") return gone();
+        if (now && how === "stop before") controller.abort();
+        const saved = storage.batch(writes, origin);
+        if (!now) return saved;
+        return how === "close stored"
+          ? saved.andThen(gone)
+          : saved.map((done) => {
+              controller.abort();
+              return done;
+            });
+      },
+    };
+    const service = createTalk({
+      storage: page,
+      model: () => model,
+      complete: (_, request) => {
+        const sent = request.body.messages as ChatMessage[];
+        requests.push(sent);
+        return new ResultAsync(
+          (async () => {
+            const said = next(sent);
+            if (requests.length === during) await service.add("t", adds);
+            return okAsync(said);
+          })(),
+        );
+      },
+    });
+    await service.send("t", FIRST, { signal: controller.signal });
+    return batches;
+  }
+
+  for (const adds of ["Not Mara.", REPEATED])
+    for (const during of [1, 2])
+      test(`“${adds}”, during call ${during}`, async () => {
+        await before();
+        const never = { at: Number.POSITIVE_INFINITY, how: "" };
+        const all = await turn(never, adds, during);
+        expect(all).toBeGreaterThan(10);
+        /** The kinds of thing that happened, so the test isn't empty. */
+        const seen = new Set<string>();
+        for (let at = 1; at <= all; at++)
+          for (const how of CUTS)
+            for (const loads of [false, true]) {
+              const where = `${how} save ${at} of ${all}${loads ? ", then a reload" : ""}`;
+              const is = (found: unknown, expected: unknown) =>
+                expect([where, found]).toEqual([where, expected]);
+              answers = 0;
+              await before();
+              await turn({ at, how }, adds, during);
+              const again = talk(next);
+              if (loads) await value(again.load("t"));
+              await value(again.resume("t"));
+              // The question itself was lost with the page, and is sent again.
+              if (!(await bodies()).includes(FIRST))
+                await value(again.send("t", FIRST));
+              const { topic, messages } = await value(loadTopic(storage, "t"));
+              is(topic.pending, undefined);
+              const human = messages.flatMap(({ author, body }) =>
+                author.kind === "human" ? [body] : [],
+              );
+              const added = human.length > 3;
+              seen.add(added ? "added" : "not added");
+              is(human, [...EARLIER, FIRST, ...(added ? [adds] : [])]);
+              // All of it reached the model as it was sent, once and in order.
+              const sent = requests.at(-1) ?? [];
+              is(heard(sent), human);
+              // The answer is to all of it, and says nothing twice.
+              const answered = messages.at(-1);
+              is(answered?.author.kind, "model");
+              const said = answered?.body.split("\n\n") ?? [];
+              is(said.at(-1)?.endsWith(` to ${human.length}.`), true);
+              is(new Set(said).size, said.length);
+              // The model knew what it had said, all that the writer sees.
+              const turns = sent.map(({ content }) => content);
+              for (const part of said.slice(0, -1))
+                is(turns.filter((text) => text === part).length, 1);
+            }
+        expect(seen).toEqual(new Set(["added", "not added"]));
+      }, 60_000);
+
+  test("and again while the library's state is made anew", async () => {
+    await before();
+    // The page closes on the answer, before the library hears of it.
+    const steps = closePage(storage, (writes) =>
+      agentRecords(writes).some(({ id }) => id.endsWith("/step/000003")),
+    );
+    await saying(answer("Mara.")).send("t", FIRST);
+    expect(steps.closed).toBe(true);
+    const { delete: remove } = storage.agentRecords;
+    let left = 3;
+    storage.agentRecords.delete = (id, origin) =>
+      left-- > 0
+        ? remove(id, origin)
+        : errAsync(failure({ operation: "delete" }, "Closed"));
+    const service = saying(answer("Ivo."));
+    await value(service.load("t"));
+    expect((await service.send("t", "And then?")).isErr()).toBe(true);
+    expect(left).toBeLessThan(0);
+    storage.agentRecords.delete = remove;
+    await value(service.resume("t"));
+    expect(
+      requests
+        .at(-1)
+        ?.slice(-3)
+        .map(({ content }) => content),
+    ).toEqual([
+      expect.stringContaining(FIRST),
+      "Mara.",
+      expect.stringContaining("And then?"),
+    ]);
+    expect((await bodies()).slice(-4)).toEqual([
+      FIRST,
+      "Mara.",
+      "And then?",
+      "Ivo.",
+    ]);
+  });
+
+  test("as its answer is saved: the next message is sent with that answer", async () => {
+    for (let at = 1; at <= 40; at++) {
+      const controller = new AbortController();
+      storage = await lighthouse();
+      requests = [];
+      let batches = 0;
+      const { batch } = storage;
+      storage.batch = (writes, origin) =>
+        batch(writes, origin).map((done) => {
+          if (++batches === at) controller.abort();
+          return done;
+        });
+      await saying(answer("Mara.")).start(world(FIRST), {
+        signal: controller.signal,
+      });
+      storage.batch = batch;
+      const service = saying(answer("Ivo."), answer("Una."));
+      if ((await service.load("t")).isErr()) continue;
+      const first = await value(service.resume("t"));
+      const said = first.log.messages.at(-1)?.body ?? "";
+      await value(service.send("t", "And then?"));
+      expect([
+        at,
+        requests
+          .at(-1)
+          ?.slice(1)
+          .map(({ role }) => role),
+      ]).toEqual([at, ["user", "assistant", "user"]]);
+      expect([at, requests.at(-1)?.[2]?.content]).toEqual([at, said]);
+    }
   });
 });
 

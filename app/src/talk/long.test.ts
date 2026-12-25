@@ -3,10 +3,10 @@
  * fits is summed up for the model, and the writer goes on seeing all of it.
  */
 import { expect, test } from "bun:test";
-import { okAsync, type ResultAsync } from "neverthrow";
+import { okAsync, ResultAsync } from "neverthrow";
 import { loadSessionLog } from "../agent/records";
 import type { Complete } from "../agent/runner";
-import { inputTokens } from "../llm/client";
+import { checkRequest, inputTokens } from "../llm/client";
 import type { ChatMessage, Completion } from "../llm/types";
 import { createMemoryStorage } from "../storage/memory";
 import { saveStory } from "../story/store";
@@ -150,4 +150,81 @@ test("it goes on after it was summed up, knows what was decided, and the writer 
   await value(talk().send("t", "What did we decide?"));
   expect(await answered()).toBe(everything);
   expect(summaries()).toBe(before);
+});
+
+/** Talk over a new world whose model says `next`, and the requests it had. */
+async function scripted(
+  next: (sent: ChatMessage[], count: number) => Promise<Partial<Completion>>,
+) {
+  const storage = createMemoryStorage();
+  await value(saveStory(storage, newStory("The lamp goes out."), 1));
+  const summed: string[] = [];
+  const asked: ChatMessage[][] = [];
+  const says = async (
+    messages: ChatMessage[],
+    summary: boolean,
+  ): Promise<Completion> => {
+    if (summary) summed.push(contents(messages));
+    else asked.push(messages);
+    return {
+      text: summary ? "SUMMARY" : "",
+      finishReason: "stop",
+      toolCalls: [],
+      logprobs: null,
+      model: null,
+      ...(summary ? {} : await next(messages, asked.length)),
+    };
+  };
+  // As the app's client, which sends nothing that doesn't fit.
+  const complete: Complete = (profile, request) =>
+    new ResultAsync(Promise.resolve(checkRequest(profile, request))).andThen(
+      () =>
+        ResultAsync.fromSafePromise(
+          says(
+            request.body.messages as ChatMessage[],
+            request.body.tools === undefined,
+          ),
+        ),
+    );
+  const talk = createTalk({ storage, model: () => model, complete });
+  return { storage, talk, summed, asked };
+}
+const calls = (name: string, args: object): Partial<Completion> => ({
+  finishReason: "tool_calls",
+  toolCalls: [
+    {
+      id: "call_0",
+      type: "function",
+      function: { name, arguments: JSON.stringify(args) },
+    },
+  ],
+});
+const topic = (message: string) => ({
+  id: "t",
+  title: "Lamps",
+  scope: { kind: "world" as const },
+  message,
+});
+
+test("messages added to a turn that are summed up before any request had them count as given", async () => {
+  const added = [1, 2, 3, 4].map(
+    (n) => `ADDED ${n}. ${"The tide comes in and goes out. ".repeat(300)}`,
+  );
+  const { storage, talk, summed, asked } = await scripted(async (_, count) => {
+    if (count > 1) return { text: "All read." };
+    for (const each of added) await value(talk.add("t", each));
+    return calls("search", {});
+  });
+  const turn = await value(talk.start(topic("Read these.")));
+  expect(summed.join("\n")).toContain("ADDED 1.");
+  const seen = summed.join("\n") + contents(asked.at(-1) ?? []);
+  for (const n of [1, 2, 3, 4]) expect(seen).toContain(`ADDED ${n}.`);
+  expect(contents(asked.at(-1) ?? [])).not.toContain("ADDED 1.");
+  expect([turn.status, turn.log.topic.pending]).toEqual(["done", undefined]);
+  expect(turn.log.messages.at(-1)?.body).toBe("All read.");
+  expect(asked).toHaveLength(2);
+  const log = await value(
+    loadSessionLog(storage, turn.log.topic.session ?? ""),
+  );
+  expect(log.steps.at(-1)?.joined).toBe(4);
 });

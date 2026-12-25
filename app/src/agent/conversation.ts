@@ -214,30 +214,91 @@ export const lastRequest = (
   steps: readonly AgentStep[],
 ): AgentStep | undefined => steps.filter((step) => !step.summary).at(-1);
 
+/** A message, and which one of ours it is. */
+export type Given = { id?: string; message: ChatMessage };
+
+/**
+ * Who said what, for whoever holds the conversation: a run's message, the
+ * n-th message sent meanwhile, a step's answer. Words are no way to tell
+ * them apart, since the writer may say the same thing twice.
+ */
+export const runMessageId = (run: number) => `run/${run}`;
+export const joinedMessageId = (index: number) => `joined/${index}`;
+export const answerId = (step: number) => `step/${step}`;
+
+/**
+ * What the writer has said up to run `run`, in order: each run's message,
+ * then those sent during it.
+ */
+export function saidIn(
+  runs: readonly AgentRun[],
+  run = runs.length,
+): { id: string; message: ChatMessage }[] {
+  let joined = 0;
+  return runs.slice(0, run).flatMap((each) => [
+    { id: runMessageId(each.index), message: runMessage(each) },
+    ...(each.joined ?? []).map((message) => ({
+      id: joinedMessageId(++joined),
+      message: joinedMessage(message),
+    })),
+  ]);
+}
+
 /**
  * The conversation after `steps`, as the next request of run `run` sends it,
  * without the system prompt: the last request, what came of it, and what the
  * writer has said since.
  */
-export function messagesAfter(
+export function givenAfter(
   history: readonly ChatMessage[],
   runs: readonly AgentRun[],
   steps: readonly AgentStep[],
   run: number,
-): ChatMessage[] {
+): Given[] {
   const last = lastRequest(steps);
-  const before = last ? sentMessages(last).slice(1) : [...history];
-  let joined = 0;
-  const said = runs.slice(0, run).flatMap((each) => {
-    const already = last !== undefined && each.index <= last.run;
-    return [
-      ...(already || each.takenUp ? [] : [runMessage(each)]),
-      ...(each.joined ?? [])
-        .filter(() => ++joined > (last?.joined ?? 0))
-        .map(joinedMessage),
-    ];
-  });
-  return [...before, ...(last ? stepMessages(last) : []), ...said];
+  const before = last ? sentMessages(last).slice(1) : history;
+  const sent = new Set([
+    ...runs
+      .filter(({ index, takenUp }) => takenUp || index <= (last?.run ?? 0))
+      .map(({ index }) => runMessageId(index)),
+    ...Array.from({ length: last?.joined ?? 0 }, (_, index) =>
+      joinedMessageId(index + 1),
+    ),
+  ]);
+  return [
+    ...before.map((message) => ({ message })),
+    ...(last ? stepMessages(last) : []).map((message) => ({
+      ...(message.role === "assistant" && last
+        ? { id: answerId(last.index) }
+        : {}),
+      message,
+    })),
+    ...saidIn(runs, run).filter(({ id }) => !sent.has(id)),
+  ];
+}
+
+export const messagesAfter = (
+  ...conversation: Parameters<typeof givenAfter>
+): ChatMessage[] => givenAfter(...conversation).map(({ message }) => message);
+
+/** How many messages the writer has sent while the co-author worked. */
+export const joinedCount = (runs: readonly AgentRun[]): number =>
+  runs.reduce((count, { joined }) => count + (joined?.length ?? 0), 0);
+
+/**
+ * Whether the last step of a run answers all the writer said: it calls no
+ * tool, and it was sent every message there is.
+ */
+export function answersAll(
+  runs: readonly AgentRun[],
+  steps: readonly AgentStep[],
+): boolean {
+  const last = lastRequest(steps);
+  return (
+    last?.response.ok === true &&
+    last.response.completion.toolCalls.length === 0 &&
+    (last.joined ?? 0) >= joinedCount(runs)
+  );
 }
 
 /** The messages of a step's request. */

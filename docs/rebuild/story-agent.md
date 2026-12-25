@@ -36,7 +36,7 @@ One runner at a time owns a session on a storage adapter. While a run goes on, a
 
 ### A message sent during a run
 
-`join` gives the run a message while it works. The model sees it with the results of the calls it is making, under "The writer adds, while you work". It has no context packet of its own, because the run has one. If the model was about to finish, it is called once more. Undo takes back what came of it together with the run's own work. `join` answers false when no run can take the message any more, and the caller sends it as the next one.
+`join` gives the run a message while it works. The model sees it with the results of the calls it is making, under "The writer adds, while you work". It has no context packet of its own, because the run has one. If the model was about to finish, it is called once more. Each step records how many of the added messages its request held (`joined`), taken from the messages' IDs when the request is built. An answer ends the run only when its request held all of them. So a message still waiting when the writer presses Stop is sent with Try again, also when its words repeat an earlier one's. Undo takes back what came of it together with the run's own work. `join` answers false when no run can take the message any more, and the caller sends it as the next one.
 
 ### Summing up a long conversation
 
@@ -59,13 +59,13 @@ A session is kept in the `agentRecords` collection as pieces that are written on
 
 Only the head is written again, and the step whose calls are being answered. A step's request names the messages it shares with the step before by their place and holds the new ones. `loadSessionLog` gives every request whole again.
 
-Beside these is the library's own state, `<session>/state/000001` and on, one record for each of its commits. It says only how far the library has got. If it is lost, it is made again from the pieces. The change log doesn't name it and sync doesn't send it. Nothing deletes it yet. In a heavy year it takes about 260 MB on the device ([sync](sync.md), "What requests and sessions cost").
+Beside these is the library's own state, `<session>/state/000001` and on, one record for each of its commits. It says only how far the library has got. If it is lost, or lacks the newest answer in the pieces, it is made again from them. The change log doesn't name it and sync doesn't send it. Nothing deletes it yet. In a heavy year it takes about 260 MB on the device ([sync](sync.md), "What requests and sessions cost").
 
 ### Recovery after interruption
 
 An edit commits the changed story records, the head and the step with the call's answer in one storage batch. Only then does the runner announce the answer. A script's edits are one such batch.
 
-After a closed page or a failed save, `resume` opens the library's state and goes on. It asks again for whatever it can't tell was done, and the runner looks in the pieces first: a kept model answer isn't asked for twice, and an answered call isn't run twice. So no edit is made twice, and none is lost. A call cut off before its batch runs again from the start. `talk/turn.test.ts` closes the page at every save of a turn, with that save landed and with it lost. This covers what the device keeps, not the provider: a request whose answer never arrived may have been charged.
+After a closed page or a failed save, `resume` opens the library's state and goes on. It asks again for whatever it can't tell was done, and the runner looks in the pieces first: a kept model answer isn't asked for twice, and an answered call isn't run twice. So no edit is made twice, and none is lost. A call cut off before its batch runs again from the start. `talk/turn.test.ts` closes the page at every save of a turn, with that save landed and with it lost. For a turn with an added message it also presses Stop at every save, then tries again with and without opening the page anew. This covers what the device keeps, not the provider: a request whose answer never arrived may have been charged.
 
 ### Sessions from before
 

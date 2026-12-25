@@ -339,7 +339,10 @@ describe("a conversation on pi-durable", () => {
       { role: "tool", tool_call_id: "a", content: "none" },
     ];
     const only = host([() => says("Done.")], {
-      seed: () => ({ messages: seed, said: ["m1"] }),
+      seed: () => ({
+        messages: seed.map((message) => ({ message })),
+        said: ["m1"],
+      }),
     });
     const talk = await open(createMemoryStorage(), only.value);
     expect(await talk.has("m1")).toBe(true);

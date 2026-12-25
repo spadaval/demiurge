@@ -176,7 +176,11 @@ export type AgentStep = {
    * own: some providers use the same ones in every answer.
    */
   callIds?: string[];
-  /** How many messages sent meanwhile the session had sent by then. */
+  /**
+   * How many of the messages sent meanwhile its request had: the first
+   * `joined` of the session. For a summary, how many it sums up or came
+   * before.
+   */
   joined?: number;
   /** 2 since a session is kept in pieces. */
   version: 1 | 2;

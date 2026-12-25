@@ -35,6 +35,7 @@ import {
   type CommitResult,
   CompactionTask,
   ConversationIdle,
+  type Cursor,
   createRegistry,
   defineEntry,
   defineExtension,
@@ -49,10 +50,16 @@ import {
   ToolResultEntry,
   ToolTask,
   UserEntry,
+  type UserInput,
 } from "@earendil-works/pi-durable";
 import { parseToolArguments } from "../llm/parse";
 import type { ChatMessage, JsonObject, ToolCall } from "../llm/types";
-import type { StorageAdapter, StoredAgentRecord } from "../storage/types";
+import type {
+  StorageAdapter,
+  StorageError,
+  StoredAgentRecord,
+} from "../storage/types";
+import type { Given } from "./conversation";
 
 const STATE_VERSION = 1;
 
@@ -177,6 +184,8 @@ export type DurableReply =
       text: string;
       /** Each with an ID no other call of the conversation has. */
       calls: readonly ToolCall[];
+      /** The answer's own. */
+      id?: string;
       /** The size of what was sent and answered, as the client counts it. */
       tokens: number;
     }
@@ -198,15 +207,25 @@ export interface DurableHost {
    * The conversation so far, for a store that has nothing yet, and the IDs
    * of the writer's messages in it.
    */
-  seed(): { messages: readonly ChatMessage[]; said: readonly string[] };
-  /** Asks the model. `messages` has no system prompt. */
+  seed(): { messages: readonly Given[]; said: readonly string[] };
+  /**
+   * The ID of the newest answer in our own records, once its calls are all
+   * answered. A store that never heard it is behind them, and is made again.
+   */
+  readonly newest?: string;
+  /**
+   * Asks the model. `messages` has no system prompt, and `ids` are those of
+   * its messages that were given with one.
+   */
   ask(
     messages: readonly ChatMessage[],
+    ids: ReadonlySet<string>,
     signal: AbortSignal,
   ): Promise<DurableReply>;
   /** The summary that takes the place of `messages`, or why there is none. */
   summarize(
     messages: readonly ChatMessage[],
+    ids: ReadonlySet<string>,
     signal: AbortSignal,
   ): Promise<{ ok: true; text: string } | { ok: false; message: string }>;
   /**
@@ -273,7 +292,7 @@ const assistant = (
   content: AssistantMessage["content"],
   stopReason: AssistantMessage["stopReason"],
   tokens: number,
-  errorMessage?: string,
+  { errorMessage, id }: { errorMessage?: string; id?: string } = {},
 ): AssistantMessage => ({
   role: "assistant",
   content,
@@ -284,7 +303,28 @@ const assistant = (
   stopReason,
   timestamp: Date.now(),
   ...(errorMessage === undefined ? {} : { errorMessage }),
+  ...(id === undefined ? {} : { responseId: id }),
 });
+
+/** The writer's words, with which message they are in the library's field for that. */
+const userContent = (text: string, id?: string): UserInput =>
+  id === undefined ? text : [{ type: "text", text, textSignature: id }];
+
+/** The IDs `messages` were given with. */
+const idsIn = (messages: readonly Message[]): Set<string> =>
+  new Set(
+    messages.flatMap((message) =>
+      message.role === "user" && typeof message.content !== "string"
+        ? message.content.flatMap((part) =>
+            part.type === "text" && part.textSignature !== undefined
+              ? [part.textSignature]
+              : [],
+          )
+        : message.role === "assistant" && message.responseId !== undefined
+          ? [message.responseId]
+          : [],
+    ),
+  );
 
 const answer = (
   text: string,
@@ -359,7 +399,7 @@ function toChat(messages: readonly Message[]): ChatMessage[] {
 
 /** An entry of the library's transcript for a message it never saw. */
 function entryOf(
-  message: ChatMessage,
+  { id, message }: Given,
   names: ReadonlyMap<string, string>,
 ): { kind: string; model: Message[]; data?: JsonValue } | null {
   const timestamp = Date.now();
@@ -369,7 +409,13 @@ function entryOf(
     case "user":
       return {
         kind: UserEntry.kind,
-        model: [{ role: "user", content: message.content, timestamp }],
+        model: [
+          {
+            role: "user",
+            content: userContent(message.content, id),
+            timestamp,
+          },
+        ],
       };
     case "tool":
       return {
@@ -395,6 +441,7 @@ function entryOf(
             answer(message.content ?? "", calls),
             calls.length === 0 ? "stop" : "toolUse",
             0,
+            id === undefined ? {} : { id },
           ),
         ],
       };
@@ -405,12 +452,52 @@ function entryOf(
 /**
  * The conversation `id`, ready to go on. What the store lacks is taken from
  * `host.seed()`, so a store can always be made again from our own records.
+ *
+ * It is made again when it is behind them: an answer is kept before the
+ * library hears it, and a stop or a closed page can come between. Going on
+ * without that answer would ask for it a second time, or leave the model
+ * without what the writer was shown.
  */
 export async function openConversation(
   storage: Pick<StorageAdapter, "batch" | "agentRecords">,
   id: string,
   host: DurableHost,
 ): Promise<DurableConversation> {
+  const talk = await open(storage, id, host);
+  if (host.newest === undefined || (await talk.heard()) === host.newest)
+    return talk;
+  await talk.close();
+  await forget(storage, id);
+  return open(storage, id, host);
+}
+
+/**
+ * Takes the library's state away, newest first: whatever is left when the
+ * page closes in the middle is the state as it once was, and still behind.
+ */
+async function forget(
+  storage: Pick<StorageAdapter, "agentRecords">,
+  id: string,
+): Promise<void> {
+  const failed = (cause: StorageError) =>
+    new DurableStorageError(
+      `The agent's state couldn't be made again (${cause.kind})`,
+      { cause },
+    );
+  const records = await storage.agentRecords.listForSession(stateSession(id));
+  if (records.isErr()) throw failed(records.error);
+  const ids = records.value.map((record) => record.id).sort();
+  for (const record of ids.reverse()) {
+    const gone = await storage.agentRecords.delete(record);
+    if (gone.isErr()) throw failed(gone.error);
+  }
+}
+
+async function open(
+  storage: Pick<StorageAdapter, "batch" | "agentRecords">,
+  id: string,
+  host: DurableHost,
+): Promise<DurableConversation & { heard(): Promise<string | undefined> }> {
   const store = await openWorldStore(storage, id);
   const model: Model<Api> = {
     id: MODEL,
@@ -465,7 +552,7 @@ export async function openConversation(
   ) => {
     const events = createAssistantMessageEventStream();
     const fail = (message: string, reason: "error" | "aborted" = "error") => {
-      const failed = assistant([], reason, 0, message);
+      const failed = assistant([], reason, 0, { errorMessage: message });
       events.push({ type: "error", reason, error: failed });
       events.end(failed);
     };
@@ -476,7 +563,7 @@ export async function openConversation(
         return fail(message);
       }
       const reply = await awaited(options?.signal, (signal) =>
-        host.ask(toChat(messages), signal),
+        host.ask(toChat(messages), idsIn(messages), signal),
       );
       if (reply === null || options?.signal?.aborted)
         return fail("Stopped", "aborted");
@@ -491,6 +578,7 @@ export async function openConversation(
         answer(reply.text, reply.calls),
         reason,
         reply.tokens,
+        reply.id === undefined ? {} : { id: reply.id },
       );
       events.push({ type: "done", reason, message });
       events.end(message);
@@ -556,7 +644,7 @@ export async function openConversation(
         hook(CompactionTask, {
           beforeCompact: async ({ messages }, _api, { abortSignal }) => {
             const summary = await awaited(abortSignal, (signal) =>
-              host.summarize(toChat(messages), signal),
+              host.summarize(toChat(messages), idsIn(messages), signal),
             );
             if (summary === null) return { kind: "decline" };
             if (summary.ok) return { kind: "summary", summary: summary.text };
@@ -604,7 +692,7 @@ export async function openConversation(
 
   const { messages: seed, said } = host.seed();
   const names = new Map(
-    seed.flatMap((message) =>
+    seed.flatMap(({ message }) =>
       "tool_calls" in message
         ? message.tool_calls.map((call) => [call.id, call.function.name])
         : [],
@@ -621,8 +709,8 @@ export async function openConversation(
         await tx.appendEntry(SeedEntry, conversation, {
           data: { said: [...said] },
         });
-        for (const message of seed) {
-          const entry = entryOf(message, names);
+        for (const given of seed) {
+          const entry = entryOf(given, names);
           if (entry) await tx.appendEntry(conversation, entry);
         }
       },
@@ -633,7 +721,7 @@ export async function openConversation(
 
   const input = ({ id, text }: Said) => ({
     type: "input" as const,
-    content: text,
+    content: userContent(text, id),
     requestId: id,
     whenBusy: "steer" as const,
     // Stopping doesn't take back what the writer said.
@@ -650,6 +738,17 @@ export async function openConversation(
   const seeded = new Set(SeedEntry.is(first) ? first.data.said : []);
 
   return {
+    heard: async () => {
+      let cursor: Cursor | undefined;
+      do {
+        const page = await guarded(root.entries({}, 50, cursor, context));
+        for (const { kind, model } of page.items)
+          if (kind === AssistantEntry.kind)
+            for (const id of idsIn(model ?? [])) return id;
+        cursor = page.next;
+      } while (cursor !== undefined);
+      return undefined;
+    },
     has: async (id) =>
       seeded.has(id) ||
       (await store.submissionByRequest(root.id, id, context)) !== undefined,
@@ -659,7 +758,10 @@ export async function openConversation(
       // An input starts a run at once, which would answer the first before
       // it was given the second. Only the last is one; the rest are written.
       for (const message of messages) {
-        const entry = entryOf({ role: "user", content: message.text }, names);
+        const entry = entryOf(
+          { id: message.id, message: { role: "user", content: message.text } },
+          names,
+        );
         await guarded(
           root.submit(
             message === last || entry === null

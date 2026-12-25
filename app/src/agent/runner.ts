@@ -74,15 +74,19 @@ import {
   scopeName,
 } from "./context";
 import {
+  answerId,
+  givenAfter,
   headRecord,
   headRecordId,
+  joinedCount,
   joinedMessage,
+  joinedMessageId,
   joinedRecord,
   lastRequest,
   messagesAfter,
-  runMessage,
   runRecord,
   type SummaryRequest,
+  saidIn,
   sentMessages,
   settingsRecord,
   startRecords,
@@ -597,7 +601,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         at,
         ...(run.joined?.length ? { joined: [...run.joined] } : {}),
       };
-      const before = allJoined(session).length;
+      const before = joinedCount(session.runs);
       session.runs.push(next);
       session.next = "model";
       session.stopped = null;
@@ -665,7 +669,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       session.stopped = null;
       session.updatedAt = now();
       if (added.length > 0) {
-        const before = allJoined(session).length;
+        const before = joinedCount(session.runs);
         last.joined = [...(last.joined ?? []), ...added];
         const saved = await save(session, [
           ...added.map((message, index) =>
@@ -844,22 +848,29 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     /** A request that was too long to send, unless a shorter one is sent. */
     let unsent: AgentStep | undefined;
 
+    /** How many messages sent meanwhile a request with these has or had. */
+    const joinedIn = (ids: ReadonlySet<string>): number => {
+      let count = Math.max(0, ...steps.map(({ joined }) => joined ?? 0));
+      while (ids.has(joinedMessageId(count + 1))) count++;
+      return count;
+    };
+
     async function ask(
       given: readonly ChatMessage[],
+      ids: ReadonlySet<string>,
       stopped: AbortSignal,
     ): Promise<DurableReply> {
       const messages = asKept(given);
+      const joined = joinedIn(ids);
       const last = lastRequest(steps);
-      // The page closed after the answer was kept and before the library
-      // heard of it. What the writer has added since goes with the results of
-      // its calls; an answer without any is asked for again.
-      if (last?.response.ok) {
+      // The page closed after calls were asked for and before the library
+      // heard of it. What the writer has added since goes with the results.
+      if (last?.response.ok && stepCalls(last).length > 0) {
         const sent = sentMessages(last).slice(1);
         const since = messages.slice(sent.length);
         if (
           sameMessages(sent, messages.slice(0, sent.length)) &&
-          since.every(({ role }) => role === "user") &&
-          (since.length === 0 || stepCalls(last).length > 0)
+          since.every(({ role }) => role === "user")
         )
           return replyOf(last, messages);
       }
@@ -888,7 +899,6 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         ),
       );
       const { response } = step;
-      const joined = sentJoined(session, last?.joined ?? 0, messages);
       if (joined > 0) step.joined = joined;
       unsent = undefined;
       if (!response.ok) {
@@ -906,12 +916,13 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         return { ok: false, reason: "failed", message: response.error.message };
       }
       const { toolCalls } = response.completion;
-      const ids = conversationIds(usedIds(log), toolCalls, index);
-      if (ids.some((id, at) => id !== toolCalls[at]?.id)) step.callIds = ids;
+      const callIds = conversationIds(usedIds(log), toolCalls, index);
+      if (callIds.some((id, at) => id !== toolCalls[at]?.id))
+        step.callIds = callIds;
       session.next =
         toolCalls.length > 0
           ? "tools"
-          : allJoined(session).length > joined
+          : joinedCount(session.runs) > joined
             ? "model"
             : "user";
       know(stepMessages(step));
@@ -923,6 +934,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     /** Sums up `messages`, in as many goes as they need to fit the window. */
     async function summarize(
       messages: readonly ChatMessage[],
+      ids: ReadonlySet<string>,
       stopped: AbortSignal,
     ): Promise<{ ok: true; text: string } | { ok: false; message: string }> {
       onEvent?.({ kind: "summary" });
@@ -956,9 +968,11 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
                 request.body.messages as ChatMessage[],
               ),
           );
+        const joined = rest.length === 0 ? joinedIn(ids) : 0;
         const step = kept ?? {
           ...newStep(request, await call(request, stopped)),
           summary: true as const,
+          ...(joined > 0 ? { joined } : {}),
         };
         if (!kept) await add(step, asked);
         if (!step.response.ok)
@@ -1073,30 +1087,19 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     // ----------------------------------------------------------- Going round
 
     const said = (): Said[] =>
-      session.runs.flatMap((each, at) => [
-        { id: `run/${each.index}`, text: textIn(runMessage(each)) },
-        ...(each.joined ?? []).map((message, index) => ({
-          id: `joined/${allJoined({ ...session, runs: session.runs.slice(0, at) }).length + index + 1}`,
-          text: textIn(joinedMessage(message)),
-        })),
-      ]);
+      saidIn(session.runs).map(({ id, message }) => ({
+        id,
+        text: textIn(message),
+      }));
 
     const seed = () => {
-      const all = said();
       // Its own message is given as a message, unless work on it has begun.
       const last = session.runs.at(-1);
       const begun = last?.takenUp || steps.some(({ run }) => run === runIndex);
+      const upTo = begun ? runIndex : runIndex - 1;
       return {
-        messages: messagesAfter(
-          pieces.history,
-          session.runs,
-          steps,
-          begun ? runIndex : runIndex - 1,
-        ),
-        said: all
-          .filter(({ id }) => begun || id !== `run/${runIndex}`)
-          .filter(({ id }) => begun || !lateJoined(session).has(id))
-          .map(({ id }) => id),
+        messages: givenAfter(pieces.history, session.runs, steps, upTo),
+        said: saidIn(session.runs, upTo).map(({ id }) => id),
       };
     };
 
@@ -1130,16 +1133,24 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       return work;
     };
 
+    /** The messages sent meanwhile are kept and given one after another. */
+    let joining: Promise<unknown> = Promise.resolve();
+
     const stop = () => void conversation?.stop().catch(() => undefined);
     try {
       const { openConversation } = await import("./durable");
+      const kept = lastRequest(steps);
       const talk = await openConversation(storage, session.id, {
+        ...(kept?.response.ok && kept.calls.length === stepCalls(kept).length
+          ? { newest: answerId(kept.index) }
+          : {}),
         tools: [...offered.names],
         room,
         maxSteps: session.maxSteps,
         seed,
-        ask: (messages, stopped) => tracked(ask(messages, stopped)),
-        summarize: (messages, stopped) => tracked(summarize(messages, stopped)),
+        ask: (messages, ids, stopped) => tracked(ask(messages, ids, stopped)),
+        summarize: (messages, ids, stopped) =>
+          tracked(summarize(messages, ids, stopped)),
         run: (callId, stopped) =>
           tracked(
             answer(callId, async (call, log) => {
@@ -1188,23 +1199,35 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         )
           return ok(true);
         last.joined = [...(last.joined ?? []), message];
-        const index = allJoined(session).length;
-        const saved = await save(session, [
-          joinedRecord(session.id, index, runIndex, message),
-        ]);
-        if (saved.isErr()) {
-          last.joined = last.joined.filter((each) => each !== message);
-          return err(saved.error);
-        }
-        // When the library has just ended, the loop below gives it.
-        await talk.join({
-          id: `joined/${index}`,
-          text: textIn(joinedMessage(message)),
-        });
-        return ok(true);
+        const give = async (): Promise<Result<boolean, AgentError>> => {
+          // Counted once those before it are kept or have failed.
+          const index =
+            joinedCount(session.runs.slice(0, runIndex - 1)) +
+            (last.joined ?? []).indexOf(message) +
+            1;
+          const saved = await save(session, [
+            joinedRecord(session.id, index, runIndex, message),
+          ]);
+          if (saved.isErr()) {
+            last.joined = (last.joined ?? []).filter(
+              (each) => each !== message,
+            );
+            return err(saved.error);
+          }
+          // When the library has just ended, the loop below gives it.
+          await talk.join({
+            id: joinedMessageId(index),
+            text: textIn(joinedMessage(message)),
+          });
+          return ok(true);
+        };
+        const given = joining.then(give);
+        joining = given.catch(() => undefined);
+        return given;
       };
 
       for (;;) {
+        await joining;
         const all = said();
         const waiting: Said[] = [];
         for (const message of all)
@@ -1216,13 +1239,15 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
           end = await talk.goOn();
         } else
           end = await (waiting.length > 0 ? talk.say(waiting) : talk.goOn());
-        await Promise.allSettled(asked);
+        await Promise.allSettled([...asked, joining]);
         if (
           end.kind === "answered" &&
-          !signal?.aborted &&
-          said().length > all.length
-        )
-          continue;
+          (lastRequest(steps)?.joined ?? 0) < joinedCount(session.runs)
+        ) {
+          if (!signal?.aborted && said().length > all.length) continue;
+          // An answer the writer stopped at isn't one to what they added.
+          end = { kind: "stopped" };
+        }
         // From here on a message starts a run of its own.
         delete busy.join;
         switch (end.kind) {
@@ -1280,36 +1305,6 @@ const untilAborted = (signal: AbortSignal): Promise<void> =>
 
 const textIn = (message: ChatMessage): string => message.content ?? "";
 
-const allJoined = (session: Pick<AgentSession, "runs">): JoinedMessage[] =>
-  session.runs.flatMap(({ joined }) => joined ?? []);
-
-/** The IDs of the last run's messages sent meanwhile. */
-const lateJoined = (session: AgentSession): Set<string> => {
-  const all = allJoined(session).length;
-  const late = session.runs.at(-1)?.joined?.length ?? 0;
-  return new Set(
-    Array.from({ length: late }, (_, index) => `joined/${all - index}`),
-  );
-};
-
-/** How many of the messages sent meanwhile `messages` bring to the model. */
-function sentJoined(
-  session: AgentSession,
-  before: number,
-  messages: readonly ChatMessage[],
-): number {
-  const sent = new Set(
-    messages.flatMap((each) => (each.role === "user" ? [each.content] : [])),
-  );
-  return allJoined(session).reduce(
-    (last, message, index) =>
-      sent.has(textIn(joinedMessage(message)))
-        ? Math.max(last, index + 1)
-        : last,
-    before,
-  );
-}
-
 const sameMessages = (
   a: readonly ChatMessage[],
   b: readonly ChatMessage[],
@@ -1340,6 +1335,7 @@ const replyOf = (
   const calls = stepCalls(step);
   return {
     ok: true,
+    id: answerId(step.index),
     text,
     calls,
     tokens:
