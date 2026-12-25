@@ -230,9 +230,13 @@ export function Beats({
       const slotted = box.querySelector<HTMLElement>(
         `[data-ghost="${CSS.escape(item.id)}"]`,
       );
-      // Controls that wait for the pointer show over what is below.
+      // Controls that wait for the pointer show over what is below. A menu
+      // alone is beside the sentence, and has no line to leave out.
       const waiting =
-        item.id !== active && !coarse && card.hasAttribute("data-written")
+        item.id !== active &&
+        !coarse &&
+        card.hasAttribute("data-written") &&
+        !card.hasAttribute("data-bare")
           ? (card.querySelector<HTMLElement>(
               ".beat-controls:not(:has(.beat-progress))",
             )?.offsetHeight ?? 0)

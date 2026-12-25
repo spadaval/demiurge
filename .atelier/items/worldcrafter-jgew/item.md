@@ -23,7 +23,9 @@ A beat that had text offered Redraft beside it, and the AI text itself offered R
 ## Ready for review
 
 - [x] A beat with text has no Draft or Redraft button, and one without text has Draft.
-- [x] Regenerate on a beat's AI text writes for the beat as it is now: if the beat changed since the text was asked for, a new request is made from the current plan. If it didn't, the same request is sent again, so a note given with it is kept.
+- [x] Regenerate on a beat's AI text sends the same request again while the beat is as it was, so a note given with a draft, a direction given in Write and a change to match are all kept. Once the beat has changed, a new draft is asked for from the current plan.
+- [x] Regenerate never says "The text was changed to match", because it wrote the text anew.
+- [x] Beats in the margin don't overlap, however long their sentences are. `shots.ts` checks this in every picture, and the shot `beat-long` has a long one.
 - [x] After such a Regenerate, "The text may not match this now" goes away, and stepping back to the older draft brings it back.
 - [x] AI text that is only part of a beat's text is regenerated alone, and the writer's words around it stay.
 - [x] For text that has no Regenerate (accepted, or the writer's own), "Ask for another draft…" takes a line saying what to do differently. Enter or "Draft again" sends it.
@@ -33,12 +35,12 @@ A beat that had text offered Redraft beside it, and the AI text itself offered R
 
 ## Scope
 
-The controls of a beat, and what Regenerate asks for when AI text is all the text a beat has. Drafting, matching and the switch between drafts haven't changed.
+The controls of a beat, their place in the margin, and what Regenerate asks for when AI text is all the text a beat has. Drafting, matching and the switch between drafts haven't changed.
 
 ## Report
 
 A beat now has one way to get a draft at any moment. Draft goes away once there is text, and Regenerate takes over.
 
-Removing the button alone would have lost something. Regenerate sends the request that made the text, so after a beat was changed it would have written for the old plan, and only Redraft wrote for the new one. Regenerate now reads the stored request, and makes a new one when it says something else of the beat (`regenerateText` in `beat-drafting.ts`, `regenerate` in `generation.ts` and `generator.ts`).
+Removing the button alone would have lost something. Regenerate sends the request that made the text, so after a beat was changed it would have written for the old plan, and only Redraft wrote for the new one. Regenerate now reads the stored request, and makes a new one when it asks for this beat in other words, or when the text on the page is known to be written for another plan (`regenerateText` in `beat-drafting.ts`, `regenerate` in `generation.ts` and `generator.ts`).
 
 A known limit: when a beat's text is part AI text and part the writer's, Regenerate still sends the request that part was made with, even if the beat changed since. "Change it to match" and "Ask for another draft…" cover the whole text.

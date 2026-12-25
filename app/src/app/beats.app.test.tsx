@@ -20,6 +20,13 @@ import { readBeats } from "./beat-suggestions";
 import { readTold } from "./beat-telling";
 import { beatHere } from "./beats";
 import { beatsAnnotationId, PASSAGE_BEATS_KIND } from "./passages-model";
+import {
+  applyWriting,
+  captureWritingSelection,
+  runWriting,
+  updateWriting,
+  writingSlot,
+} from "./writing-work";
 
 const TEXT = [
   paragraph("p1", "Mara crossed the flats."),
@@ -1052,6 +1059,82 @@ test("Regenerate sends the same request while the beat is the same, and the beat
   await p.click("Previous draft", p.card("She sleeps"));
   await p.until(() => p.text()[1] === "Nothing moved.", "the one before");
   await p.until(() => stale(p, "She sleeps") === true, "the warning back");
+});
+
+test("Regenerate keeps what Write was asked for, until the beat changes", async () => {
+  const p = await open({}, THREE);
+  p.replies.push(answer("The light had flown."), answer("The sun was down."));
+  const slot = writingSlot(p.services.documentWork, DOC);
+  await act(async () => {
+    updateWriting(slot, { job: "Rewrite", direction: "Make it rhyme" });
+    captureWritingSelection(
+      slot,
+      p.session(),
+      { kind: "blocks", blockIds: ["p2"] },
+      "Night fell.",
+    );
+    await runWriting(slot, p.services.generation);
+    const [draft] = slot.state.get().drafts;
+    if (!draft) throw new Error(slot.state.get().problem);
+    await applyWriting(slot, draft, "replace");
+  });
+  await p.until(() => p.text()[1] === "The light had flown.", "the rewrite");
+  await p.idle();
+  expect(p.owners()).toEqual(["She crosses", "It ends"]);
+  expect(p.sent[0]).toContain("Make it rhyme");
+  await p.click("Regenerate");
+  await p.until(() => p.text()[1] === "The sun was down.", "another");
+  await p.idle();
+  expect(p.sent[1]).toBe(p.sent[0] ?? "");
+
+  await change(p, "It ends", "It ends at dawn");
+  await p.until(() => stale(p, "It ends at dawn") === true, "the warning");
+  await p.idle();
+  p.replies.push(answer("Dawn came."));
+  await p.click("Regenerate");
+  await p.until(() => p.text()[1] === "Dawn came.", "the new plan's text");
+  await p.idle();
+  expect(p.sent.at(-1)).toContain("The beat:\nIt ends at dawn\n");
+});
+
+test("Regenerate of text that was changed to match asks for that change again", async () => {
+  const p = await open({}, THREE);
+  p.replies.push(answer("Dawn came."), answer("Dawn broke."));
+  await change(p, "It ends", "It ends at dawn");
+  await p.until(() => p.query(".beat-matched") !== null, "the change");
+  await p.click("Keep", p.card("It ends at dawn"));
+  await p.idle();
+  await p.click("Regenerate");
+  await p.until(() => p.text()[1] === "Dawn broke.", "another");
+  await p.idle();
+  expect(p.sent[1]).toBe(p.sent[0] ?? "");
+  // It is a draft of its own by now, not a change to tell the writer of.
+  expect(p.query(".beat-matched")).toBeNull();
+});
+
+test("a beat's new text is not said to be matched because another beat's was", async () => {
+  const p = await open({}, THREE);
+  p.replies.push(
+    answer("The reeds were still."),
+    answer("Dawn came."),
+    answer("Nothing moved."),
+  );
+  await p.click("Draft", p.card("She waits"));
+  await p.until(() => p.text()[1] === "The reeds were still.", "the draft");
+  await p.idle();
+  await change(p, "It ends", "It ends at dawn");
+  await p.until(() => p.query(".beat-matched") !== null, "the change");
+  await p.idle();
+  const block = p.controller.state.get().liveBlocks[1]?.id;
+  const [regenerate] = [
+    ...p.view.querySelectorAll<HTMLElement>(
+      `[data-block-id="${block}"] button`,
+    ),
+  ].filter((b) => b.textContent === "Regenerate");
+  await act(async () => regenerate?.click());
+  await p.until(() => p.text()[1] === "Nothing moved.", "another");
+  await p.idle();
+  expect(p.query(".beat-matched", p.card("She waits"))).toBeNull();
 });
 
 test("Regenerate of AI text that is only part of a beat's text replaces that part alone", async () => {
