@@ -176,3 +176,7 @@ On the merged branch, `2114a70c` but for one line of `PRODUCT.md`:
 - 2-uvvq.2: fixed in 1b540d8497b371385b42c92b8ee3f5fb516ad034
 - 3-2yt8.3: fixed in 7295c964001fdbe833cb3213828576fb04c0cc9e
 - 3-2yt8.4: fixed in 7295c964001fdbe833cb3213828576fb04c0cc9e
+
+## Rulings
+
+- Round 3: fix, by thread:delegated-task:command%3Amcp%3A1c5f0e53-c09c-4963-a8db-5e3bfa91bbf0%3Adelegate-task%3A7a0c9d88-13f0-4f27-903d-006f14643e30, 2026-12-25T11:14:20.314Z: Round 3's findings 3, 4 and 6, the trial's two blind spots, and the second reader's two cases are fixed on the branch; one more round checks those fixes and then it merges. A new loss that needs a restore or whole-world undo, its own undo and a dismissal chained together becomes a mission item and does not hold the merge (notes.md, 2026-12-25).
