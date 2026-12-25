@@ -998,6 +998,22 @@ test("a text dismissed while its paragraph was gone counts as listed where that 
   }
 });
 
+test("a listed text stays listed when taking it is done again, but its paragraph was written over", async () => {
+  const it = await Versions.start();
+  await it.write("v", say("b1", "version"));
+  await it.write(MAIN, say("b1", "main"));
+  await it.merge("v", MAIN);
+  const { change } = await it.settle(MAIN, true);
+  const { change: undone } = await it.undo(MAIN, change);
+  await it.write(MAIN, say("b1", "since"));
+  await it.undo(MAIN, undone);
+  expect(await it.listed(MAIN)).toEqual([["d1 block:b1", "‹since›", "‹main›"]]);
+});
+
+test("and when the merge that listed it again is undone", async () => {
+  await mergeTrial(1310618, 900, { only: DELETIONS });
+});
+
 describe("Main goes back to before a version was started", () => {
   /** Main wrote "newer" and a paragraph, and `w` was started after that. */
   async function started() {

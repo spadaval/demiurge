@@ -29,6 +29,7 @@ import {
 import {
   type Ended,
   isConflictKey,
+  listedKey,
   readConflict,
 } from "../sync/combine/conflicts";
 import { openConflict, placeOf } from "../sync/combine/merge";
@@ -68,6 +69,7 @@ import { doubtBases, type Reach, reachOfRestore } from "./bases";
 import { combineVersions, mergeProblem, mergeVersion } from "./merge";
 import { readingsBack } from "./passages";
 import {
+  endsAgain,
   isContentPart,
   listAgain,
   relist,
@@ -263,7 +265,9 @@ function modelled(start: World): Kept {
       for (const [key, changed] of settledBy([entry])) {
         const name = nameOf("annotations", key);
         const held = next.get(name);
-        const data = held && relist(held.parts.get("data") ?? null, changed);
+        if (!held) continue;
+        const ends = endsAgain(held, changed, [entry], worlds[side], next);
+        const data = relist(held.parts.get("data") ?? null, ends);
         if (data)
           next.set(name, {
             ...held,
@@ -704,12 +708,27 @@ async function run(
           ? OWN
           : passed(theirs?.get(copy) ?? theirs?.get(spare) ?? OWN, from, side),
       );
+      // Its writer settled the listing and then wrote over the text too.
+      const over = theirs?.get(`placed ${text}`);
+      if (
+        from !== undefined &&
+        taken === spare &&
+        over &&
+        !is.has(`placed ${text}`)
+      )
+        removed[side].set(`placed ${text}`, passed(over, from, side));
     }
     clearBack(side, is);
   };
 
   /** Notes a change that `changed`, as a merge, brought the other's texts. */
-  const joined = (side: Side, other: Side, before: World, change: string) => {
+  const joined = (
+    side: Side,
+    other: Side,
+    before: World,
+    change: string,
+    base: World,
+  ) => {
     const had = copiesIn(before);
     const has = textsIn(now(side));
     const cut = new Map(removed[side]);
@@ -734,6 +753,12 @@ async function run(
       const way = passed(theirs, other, side);
       removed[side].set(copy, new Set([...through].filter((s) => way.has(s))));
     }
+    for (const copy of removed[side].keys())
+      if (
+        copy.startsWith("listed ") &&
+        settledApart(base, [before, now(other)], textOf(copy))
+      )
+        removed[side].set(copy, new Set());
     done[side].push({
       change,
       cut: [cut, new Map(removed[side])],
@@ -760,7 +785,7 @@ async function run(
       deletedInto: deleted[side],
       deletedFrom: deleted[other],
     });
-    joined(side, other, into, change);
+    joined(side, other, into, change, base);
     noteDeleted(side, into, (name) => {
       const gone = deleted[other].get(name);
       return gone && { ...gone, through: passed(gone.through, other, side) };
@@ -982,6 +1007,37 @@ const placesOf = (world: World, text: string): string[] =>
     JSON.stringify([...held.parts]).includes(text) ? [name] : [],
   );
 
+/** The listed copies of a text, by the text and the change it came from. */
+const listingsOf = (world: World, text: string) =>
+  [...world].flatMap(([name, held]) =>
+    (readConflict(held)?.texts ?? []).flatMap((listed) =>
+      textsOf(listed).includes(text)
+        ? [{ id: `${name} ${listedKey(listed)}`, ended: listed.ended }]
+        : [],
+    ),
+  );
+
+/**
+ * Whether the same words were listed more than once, and since `base` one side
+ * settled each copy that the other still lists.
+ */
+function settledApart(
+  base: World,
+  sides: readonly [World, World],
+  text: string,
+) {
+  const [one, other] = sides.map(
+    (world) => new Map(listingsOf(world, text).map((l) => [l.id, l.ended])),
+  ) as [Map<string, Ended | undefined>, Map<string, Ended | undefined>];
+  const was = listingsOf(base, text).filter(({ ended }) => !ended);
+  return (
+    was.length > 1 &&
+    [one, other].every((side) => was.some(({ id }) => side.get(id))) &&
+    was.every(({ id }) => one.get(id) || other.get(id)) &&
+    [...one.keys(), ...other.keys()].every((id) => one.get(id) || other.get(id))
+  );
+}
+
 /** What must hold of a merge, whatever the rule says of each part. */
 function checkMerge(options: {
   readonly base: World;
@@ -1030,6 +1086,10 @@ function checkMerge(options: {
         !(
           copy.startsWith("listed ") &&
           mayTake(by, `spare ${textOf(copy)}`, side)
+        ) &&
+        !(
+          copy.startsWith("listed ") &&
+          settledApart(base, [into, from], textOf(copy))
         )
       )
         fail(`${copy} is lost, and nobody took it out`);
