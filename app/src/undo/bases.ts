@@ -13,7 +13,8 @@ import type { BatchWrite, StorageAdapter } from "../storage/types";
 import {
   doubted,
   goesBack,
-  REACHING,
+  type REACHING,
+  reaches,
   rootOf,
   type VersionList,
 } from "../storage/versions";
@@ -25,7 +26,8 @@ import { undoable } from "./plan";
  * is all the way.
  *
  * `edit` is an ordinary change, or the undoing of one: it comes after the
- * base, and the next merge carries it to the other version.
+ * base, and the next merge carries it to the other version. Bringing one change
+ * across is an edit too, but undoing that isn't (`reaches`).
  */
 export type Reach = "edit" | "unknown" | number;
 
@@ -43,9 +45,7 @@ export async function reachOfUndo(
   const page = await history.changes({ before: last.seq + 1, limit: 1 });
   const made = page.unwrapOr(null)?.changes[0];
   if (made?.id !== root) return "unknown";
-  return REACHING.some((label) => label === made.label)
-    ? first.seq - 1
-    : "edit";
+  return reaches(root, made.label) ? first.seq - 1 : "edit";
 }
 
 /**

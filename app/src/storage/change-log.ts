@@ -43,6 +43,9 @@ export interface ChangeWhy {
   readonly topic?: string;
   /** The change this one takes back (`undo/undo.ts`). */
   readonly undoes?: string;
+  /** The version and the change it was brought from (`undo/bring.ts`). */
+  readonly fromVersion?: string;
+  readonly fromChange?: string;
 }
 
 /** Who makes a write and why, passed with it (`recordedAs`). */

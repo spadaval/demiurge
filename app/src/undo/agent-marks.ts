@@ -46,7 +46,11 @@ export const markKey = ({ block, change }: AgentMark) =>
 
 const PAGE = 200;
 
-/** Everything agents' runs wrote in a document's paragraphs, in any version. */
+/**
+ * Everything agents' runs wrote in a document's paragraphs, in any version.
+ * The open version's come first: a change brought into another is a change of
+ * its own there, and each version's mark leads to its own.
+ */
 export async function agentWrites(
   storage: Pick<StorageAdapter, "history" | "versions">,
   document: string,
@@ -54,7 +58,9 @@ export async function agentWrites(
   const list = await storage.versions.list();
   if (list.isErr()) return list.error;
   const writes: AgentWrite[] = [];
-  for (const { id } of list.value.versions) {
+  const { active, versions } = list.value;
+  const others = versions.map(({ id }) => id).filter((id) => id !== active);
+  for (const id of [active, ...others]) {
     const found = await writesIn(storage.history, document, id);
     if ("kind" in found) return found;
     writes.push(...found);
