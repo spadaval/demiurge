@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: worldcrafter-n5hu
 title: Brainstorm freely in story trees before any canon exists
-status: open
+status: done
 labels: []
 lead: ee14cbbd-8631-4c19-9315-bbfc61598fbf
 planners:
