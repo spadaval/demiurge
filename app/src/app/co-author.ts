@@ -419,7 +419,7 @@ export function createCoAuthor(input: {
       });
     },
     showOld({ topic, about }) {
-      if (topic !== null) coAuthor.show(isStored(topic) ? topic : null);
+      if (topic !== null) coAuthor.show(topic);
       else if (about && about.kind !== "world" && about.kind !== "scratchpad")
         coAuthor.discuss(about);
       else coAuthor.show(null);

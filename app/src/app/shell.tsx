@@ -269,7 +269,10 @@ function useCoAuthorFrame(href: string) {
   const last = useRef(href);
   useEffect(() => {
     if (last.current === href) return;
+    const { path, search } = routeOfHref(last.current);
     last.current = href;
+    // An old address opened the co-author, and gives way to a page behind it.
+    if (conversationOfPath(path, search)) return;
     // The page it covers is the one the writer just asked for.
     if (window.matchMedia?.(COVER_QUERY).matches) coAuthor.setOpen(false);
   }, [href, coAuthor]);

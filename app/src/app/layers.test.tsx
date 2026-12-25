@@ -273,6 +273,7 @@ test("toggling a layer changes paint only: the prose DOM is untouched", async ()
     "l",
     "m",
     "n",
+    "o",
   ]);
 });
 
@@ -347,10 +348,10 @@ test("the bible's apparatus: scene notes head the gloss, notes on words are mark
   // leader to them: one leader to each of the nine notes on words. They
   // come after the notes on words, below the scene's last line.
   const notes = [...view.querySelectorAll<HTMLElement>(".gloss-note")];
-  const scene = notes.slice(-5);
+  const scene = notes.slice(-6);
   expect(
     scene.map((note) => note.querySelector(".gloss-key")?.textContent),
-  ).toEqual(["j", "k", "l", "m", "n"]);
+  ).toEqual(["j", "k", "l", "m", "n", "o"]);
   expect(view.querySelectorAll(".leaders line").length).toBe(9);
 });
 
@@ -549,8 +550,8 @@ test("notes keep the order of their keys past z", async () => {
     [...view.querySelectorAll(".gloss-note .gloss-key")].map(
       (key) => key.textContent,
     );
-  for (let i = 0; i < 20 && keys().length < 44; i++) await settle();
-  expect(keys()).toEqual(Array.from({ length: 44 }, (_, i) => noteKey(i)));
+  for (let i = 0; i < 20 && keys().length < 45; i++) await settle();
+  expect(keys()).toEqual(Array.from({ length: 45 }, (_, i) => noteKey(i)));
   const planted = [...view.querySelectorAll(".gloss-note")]
     .map((note) => note.querySelector(".gloss-body")?.textContent ?? "")
     .filter((text) => text.startsWith("Thing number"))

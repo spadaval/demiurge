@@ -138,12 +138,22 @@ async function until(condition: () => boolean, what: string) {
 }
 const texts = (selector: string) =>
   [...container.querySelectorAll(selector)].map((e) => e.textContent ?? "");
-const line = () => texts(".run-change-line > span:first-child")[0] ?? "";
-const button = (label: string) =>
-  [...container.querySelectorAll<HTMLButtonElement>(".run-change button")].find(
-    (b) => b.textContent === label,
+/** What it says it changed: read out only, while the list shows as much. */
+const line = () => texts(".run-change > p:first-child > span")[0] ?? "";
+/** The things it touched, by name, and what became of each. */
+const things = () =>
+  [...container.querySelectorAll(".changed-things li")].map((row) =>
+    [".changed-name", ".changed-did"].map(
+      (part) => row.querySelector(part)?.textContent ?? "",
+    ),
   );
-const buttons = () => texts(".run-change button");
+const button = (label: string) =>
+  [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      ".run-change .text-action",
+    ),
+  ].find((b) => b.textContent === label);
+const buttons = () => texts(".run-change .text-action");
 async function press(label: string) {
   const found = button(label);
   if (!found) throw new Error(`no ${label} in ${buttons().join()}`);
@@ -169,7 +179,7 @@ async function ask(...calls: StubCall[]) {
   const [topic] = (await listTopics(storage))._unsafeUnwrap();
   const path = `/topic/${topic?.id}`;
   await open(path);
-  await until(() => texts(".turn-model").length > 0, "the turn");
+  await until(() => texts(".turn-reply").length > 0, "the turn");
   return { path, session: topic?.session as string };
 }
 
@@ -189,9 +199,13 @@ test("a turn that changed something says what, shows it, and takes it back", asy
   const { path } = await ask(RENAME, RETITLE);
   await until(() => line() !== "", "the line");
   expect(line()).toBe("Changed 1 article and 1 scene.");
-  expect(buttons()).toEqual(["Show", "Undo"]);
+  expect(things()).toEqual([
+    ["Landfall", "Changed"],
+    ["Marah", "Changed"],
+  ]);
+  expect(buttons()).toEqual(["See changes", "Undo"]);
 
-  await press("Show");
+  await press("See changes");
   const records = texts(".run-change-records > li");
   expect(records).toHaveLength(2);
   const article = records.find((r) => r.startsWith("Marah"));
@@ -201,7 +215,7 @@ test("a turn that changed something says what, shows it, and takes it back", asy
   expect(records.find((r) => r.startsWith("Landfall"))).toMatch(
     /Title.*Before.*Arrival.*After.*Landfall/,
   );
-  await press("Hide");
+  await press("Hide changes");
   expect(texts(".run-change-records")).toEqual([]);
 
   await press("Undo");
@@ -288,7 +302,7 @@ test("says so when all of it has changed since", async () => {
     "Nothing was undone: all of it has changed since.",
   ]);
   expect((await mara())?.name).toBe("Maren");
-  expect(buttons()).toEqual(["Show", "Undo", "Copy", "Put back"]);
+  expect(buttons()).toEqual(["See changes", "Undo", "Copy", "Put back"]);
 });
 
 test("gives the agent's text back when a redo can bring nothing back", async () => {
@@ -312,7 +326,7 @@ test("gives the agent's text back when a redo can bring nothing back", async () 
   expect(stays()).toHaveLength(1);
   expect(stays()[0]).toContain("Maren, name: changed since.");
   expect(texts(".run-change-older")).toEqual(["Marah"]);
-  expect(buttons()).toEqual(["Show", "Redo", "Copy", "Put back"]);
+  expect(buttons()).toEqual(["See changes", "Redo", "Copy", "Put back"]);
   await press("Put back");
   await until(() => stays().length === 0, "the agent's text");
   expect((await mara())?.name).toBe("Marah");
@@ -378,8 +392,8 @@ test("a read-only tab shows what changed and offers no Undo", async () => {
   await until(() => buttons().includes("Redo"), "the undo");
   await open(path, true);
   await until(() => line() !== "", "the line");
-  expect(buttons()).toEqual(["Show", "Copy"]);
-  await press("Show");
+  expect(buttons()).toEqual(["See changes", "Copy"]);
+  await press("See changes");
   expect(texts(".run-change-records > li")).toHaveLength(1);
 });
 
@@ -393,7 +407,7 @@ test("what a stopped turn did can be undone", async () => {
   const [topic] = (await listTopics(storage))._unsafeUnwrap();
   await open(`/topic/${topic?.id}`);
   await until(() => line() !== "", "the line");
-  expect(texts(".turn-failure")).toHaveLength(1);
+  expect(texts(".turn-stopped")).toHaveLength(1);
   await press("Undo");
   await until(() => buttons().includes("Redo"), "the undo");
   expect((await mara())?.name).toBe("Mara");
@@ -529,7 +543,7 @@ test("prose a turn wrote shows in the open scene, marked, and Undo takes both ba
   await open(topic);
   await until(() => line() !== "", "the line");
   expect(line()).toBe("Changed 1 scene.");
-  await press("Show");
+  await press("See changes");
   expect(texts(".run-change-records").join()).toContain(LAST);
   await press("Undo");
   await until(() => buttons().includes("Redo"), "the undo");
@@ -565,7 +579,7 @@ test("a mark says what was asked and opens it, and stays dismissed", async () =>
   await until(() => inCard("Open the request") !== undefined, "the card");
   expect(inCard("Dismiss")).toBeUndefined();
   await click(inCard("Open the request"));
-  await until(() => texts(".turn-model").length > 0, "the turn");
+  await until(() => texts(".turn-reply").length > 0, "the turn");
   expect(container.textContent).toContain(PROSE_ASKED);
 });
 
@@ -623,5 +637,6 @@ test("History leads from an agent's wording to its turn and conversation", async
     container.querySelector<HTMLElement>(".history-row")?.click(),
   );
   await until(() => inPage("Conversation") !== undefined, "the conversation");
-  expect(inPage("Conversation")?.getAttribute("href")).toContain(path);
+  await act(async () => inPage("Conversation")?.click());
+  expect(`/topic/${services.coAuthor.state.get().showing}`).toBe(path);
 });

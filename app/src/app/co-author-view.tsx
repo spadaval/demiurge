@@ -39,7 +39,7 @@ import {
   type Topic,
   type TopicScope,
 } from "~/talk/records";
-import { sameScope, topicsOn } from "~/talk/scope";
+import { sameScope, type TopicTarget, topicsOn } from "~/talk/scope";
 import type { TopicView, TurnStop } from "~/talk/talk";
 import type { BoxSubject } from "./co-author";
 import {
@@ -206,10 +206,10 @@ function Conversations({ fresh }: { fresh: string }) {
   const { of, page } = useSubject(fresh);
   // A page taken off the message is still the page that is open.
   const here = of.kind === "world" ? page : of;
-  const target =
+  const target: TopicTarget | null =
     here?.kind === "passage"
-      ? ({ kind: "scene", scene: here.scene } as const)
-      : here;
+      ? { kind: "scene", scene: here.scene }
+      : (here ?? null);
   const on = new Set(
     target && target.kind !== "world"
       ? topicsOn(topics, subjects, target, story ?? undefined)
@@ -225,7 +225,7 @@ function Conversations({ fresh }: { fresh: string }) {
   );
   return (
     <>
-      <Composer id={fresh} view={undefined} />
+      {!talk.readOnly && <Composer id={fresh} view={undefined} />}
       <div className="co-author-body">
         <div className="co-author-scroll conversations">
           {problem && (
@@ -254,7 +254,8 @@ function Conversations({ fresh }: { fresh: string }) {
               name={`About ${subjectName(story, target)}`}
               topics={about}
               story={story}
-              on={target}
+              // Words from the Scratchpad are said apart from all of it.
+              {...(target.kind === "scratchpad" ? {} : { on: target })}
             />
           )}
           {rest.length > 0 && (
@@ -522,10 +523,10 @@ function Thread({ id, view }: { id: string; view: TopicView | undefined }) {
         )}
         {slip?.kind === "next" && isOpen && <NextSlip id={id} />}
       </div>
-      {isOpen ? (
-        <Composer id={id} view={view} />
+      {!isOpen && topic ? (
+        <Closed topic={topic} />
       ) : (
-        topic && <Closed topic={topic} />
+        !talk.readOnly && <Composer id={id} view={view} />
       )}
     </>
   );

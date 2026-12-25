@@ -1,22 +1,17 @@
 import { expect, test } from "bun:test";
+import { sheetTab } from "~/workspace/tabs";
 import {
-  CLOSED_TOPICS_TAB,
   containerOfTab,
   containerTab,
+  conversationOfPath,
+  conversationOfTab,
   folderOfTab,
   folderTab,
   historyOfTab,
   historyTab,
-  INBOX_TAB,
-  OPEN_TOPICS_TAB,
   TRASH_TAB,
   tabOfPath,
   tabRoute,
-  talkSubjectOfTab,
-  talkTab,
-  topicOfTab,
-  topicTab,
-  WORLD_TALK_TAB,
   worldTab,
 } from "./tab-routes";
 
@@ -25,12 +20,6 @@ test("each kind of tab has a route, and each route path names its tab", () => {
     to: "/doc/$documentId",
     params: { documentId: "doc1" },
   });
-  expect(tabRoute(topicTab("t1"))).toEqual({
-    to: "/topic/$topicId",
-    params: { topicId: "t1" },
-  });
-  expect(tabRoute(INBOX_TAB)).toEqual({ to: "/inbox" });
-  expect(tabRoute(CLOSED_TOPICS_TAB)).toEqual({ to: "/topics/closed" });
   expect(tabRoute(TRASH_TAB)).toEqual({ to: "/trash" });
   expect(tabRoute(worldTab("drive:keep-light"))).toEqual({
     to: "/world",
@@ -39,9 +28,6 @@ test("each kind of tab has a route, and each route path names its tab", () => {
 
   expect(tabOfPath("/doc/doc1")).toBe("doc1");
   expect(tabOfPath("/folder")).toBe(folderTab(""));
-  expect(tabOfPath("/topic/t%201")).toBe(topicTab("t 1"));
-  expect(tabOfPath("/inbox")).toBe(INBOX_TAB);
-  expect(tabOfPath("/topics/closed")).toBe(CLOSED_TOPICS_TAB);
   expect(tabOfPath("/")).toBeNull();
   // A dialog over the page, not a tab.
   expect(tabOfPath("/settings")).toBeNull();
@@ -53,30 +39,33 @@ test("each kind of tab has a route, and each route path names its tab", () => {
   );
   // The World lens with no `at` shows Cast & Drives.
   expect(tabOfPath("/world")).toBe(worldTab("cast"));
-
-  expect(topicOfTab(topicTab("t1"))).toBe("t1");
-  expect(topicOfTab(talkTab("scene:s1"))).toBeNull();
-  expect(topicOfTab(INBOX_TAB)).toBeNull();
-  expect(topicOfTab("doc1")).toBeNull();
 });
 
-test("World Talk, a subject's Talk page and the open-topics index have routes", () => {
-  expect(tabRoute(WORLD_TALK_TAB)).toEqual({ to: "/talk", search: {} });
-  expect(tabRoute(talkTab("scene:storm-night"))).toEqual({
-    to: "/talk",
-    search: { about: "scene:storm-night" },
-  });
-  expect(tabRoute(OPEN_TOPICS_TAB)).toEqual({ to: "/topics" });
-
-  expect(tabOfPath("/talk")).toBe(WORLD_TALK_TAB);
-  expect(tabOfPath("/talk", { about: "actor:ardelia" })).toBe(
-    talkTab("actor:ardelia"),
-  );
-  expect(tabOfPath("/topics")).toBe(OPEN_TOPICS_TAB);
-
-  expect(talkSubjectOfTab(WORLD_TALK_TAB)).toBe("world");
-  expect(talkSubjectOfTab(talkTab("actor:ardelia"))).toBe("actor:ardelia");
-  expect(talkSubjectOfTab(OPEN_TOPICS_TAB)).toBeNull();
+test("addresses and tabs from before the co-author's sidebar name their conversation, and no tab", () => {
+  const list = { topic: null, about: null };
+  const scene = { kind: "scene", scene: "storm-night" } as const;
+  for (const [path, search, tab, expected] of [
+    ["/topic/t%201", {}, "topic/t 1", { topic: "t 1", about: null }],
+    [
+      "/talk",
+      { about: "scene:storm-night" },
+      "talk/scene:storm-night",
+      { topic: null, about: scene },
+    ],
+    ["/talk", {}, "talk/world", list],
+    ["/inbox", {}, "inbox", list],
+    ["/topics", {}, "topics", list],
+    ["/topics/closed", {}, "topics/closed", list],
+  ] as const) {
+    expect(tabOfPath(path)).toBeNull();
+    const fromTab = conversationOfTab(sheetTab(tab));
+    expect(conversationOfPath(path, search)).toEqual(expected);
+    expect(fromTab?.topic ?? null).toBe(expected.topic);
+    if (expected.about) expect(fromTab?.about).toEqual(expected.about);
+  }
+  for (const tab of ["doc1", TRASH_TAB, worldTab("cast")])
+    expect(conversationOfTab(tab)).toBeNull();
+  expect(conversationOfPath("/doc/doc1")).toBeNull();
 });
 
 for (const id of ["west/α %#?+", "lost:maps"]) {
