@@ -54,6 +54,7 @@ import type {
   StoredTreeRecord,
   WorldEntry,
 } from "../storage/types";
+import { rootOf } from "../storage/versions";
 import {
   inStoryQueue,
   storyFromRecords,
@@ -67,12 +68,23 @@ import {
   isConflictKey,
   type ListedText,
   listedKey,
+  readConflict,
+  sameText,
 } from "../sync/combine/conflicts";
+import { placeOf as unitPlace } from "../sync/combine/merge";
+import { type Held, nameOf, type World as Parted } from "../sync/combine/world";
 import { talkQueue } from "../talk/records";
 import { timelineQueue } from "../time/store";
 import { parseTreeRecord } from "../trees/records";
 import { treeQueue } from "../trees/store";
 import { worldQueue } from "../world/store";
+import {
+  doubtBases,
+  type Reach,
+  type ReachingLabel,
+  reachOfRestore,
+  reachOfUndo,
+} from "./bases";
 import { idsIn, missingIn, type PartMap, readingsBack } from "./passages";
 import {
   changedRecords,
@@ -166,6 +178,8 @@ export const wholeId = (id: string) => `world/${id}`;
 /** Whether a change is one of those, or the undoing of one. */
 export const isWhole = (change: string) =>
   /^(undo\/\d+\/)*world\//.test(change);
+
+export { rootOf };
 
 /** Whether a change is taken back now, and by which change. */
 export interface UndoState {
@@ -957,17 +971,20 @@ function documentIn(entries: readonly HistoryEntry[], key: string) {
   return undefined;
 }
 
-/**
- * The conflicts a change settled (`sync/conflicts.ts`), with each text it
- * ended back on the list. The record itself is otherwise left alone: other
- * texts may have joined it since. Undoing that ends them again.
- */
-async function relisted(
-  storage: StorageAdapter,
-  entries: readonly HistoryEntry[],
-  now: number,
-): Promise<BatchWrite[]> {
-  const ends = new Map<string, Map<string, readonly [Ended?, Ended?]>>();
+/** How a text was ended before a change, and by it. */
+type Endings = ReadonlyMap<
+  string,
+  readonly [Ended | undefined, Ended | undefined]
+>;
+
+/** The conflicts a change settled, by key, with each text it ended. */
+export function settledBy(
+  entries: readonly Pick<HistoryEntry, "records">[],
+): ReadonlyMap<string, Endings> {
+  const ends = new Map<
+    string,
+    Map<string, readonly [Ended | undefined, Ended | undefined]>
+  >();
   for (const { collection, key, before, after, parts } of entries.flatMap(
     ({ records }) => records,
   )) {
@@ -987,32 +1004,179 @@ async function relisted(
     }
     ends.set(key, found);
   }
-  const writes: BatchWrite[] = [];
-  for (const [key, changed] of ends) {
-    const record = await take(absent(storage.annotations.load(key)));
-    if (!record || changed.size === 0) continue;
-    let differs = false;
-    const texts = textsIn(record.data).map((text): ListedText => {
-      const [was, became] = changed.get(listedKey(text)) ?? [];
-      if (!changed.has(listedKey(text)) || text.ended !== became) return text;
-      differs = true;
-      const { ended: _, ...rest } = text;
-      return { ...(rest as ListedText), ...(was ? { ended: was } : {}) };
-    });
-    if (differs)
-      writes.push({
-        kind: "saveAnnotation",
-        record: {
-          ...record,
-          data: {
-            ...(record.data as Record<string, JsonValue>),
-            texts: texts as unknown as JsonValue,
-          },
-          updatedAt: now,
-        },
-      });
+  return ends;
+}
+
+/**
+ * A conflict's `data` with those texts as they were before the change; null
+ * when none is still as it left them.
+ */
+export function relist(data: JsonValue, changed: Endings): JsonValue | null {
+  let differs = false;
+  const texts = textsIn(data).map((text): ListedText => {
+    const [was, became] = changed.get(listedKey(text)) ?? [];
+    if (!changed.has(listedKey(text)) || text.ended !== became) return text;
+    differs = true;
+    const { ended: _, ...rest } = text;
+    return { ...(rest as ListedText), ...(was ? { ended: was } : {}) };
+  });
+  return differs
+    ? {
+        ...(data as Record<string, JsonValue>),
+        texts: texts as unknown as JsonValue,
+      }
+    : null;
+}
+
+/**
+ * What an undo of `entries` may do of `changed` to the conflict `held`, from
+ * `was` to `is`. A listing that was settled because its text stood in place
+ * ends again only if the text is there again. When somebody has written over
+ * that place since, the text stays out of it, and the listing is its only
+ * record.
+ */
+export function endsAgain(
+  held: Held,
+  changed: Endings,
+  entries: readonly Pick<HistoryEntry, "records">[],
+  was: Parted,
+  is: Parted,
+): Endings {
+  const conflict = readConflict(held);
+  if (!conflict) return changed;
+  const { collection, key } = conflict;
+  const name = nameOf(collection, key);
+  const parts = new Map(was.get(name)?.parts);
+  const changes = entries
+    .flatMap(({ records }) => records)
+    .filter((made) => made.collection === collection && made.key === key);
+  for (const made of changes.reverse())
+    for (const { part, before } of made.parts)
+      if (before === undefined) parts.delete(part);
+      else parts.set(part, before);
+  const before = new Map([[name, { collection, key, at: held.at, parts }]]);
+  const stood = unitPlace(conflict, before);
+  const stands = unitPlace(conflict, is);
+  if (!stood || "gone" in stood || (stands && sameText(stood, stands)))
+    return changed;
+  const texts = new Map(conflict.texts.map((text) => [listedKey(text), text]));
+  // One that is `gone` is listed wherever its place is back (`Ended`).
+  const isOpen = (ended: Ended | undefined) => !ended || ended === "gone";
+  return new Map(
+    [...changed].filter(([key, [ended, became]]) => {
+      const text = texts.get(key);
+      return (
+        isOpen(ended) || !isOpen(became) || !text || !sameText(text, stood)
+      );
+    }),
+  );
+}
+
+/**
+ * The conflicts among `conflicts` that a change from `was` to `is` has to list
+ * a text of again, with their new `data`. The text stood in place, so settling
+ * its listing cost nothing. Now that it goes, that listing is its only record.
+ *
+ * Every change that isn't an ordinary edit asks this (`reachOfUndo`): a writer
+ * who edits or undoes an edit takes the text out, and these only go back. The
+ * worlds need no more than the records that change.
+ */
+export function listAgain(
+  conflicts: Iterable<Held>,
+  was: Parted,
+  is: Parted,
+): ReadonlyMap<string, JsonValue> {
+  const changed = new Map<string, JsonValue>();
+  for (const held of conflicts) {
+    const conflict = readConflict(held);
+    const stood = conflict && unitPlace(conflict, was);
+    if (!stood || "gone" in stood) continue;
+    const stands = unitPlace(conflict, is);
+    if (stands && sameText(stood, stands)) continue;
+    const same = conflict.texts.filter((text) => sameText(text, stood));
+    const text = same.at(-1);
+    // Of a place that is gone too, it is listed once that is back (`Ended`).
+    const ended = stands === null ? "gone" : undefined;
+    if (!text || same.some((one) => !one.ended || one.ended === ended))
+      continue;
+    const data = relist(
+      held.parts.get("data") as JsonValue,
+      new Map([[listedKey(text), [ended, text.ended]]]),
+    );
+    if (data) changed.set(held.key, data);
   }
-  return writes;
+  return changed;
+}
+
+/** The records of a plan as they are, or as they will be. */
+const partedOf = (
+  { records }: Pick<UndoPlan, "records">,
+  side: "current" | "next",
+  at: number,
+): Parted =>
+  new Map(
+    [...records.values()].flatMap(({ collection, key, [side]: said }) => {
+      if (said === undefined) return [];
+      const parts = splitRecord(collection, said);
+      return [[nameOf(collection, key), { collection, key, at, parts }]];
+    }),
+  );
+const heldConflict = (record: AnnotationRecord, at: number): Held => ({
+  collection: "annotations",
+  key: record.id,
+  at,
+  parts: splitRecord("annotations", record),
+});
+
+/** `listAgain` for the records of a plan: the conflicts to save. */
+export function listedAgain(
+  annotations: readonly AnnotationRecord[],
+  plan: Pick<UndoPlan, "records">,
+  now: number,
+): AnnotationRecord[] {
+  const conflicts = new Map(
+    annotations
+      .filter(({ id }) => isConflictKey(id))
+      .map((record) => [record.id, record]),
+  );
+  if (conflicts.size === 0) return [];
+  const held = [...conflicts.values()].map((one) => heldConflict(one, now));
+  const [was, is] = [
+    partedOf(plan, "current", now),
+    partedOf(plan, "next", now),
+  ];
+  return [...listAgain(held, was, is)].map(([key, data]) => ({
+    ...(conflicts.get(key) as AnnotationRecord),
+    data,
+    updatedAt: now,
+  }));
+}
+
+/**
+ * The conflicts a change settled (`sync/conflicts.ts`), with each text it
+ * ended back on the list. The record itself is otherwise left alone: other
+ * texts may have joined it since. Undoing that ends them again (`endsAgain`).
+ */
+async function relisted(
+  storage: StorageAdapter,
+  entries: readonly HistoryEntry[],
+  plan: UndoPlan,
+  now: number,
+): Promise<Map<string, AnnotationRecord>> {
+  const found = new Map<string, AnnotationRecord>();
+  const [was, is] = [
+    partedOf(plan, "current", now),
+    partedOf(plan, "next", now),
+  ];
+  for (const [key, changed] of settledBy(entries)) {
+    const record = await take(absent(storage.annotations.load(key)));
+    if (!record) continue;
+    const held = heldConflict(record, now);
+    const ends = endsAgain(held, changed, entries, was, is);
+    const data = relist(record.data as JsonValue, ends);
+    if (data) found.set(key, { ...record, data, updatedAt: now });
+  }
+  return found;
 }
 
 const textsIn = (data: JsonValue | undefined): readonly ListedText[] =>
@@ -1072,7 +1236,18 @@ export function undoChange(
       }
       const { stayed } = plan;
       const { writes, written } = await writesOf(plan, world, now);
-      writes.push(...(await relisted(current, entries, now)));
+      const reach = await reachOfUndo(current, rootOf(change));
+      const listed = await relisted(current, entries, plan, now);
+      if (reach !== "edit") {
+        const held = new Map(
+          (await take(current.annotations.list())).map((one) => [one.id, one]),
+        );
+        const all = [...new Map([...held, ...listed]).values()];
+        for (const record of listedAgain(all, plan, now))
+          listed.set(record.id, record);
+      }
+      for (const record of listed.values())
+        writes.push({ kind: "saveAnnotation", record });
       if (writes.length === 0)
         return { outcome: "nothing", change: null, stayed, written };
       const undo = undoId(change, times + 1);
@@ -1081,6 +1256,7 @@ export function undoChange(
         change,
         stayed: stayed.map(({ older: _, ...part }) => part),
       };
+      writes.push(...doubtBases(await take(current.versions.list()), reach));
       if (stayed.length > 0)
         writes.push({
           kind: "saveAgentRecord",
@@ -1203,7 +1379,7 @@ export function isBack(
 
 /** A write over what is there now, decided in the queue that then writes. */
 interface Rewrite {
-  readonly label: string;
+  readonly label: ReachingLabel;
   readonly collections: ReadonlySet<LoggedCollectionName>;
   /** The records it may write, read from storage or the log. */
   places(current: StorageAdapter): Promise<ReadonlyMap<RecordName, Place>>;
@@ -1213,12 +1389,17 @@ interface Rewrite {
     world: World,
     now: number,
   ): Promise<ReadonlyMap<RecordName, unknown>>;
+  /** How far back it takes the version, once `records` are written. */
+  reach(
+    current: StorageAdapter,
+    records: ReadonlyMap<RecordName, RecordPlan>,
+  ): Promise<Reach>;
 }
 
 /** Does a `Rewrite` as one change of the writer's, under the rules of undo. */
 function rewrite(
   storage: StorageAdapter,
-  { label, collections, places: placesFor, next }: Rewrite,
+  { label, collections, places: placesFor, next, reach }: Rewrite,
   hooks: UndoHooks,
 ): ResultAsync<Undone, UndoError> {
   const now = hooks.now?.() ?? Date.now();
@@ -1253,6 +1434,15 @@ function rewrite(
         throw new Halt<UndoError>({ kind: "refused", reason: refused });
       const { writes, written } = await writesOf(plan, world, now);
       if (writes.length === 0) return already;
+      const annotations = await take(current.annotations.list());
+      for (const record of listedAgain(annotations, plan, now))
+        writes.push({ kind: "saveAnnotation", record });
+      writes.push(
+        ...doubtBases(
+          await take(current.versions.list()),
+          await reach(current, plan.records),
+        ),
+      );
       permit(written, hooks);
       tried = { outcome: "undone", change: id, stayed: [], written };
       await take(
@@ -1309,6 +1499,11 @@ export function putBack(
             throw new Halt<UndoError>({ kind: "refused", reason: "missing" });
         }
         return new Map([[name, next]]);
+      },
+      // The text it goes over may be one that a merge brought since.
+      async reach(current) {
+        const [first] = await take(current.history.entries(change));
+        return first ? first.seq - 1 : "unknown";
       },
     },
     hooks,
@@ -1460,6 +1655,28 @@ export function restoreMoment(
           if (then.has(`children:${id}`))
             await annotation(id, (older, was) => (older.size ? older : was));
         return next;
+      },
+      async reach(current, records) {
+        const { active } = await take(current.versions.list());
+        const then = new Map<string, unknown>();
+        for (const [name, { collection, key }] of records)
+          then.set(
+            name,
+            await take(current.history.recordAt(entry, collection, key)),
+          );
+        // The moment may be of another version or another device's log.
+        const [at] = await take(
+          current.history.log({ after: entry.seq - 1, limit: 1 }),
+        );
+        const own =
+          at?.device === entry.device &&
+          at.seq === entry.seq &&
+          at.version === active;
+        return reachOfRestore(
+          own ? entry.seq : null,
+          records.values(),
+          (...of) => then.get(recordName(...of)),
+        );
       },
     },
     hooks,

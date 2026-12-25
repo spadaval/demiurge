@@ -76,7 +76,8 @@ const TOGETHER: Readonly<Record<string, readonly (readonly string[])[]>> = {
   "talkRecords/topic": [["data:status", "data:closedAt"]],
 };
 
-function partsOfUnit(
+/** The fields kept together with `part` in a record of this kind, with it. */
+export function partsOfUnit(
   collection: LoggedCollectionName,
   kind: JsonValue | undefined,
   part: string,

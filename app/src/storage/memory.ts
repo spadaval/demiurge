@@ -597,6 +597,12 @@ export function createMemoryStorage(): StorageAdapter {
             case "deleteTimeline":
               remove("timelines", timelineRecords, write.id, now);
               break;
+            case "saveBase":
+              history.one();
+              break;
+            // The one version has never merged.
+            case "doubtBases":
+              break;
           }
         };
         recorded(touchedBy(copies), origin, () => copies.forEach(apply));
@@ -665,6 +671,7 @@ export function createMemoryStorage(): StorageAdapter {
     versions: {
       list: () => read(() => history.list()),
       state: (id) => read(() => (id === MEMORY_VERSION ? live() : null)),
+      bases: () => read(() => null),
       create: () => run({ operation: "save" }, () => history.one()),
       edit: (id, change) =>
         run({ operation: "save" }, () => {

@@ -10,6 +10,7 @@
 import { err, ok, type Result, ResultAsync } from "neverthrow";
 import { branchesAnnotationId } from "../app/passages-model";
 import {
+  EMPTY_STATE,
   joinRecord,
   LOGGED_COLLECTIONS,
   type LoggedCollectionName,
@@ -19,13 +20,20 @@ import {
 import { syncedKey } from "../storage/internal";
 import { recordedAs } from "../storage/origin";
 import type {
+  BatchWrite,
   StorageAdapter,
   StorageError,
   StoredTalkRecord,
 } from "../storage/types";
-import { MAIN } from "../storage/versions";
+import { MAIN, type VersionList } from "../storage/versions";
 import { storyFromRecords } from "../story/store";
 import { trashedDocuments } from "../story/trash";
+import { isConflictKey, unitOfConflict } from "../sync/combine/conflicts";
+import {
+  type World as CombineWorld,
+  stateOfWorld,
+  worldOf as worldIn,
+} from "../sync/combine/world";
 import {
   messageRecord,
   messageRecordId,
@@ -34,18 +42,22 @@ import {
   type Topic,
   topicRecord,
 } from "../talk/records";
+import { agreedBase, withSettledByBoth } from "./agreed";
+import { doubtBases, type ReachingLabel, reachOfRestore } from "./bases";
 import { readingsBack } from "./passages";
 import {
   type RecordName,
   type RecordPlan,
   recordName,
   sameRecord,
+  type UndoPlan,
   undoable,
 } from "./plan";
 import {
   defaultId,
   Halt,
   inQueues,
+  listedAgain,
   permit,
   readable,
   run,
@@ -80,6 +92,23 @@ export const restoreWorld = (
       // Alternatives made since are choices the writer still has.
       keepAlternatives: true,
       talk: () => [],
+      bases(list, { records, then }) {
+        const held = new Map(
+          LOGGED_COLLECTIONS.flatMap((collection) =>
+            then[collection].map((record) => [
+              recordName(collection, syncedKey(collection, record)),
+              record as unknown,
+            ]),
+          ),
+        );
+        const seq = moment.version === list.active ? moment.seq : null;
+        return doubtBases(
+          list,
+          reachOfRestore(seq, records.values(), (...of) =>
+            held.get(recordName(...of)),
+          ),
+        );
+      },
     },
     hooks,
   );
@@ -106,13 +135,45 @@ export const makeMain = (
           });
         const name = versions.find((version) => version.id === id)?.name;
         const state = await take(current.versions.state(id));
-        return state === null || name === undefined
-          ? null
-          : { ...state, from: { id, name } };
+        if (state === null || name === undefined) return null;
+        const bases = (await take(current.versions.bases(id))) ?? [];
+        const live = await take(current.versions.state(active));
+        const [now, then] = [live ?? state, state].map((each) =>
+          worldIn(mergeable(each)),
+        ) as [CombineWorld, CombineWorld];
+        const base = withSettledByBoth(
+          agreedBase(
+            bases.map((each) => worldIn(mergeable(each))),
+            [now, then],
+          ),
+          [now, then],
+        );
+        const agreed = stateOfWorld(base).annotations.filter((record) =>
+          isConflictKey(record.id),
+        );
+        return { ...state, from: { id, name }, agreed };
       },
       keepAlternatives: false,
       talk: (now, then) =>
         gainedTalk(now.talkRecords, then.talkRecords, then.from),
+      // The two agree, as after a merge. Nothing else had a part in what Main
+      // says now. The bases they had before stay as they are: they count only
+      // once this one is in doubt, and Main is then back to where they stood.
+      bases(list, { records, change, then: { agreed } }) {
+        const versions = list.versions.filter((version) => version.id !== id);
+        const writes = doubtBases({ ...list, versions }, "unknown");
+        // The state is Main's and not the version's: a passage that names text
+        // that is gone isn't copied, and in the base it would look deleted by
+        // Main. Conflicts stay as they are in both, so what the two last had
+        // in common of those is still what it was.
+        if (list.sources[id] === list.active) {
+          const now = stateIn(records);
+          const annotations = [...now.annotations, ...agreed];
+          const state = { ...now, annotations };
+          writes.push({ kind: "saveBase", version: id, change, state });
+        }
+        return writes;
+      },
     },
     hooks,
   );
@@ -169,19 +230,45 @@ export function mainChangesSince(
   return new ResultAsync(count());
 }
 
+/**
+ * What a merge combines of a version. Conversations are added to and never
+ * combined, and what the app keeps for itself stays with each version.
+ */
+export function mergeable(state: WorldState): WorldState {
+  return {
+    ...state,
+    talkRecords: [],
+    agentRecords: [],
+    annotations: state.annotations.filter(({ id }) => {
+      const about = unitOfConflict("annotations", id)?.collection;
+      return about !== "talkRecords" && about !== "agentRecords";
+    }),
+  };
+}
+
 interface Becoming<Target extends WorldState> {
-  readonly label: string;
+  readonly label: ReachingLabel;
   /** What the world should say; null when the log doesn't have it. */
   target(current: StorageAdapter): Promise<Target | null>;
   /** Passages keep the versions they have now, beside the older ones. */
   readonly keepAlternatives: boolean;
   /** Conversations to add. */
   talk(now: WorldState, then: Target): readonly StoredTalkRecord[];
+  /** What becomes of the bases of merges, even when no record changes. */
+  bases(
+    list: VersionList,
+    made: {
+      readonly change: string;
+      /** Every record that undo may touch, as it was and as it will be. */
+      readonly records: UndoPlan["records"];
+      readonly then: Target;
+    },
+  ): readonly BatchWrite[];
 }
 
 function becomes<Target extends WorldState>(
   storage: StorageAdapter,
-  { label, target, keepAlternatives, talk }: Becoming<Target>,
+  { label, target, keepAlternatives, talk, bases }: Becoming<Target>,
   hooks: UndoHooks,
 ): ResultAsync<Undone, UndoError> {
   const now = hooks.now?.() ?? Date.now();
@@ -199,8 +286,8 @@ function becomes<Target extends WorldState>(
           kind: "blocked",
           message: "The history doesn't have that moment.",
         });
-      const { active } = await take(current.versions.list());
-      const live = await take(current.versions.state(active));
+      const list = await take(current.versions.list());
+      const live = await take(current.versions.state(list.active));
       if (live === null) throw new Error("the open version has no records");
       const plan = settled(
         { records: planOf(live, then, now, keepAlternatives), stayed: [] },
@@ -217,17 +304,34 @@ function becomes<Target extends WorldState>(
       const said = talk(live, then);
       for (const record of said)
         writes.push({ kind: "saveTalkRecord", record });
-      if (writes.length === 0)
-        return { outcome: "already", change: null, stayed: [], written };
-      permit(written, hooks);
-      tried = { outcome: "undone", change, stayed: [], written };
-      await take(
-        recordedAs(current, { who: "writer", label, change }).batch(writes),
-      );
-      return tried;
+      for (const record of listedAgain(live.annotations, plan, now))
+        writes.push({ kind: "saveAnnotation", record });
+      const wrote = writes.length > 0;
+      writes.push(...bases(list, { change, records: plan.records, then }));
+      if (wrote) permit(written, hooks);
+      const done: Undone = wrote
+        ? { outcome: "undone", change, stayed: [], written }
+        : { outcome: "already", change: null, stayed: [], written };
+      if (wrote) tried = done;
+      if (writes.length > 0)
+        await take(
+          recordedAs(current, { who: "writer", label, change }).batch(writes),
+        );
+      return done;
     });
   return inQueues(storage, new Set(LOGGED_COLLECTIONS), attempt);
 }
+
+const stateIn = (records: UndoPlan["records"]): WorldState => {
+  const state = structuredClone(EMPTY_STATE) as unknown as Record<
+    LoggedCollectionName,
+    unknown[]
+  >;
+  for (const { collection, next } of records.values())
+    if (next !== undefined) state[collection].push(next);
+  // Each is what `joinRecord` or storage gave.
+  return state as unknown as WorldState;
+};
 
 /** Every record as it is and as it should be, but for what undo never touches. */
 function planOf(

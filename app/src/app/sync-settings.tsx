@@ -66,9 +66,9 @@ export function OpenWorldSync({ here }: { here: RegisteredWorld | undefined }) {
   );
   const who = useStore(account.state).kind;
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (mode === "on") void sync.look();
-  }, [sync, mode]);
+  // A world that doesn't sync can have some too, from bringing one version's
+  // changes into another.
+  useEffect(() => void sync.look(), [sync]);
   const expired = status.kind === "signed_out";
   useEffect(() => {
     // The line above the list then offers to sign in.

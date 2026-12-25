@@ -279,8 +279,32 @@ async function timeSaves(
   return times;
 }
 
+/** What one merge's base takes, in a world that holds `days` of the year. */
+async function baseSize(
+  days: number,
+  words: readonly string[],
+): Promise<number> {
+  const name = "base";
+  const { storage } = await world(name, days, words);
+  const version = "v";
+  const { versions } = storage;
+  await value(
+    versions.create({ id: version, name: version, from: { version: "main" } }),
+  );
+  const state = await value(versions.state(version));
+  if (!state) throw new Error("the version holds nothing");
+  const before = await storeSizes(name);
+  // As `undo/merge.ts` keeps the version it brought in.
+  await value(
+    storage.batch([{ kind: "saveBase", version, change: "merge", state }]),
+  );
+  const grew = difference(await storeSizes(name), before);
+  storage.close();
+  return Object.values(grew).reduce((a, b) => a + b, 0);
+}
+
 /** The app reads the time from `Date.now`, so the year passes in there. */
 let clock = Date.UTC(2026, 0, 1);
 Date.now = () => clock;
 
-Object.assign(window, { measured: { writeDay, timeSaves } });
+Object.assign(window, { measured: { writeDay, timeSaves, baseSize } });

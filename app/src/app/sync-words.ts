@@ -54,7 +54,7 @@ export const SYNC_WORDS = {
 
   conflicts: "Written in two places",
   conflictsIntro:
-    "Two devices changed the same thing. One text is in place, and the other is kept here until you choose.",
+    "Two devices, or two versions, changed the same thing. One text is in place, and the other is kept here until you choose.",
   conflictsReturn:
     "Now and then something you have settled is listed again. Settle it again: nothing is lost.",
   noConflicts: "Nothing to settle.",

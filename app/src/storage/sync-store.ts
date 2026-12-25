@@ -16,7 +16,12 @@ import type {
   WorldState,
 } from "./change-log";
 import { subjectsOf } from "./change-log";
-import { type JsonValue, type StorageError, SYNC_FIELDS } from "./types";
+import {
+  type BatchWrite,
+  type JsonValue,
+  type StorageError,
+  SYNC_FIELDS,
+} from "./types";
 
 export interface SyncState {
   /**
@@ -172,6 +177,8 @@ export interface SyncWrite {
     readonly last: number;
     readonly records: readonly RecordWrite[];
     readonly rebased?: RebasedEntries;
+    /** The bases that what arrived may have ended (`undo/bases.ts`). */
+    readonly doubts?: Extract<BatchWrite, { kind: "doubtBases" }>;
     /** One entry of this device's to add, whose changes `records` holds. */
     readonly added?: {
       readonly records: readonly RecordChange[];

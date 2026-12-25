@@ -49,7 +49,7 @@ import {
 
 const TEXT = /‹[^›]+›/g;
 const textsOf = new WeakMap<Held, readonly string[]>();
-function textsIn(world: World): Set<string> {
+export function textsIn(world: World): Set<string> {
   const found = new Set<string>();
   const search = (said: unknown) => JSON.stringify(said).match(TEXT) ?? [];
   for (const held of world.values()) {

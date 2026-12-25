@@ -38,6 +38,7 @@ import {
 } from "~/undo/undo";
 import {
   makeMainInWorkspace,
+  mergeInWorkspace,
   type OpenUndoError,
   type OpenUndoOptions,
   putBackInWorkspace,
@@ -132,6 +133,8 @@ export interface AppUndo {
    */
   restoreWorld(moment: WorldMoment): Promise<string | null>;
   makeMain(id: string): Promise<string | null>;
+  /** Brings a version's changes into the open one. The same way. */
+  merge(id: string): Promise<string | null>;
   /**
    * Puts a conflict's other text in place, or keeps what is there when it is
    * null (`sync/conflicts.ts`). Gives the change it made, or null, and leaves
@@ -400,10 +403,10 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
    * One command at a time, with every view that reads the world told after.
    * `reload` reads again what the screen says about `change`.
    */
-  const run = async (
+  const run = async <Done extends Undone>(
     change: string,
-    command: () => ResultAsync<Undone, OpenUndoError>,
-    done: (result: Undone) => string | null,
+    command: () => ResultAsync<Done, OpenUndoError>,
+    done: (result: Done) => string | null,
     reload: () => Promise<void> = () => load(change),
   ): Promise<string | null> => {
     if (workspace.readOnly || working.get() !== null) return null;
@@ -607,6 +610,24 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
       if (change !== null) await countFromHere(storage, id);
       return change;
     },
+    merge: (id) =>
+      run(
+        WORLD_KEY,
+        () => mergeInWorkspace(workspace, storage, id, options),
+        ({ outcome, listed }) =>
+          outcome === "already"
+            ? "There is nothing new to bring in."
+            : [
+                "Its changes are in.",
+                listed === 0
+                  ? null
+                  : `${listed === 1 ? "One thing was" : `${listed} things were`} changed in both versions: choose under Settings, Worlds.`,
+                "Undo is beside this change.",
+              ]
+                .filter(Boolean)
+                .join(" "),
+        async () => {},
+      ),
     forget: (key) => {
       if (working.get() !== key) setNote(key, null);
     },

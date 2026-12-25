@@ -49,12 +49,15 @@ import {
   createVersion,
   createVersions,
   dismissDropped,
+  doubtBases,
   nameMoment,
   openVersion,
   readArchive,
+  readBases,
   readVersion,
   readVersions,
   restoreArchive,
+  saveBase,
   unnameMoment,
 } from "./indexeddb-versions";
 import {
@@ -775,7 +778,7 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
         [...touched.keys()],
         touched,
         origin,
-        (tx) => {
+        (tx, abort) => {
           const now = Date.now();
           for (const write of writes) {
             switch (write.kind) {
@@ -831,6 +834,12 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
                 break;
               case "deleteTimeline":
                 putTombstone(tx, "timelines", write.id, now);
+                break;
+              case "saveBase":
+                saveBase(tx, abort, write);
+                break;
+              case "doubtBases":
+                doubtBases(tx, abort, write);
                 break;
             }
           }
@@ -911,6 +920,7 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
           "readonly",
           readVersion(id),
         ),
+      bases: (id) => readHistory(readBases(id)),
       create: (options) => writeVersions(createVersion(options)),
       edit: (id, change) => writeVersions(changeVersion(id, change)),
       name: (moment) => writeVersions(nameMoment(moment)),

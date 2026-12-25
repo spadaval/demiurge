@@ -567,7 +567,7 @@ The Scratchpad is one private page for each world, kept out of the book. A model
 
 - **Versions** lists versions at the left, and the chosen one at the right: its named moments, then every change by day and by who made it. "Only the agent's" narrows the list.
   - A change opens in place, with what it did, Undo, and See the world then. A moment takes the place of the list, and can be named, compared with now, restored or made the start of another version.
-  - Only what changes the whole world asks first: switching, restoring, and using a version as Main. The question says what happens to later work. The last two are changes like any other afterwards, with Undo.
+  - Only what changes the whole world asks first: switching, restoring, using a version as Main, and bringing a version's changes in. The question says what happens to later work. All but switching are changes like any other afterwards, with Undo.
   - Every save is recorded, so there is nothing to remember to do. Switching reloads the app, and waits for unsaved work as leaving the world does.
 - **Trash** lists names, kinds and places, with Restore. It never shows the hidden writing, and nothing in the app deletes it for good.
 - **Worlds** opens from the world's name. Removing a world can be undone and says so. A world that is only on the server is a row of the same list with a quiet mark, and choosing it downloads and opens it.

@@ -44,6 +44,11 @@ const nullable =
   (value, path) =>
     value === null ? ok(value) : check(value, path);
 
+const optional =
+  (check: Checker): Checker =>
+  (value, path) =>
+    value === undefined ? ok(value) : check(value, path);
+
 const collection = oneOf(...LOGGED_COLLECTIONS);
 const recordChange = shape({
   collection,
@@ -158,31 +163,44 @@ const version = shape<WorldVersion>(
       value === undefined
         ? ok(value)
         : shape({ id: string, name: string })(value, path),
+    bases: optional(
+      arrayOf(
+        shape(
+          { change: string, into: string, seq, inDoubt: optional(boolean) },
+          ["inDoubt"],
+        ),
+      ),
+    ),
+    startInDoubt: optional(boolean),
   },
-  ["was"],
+  ["was", "bases", "startInDoubt"],
 );
 
-const envelope = shape<WorldHistory>({
-  active: string,
-  versions: arrayOf(version),
-  moments: arrayOf(
-    shape({
-      id: string,
-      name: string,
-      version: string,
-      change: string,
-      seq,
-      at: time,
-      updatedAt: time,
+const envelope = shape<WorldHistory>(
+  {
+    active: string,
+    versions: arrayOf(version),
+    moments: arrayOf(
+      shape({
+        id: string,
+        name: string,
+        version: string,
+        change: string,
+        seq,
+        at: time,
+        updatedAt: time,
+      }),
+    ),
+    log: shape({
+      ...LOG,
+      line: arrayOf(shape({ device: string, through: startSeq })),
     }),
-  ),
-  log: shape({
-    ...LOG,
-    line: arrayOf(shape({ device: string, through: startSeq })),
-  }),
-  others: arrayOf(shape(LOG)),
-  parked: arrayOf(shape({ version: string, state })),
-});
+    others: arrayOf(shape(LOG)),
+    parked: arrayOf(shape({ version: string, state })),
+    bases: optional(arrayOf(shape({ change: string, state }))),
+  },
+  ["bases"],
+);
 
 /** The parts are what they should be; this is whether they fit together. */
 export function checkHistory(
@@ -198,6 +216,17 @@ export function checkHistory(
       return problem("versions", "two versions have one ID");
     if (!ids.has(MAIN)) return problem("versions", "Main is missing");
     if (!ids.has(active)) return problem("active", "not one of the versions");
+    const bases = new Set((history.bases ?? []).map(({ change }) => change));
+    if (bases.size < (history.bases?.length ?? 0))
+      return problem("bases", "two states for one merge");
+    for (const [i, { bases: merges = [] }] of versions.entries())
+      for (const { change, into } of merges) {
+        const at = `versions[${i}].bases`;
+        if (!ids.has(into)) return problem(at, "a merge into no version");
+        // Each is one version's, so this also refuses a merge named twice.
+        if (!bases.delete(change)) return problem(at, "its state is missing");
+      }
+    if (bases.size > 0) return problem("bases", "a state of no merge");
     const spans = lineSpans(log);
     let last = 0;
     for (const [i, { device, seq }] of log.entries.entries()) {

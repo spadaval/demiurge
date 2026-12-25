@@ -12,7 +12,7 @@ Every save is kept, so a writer can look at the world as it was at any moment, g
 
 Restoring a moment and using a version as Main are each one change. **Undo** on its row brings back what was there before, and keeps whatever you have written since. Neither takes away a discussion, a stored request or an agent session, because those are what was said and asked, and text may still name them.
 
-Demiurge merges no text. If you want parts of two versions, compare them and carry the parts over by hand.
+**To join two versions that both moved on**, open the one that should gain the other's changes, choose the other under Versions, and press **Bring its changes in…**. It works between a version and the one it was started from, either way. Everything each wrote is kept. Where both changed the same text, the one brought in goes in place and the other is listed under **Settings → Worlds**, where you choose. It is one change with one Undo, and the version you brought in stays as it is. A version from before Demiurge kept what versions began with can't be joined this way, and says so.
 
 The demo is kept in memory and has one version. Changing versions needs the browser's writer lock, so a second tab can only read.
 
@@ -22,7 +22,7 @@ Browser storage can be cleared or evicted, so keep a copy somewhere else. **Sett
 
 **Import JSON…** always makes a separate world. With history, it has every version, every named moment and every change, and undo works on all of them. Without, it starts a history of its own.
 
-A file with history has format version 8. A file without one keeps the number its contents need, 3 to 7, so older builds still read it. `app/src/storage/world-file.ts` says what each number means, and `history-file.ts` checks a history before anything is written. The lookup indexes are left out to keep the file small, and a restore works them out again. If a file's log doesn't lead to its records, as in one edited by hand, the records win and the history goes on from them.
+A file with history has format version 8, or 9 once two versions have been merged, because an older build would refuse what a merge leaves. A file without one keeps the number its contents need, 3 to 7, so older builds still read it. `app/src/storage/world-file.ts` says what each number means, and `history-file.ts` checks a history before anything is written. The lookup indexes are left out to keep the file small, and a restore works them out again. If a file's log doesn't lead to its records, as in one edited by hand, the records win and the history goes on from them.
 
 ## Versions
 
@@ -42,6 +42,39 @@ A file with history has format version 8. A file without one keeps the number it
 - The change has an ID under `world/`. `undoChange` takes it back part by part like any other, except that text in Trash goes back too, because the change moved whole documents in and out of Trash itself.
 - No passage is left naming a block that isn't in its document. `readingsBack` in `undo/passages.ts` closes a passage with no version in the text, by the rule `passagesLost` applies to an agent's edit. After a restore, the alternatives made since are kept. After Use as Main, Main has the version's.
 - Main gains the version's conversations. One Main lacks is added, and one that only went on in the version goes on in Main. One that went on in both is added beside Main's under the version's name, and a new question there starts a session of its own.
+
+**Merging** is `mergeVersion` in `app/src/undo/merge.ts`. It is what sync does for two devices that wrote apart ([Combining](sync.md#combining)), with the version brought in as the device that combines, so its text stays in place where both changed one:
+
+- It changes the open version, in one `edit` with an ID under `world/`, which `undoChange` takes back like the two above. The conflicts are the records sync writes, and the same screen settles them, in a world that doesn't sync too.
+- Undoing it puts back the text it wrote over and leaves that listed. So a text can be in place and listed at once, and dismissing that listing refuses nothing. Whatever then goes back over the text, and isn't an ordinary edit or the undoing of one, lists it again (`listAgain` in `undo/undo.ts`): a restore of the world, a document or a paragraph, Use as Main, and undoing or redoing any of these or a merge. For the same reason an undo ends a listing again only if its text is back in place (`endsAgain`): when somebody has written over the paragraph since, the text stays listed.
+- Conversations are added to as for Use as Main and never combined. Model settings, requests and agent sessions aren't touched.
+- A result the app couldn't load is refused, and nothing is written.
+
+**The base** is what the two versions last had in common. At first it is the start of the newer one. After a merge it is the version that was brought in, as it was then. After Use as Main it is what Main then says. Conflict records are left out of that: Use as Main settles none in either, so their base stays as it was, with the texts that both had settled by then (`withSettledByBoth` in `undo/agreed.ts`).
+
+- The list is `bases` in the record of the version that was started from the other, whichever of the two was changed. Each state is in `historyStates` under `["base", <change>]`. It is not a start: replay never reads it, a rebase leaves it alone, and since its key has no device ID, a new device ID leaves it alone too.
+- **A base is sure only while both versions stand on it.** `app/src/undo/bases.ts` decides, for every kind of change, and puts a base in doubt unless the change is known to be safe.
+- An ordinary edit, and undoing one, leave the bases sure: they come after the base, and the next merge carries them.
+- Every other change puts in doubt the bases set since the moment it reaches back to, of every pair the changed version is in, as the one started or the one it was started from. Those are a restore of the world, a document or a paragraph, putting back a text an undo had left, Use as Main, and undoing or redoing any of these or a merge. It reaches all the way when that moment is another version's or isn't known, and when the change takes away something the moment had, as a passage it closes. Use as Main reaches all the way too, and then sets a base of its own.
+- What a version began with is in doubt in the same way (`startInDoubt`), as when Main goes back to before the version was started. A version started from a past moment begins in doubt when its source has gone back since then. In a world that syncs, any going back that another device ever sent counts, as this device's log doesn't say when it arrived.
+- What sync brings from another device puts every base of the open version in doubt, unless all of it is ordinary edits, undone edits and merges (`reachOfReceived`). It can't be compared with this device's own log how far another device went back.
+- **With a base in doubt, a merge goes by what the bases agree on** (`undo/agreed.ts`): the newest sure one, or the start, and every one in doubt after it. A part they differ on has no base. If both versions have it and differ, the one brought in goes in place and the other is listed. If only one has it, it stays. A listed text that one version settled and the other still lists stays listed. One that was dismissed because its paragraph was gone counts as listed in a version that has the paragraph. With the start in doubt, and no sure base since, no part has a base.
+- No single state would do. Say a paragraph is deleted in Main, Main is merged into a version, and Main is restored to before the deletion. By the older base the version deleted the paragraph, and the next merge would take it from Main again. By the newer one, what a merge had brought to a version that then went back would look deleted there.
+- A list, as the paragraphs of a document or the scene order, agrees on the items all the bases have and say alike, in the oldest one's order. A record whose content can't be compared part by part is left out unless they say the same. The alternatives of a passage are left out with the passage, and fields that mean nothing apart, as a scene's book and chapter, are compared as one.
+- A merge that completes sets a new sure base, and the ones before it no longer count. Doing an undone merge again doesn't make its base sure.
+- Every base is kept with its state, in doubt or not: a later change can put the newest in doubt, and the ones before it are compared again. [What it costs](#what-it-costs) has the size.
+- A new kind of change in `app/src/undo/` that puts an older state back has to be named in `REACHING` in `storage/versions.ts`, or it doesn't compile.
+
+`app/src/undo/merge-trial.ts` runs Main, a version of it and a version of that one through random edits, merges, undos and restores, and looks for every text afterwards. In every other run the versions start only shortly before they first meet, so that a restore can go back past their start. `bun run check` makes a short run. After a change to the rule or to which base counts, make long ones with `bun scripts/merge-trial.ts <rule|IndexedDB> <first seed> <seeds> <steps> [deletions|restores|dismissals]`.
+
+Known limits: a conversation that went on in both versions is copied again when they are merged back and forth, and undoing a merge can leave a conflict listed whose texts now say the same. A version started from a past moment loses what its source has deleted since, once the source is merged into it: an ordinary deletion is a change like any other. A listed text can also be offered again after it was settled. If one version takes it from the list and then deletes the page it is in, while the other changes the same place and so keeps the page, merging lists the text beside what the other wrote. Sync does the same for two devices.
+
+A base in doubt has a price, paid so that no text goes unlisted:
+
+- The next merge lists more. It lists every part that the bases and the two versions differ on, with the older text where only one of them had changed it. Merging, undoing that and merging again lists what the merge writes over.
+- The older text can be the one in place, with the newer listed, since the one brought in always wins.
+- A paragraph deleted on purpose can come back once, and so can a listed text that was settled.
+- The states of bases in doubt stay stored, as every base's does.
 
 **Worlds from before this.** Versions used to live in Git, inside the browser's storage. Step 13 of the upgrade reads Git's list once and gives a record to each version the log had met: the one that was open, and any switched to since recording began. The other versions, and all checkpoints, are no longer shown, and Versions says so once. If Main was one of those, the version that was open becomes Main. The step deletes nothing.
 
@@ -178,7 +211,7 @@ Never call it from inside the story queue: saving a session waits in that queue.
 
 `bun run measure:history` measures this in headless Chrome, over the real storage. It writes three whole days from a year of heavy writing and multiplies their average by 300. Each day has 2,000 new words, 40 paragraphs gone back over and 10 edits to story records, in about 290 saves. By the end the world holds 290 scenes and 100 story records.
 
-A year of writing adds 118 MB to the log. The Git checkpoints and document snapshots it replaced took 314 MB for the same year. These are the bytes the app stores, before any compression by the browser. A start adds one copy of the version's records on top, about 4 MB at the end of that year for each version the log meets.
+A year of writing adds 118 MB to the log. The Git checkpoints and document snapshots it replaced took 314 MB for the same year. These are the bytes the app stores, before any compression by the browser. A start adds one copy of the version's records on top, about 4 MB at the end of that year for each version the log meets. Each merge keeps another copy as its [base](#versions), 3.7 MB at the same point.
 
 | Saving a scene, median | Before the log (`2d6935f1`) | With it |
 |---|---|---|
@@ -187,4 +220,4 @@ A year of writing adds 118 MB to the log. The Git checkpoints and document snaps
 
 Figures from 2026-12-22, on a 12-core Linux desktop.
 
-With 5,000 changes over a year to 100 scenes of 40 paragraphs, `bun run check:versions` measured 103 ms to open Versions, 110 ms to narrow it to the agent's changes, 55 ms to show an old moment and 142 ms to make a backup with history, of 6.7 MB. That was on 2026-12-23, on the same desktop.
+With 5,000 changes over a year to 100 scenes of 40 paragraphs, `bun run check:versions` measured 103 ms to open Versions, 110 ms to narrow it to the agent's changes, 55 ms to show an old moment and 142 ms to make a backup with history, of 6.7 MB. That was on 2026-12-23, on the same desktop. Bringing all 5,000 changes into another version took 705 ms the day after.
