@@ -40,7 +40,7 @@ It owes the mission criteria 5 and 6, and the module that alone imports `pi-dura
 - [x] A step sends only what is new. `bun run measure:requests` is run for a conversation several times longer than the window, and the figures in `docs/rebuild/sync.md` are brought up to date.
 - [x] `bun run check:sync` starts a conversation in one profile, reads it whole in the other, and goes on with it there.
 - [x] The Report says whether the Worker or the database has to change, how much the download grows, and what was not shown.
-- [ ] `cd app && bun run check`, `bun run build`, `bun run check:undo` and `bun run check:script` pass.
+- [x] `cd app && bun run check`, `bun run build`, `bun run check:undo` and `bun run check:script` pass.
 
 ## Scope
 
@@ -50,7 +50,7 @@ A change to the Worker or a migration has to be in place before `master` is push
 
 ## Report
 
-**Where this stands.** Done: all the code, tests and docs, and every check but one. Next: the last full `bun run check` passes, tick its line, `atelier submit`.
+**Where this stands.** All of it is done, and nothing is left to do before review.
 
 Discussions run on `pi-durable` 1.11.0, and everything they say, ask and change is kept in the world. **Neither the Worker nor the database has to change**, and `sync/combine/` is untouched.
 
@@ -86,6 +86,6 @@ Discussions run on `pi-durable` 1.11.0, and everything they say, ask and change 
 - No real model was used, so how good its summaries are, and whether it uses a message added during a turn well, is untried. "The co-author's later answers show what it kept" is shown with a scripted model that answers from what it is sent.
 - Not tried on the live site or on a phone.
 
-**Checked.** `bun run check`, `bun run build`, `check:undo`, `check:script`, `check:sync`, the trial with `c84bbb1a`, and screenshots of the discussion pages. The build of `c84bbb1a` is still in `app/node_modules/.cache/today/app` (ignored by Git, 428 MB) for the reviewer to use, and can be deleted.
+**Checked.** `bun run check` (5,918 tests), `bun run build`, `check:undo`, `check:script`, `check:sync`, the trial with `c84bbb1a`, and screenshots of the discussion pages. The build of `c84bbb1a` is still in `app/node_modules/.cache/today/app` (ignored by Git, 428 MB) for the reviewer to use, and can be deleted.
 
 **Size of the change.** It is large. The commit that keeps the library's store in the world stands by itself and could be reviewed first. The Trash rule and the end of `approveMutations` are mixed into the second commit.
