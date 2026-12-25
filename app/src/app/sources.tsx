@@ -1,16 +1,11 @@
-/**
- * What a document is tied to: a scene's articles, the articles its text names,
- * and what it cites. An article shows these on its own page
- * (`./article-page.tsx`).
- */
+/** The articles a scene is tied to, and those a document's text names. */
 import { Link } from "@tanstack/react-router";
 import { Unlink } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import type { ArticleRef, StoryCommand } from "~/story/commands";
-import { sceneOfDocument } from "~/story/scenes";
 import type { Scene, Story } from "~/story/story";
 import type { DocumentSession } from "~/workspace/document-session";
-import { Citations, Problem, useEditorSnapshot } from "./citations";
+import { Problem, useEditorSnapshot } from "./citations";
 import { describeRefusal } from "./environment";
 import { useServices, useStore } from "./hooks";
 import { MenuButton, type MenuItem, useMenu } from "./menu";
@@ -25,27 +20,8 @@ import {
   sceneArticleLinks,
   unlinkArticleCommands,
 } from "./sources-model";
-import { ToolSection, ToolTitle } from "./tool-panel";
+import { ToolSection } from "./tool-panel";
 import "./sources.css";
-
-export function Sources({ session }: { session: DocumentSession }) {
-  const { bible } = useServices();
-  const bibleState = useStore(bible.state);
-  const story = bibleState.kind === "ready" ? bibleState.story : null;
-  const scene = useMemo(
-    () => (story ? sceneOfDocument(story, session.documentId) : undefined),
-    [story, session.documentId],
-  );
-  return (
-    <section className="sources tool" aria-label="Links">
-      <ToolTitle>Links</ToolTitle>
-      {scene !== undefined && story !== null && (
-        <WorldLinks session={session} story={story} scene={scene} />
-      )}
-      <Citations session={session} frame={ToolSection} />
-    </section>
-  );
-}
 
 /** The articles a document names and isn't linked to, but for `known`. */
 export function useMentions(
@@ -69,7 +45,7 @@ export function useMentions(
 }
 
 /** The articles a scene is linked to, and those its text only names. */
-function WorldLinks({
+export function WorldLinks({
   session,
   story,
   scene,

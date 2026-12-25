@@ -197,8 +197,7 @@ function DocumentMenu({ documentId }: { documentId: string }) {
     manuscript.pendingSceneId(documentId) === undefined &&
     !ownedDocuments(story).has(documentId);
   if (!scene && !article && !loose) return null;
-  // A reader has only the way to a scene's details.
-  if (workspace.readOnly && !scene) return null;
+  if (workspace.readOnly) return null;
   const [label, target] = scene
     ? ["Scene actions", { kind: "scene", id: scene.id } as const]
     : article

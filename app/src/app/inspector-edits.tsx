@@ -7,7 +7,7 @@
 import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { err, ok } from "neverthrow";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ComponentType, useEffect, useId, useRef, useState } from "react";
 import type { StoryCommand } from "~/story/commands";
 import { deliberateGaps, type Gap, storyGaps } from "~/story/gaps";
 import { formatRef, parseRef } from "~/story/refs";
@@ -32,6 +32,7 @@ import {
   ViewLink,
 } from "./inspector-parts";
 import { gapWords } from "./story-words";
+import type { PartFrame } from "./tool-panel";
 
 // ── The report ───────────────────────────────────────────────────────────
 
@@ -182,7 +183,7 @@ function ProseNotReadLines({ notRead }: { notRead: readonly ProseNotRead[] }) {
       <ul className="edit-report-suspects">
         {notRead.map((n) => (
           <li key={`${n.scene}/${n.documentId}`}>
-            <RecordRef subject={{ kind: "scene", id: n.scene }} record />
+            <RecordRef subject={{ kind: "scene", id: n.scene }} />
             <span className="touch-how">{n.message}</span>
           </li>
         ))}
@@ -530,7 +531,13 @@ export function CountValueForm({
  * What the story leaves unsaid about one record, and what was left unsaid on
  * purpose, with why. A gap is a prompt, not an error (`~/story/gaps.ts`).
  */
-export function Gaps({ subject }: { subject: Ref }) {
+export function Gaps({
+  subject,
+  frame: Frame = GapsOfPage,
+}: {
+  subject: Ref;
+  frame?: ComponentType<PartFrame>;
+}) {
   const { story } = useInspector();
   const { writable, edit } = useBibleEdits();
   const forms = useForms(`gaps:${formatRef(subject)}`);
@@ -559,11 +566,8 @@ export function Gaps({ subject }: { subject: Ref }) {
       </li>
     );
   return (
-    <section className="record-gaps" aria-labelledby="record-gaps">
-      <h2 id="record-gaps" className="section-title">
-        Gaps
-      </h2>
-      <ul className="record-rows">
+    <Frame title="Gaps">
+      <ul className="record-rows record-gaps">
         {open.map((gap) => {
           const form = forms.open(gap.kind);
           return form ? (
@@ -614,6 +618,17 @@ export function Gaps({ subject }: { subject: Ref }) {
           ),
         )}
       </ul>
+    </Frame>
+  );
+}
+
+function GapsOfPage({ title, children }: PartFrame) {
+  return (
+    <section className="record-section" aria-labelledby="record-gaps">
+      <h2 id="record-gaps" className="section-title">
+        {title}
+      </h2>
+      {children}
     </section>
   );
 }

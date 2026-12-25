@@ -9,8 +9,8 @@
  * words it is to change, and is in the bar only while it holds work.
  */
 import {
-  BookMarked,
   ClipboardCheck,
+  Info,
   Layers2,
   PenLine,
   UserRound,
@@ -24,6 +24,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { sceneOfDocument } from "~/story/scenes";
 import type { DocumentSession } from "~/workspace/document-session";
 import { Bookkeeping } from "./bookkeeping";
 import { EarlierVersions, hiddenVersions } from "./earlier-versions";
@@ -34,8 +35,8 @@ import { PAGE_VIEWS } from "./page-view";
 import { getPassagesController } from "./passages-controller";
 import { Reference } from "./reference";
 import { SaveIcon } from "./save-status";
+import { SceneDetails } from "./scene-details";
 import { Segmented } from "./segmented";
-import { Sources } from "./sources";
 import { SceneWritingCount } from "./writing-count";
 import { WritingTools } from "./writing-tools";
 
@@ -49,7 +50,7 @@ const TOOLS = [
     work: "bookkeeping",
     listed: true,
   },
-  { title: "Links", icon: BookMarked, work: "links", listed: true },
+  { title: "Details", icon: Info, work: "links", listed: true },
   { title: "Earlier versions", icon: Layers2, work: "versions", listed: false },
 ] as const;
 type Tool = (typeof TOOLS)[number]["work"];
@@ -64,27 +65,33 @@ export function DocumentTools({
   session: DocumentSession | null;
   /** It is a scene's text, so it has beats, a length and a check. */
   scene?: boolean;
-  /** Its links are a tool. An article has them on its page. */
+  /** Its details are a tool. An article has them on its page. */
   links?: boolean;
   /** The document can't be written now. */
   readOnly?: boolean;
 }) {
   const id = useId();
-  const { documentWork, generation, pageView } = useServices();
+  const { bible, documentWork, generation, pageView } = useServices();
   const panels = useStore(documentWork.panels);
   const pending = useStore(documentWork.all);
   const requested = useStore(documentWork.requested);
   const slip = useStore(generation.slip);
   const view = useStore(pageView);
   const locked = readOnly || (session?.readOnly ?? false);
+  const story = useStore(bible.state);
+  /** What can be opened in a tab that can only read. */
+  const readable = (work: string) =>
+    work === "reference" ||
+    work === "versions" ||
+    (work === "links" &&
+      links &&
+      session?.readOnly === true &&
+      story.kind === "ready" &&
+      sceneOfDocument(story.story, session.documentId) !== undefined);
   const kept = session ? panels.get(session.documentId) : undefined;
   const active =
-    TOOLS.find(
-      ({ work }) =>
-        work === kept &&
-        // Nothing to do here in a tab that can only read.
-        (!locked || work === "reference" || work === "versions"),
-    )?.work ?? null;
+    TOOLS.find(({ work }) => work === kept && (!locked || readable(work)))
+      ?.work ?? null;
   const bar = useRef<HTMLDivElement>(null);
   /** The text opened it, so leaving it goes back there. */
   const fromProse = useRef(false);
@@ -225,7 +232,7 @@ export function DocumentTools({
       case "bookkeeping":
         return <Review session={held} />;
       case "links":
-        return <Sources session={held} />;
+        return <SceneDetails session={held} active={active === "links"} />;
       case "versions":
         return <EarlierVersions session={held} />;
     }
@@ -320,7 +327,9 @@ export function DocumentTools({
                   )
                 );
               if (work === "bookkeeping" && !scene && !waiting) return null;
-              return (listed && !locked) || waiting ? button : null;
+              return (listed && (!locked || readable(work))) || waiting
+                ? button
+                : null;
             })}
             {session && <HistoryMenu session={session} className="" />}
           </div>

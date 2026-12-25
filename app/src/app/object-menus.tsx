@@ -10,7 +10,6 @@ import {
   ArrowUp,
   Check,
   FolderInput,
-  Info,
   MessageSquare,
   PenLine,
   RotateCcw,
@@ -78,8 +77,6 @@ export function objectTab(target: ObjectTarget, story: Story | null): string {
   }
 }
 
-const details = (scene: string) => worldTab(`scene:${scene}`);
-
 /** What its Discussion page is about, for the kinds that have one. */
 function discussion(target: ObjectTarget): string | null {
   switch (target.kind) {
@@ -110,29 +107,10 @@ export function useObjectMenu(): (
     const state = bible.state.get();
     const story = state.kind === "ready" ? activeStory(state.story) : null;
     const about = discussion(target);
-    const tab = objectTab(target, story);
     // A page's menu leaves the keys to the rows, where they work.
     const shortcut = (shown: string) =>
       at === "row" ? { shortcut: shown } : {};
-    const open = [
-      // A scene with no prose is its details already.
-      target.kind === "scene" &&
-        tab !== details(target.id) &&
-        !(
-          at === "page" &&
-          activeTab(workspace.tabs.get()) === details(target.id)
-        ) && {
-          label: "Scene details",
-          icon: Info,
-          run: () =>
-            void navigate({
-              to: "/world",
-              search: { at: `scene:${target.id}` },
-            }),
-        },
-    ] as const;
-    if (workspace.readOnly || story === null)
-      return menuItems(...open, SEPARATOR, ...more);
+    if (workspace.readOnly || story === null) return menuItems(...more);
 
     const make =
       target.kind === "book" ||

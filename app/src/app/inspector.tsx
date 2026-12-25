@@ -3,14 +3,13 @@
  * Each kind of page has a file of its own; this one reads the world, picks
  * the page, and gives it the shared story, edits and report.
  */
-import { type ReactNode, useEffect, useMemo } from "react";
-import { storyContradictions } from "~/story/contradictions";
+import { type ReactNode, useEffect, useState } from "react";
 import { formatRef } from "~/story/refs";
 import { refExists, resolveRef, type Story } from "~/story/story";
 import { activeStory } from "~/story/trash";
+import { worldTab } from "~/workspace/tabs";
 import { ArticleSummary, isArticleSubject } from "./article";
 import { ArticlePage } from "./article-page";
-import { BibleEditsProvider } from "./bible-edit";
 import { useServices, useStore } from "./hooks";
 import { EditReport } from "./inspector-edits";
 import {
@@ -20,13 +19,13 @@ import {
   parseAt,
   viewTitle,
 } from "./inspector-model";
-import { InspectorContext, recordName } from "./inspector-parts";
-import { manuscriptView } from "./manuscript";
+import { recordName } from "./inspector-parts";
 import { CastPage } from "./planning-cast";
 import { ContradictionsPage, QuestionsPage } from "./planning-questions";
 import { SceneOrderPage } from "./planning-scene-order";
 import { TimelinePage } from "./planning-timeline";
 import { NoticePage, RecordPage } from "./record-page";
+import { StorySheet } from "./story-sheet";
 
 export { articleKindLabel, ViewLink } from "./inspector-parts";
 export { Empty, LedgerGroup, LedgerRow } from "./ledger";
@@ -97,24 +96,60 @@ const planning = {
 } satisfies Record<InspectorView, () => ReactNode>;
 
 function Inspector({ story, at }: { story: Story; at: InspectorAt }) {
-  const data = useMemo(
-    () => ({
-      story,
-      contradictions: storyContradictions(story),
-      sceneNumbers: manuscriptView(story, { position: () => undefined })
-        .allScenes,
-    }),
-    [story],
-  );
   return (
-    <InspectorContext value={data}>
-      <BibleEditsProvider sheet={atText(at)}>
-        <article className="inspector-sheet" aria-label="World">
-          <Page at={at} story={story} />
-          <EditReport />
-        </article>
-      </BibleEditsProvider>
-    </InspectorContext>
+    <StorySheet story={story} sheet={atText(at)}>
+      <article className="inspector-sheet" aria-label="World">
+        <Page at={at} story={story} />
+        <EditReport />
+      </article>
+    </StorySheet>
+  );
+}
+
+/**
+ * A written scene has its details beside its text, so an address of its record
+ * turns into that. One that got its text while it was on screen, as when the
+ * writer starts it here, opens on the text alone.
+ */
+function WrittenScene({
+  tab,
+  documentId,
+  details,
+}: {
+  tab: string;
+  documentId: string;
+  details: boolean;
+}) {
+  const { documentWork, workspace } = useServices();
+  useEffect(() => {
+    if (details) documentWork.open(documentId, "links");
+    workspace.commands.replaceTab(tab, documentId);
+  }, [documentWork, workspace, tab, documentId, details]);
+  return null;
+}
+
+function ScenePage({
+  story,
+  at,
+  id,
+}: {
+  story: Story;
+  at: string;
+  id: string;
+}) {
+  const { workspace } = useServices();
+  const documents = useStore(workspace.documents);
+  const documentId = story.scenes.find((s) => s.id === id)?.documentId;
+  const [planned] = useState(documentId === undefined);
+  return documentId !== undefined &&
+    documents.some((d) => d.id === documentId) ? (
+    <WrittenScene
+      tab={worldTab(at)}
+      documentId={documentId}
+      details={!planned}
+    />
+  ) : (
+    <RecordPage subject={{ kind: "scene", id }} />
   );
 }
 
@@ -141,10 +176,13 @@ function Page({ story, at }: { story: Story; at: InspectorAt }) {
       </div>
     );
   }
-  return isArticleSubject(at.ref) && refExists(story, at.ref) ? (
-    <ArticlePage subject={at.ref} />
+  if (isArticleSubject(at.ref) && refExists(story, at.ref))
+    return <ArticlePage subject={at.ref} />;
+  // Keyed, so nothing half written carries to the next record.
+  const key = formatRef(at.ref);
+  return at.ref.kind === "scene" ? (
+    <ScenePage key={key} story={story} at={atText(at)} id={at.ref.id} />
   ) : (
-    // Keyed, so nothing half written carries to the next record.
-    <RecordPage key={formatRef(at.ref)} subject={at.ref} />
+    <RecordPage key={key} subject={at.ref} />
   );
 }

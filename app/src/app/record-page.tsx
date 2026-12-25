@@ -10,13 +10,7 @@ import { type ReactNode, useState } from "react";
 import type { StoryCommand } from "~/story/commands";
 import { countSeries, seriesTexts } from "~/story/counts";
 import { formatRef } from "~/story/refs";
-import {
-  type Actor,
-  isAnswered,
-  type Ref,
-  refExists,
-  type Story,
-} from "~/story/story";
+import { isAnswered, type Ref, refExists, type Story } from "~/story/story";
 import { refLabel } from "~/story/touches";
 import { inTrash } from "~/story/trash";
 import { RecordTalk } from "./anchored-talk";
@@ -52,6 +46,7 @@ import { MenuButton, menuItems, SEPARATOR } from "./menu";
 import { RELATION_WORDS, TURN_WORDS } from "./planning-cast";
 import { Candidates, Superseded, useCandidate } from "./planning-questions";
 import { SceneCheck } from "./scene-check";
+import { summaryOf, Viewpoint } from "./scene-details";
 import { linkWords } from "./story-words";
 import { WritingCount } from "./writing-count";
 
@@ -355,7 +350,10 @@ function nameCommand(ref: Ref): ((text: string) => StoryCommand) | null {
   }
 }
 
-/** The scene page's one main action. Opening a plan never creates prose. */
+/**
+ * The scene page's one main action. A scene is here while it has no text, or
+ * when its text is gone, and opening it never makes any.
+ */
 function OpenProse({ sceneId }: { sceneId: string }) {
   const { manuscript, workspace } = useServices();
   const navigate = useNavigate();
@@ -363,16 +361,7 @@ function OpenProse({ sceneId }: { sceneId: string }) {
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState("");
   const documentId = story.scenes.find((s) => s.id === sceneId)?.documentId;
-  if (workspace.readOnly)
-    return documentId === undefined ? null : (
-      <Link
-        to="/doc/$documentId"
-        params={{ documentId }}
-        className="button button-primary"
-      >
-        Open prose
-      </Link>
-    );
+  if (workspace.readOnly) return null;
   return (
     <>
       <button
@@ -493,52 +482,6 @@ function CandidateButtons({
           ),
       )}
     </div>
-  );
-}
-
-/** The actor whose eyes a scene is told through, chosen from the cast. */
-function Viewpoint({ scene }: { scene: string }) {
-  const { story } = useInspector();
-  const { writable, pending, edit } = useBibleEdits();
-  const viewpoint = story.scenes.find((x) => x.id === scene)?.viewpoint;
-  if (!writable)
-    return viewpoint === undefined ? (
-      <span className="gap">Not set</span>
-    ) : (
-      <RecordRef subject={actor(viewpoint)} />
-    );
-  const name = quoted(story, { kind: "scene", id: scene });
-  const people = story.actors.filter((a) => a.kind === "person");
-  const groups = story.actors.filter((a) => a.kind !== "person");
-  const option = (a: Actor) => (
-    <option key={a.id} value={a.id}>
-      {a.name}
-    </option>
-  );
-  return (
-    <select
-      className="property-select"
-      aria-label={`Viewpoint of ${name}`}
-      value={viewpoint ?? ""}
-      disabled={pending}
-      onChange={(e) => {
-        const chosen = e.target.value === "" ? null : e.target.value;
-        void edit(
-          { type: "setSceneViewpoint", id: scene, actor: chosen },
-          chosen === null
-            ? `Cleared the viewpoint of ${name}.`
-            : `Told ${name} through ${quoted(story, actor(chosen))}.`,
-        );
-      }}
-    >
-      <option value="">Not set</option>
-      {people.length > 0 && (
-        <optgroup label="People">{people.map(option)}</optgroup>
-      )}
-      {groups.length > 0 && (
-        <optgroup label="Organizations">{groups.map(option)}</optgroup>
-      )}
-    </select>
   );
 }
 
@@ -699,13 +642,7 @@ function recordParts(story: Story, ref: Ref): Parts {
             : "Chapter unavailable"),
       ].filter(Boolean);
       return {
-        lede: {
-          field: "summary",
-          label: "Summary",
-          placeholder: "Add a summary",
-          value: s.summary,
-          command: (summary) => ({ type: "updateScene", id, summary }),
-        },
+        lede: summaryOf(s),
         fields: [
           {
             label: "Book and chapter",
