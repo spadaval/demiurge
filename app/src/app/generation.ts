@@ -153,7 +153,15 @@ export interface Generation {
   accept(documentId: string, segmentId: string): Promise<void>;
   /** Accepts the ready AI segment holding the caret; says so if there is none. */
   acceptAtCaret(documentId: string): Promise<void>;
-  regenerate(documentId: string, segmentId: string): Promise<void>;
+  /**
+   * Writes a segment again from the request that made it. `instead` reads
+   * that request and says what to ask in its place, or null to send it again.
+   */
+  regenerate(
+    documentId: string,
+    segmentId: string,
+    instead?: (made: LlmRequest) => string | null,
+  ): Promise<void>;
   /**
    * Shows the version before (-1) or after (1) the one a ready segment shows,
    * and resolves with the ID of the block then in its place.
@@ -821,15 +829,31 @@ export function createGeneration(options: GenerationOptions): Generation {
       await accept(documentId, segmentId);
     },
 
-    async regenerate(documentId, segmentId) {
+    async regenerate(documentId, segmentId, instead) {
       const generator = generatorOf(documentId);
       if (!generator) return;
+      const target = profile.get();
       // A slip showing this segment's request would now be stale.
       if (slip.get()?.replaces === segmentId) slip.set(null);
       await run(
         documentId,
         generator,
-        () => generator.regenerate(segmentId),
+        () =>
+          generator.regenerate(segmentId, (made) => {
+            const task = target && instead?.(made.request);
+            return task
+              ? {
+                  after: segmentId,
+                  profile: target.name,
+                  instruction: null,
+                  pins: [],
+                  task: [target.guidance, task].filter(Boolean).join("\n\n"),
+                  sections: sectionsOf(documentId),
+                  layout: target.layout ?? "chat",
+                  ...writingWindow(target),
+                }
+              : null;
+          }),
         null,
       );
     },

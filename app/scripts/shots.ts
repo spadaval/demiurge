@@ -240,6 +240,18 @@ const SHOTS: readonly Shot[] = [
     still: BESIDE,
   },
   {
+    // What another draft should do differently, on a beat that has text.
+    name: "beat-again",
+    at: BEATS,
+    act: `document.querySelector(".beat[data-written] textarea").focus(); await wait(300); await typeIn(".beat-note", "Colder, and no moon"); await wait(300);`,
+  },
+  {
+    // A sentence longer than its text pushes the beats under it down.
+    name: "beat-long",
+    at: BEATS,
+    act: `const field = [...document.querySelectorAll(".beat[data-written] .beat-name")].at(-1); field.focus(); type(field, "Kesh lifts the lamp to see her hand, and the light finds the old burn across the palm, and the ink under it, and for a moment neither of them says whose name it is or who had it put there, or why she never told him"); await wait(50); field.blur(); await wait(1500); if (document.querySelector(".beat-stale")) await press("It’s fine"); await wait(300);`,
+  },
+  {
     name: "beat-matched",
     at: BEATS,
     act: `const field = document.querySelector(".beat[data-written] textarea"); field.focus(); type(field, "Kesh finds the door already open"); await wait(50); field.blur(); for (let i = 0; i < 100 && !document.querySelector(".beat-matched"); i++) await wait(100); if (!document.querySelector(".beat-matched")) throw new Error("the text was not changed"); await wait(200);`,
@@ -809,6 +821,12 @@ const COVERED = `JSON.stringify([...document.querySelectorAll(".page :is(button,
   return [(control.getAttribute("aria-label") || control.textContent || control.name || control.tagName).trim().slice(0, 40) + " under " + hit.tagName.toLowerCase() + "." + hit.className];
 }))`;
 
+/** Beats at rest whose sentence is printed over the one before. */
+const CROSSED = `JSON.stringify([...document.querySelectorAll(".beat:not(:hover) > .beat-name")].flatMap((name, i, all) => {
+  const last = all[i - 1];
+  return last && last.checkVisibility() && last.getBoundingClientRect().bottom > name.getBoundingClientRect().top ? [last.value.slice(0, 40)] : [];
+}))`;
+
 async function take({ page }: Chrome, shot: Shot) {
   const query = shot.bare ?? (shot.empty ? "" : `demo${shot.query ?? ""}`);
   const url = `http://127.0.0.1:${server.port}/${query && `?${query}`}${shot.at && `#${shot.at}`}`;
@@ -872,6 +890,9 @@ async function take({ page }: Chrome, shot: Shot) {
   );
   if (typeof wide === "number" && wide > 0)
     throw new Error(`the page scrolls ${wide}px sideways`);
+  const crossed = await page.evaluate(CROSSED);
+  if (crossed !== "[]")
+    throw new Error(`beats run into each other: ${crossed}`);
   // What was opened over the page is meant to cover it.
   if (!shot.act) {
     const covered = await page.evaluate(COVERED);
