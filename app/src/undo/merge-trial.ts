@@ -632,6 +632,8 @@ interface Done {
   readonly change: string;
   /** What the writer had cut before the change, and right after it. */
   readonly cut: readonly [before: Cut, after: Cut];
+  /** What its version had right after it. */
+  readonly said: ReadonlySet<Copy>;
   /** Of a merge: the texts it brought. */
   readonly brought?: ReadonlySet<Copy>;
 }
@@ -680,6 +682,8 @@ async function run(
   let wentBack = false;
   let worlds = await pair.worlds();
   const now = (side: Side) => worlds[side];
+  const noteDone = (side: Side, made: Omit<Done, "said">) =>
+    done[side].push({ ...made, said: copiesIn(now(side)) });
   const read = async () => {
     worlds = await pair.worlds();
   };
@@ -759,7 +763,7 @@ async function run(
         settledApart(base, [before, now(other)], textOf(copy))
       )
         removed[side].set(copy, new Set());
-    done[side].push({
+    noteDone(side, {
       change,
       cut: [cut, new Map(removed[side])],
       brought: new Set([...copiesIn(now(side))].filter((c) => !had.has(c))),
@@ -846,7 +850,11 @@ async function run(
       const cut = (since[0] as Done).cut[again ? 1 : 0];
       wentTo(side, before, cut, since.filter(isFirst));
     }
-    done[side].push({ ...target, change, cut: [had, new Map(removed[side])] });
+    noteDone(side, {
+      ...target,
+      change,
+      cut: [had, new Map(removed[side])],
+    });
   };
 
   const last = steps.at(-1)?.id ?? 0;
@@ -899,7 +907,7 @@ async function run(
       await read();
       const had = copiesIn(was);
       wentTo(0, was, cutOf(from, 0, removed[from]), []);
-      done[0].push({
+      noteDone(0, {
         change,
         cut: [cut, new Map(removed[0])],
         brought: new Set([...copiesIn(now(0))].filter((c) => !had.has(c))),
@@ -922,11 +930,14 @@ async function run(
         of === side ? done[side].slice(done[side].indexOf(to) + 1) : [];
       wentTo(side, before, then, since.filter(isFirst));
       // What was cut since then is no longer cut. An undo leaves that be, and
-      // a restore leaves a conflict settled.
+      // a restore leaves a conflict settled. It also leaves a passage's
+      // alternatives as they were edited since (`readingsBack`), so what stood
+      // then and isn't back is still cut.
       for (const copy of removed[side].keys())
         if (copy.startsWith("placed ") && !then.has(copy))
-          removed[side].delete(copy);
-      done[side].push({ change, cut: [cut, new Map(removed[side])] });
+          if (of !== side || !to.said.has(copy as Copy))
+            removed[side].delete(copy);
+      noteDone(side, { change, cut: [cut, new Map(removed[side])] });
     } else if (act === "pull") {
       const to = choose(recent, pick[0]);
       const documents = [...before.values()].filter(
@@ -940,7 +951,7 @@ async function run(
       await read();
       const since = done[side].slice(done[side].indexOf(to) + 1);
       wentTo(side, before, to.cut[1], since.filter(isFirst));
-      done[side].push({ change, cut: [cut, new Map(removed[side])] });
+      noteDone(side, { change, cut: [cut, new Map(removed[side])] });
     } else if (act in WRITES && !TALK.has(act)) {
       const own = { device: { landed: [], unsent: [] }, past: [] };
       const next = WRITES[act as keyof typeof WRITES](before, step, at, own);
@@ -955,7 +966,7 @@ async function run(
       const cut = new Map(removed[side]);
       note(side, before, new Set());
       noteDeleted(side, before);
-      done[side].push({ change, cut: [cut, new Map(removed[side])] });
+      noteDone(side, { change, cut: [cut, new Map(removed[side])] });
     }
   }
   await startTo(2);
