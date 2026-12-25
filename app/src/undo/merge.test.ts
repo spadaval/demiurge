@@ -17,6 +17,14 @@ import {
   syncWorld,
   turnOn,
 } from "../sync/client";
+import {
+  conflictName,
+  conflictRecord,
+  type Ended,
+  joinTexts,
+  type ListedText,
+  readConflict,
+} from "../sync/combine/conflicts";
 import { writesBetween } from "../sync/combine/stored-trial";
 import { DELETIONS } from "../sync/combine/trial-steps";
 import {
@@ -41,6 +49,7 @@ import {
 import { listConflicts, settleConflict } from "../sync/conflicts";
 import { createFetchTransport } from "../sync/transport";
 import { inProcessWorker, sqliteD1 } from "../worker/testing";
+import { agreedBase } from "./agreed";
 import { mergeVersion } from "./merge";
 import { mergeTrial } from "./merge-trial";
 import { restoreMoment, undoChange } from "./undo";
@@ -957,6 +966,36 @@ test("a conflict settled in one and opened again in the other stays, once the ba
   await value(restoreWorld(it.storage, { version: "v", seq: seq + 1 }));
   await it.merge("v", MAIN);
   expect(await it.has(MAIN, "main")).toBe(true);
+});
+
+// Seed 1210046 of the trial, with deletions and 900 steps.
+test("a text dismissed while its paragraph was gone counts as listed where that stands, once the base is in doubt", () => {
+  const unit = {
+    collection: "documents",
+    key: "d1",
+    unit: "block:b1",
+  } as const;
+  const name = conflictName(unit);
+  const world = (ended?: Ended): World => {
+    const text: ListedText = { value: "theirs", ...(ended ? { ended } : {}) };
+    const texts = [text];
+    return new Map(baseWorld()).set(
+      name,
+      conflictRecord({ ...unit, texts }, 1),
+    );
+  };
+  const textsIn = (from: World) => readConflict(from.get(name))?.texts ?? [];
+  const [taken, dismissed] = [world("taken"), world("gone")];
+  for (const sides of [
+    [taken, dismissed],
+    [dismissed, taken],
+  ] as const) {
+    const base = agreedBase([baseWorld(), world()], sides);
+    const [one, other] = sides.map(textsIn);
+    const [text] = joinTexts(textsIn(base), one ?? [], other ?? []);
+    // Which lists it, as the paragraph is there.
+    expect(text?.ended).toBe("gone");
+  }
 });
 
 describe("Main goes back to before a version was started", () => {

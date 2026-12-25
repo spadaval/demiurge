@@ -12,7 +12,7 @@ import {
   listedKey,
   readConflict,
 } from "../sync/combine/conflicts";
-import { partsOfUnit } from "../sync/combine/merge";
+import { partsOfUnit, placeOf } from "../sync/combine/merge";
 import {
   type Held,
   isTime,
@@ -52,6 +52,10 @@ function withSettled(
     const [here, there] = [held, other.get(name)].map(readConflict);
     if (!here || !there) continue;
     const theirs = byKey(there.texts);
+    // One dismissed for want of a place is listed where the place still is.
+    const waits = [one, other].map((world) => placeOf(here, world) === null);
+    const isOpen = ({ ended }: ListedText, side: 0 | 1) =>
+      !ended || (ended === "gone" && !waits[side]);
     const known = states.map((state) =>
       byKey(readConflict(state.get(name))?.texts ?? []),
     );
@@ -63,7 +67,8 @@ function withSettled(
       if (was && rest.every((each) => each && each.ended === was.ended))
         return [was];
       // It was settled before either began, so listing it is what is new.
-      if (!text.ended !== !match.ended) return [text.ended ? text : match];
+      const isListed = isOpen(text, 0);
+      if (isListed !== isOpen(match, 1)) return [isListed ? match : text];
       return [];
     });
     if (texts.length === 0) next.delete(name);

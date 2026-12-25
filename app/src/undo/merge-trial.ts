@@ -726,6 +726,14 @@ async function run(
             mayTake(removed[other], `spare ${textOf(copy)}`, side)))
       );
     note(side, before, new Set([...had].filter(isListed)), other);
+    // Two versions' writers can each have taken out the same one. It counts as
+    // taken out for a third unless both ways lead through that.
+    for (const [copy, through] of removed[side]) {
+      const theirs = removed[other].get(copy);
+      if (through === OWN || !theirs) continue;
+      const way = passed(theirs, other, side);
+      removed[side].set(copy, new Set([...through].filter((s) => way.has(s))));
+    }
     done[side].push({
       change,
       cut: [cut, new Map(removed[side])],
