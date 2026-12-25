@@ -149,7 +149,7 @@ A settled text is listed again if:
 
 Now and then one returns for no such reason, which loses nothing. The three-device test counts those and names their seeds, and doesn't fail on them.
 
-Undoing a change that took a text lists that text again, and redoing it settles it again. Emptying Trash leaves these records alone, and so does undoing any other edit. A restore, Use as Main, or undoing one of those or a merge settles nothing either. It lists a settled text again where it takes that text out of its place ([Versions](history.md#versions)).
+Undoing a change that took a text lists that text again, and redoing it settles it again, unless the paragraph has been written over since: then the text stays listed. Emptying Trash leaves these records alone, and so does undoing any other edit. A restore, Use as Main, or undoing one of those or a merge settles nothing either. It lists a settled text again where it takes that text out of its place ([Versions](history.md#versions)).
 
 ## What a device keeps
 
