@@ -628,8 +628,14 @@ function useStaysAtEnd(
     const toEnd = () => {
       if (atEnd.current) box.scrollTop = box.scrollHeight;
     };
+    // Only going up stops it. The text can grow between a scroll to the end and
+    // that scroll's own event, which then finds itself short of the end.
+    let last = box.scrollTop;
     const onScroll = () => {
-      atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+      const isUp = box.scrollTop < last;
+      last = box.scrollTop;
+      if (box.scrollHeight - last - box.clientHeight < 48) atEnd.current = true;
+      else if (isUp) atEnd.current = false;
     };
     // What a press opens is read from where it opens, not from its end.
     const onClick = (event: Event) => {

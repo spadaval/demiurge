@@ -291,7 +291,12 @@ const CO_AUTHOR: readonly Shot[] = [
     "failed",
     BEATS,
     ASK_FOR +
-      until(`document.querySelector(".turn-stopped")`, "that it failed"),
+      until(`document.querySelector(".turn-stopped")`, "that it failed") +
+      `{
+        const again = document.querySelector(".turn-stopped button").getBoundingClientRect();
+        if (again.bottom > document.querySelector(".thread-scroll").getBoundingClientRect().bottom)
+          throw new Error("Try again is out of sight");
+      }`,
     "&refuse",
   ),
   beside(
