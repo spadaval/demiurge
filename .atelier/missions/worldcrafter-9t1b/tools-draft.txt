@@ -1,0 +1,33 @@
+The first draft, kept for the reasons. What was built differs: see decision 1. The shape is in app/src/story/write-schema.ts on the branch draft/six-tools, and on master once worldcrafter-ref9 lands.
+
+search({ text?, kind?, limit? })
+Find records and prose by words or kind. With neither, list what the world holds. Returns refs with one line each.
+
+read({ refs, at? })
+Read records in full, with everything that links to them, both ways. A scene or article comes with its prose, each paragraph under its ID. `at` a scene also says what the reader has been told by then.
+
+write({ records: Record[] })
+Create or change records, all together or not at all. A ref that exists is changed, and fields left out stay as they are; a list you give replaces the whole list. A new ref creates the record. Records can refer to each other in any order. The answer says what changed, what it contradicts and which prose may now be wrong.
+type Ref = string // "person:orrin", "event:flood"
+type Record =
+ | { ref: `person:${id}` | `group:${id}`; name; notes; wants?: { id; want; stakes; method; because?: Ref[]; against?: Ref[]; with?: Ref[]; ends?: { how: "satisfied"|"renounced"|"replaced"|"flipped"; at?: Ref; note; into?: Ref }[] }[]; memberOf?: { group: Ref; since?: Ref; until?: Ref }[]; knows?: { what: Ref; how: "knows"|"believes"; since?: Ref; until?: Ref }[] }
+ | { ref: `place:${id}` | `culture:${id}` | `magic:${id}` | `technology:${id}` | `law:${id}` | `species:${id}` | `object:${id}` | `note:${id}`; name; notes }
+ // people, groups and the line above are articles, and also take: summary?; aliases?: string[]; tags?: string[]; folder?: Ref
+ | { ref: `event:${id}`; label; summary; who?: { ref: Ref; role }[]; causes?: Ref[]; when?: { start; end?; precision? }; order?: { relation: "before"|"after"|"during"; event: Ref; gap?; tolerance? }[]; accounts?: { id; text; by: Ref[] }[] }
+ | { ref: `scene:${id}`; title; summary; chapter?: Ref; after?: Ref | "start"; actors?: Ref[]; viewpoint?: Ref; depicts?: Ref[]; presses?: Ref[]; reveals?: Ref[]; implies?: Ref[]; withholds?: Ref[]; plants?: Ref[]; paysOff?: Ref[]; tags?; status? }
+ | { ref: `book:${id}` | `chapter:${id}`; title; synopsis?; notes?; status?; wordTarget?; book?: Ref; after?: Ref | "start" }
+ | { ref: `question:${id}`; question; about: Ref[]; conflict?: boolean; answers?: { id; answer; touches: Ref[]; rejected?: string }[]; answer?: string | null; leftOpen?: string }
+ | { ref: `readerQuestion:${id}`; question; opensAt?: Ref; answeredAt?: Ref }
+ | { ref: `count:${id}`; label; notes; total?; of?; threshold?; direction?; values?: { at: Ref; value: number; note? }[] }
+ | { ref: `fact:${id}`; text; about: Ref[] }
+ | { ref: `folder:${id}`; name; parent?: Ref; description? }
+ | { ref: "world"; premise?; summary?; genre?; style?; tense?; pov?; eraNotes? }
+
+editProse({ ref, edits: { find: paragraph ID, replace?: text, insertAfter?: text, remove?: boolean }[] })
+Change paragraphs of a scene or article, or write its first text.
+
+remove({ refs })
+Move records to Trash, with what only they held. The answer lists what pointed at them.
+
+check({ about? })
+Contradictions, gaps and things in the timeline that can't all be true. Give a ref and reason in `ignore` for a gap that is deliberate.
