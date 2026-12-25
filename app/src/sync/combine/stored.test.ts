@@ -1876,7 +1876,10 @@ describe.each([
     hasNot(await a.says(), "A");
   });
 
-  test("a listed text dismissed because it stands there is listed again when another, relying on the list, writes over it", async () => {
+  test.each([
+    ["", false],
+    [", also if its document was deleted after that", true],
+  ])("a listed text dismissed because it stands there is listed again when another, relying on the list, writes over it%s", async (_, deleted) => {
     const { a, b, agree } = await setUp(open);
     await a.save(block("b1", "A"));
     await a.sync();
@@ -1889,11 +1892,13 @@ describe.each([
     const [found] = await a.conflicts();
     if (!found) throw new Error("nothing is listed");
     await value(settleConflict(a.storage, found, null));
+    if (deleted) await a.save(withoutDocument);
     await b.save(block("b1", "over it"));
     await b.sync();
     await agree(a, b);
     has(await a.says(), "over it");
-    expect(await a.listed()).toEqual([[B1, "A"]]);
+    expect(await a.listed()).toContainEqual([B1, "A"]);
+    expect(await a.listed()).toHaveLength(deleted ? 2 : 1);
   });
 
   // Finding 3-0mi6.6 of worldcrafter-tpzx.

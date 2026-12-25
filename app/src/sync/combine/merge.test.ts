@@ -56,6 +56,7 @@ function merge(agreed: World, server: World, local: World) {
     server: theirs.world,
     end: ours.world,
     sources: { server: theirs.sources, local: ours.sources },
+    compared: true,
   };
   const world = new Map(server);
   const conflicts: Conflict[] = [];

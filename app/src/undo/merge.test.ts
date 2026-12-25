@@ -895,6 +895,29 @@ describe("a text listed again in the version, once Main and it had each settled 
   });
 });
 
+test("a text that stood in place stays listed where the other relies on that, though its document was deleted", async () => {
+  const it = await Versions.start();
+  await it.write("v", say("b1", "version"));
+  await it.write(MAIN, say("b1", "main"));
+  await it.merge("v", MAIN);
+  await it.write(MAIN, say("b1", "main"));
+  await it.merge(MAIN, "v");
+  for (const id of [MAIN, "v"]) {
+    expect(await it.says(id)).toContain("b1: ‹main›");
+    expect(await it.listed(id)).toEqual([["d1 block:b1", "‹main›", "‹main›"]]);
+  }
+  await it.settle("v", false);
+  await it.write("v", cutDocument("d1"));
+  await it.write(MAIN, say("b1", "since"));
+  await it.merge("v", MAIN);
+  expect(await it.says(MAIN)).toContain("b1: ‹since›");
+  expect(await it.listed(MAIN)).toContainEqual([
+    "d1 block:b1",
+    "‹since›",
+    "‹main›",
+  ]);
+});
+
 test("a listed text stays listed when taking it is done again, but its paragraph was written over", async () => {
   const it = await Versions.start();
   await it.write("v", say("b1", "version"));

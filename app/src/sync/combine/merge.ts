@@ -662,6 +662,11 @@ export interface Merging {
   readonly end: KeptWorld;
   /** Which changes led from `agreed` to `server`, and to `end`. */
   readonly sources: Readonly<Record<"server" | "local", Sources>>;
+  /**
+   * Whether the changes were made by comparing states, and aren't from a log.
+   * A deletion then names what was agreed on, not what stood there last.
+   */
+  readonly compared: boolean;
 }
 
 /** A text that `side` said, with the change that said it. */
@@ -816,6 +821,7 @@ export function mergeCluster(
         const { listed, says } = side(world);
         const isDeleted = world.get(nameOf(unit.collection, unit.key))?.deleted;
         const presumed =
+          merging.compared &&
           isDeleted === true &&
           unit.unit !== null &&
           says.every((text) => !sign(by, unit, text).from);

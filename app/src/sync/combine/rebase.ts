@@ -52,6 +52,7 @@ export function rebase(
   agreed: KeptWorld,
   server: ReturnType<typeof remember>,
   entries: readonly HistoryEntry[],
+  { compared = false }: Partial<Pick<Merging, "compared">> = {},
 ): Rebased {
   const end = remember(agreed, entries);
   const merging: Merging = {
@@ -59,6 +60,7 @@ export function rebase(
     server: server.world,
     end: end.world,
     sources: { server: server.sources, local: end.sources },
+    compared,
   };
   const contested = clustersChanged(agreed, server.world);
   const names = namesByCluster(contested, [agreed, server.world]);

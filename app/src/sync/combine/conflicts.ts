@@ -229,9 +229,9 @@ export interface Side {
   /** What it says there, deleted or not. A deletion says `GONE` as well. */
   readonly says: readonly Text[];
   /**
-   * Whether `says` is only what was agreed on, of a record deleted since. A
-   * merge of versions compares states, so it can't know what stood there last,
-   * and a text that was settled needn't have been that.
+   * Whether `says` is only what was agreed on, of a record deleted since, as
+   * in a merge of versions. That compares states, so it can't know what stood
+   * there last, and a text that was settled needn't have been that.
    */
   readonly presumed?: boolean;
 }
@@ -288,7 +288,10 @@ export function combineTexts(
         text.ended === old.get(key)?.ended ||
         furthest(text.ended, there) === there ||
         !has(side.says, text) ||
-        (side.presumed && isSettled(text.ended))
+        // It may not have stood there, and nobody relies on the list for it.
+        (side.presumed &&
+          isSettled(text.ended) &&
+          (!theirs.has(key) || isSettled(there)))
       )
         continue;
       if (text.ended === "taken") again.push(signed(text, name));
