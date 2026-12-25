@@ -59,20 +59,30 @@ A writer can open Versions, choose a version that isn't open, open one of its ch
   - Evidence: with undoing treated as safe, `bun scripts/merge-trial.ts rule 1 150 900` loses a text at seed 11, and four tests of `bring.test.ts` fail. With the rule in place neither happens.
 - **It doesn't ask first.** `DESIGN.md` asks only before a change to the whole world, and this one has an Undo beside it.
 
-**Sweep** (`bun scripts/merge-trial.ts`, about 10 minutes with two runs at a time, nothing lost)
+**After round 1: a brought change, brought onward**
+
+A second reader found a text lost with nothing listed, and it reproduced. A copy of a change that had won a clash has the text it wrote over as its "before". Brought onward, or back, it took that same text from the next version too, unlisted.
+
+- **Fix.** `bringChange` follows the copy's link (`originalOf`) and brings the change from the version it was made in. `why` and the title then name that version. Bringing it back there is refused: it is already there, or it was undone there and has Redo beside it. It is also refused when this device's log doesn't have the original.
+- **A near relative, found while writing down the sync limit and fixed too.** The check that this device's log knows what was there compared only when a record was last saved. After one more local save that agrees again, though a paragraph another device changed is still the older one in the log. A change to that paragraph would then have had the wrong "before". `aroundChange` now also compares what each part said. This only refuses more.
+- **The trial now judges by its own record.** It keeps what each change did where it was made, and holds every copy to that. Before, it asked the app's code. With the old `bring.ts`, and the model without the link, it fails at rule seed 2 of `bun run check`'s own run. Limited to edits, brings and merges it reduces to the reader's steps on IndexedDB (seed 54: edit, edit, merge, bring, bring) and to the case without a merge on the rule (seed 28).
+- **Tests.** The reader's three sequences are in `bring.test.ts`.
+- **Finding 1 of the review is done:** Bring into isn't shown on undos of whole-world and brought changes. Findings 2 and 3 stay deferred.
+
+**Sweep** (`bun scripts/merge-trial.ts` after the fix, about 11 minutes with two runs at a time, nothing lost)
 
 | Where | Seeds | Steps | Mix |
 |---|---|---|---|
-| rule | 10000 to 10449, 70000 to 70249 | 900 | all |
-| rule | 20000 to 20449 | 900 | deletions |
-| rule | 30000 to 30249 | 900 | restores |
-| rule | 50000 to 50299 | 900 | dismissals |
-| IndexedDB | 60000 to 60109 | 240 | all |
-| IndexedDB | 61000 to 61039 | 240 | deletions |
-| IndexedDB | 62000 to 62039 | 240 | restores |
-| IndexedDB | 63000 to 63039 | 240 | dismissals |
+| rule | 100000 to 100599 | 900 | all |
+| rule | 110000 to 110449 | 900 | deletions |
+| rule | 120000 to 120349 | 900 | restores |
+| rule | 130000 to 130249 | 900 | dismissals |
+| IndexedDB | 140000 to 140119 | 240 | all |
+| IndexedDB | 141000 to 141049 | 240 | deletions |
+| IndexedDB | 142000 to 142049 | 240 | restores |
+| IndexedDB | 143000 to 143039 | 240 | dismissals |
 
-A run of the rule brings 13 to 21 single changes across. 70000 and the dismissals ran after the last change to the trial's bookkeeping, and the others before it. No rule of the app changed after any run in the table.
+A run of the rule brings 13 to 19 single changes across. About one in ten is refused, nearly always because the change was made in the open version.
 
 **What the trial found on the way**
 
@@ -87,9 +97,10 @@ A run of the rule brings 13 to 21 single changes across. 70000 and the dismissal
 
 - A brought paragraph that is then edited in one version is listed at the next merge. Deleted in one, it comes back.
 - Bringing a deletion makes it the open version's own, so undoing it in the source doesn't undo it here.
+- In a world that syncs, the first change made here to a document or record after another device's change to it arrived can't be brought, nor a later one to a paragraph that arrived so until it has been changed here once. I expect about one change for each scene and each switch of device, and nearly every change while two devices write in one scene at once. This is reasoned from the code, not measured.
+- When a turn writes something, the writer edits it and the same turn then deletes it, the turn's draft is brought and not the deletion. Nothing of the open version is lost.
+- A change made in the source before the version was started is brought, not refused. That is fine: it writes nothing if the version still says the same, and otherwise lists what it writes over. A test covers it.
 - Brought typing is titled "Edited, from “Main”", not "Typing".
 - A row of typing made of several changes has one button for each.
 
-**Checks.** `bun run check` (6,108 tests), `bun run build` and `bun run check:versions` pass. `check:versions` first failed at 1400 pixels, because `/tmp` on this machine had 1.6 GB free and Chrome then gives a page too little storage. It passes with `TMPDIR=/var/tmp`, and `app/scripts/chrome.ts` now warns about it; that warning was added after the `bun run check` above, and types, lint and `check:versions` ran again with it. Old `/tmp/demiurge-chrome-*` folders from 23 December take part of that space. I left them, since I didn't make them.
-
-`origin/master` was still at `89b3ce1a` when this was submitted, so there was nothing to merge in.
+**Checks.** After the fix, on this branch with `master` at `dec8b058` merged in: types and lint pass, `bun test` in two shards ran 6,114 tests, and `bun run build` and `TMPDIR=/var/tmp bun run check:versions` pass. One of the tests failed in that run, "drops the model call in flight" in `app/src/agent/runner.test.ts`. It slept 5 ms and took a streamed text to have arrived by then. It now waits for the text, and its file passes; the full run was not repeated after that. `check:versions` needs `TMPDIR` here because `/tmp` is nearly full, and `app/scripts/chrome.ts` warns about that.

@@ -269,14 +269,17 @@ describe("cancelling", () => {
     stub.script(stuck);
     const controller = new AbortController();
     const deltas: string[] = [];
+    const said = Promise.withResolvers<void>();
     const running = r.send("s", "Talk.", {
       signal: controller.signal,
       onEvent: (event) => {
-        if (event.kind === "delta") deltas.push(event.delta.text);
+        if (event.kind !== "delta") return;
+        deltas.push(event.delta.text);
+        said.resolve();
       },
     });
     await begun;
-    await Bun.sleep(5);
+    await said.promise;
     controller.abort();
     const cancelled = await value(running);
     expect(cancelled.status).toBe("cancelled");
