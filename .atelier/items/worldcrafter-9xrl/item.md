@@ -4,12 +4,11 @@ schema_version: 3
 id: worldcrafter-9xrl
 title: Sync every version of a world
 status: open
-mission: worldcrafter-ezlm
+mission: worldcrafter-mtnr
 labels: []
 priority: high
 blocked_by:
-- worldcrafter-avfl
-- worldcrafter-0e3x
+- worldcrafter-giw1
 implementers: []
 ready: null
 trivial: null
