@@ -102,3 +102,4 @@ No dev server or watch command. Heavy builds don't run on this machine. Reviews 
 ## Plan responses
 
 - 1-ohn3.1: fixed in ab68482bfd73207134c393eb70aa5e7772c824f6
+- 1-ohn3.2: fixed in ab68482bfd73207134c393eb70aa5e7772c824f6
