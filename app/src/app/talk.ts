@@ -173,6 +173,10 @@ export interface AppTalk {
     message: string,
     onStored?: () => void,
   ): Promise<boolean>;
+  /**
+   * Sends the writer's message. During a turn it is added to that turn, and
+   * this resolves once it is stored.
+   */
   send(id: string, message: string): Promise<boolean>;
   /** Tries a stopped turn again. */
   resume(id: string): Promise<void>;
@@ -291,6 +295,11 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
   };
   const problem = createStore<string | null>(null);
   const controllers = new Map<string, AbortController>();
+  /** Whether a running turn's question was stored, and when the turn is over. */
+  const turns = new Map<
+    string,
+    { asked: Promise<boolean>; over: Promise<void> }
+  >();
   const slips = createStore<ReadonlyMap<string, TopicSlip>>(new Map());
   const nextTurns = createStore<ReadonlyMap<string, NextTurn>>(new Map());
   /** The latest read of each topic's next turn, so an older one is dropped. */
@@ -535,6 +544,9 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     if (running.get().has(id)) return false;
     const controller = new AbortController();
     controllers.set(id, controller);
+    const asked = Promise.withResolvers<boolean>();
+    const over = Promise.withResolvers<void>();
+    turns.set(id, { asked: asked.promise, over: over.promise });
     setIn(errors, id, undefined);
     const after = views.get().get(id)?.messages.length ?? 0;
     setIn(running, id, { ...IDLE, message, after });
@@ -580,10 +592,23 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
           });
           return;
         }
+        case "summary":
+          setIn(running, id, {
+            ...now,
+            status: "Summing up the conversation so far…",
+          });
+          return;
       }
     };
     const since = revision;
-    const outcome = await command({ signal: controller.signal, onEvent });
+    // A turn tried again has its question already.
+    if (message === null) asked.resolve(true);
+    const outcome = await command({
+      signal: controller.signal,
+      onEvent,
+      onStored: () => asked.resolve(true),
+    });
+    asked.resolve(false);
     controllers.delete(id);
     // Keep Send and Retry locked through reconciliation. Another question
     // here would change the message count used to settle this submission.
@@ -607,7 +632,67 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     }
     await refresh();
     setIn(running, id, undefined);
+    turns.delete(id);
+    over.resolve();
     return outcome.isOk();
+  }
+
+  /** Adds a message to the turn running in a topic, or sends it after. */
+  async function addToTurn(id: string, message: string): Promise<boolean> {
+    const turn = turns.get(id);
+    setUnsent(id, { text: "" });
+    // The question may still be on its way. If it is refused, both go back.
+    if (turn && !(await turn.asked)) {
+      restoreQuestion(id, message);
+      return false;
+    }
+    const added = await talk.add(id, message);
+    if (added.isErr()) {
+      fail(id, added.error);
+      restoreQuestion(id, message);
+      return false;
+    }
+    if (added.value === null) {
+      await turn?.over;
+      return send(id, message);
+    }
+    // Another message, or the answer, may be read and shown meanwhile.
+    const { index } = added.value;
+    while ((views.get().get(id)?.messages.length ?? 0) < index) {
+      const loaded = await talk.load(id);
+      if (loaded.isErr()) break;
+      if ((views.get().get(id)?.messages.length ?? 0) < index)
+        setIn(views, id, loaded.value);
+    }
+    return true;
+  }
+
+  async function send(id: string, message: string): Promise<boolean> {
+    if (running.get().has(id)) return addToTurn(id, message);
+    // Not told by the message count: another device's reply can raise it.
+    let stored = false;
+    let submitted: NextTurn | undefined;
+    const done = await turn(
+      id,
+      async (run) => {
+        const prepared = await prepareMessage(id);
+        if (prepared.isErr()) return err(prepared.error);
+        submitted = prepared.value.submitted;
+        return talk.send(id, message, {
+          ...run,
+          ...prepared.value.options,
+          onStored: (...of) => {
+            stored = true;
+            run.onStored?.(...of);
+          },
+        });
+      },
+      message,
+    );
+    // Not stored: the writer's text and edits stay theirs to send.
+    if (stored) nextAfter(id, submitted);
+    else restoreQuestion(id, message);
+    return done;
   }
 
   return {
@@ -693,6 +778,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
               ...run,
               ...prepared.value.options,
               onStored(topic, question) {
+                run.onStored?.(topic, question);
                 setIn(views, id, {
                   topic,
                   messages: [question],
@@ -727,32 +813,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       }
       return done;
     },
-    async send(id, message) {
-      if (running.get().has(id)) return false;
-      // Not told by the message count: another device's reply can raise it.
-      let stored = false;
-      let submitted: NextTurn | undefined;
-      const done = await turn(
-        id,
-        async (run) => {
-          const prepared = await prepareMessage(id);
-          if (prepared.isErr()) return err(prepared.error);
-          submitted = prepared.value.submitted;
-          return talk.send(id, message, {
-            ...run,
-            ...prepared.value.options,
-            onStored: () => {
-              stored = true;
-            },
-          });
-        },
-        message,
-      );
-      // Not stored: the writer's text and edits stay theirs to send.
-      if (stored) nextAfter(id, submitted);
-      else restoreQuestion(id, message);
-      return done;
-    },
+    send,
     async resume(id) {
       await turn(id, (run) => talk.resume(id, run));
       if (

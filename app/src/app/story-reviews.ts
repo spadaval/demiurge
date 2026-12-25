@@ -8,9 +8,9 @@ import {
   type ProposalError,
   type ProposalServiceOptions,
   proposalInventory,
+  type RunOptions,
   type StageSpec,
 } from "~/agent/proposals";
-import type { RunOptions } from "~/agent/runner";
 import type { StorageAdapter, StorageError } from "~/storage/types";
 import { createStore } from "~/workspace/store";
 import { describeRefusal } from "./environment";

@@ -1212,10 +1212,7 @@ test("a saved unanswered question offers Try again on reopen and stores one pair
     if (
       fail &&
       writes.some(
-        (w) =>
-          w.kind === "saveAgentRecord" &&
-          w.record.kind === "session" &&
-          (w.record.data as { next: string }).next === "model",
+        (w) => w.kind === "saveAgentRecord" && w.record.kind === "run",
       )
     ) {
       fail = false;
@@ -1285,10 +1282,7 @@ for (const later of [false, true])
     const batch = storage.batch;
     storage.batch = (writes) =>
       writes.some(
-        (w) =>
-          w.kind === "saveAgentRecord" &&
-          w.record.kind === "session" &&
-          (w.record.data as { next: string }).next === "model",
+        (w) => w.kind === "saveAgentRecord" && w.record.kind === "run",
       )
         ? errAsync({
             kind: "failure",
@@ -1321,7 +1315,49 @@ for (const later of [false, true])
     expect(chat(Number(later) + 1).at(-1)?.content).toStartWith("Second edit");
   });
 
-test("a discussion removal shows the local outcome and the calls that could not run", async () => {
+test("a message sent during a turn shows at once and is answered in that turn", async () => {
+  const { topic } = await raise("Who should leave?");
+  await render(`/topic/${topic.id}`);
+  await until(() => query(".composer") !== null, "composer");
+  stub.script(
+    streamedToolCalls({ name: "search", args: {} }),
+    streamed(["Ivo, then."]),
+  );
+  // The first answer is held until the writer has added something.
+  const release = Promise.withResolvers<void>();
+  let held = false;
+  const { batch } = storage;
+  storage.batch = (writes, origin) => {
+    const step = writes.some(
+      (w) => w.kind === "saveAgentRecord" && w.record.kind === "step",
+    );
+    if (!step || held) return batch(writes, origin);
+    held = true;
+    return ResultAsync.fromSafePromise(release.promise).andThen(() =>
+      batch(writes, origin),
+    );
+  };
+  const box = () => query<HTMLTextAreaElement>(".composer textarea");
+  await type(box(), "Who goes?");
+  await click(send());
+  await until(() => held, "the first answer");
+  await type(box(), "Not Mara.");
+  await click(control("Add", ".composer"));
+  await until(() => turns().some(({ body }) => body === "Not Mara."), "added");
+  expect(query("[aria-busy]")).not.toBeNull();
+  release.resolve();
+  await until(() => !query("[aria-busy]"), "the answer");
+  expect(turns().map(({ body }) => body)).toEqual([
+    "The log says calm; the scene says gale.",
+    "Who goes?",
+    "Not Mara.",
+    "Ivo, then.",
+  ]);
+  expect(stub.received).toHaveLength(2);
+  expect(chat(1).at(-1)?.content).toContain("Not Mara.");
+});
+
+test("a turn that removes something goes on, and shows every call it made", async () => {
   const { topic } = await raise("Who should leave?");
   await render(`/topic/${topic.id}`);
   await until(() => query(".composer") !== null, "composer");
@@ -1330,14 +1366,16 @@ test("a discussion removal shows the local outcome and the calls that could not 
       { name: "remove", args: { refs: ["actor:mara"] } },
       { name: "search", args: {} },
     ),
+    streamed(["She is out."]),
   );
   await type(query<HTMLTextAreaElement>(".composer textarea"), "Remove Mara");
   await click(send());
   await until(() => turns().length === 3 && !query("[aria-busy]"), "removal");
-  expect(text(".turn-model .notice")).toContain("the turn ended here");
+  expect(turns()[2]?.body).toBe("She is out.");
+  expect(query(".turn-model .notice")).toBeNull();
   expect(text(".turn-calls")).toContain("Removed actor:mara.");
-  expect(text(".turn-calls")).toContain("This call did not run");
-  expect(stub.received).toHaveLength(1);
+  expect(text(".turn-calls")).not.toContain("Failed");
+  expect(stub.received).toHaveLength(2);
   expect(query(".turn-failure")).toBeNull();
 });
 
@@ -1845,7 +1883,7 @@ test("a queued close keeps a failed rename and newer writing available", async (
 });
 
 for (const refuse of [false, true])
-  test(`a follow-up keeps new writing when its held preview refresh ${refuse ? "fails" : "succeeds"}`, async () => {
+  test(`what is sent while a follow-up's preview is refreshed ${refuse ? "comes back with it" : "goes after it"}`, async () => {
     const app = createAppTalk({
       storage,
       profile: createStore(PROFILE),
@@ -1880,29 +1918,36 @@ for (const refuse of [false, true])
           : list(),
       );
     };
-    if (!refuse) stub.script(streamed(["Later"]));
+    if (!refuse) stub.script(streamed(["Both"]));
     app.setUnsent(id, { text: "Follow up" });
     const sending = app.send(id, "Follow up");
     await until(() => reading);
-    try {
-      expect(app.running.get().has(id)).toBe(true);
-      expect(app.unsent.get().get(id)?.text).toBe("");
-      app.setUnsent(id, { text: "New thought" });
-      expect(await app.send(id, "New thought")).toBe(false);
-    } finally {
-      release();
-    }
+    expect(app.running.get().has(id)).toBe(true);
+    expect(app.unsent.get().get(id)?.text).toBe("");
+    app.setUnsent(id, { text: "New thought" });
+    const adding = app.send(id, "New thought");
+    expect(app.unsent.get().get(id)?.text).toBe("");
+    release();
+    expect(await adding).toBe(!refuse);
     expect(await sending).toBe(!refuse);
     expect(app.unsent.get().get(id)?.text).toBe(
-      refuse ? "Follow up\n\nNew thought" : "New thought",
+      refuse ? "Follow up\n\nNew thought" : "",
     );
     expect(stub.received).toHaveLength(refuse ? 1 : 2);
     expect(nextEdited(app.nextTurns.get().get(id))).toBe(refuse);
     if (!refuse) {
-      const messages = JSON.stringify(chat(1));
-      expect(messages).toContain("My revised context");
-      expect(messages).toContain("Follow up");
-      expect(messages).not.toContain("New thought");
+      // Both were there before the model was called, so one request has both.
+      const [asked, added] = chat(1).slice(-2);
+      expect(asked?.content).toContain("My revised context");
+      expect(asked?.content).toContain("Follow up");
+      expect(asked?.content).not.toContain("New thought");
+      expect(added?.content).toContain("New thought");
+      expect(
+        app.views
+          .get()
+          .get(id)
+          ?.messages.map(({ body }) => body),
+      ).toEqual(["Ready?", "Yes", "Follow up", "New thought", "Both"]);
     }
   });
 

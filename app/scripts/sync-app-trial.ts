@@ -6,22 +6,33 @@
  * on in one browser is opened from the chooser of the other, one that isn't
  * open is turned on from its row, the models set up on one are there on the
  * other, writing goes both ways under open editors, a clash is listed and
- * settled, and a request sent to a model on one can be opened on the other.
+ * settled, a request sent to a model on one can be opened on the other, and a
+ * discussion begun on one is read whole on the other and goes on there.
  *
  * Run `bun run build` first, then `bun run check:sync`. With a folder as its
  * argument it saves screenshots there.
  */
 import { fileURLToPath } from "node:url";
-import { inProcessWorker, memoryBucket } from "../src/worker/testing";
+import { streamedToolCalls } from "../src/agent/stub-llm";
 import {
   openChrome,
   type Page,
   press,
   saveShot,
-  serveApp,
   setWidth,
   sleep,
 } from "./chrome";
+import {
+  BODY,
+  driver,
+  MODELS,
+  named,
+  SHOWN,
+  serveDevice,
+  status,
+  stubModel,
+  syncServer,
+} from "./sync-devices";
 
 const quoted = JSON.stringify;
 const built = await Bun.build({
@@ -36,69 +47,18 @@ const inPage = await built.outputs[0]?.text();
 const WORLD = "Lighthouse";
 /** Never open while it is turned on. */
 const CLOSED = "Harbor";
-const PROSE = ".prose[contenteditable=true]";
-const SHOWN = `(document.querySelector(${quoted(PROSE)})?.textContent ?? "")`;
-const BODY = `(document.querySelector(".settings-section[data-section=worlds]")?.textContent ?? "")`;
-const named = (name: string) =>
-  `[...document.querySelectorAll("button, a")].find((b) => b.offsetWidth > 0 && (b.textContent.trim() === ${quoted(name)} || (b.getAttribute("aria-label") ?? "").startsWith(${quoted(name)})))`;
-/** Where the open world's model settings are in the browser. */
-const MODELS = `"worldcrafter:" + new URLSearchParams(location.search).get("world") + ":backend-profile"`;
-const status = (title: string) =>
-  `(document.querySelector("[data-sync]")?.getAttribute("aria-label") ?? "").startsWith(${quoted(`Sync: ${title}`)})`;
-
-const bucket = memoryBucket();
-const worker = inProcessWorker(undefined, { bucket });
+const { bucket, answer } = syncServer();
+const model = stubModel();
 let signedOut = false;
-const server = serveApp(async (request) => {
-  if (!new URL(request.url).pathname.startsWith("/api/")) return null;
-  if (signedOut) return new Response("", { status: 401 });
-  return worker.fetch(request.url, {
-    method: request.method,
-    headers: request.headers,
-    ...(request.method === "GET" ? {} : { body: await request.arrayBuffer() }),
-  });
-});
+const server = serveDevice([
+  async (request) =>
+    signedOut && new URL(request.url).pathname.startsWith("/api/")
+      ? new Response("", { status: 401 })
+      : null,
+  answer,
+  model.answer,
+]);
 const origin = `http://127.0.0.1:${server.port}`;
-
-function driver(page: Page) {
-  const tap = async (name: string) => {
-    await page.until(`!!(${named(name)})`, `the button “${name}”`);
-    await page.evaluate(
-      `(${named(name)}).scrollIntoView({ block: "center" }); true`,
-    );
-    await press(page, named(name), false);
-  };
-  const go = (hash: string) =>
-    page.evaluate(`location.hash = ${quoted(hash)}; true`);
-  const type = (text: string) => page.send("Input.insertText", { text });
-  /** The caret at the end of a paragraph of the open scene. */
-  const caret = async (paragraph: number) => {
-    await page.evaluate(`(() => {
-      const prose = document.querySelector(${quoted(PROSE)});
-      prose.focus();
-      const walk = document.createTreeWalker(prose.children[${paragraph}], NodeFilter.SHOW_TEXT);
-      let last = null;
-      while (walk.nextNode()) last = walk.currentNode;
-      getSelection().collapse(last, last.length);
-      return true;
-    })()`);
-    await sleep(100);
-  };
-  const app = () =>
-    page.until(
-      `!!document.querySelector("#sidebar") && new URLSearchParams(location.search).has("world")`,
-      "the app",
-    );
-  const settings = async () => {
-    await go("#/settings?section=worlds");
-    await page.until(`${BODY} !== ""`, "Settings, Worlds");
-  };
-  const scene = async () => {
-    await go("#/doc/doc-arrival");
-    await page.until(`${SHOWN}.length > 0`, "the scene");
-  };
-  return { page, tap, go, type, caret, app, settings, scene };
-}
 
 const chromes: Awaited<ReturnType<typeof openChrome>>[] = [];
 const device = async (url: string) => {
@@ -132,21 +92,7 @@ const shot = async (page: Page, name: string) => {
 
 try {
   const laptop = await device(`${origin}/?worlds`);
-  for (const name of [CLOSED, WORLD]) {
-    await laptop.page.evaluate(
-      `if (new URLSearchParams(location.search).has("world")) location.href = ${quoted(`${origin}/?worlds`)}; true`,
-    );
-    await laptop.page.until(
-      `!!document.querySelector(".world-create input")`,
-      "the world chooser",
-    );
-    await laptop.page.evaluate(
-      `document.querySelector(".world-create input").focus(); true`,
-    );
-    await laptop.type(name);
-    await laptop.tap("Create");
-    await laptop.app();
-  }
+  for (const name of [CLOSED, WORLD]) await laptop.create(origin, name);
   await laptop.page.evaluate(`${inPage}; trial.seed().then(trial.ask)`);
   await laptop.page.evaluate(
     `localStorage.setItem(${MODELS}, ${quoted(
@@ -154,16 +100,14 @@ try {
         name: "trial",
         label: "Trial models",
         kind: "generic",
-        baseUrl: "http://127.0.0.1:9/v1",
+        baseUrl: `${origin}/v1`,
         apiKey: "sk-test-123",
         model: "fake",
         sampler: {},
       }),
     )}); true`,
   );
-  await laptop.page.evaluate("location.reload(); true");
-  await sleep(500);
-  await laptop.app();
+  await laptop.reload();
   if (await laptop.page.evaluate(`!!document.querySelector("[data-sync]")`))
     throw new Error("a world that doesn't sync shows a status");
 
@@ -175,9 +119,7 @@ try {
   await laptop.page.until(`!!(${named("Sign in")})`, "the way in");
   await shot(laptop.page, "signed-out");
   signedOut = false;
-  await laptop.page.evaluate("location.reload(); true");
-  await sleep(500);
-  await laptop.app();
+  await laptop.reload();
   await laptop.settings();
   await laptop.page.until(`!!(${named("Turn on sync")})`, "the offer");
   await shot(laptop.page, "offer");
@@ -214,6 +156,51 @@ try {
     "the laptop's models in the phone's Settings",
   );
   await shot(phone.page, "models");
+  const nudge = () => Promise.all([laptop.nudge(), phone.nudge()]);
+
+  // A conversation begun on one is read whole on the other, and goes on there.
+  model.next(
+    streamedToolCalls({ name: "search", args: { query: "lamp" } }),
+    "Mara keeps the lamp. Ivo wants it dark.",
+  );
+  await laptop.go("#/talk?about=world");
+  await laptop.say("Who keeps the lamp?");
+  const said = [
+    "Who keeps the lamp?",
+    "Mara keeps the lamp. Ivo wants it dark.",
+  ];
+  await laptop.reads(said, "the laptop's question");
+  await laptop.nudge();
+  await phone.openDiscussion("Who keeps the lamp?");
+  await phone.reads(said, "the laptop's discussion on the phone");
+  const sent = await phone.request("the laptop's discussion on the phone");
+  // The page shows the messages; Request has the prompt, context and calls.
+  if (!sent.includes("System prompt") || !/Tool calls 1.*search/s.test(sent))
+    throw new Error(`the phone shows this of the laptop's request: ${sent}`);
+  await shot(phone.page, "discussion");
+  model.next("Because the guild pays him to.");
+  await phone.say("Why does Ivo?");
+  said.push("Why does Ivo?", "Because the guild pays him to.");
+  await phone.reads(said, "the phone's question");
+  for (const words of said.slice(0, 3))
+    if (!model.asked.at(-1)?.includes(words))
+      throw new Error(`the model wasn't told “${words}” on the phone`);
+  await phone.nudge();
+  await laptop.reads(said, "the phone's answer on the laptop");
+  const theirs = await laptop.request("the phone's answer on the laptop");
+  if (!theirs.includes("System prompt") || !theirs.includes("Tool calls 0"))
+    throw new Error(`the laptop shows this of the phone's request: ${theirs}`);
+  model.next("Mara would be the first to know.");
+  await laptop.say("Who finds out?");
+  said.push("Who finds out?", "Mara would be the first to know.");
+  await laptop.reads(said, "the laptop's second question");
+  for (const words of said.slice(0, 5))
+    if (!model.asked.at(-1)?.includes(words))
+      throw new Error(`the model wasn't told “${words}” on the laptop`);
+  await laptop.nudge();
+  await phone.reads(said, "the laptop's second answer on the phone");
+  await shot(phone.page, "discussion-whole");
+
   await Promise.all([laptop.scene(), phone.scene()]);
   const same = async (what: string) => {
     for (let i = 0; i < 100; i++) {
@@ -245,13 +232,6 @@ try {
   await laptop.caret(1);
   await laptop.type(" Typed on the laptop.");
   await phone.page.until(status("Synced"), "the phone's own sync");
-  // The minute between syncs is too long to wait for here.
-  const nudge = () =>
-    Promise.all(
-      [laptop, phone].map(({ page }) =>
-        page.evaluate(`window.dispatchEvent(new Event("online")); true`),
-      ),
-    );
   const both = [" Written on the phone.", " Typed on the laptop."];
   for (let i = 0; ; i++) {
     await sleep(1000);
@@ -348,7 +328,7 @@ try {
       "This Chrome keeps storage, so the storage notice wasn't seen.",
     );
   console.log(
-    "Two browsers kept one world the same: opened, written on both, a request sent on one shown on the other, a clash settled, undone and settled, and turned off.",
+    "Two browsers kept one world the same: opened, written on both, a request sent on one shown on the other, a discussion gone on with on each, a clash settled, undone and settled, and turned off.",
   );
 } catch (cause) {
   for (const [index, { page }] of chromes.entries())

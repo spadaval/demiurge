@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { err, errAsync, okAsync, ResultAsync } from "neverthrow";
 import { buildContextPacket, packetText } from "../agent/context";
-import { loadSessionLog, readSession, sessionRecord } from "../agent/records";
+import { startRecords } from "../agent/conversation";
+import { type AgentSession, loadSessionLog } from "../agent/records";
 import type { Complete } from "../agent/runner";
 import type { ScratchpadScope } from "../agent/scope";
 import type { Completion } from "../llm/types";
@@ -73,6 +74,13 @@ const interrupted = () =>
 const content = (text: string) => [
   { type: "p", id: "p", children: [{ text }] },
 ];
+/** The record that says what a session is about. */
+function began(session: AgentSession) {
+  const [start] = startRecords(session, []);
+  if (!start) throw new Error("no record");
+  return start;
+}
+
 async function setup(adapter: string) {
   const factory = new IDBFactory();
   const open = async () =>
@@ -197,7 +205,6 @@ for (const adapter of ["memory", "indexeddb"])
         await loadSessionLog(env.storage, topicSessionId(spec.id))
       )._unsafeUnwrap();
       expect(log.session.version).toBe(2);
-      expect(log.session.approveMutations).toBe(false);
       expect(
         log.session.runs.every((r) => sameScope(r.context.scope, scope)),
       ).toBe(true);
@@ -258,13 +265,7 @@ for (const adapter of ["memory", "indexeddb"])
                 ? "attach"
                 : records.some((r) => "kind" in r && r.kind === "step")
                   ? "step"
-                  : records.some(
-                        (r) =>
-                          "kind" in r &&
-                          r.kind === "session" &&
-                          "data" in r &&
-                          (r.data as { next?: string }).next === "model",
-                      )
+                  : records.some((r) => "kind" in r && r.kind === "run")
                     ? "run"
                     : records.some((r) => "kind" in r && r.kind === "message")
                       ? "question"
@@ -430,31 +431,15 @@ for (const adapter of ["memory", "indexeddb"])
       expect(readTopic(topicRecord({ ...topic, version: 1 })).isErr()).toBe(
         true,
       );
-      expect(
-        readSession(sessionRecord({ ...log.session, version: 1 })).isErr(),
-      ).toBe(true);
-      expect(
-        readSession(
-          sessionRecord({
-            ...log.session,
-            runs: log.session.runs.map((r) => ({
-              ...r,
-              context: { ...r.context, scope: whole },
-            })),
-          }),
-        ).isErr(),
-      ).toBe(true);
       (
         await env.storage.agentRecords.save(
-          sessionRecord({ ...log.session, scope: whole, runs: [] }),
+          began({ ...log.session, scope: whole }),
         )
       )._unsafeUnwrap();
       expect((await talk.nextTurn(spec.id)).isErr()).toBe(true);
       expect((await talk.send(spec.id, "Wrong history")).isErr()).toBe(true);
       expect(env.requests).toHaveLength(1);
-      (
-        await env.storage.agentRecords.save(sessionRecord(log.session))
-      )._unsafeUnwrap();
+      (await env.storage.agentRecords.save(began(log.session)))._unsafeUnwrap();
       const packet = (
         await buildContextPacket(env.storage, whole)
       )._unsafeUnwrap();

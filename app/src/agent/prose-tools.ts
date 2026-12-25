@@ -308,7 +308,11 @@ const spoken = (text: string) =>
 
 /** Why an edit isn't the writer's to have asked for; null when it is. */
 function unasked(session: AgentSession, request: string): string | null {
-  const said = spoken(session.runs.at(-1)?.message ?? "");
+  const run = session.runs.at(-1);
+  // What the writer sent while the turn ran is part of what they asked.
+  const said = spoken(
+    [run, ...(run?.joined ?? [])].map((each) => each?.message).join("\n"),
+  );
   const quote = spoken(request).replace(/^["']+|["']+$/g, "");
   return /[\p{L}\p{N}]/u.test(quote) && said.includes(quote)
     ? null

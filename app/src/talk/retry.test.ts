@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { err, errAsync, okAsync, ResultAsync } from "neverthrow";
+import { err, errAsync, ok, okAsync, ResultAsync } from "neverthrow";
 import { buildContextPacket } from "../agent/context";
 import { createAgentDefaultsStore } from "../agent/defaults";
-import { readSession, sessionRecord, sessionRecordId } from "../agent/records";
-import type { Complete } from "../agent/runner";
+import { loadSessionLog } from "../agent/records";
+import { type Complete, createAgentRunner } from "../agent/runner";
 import type { Completion, JsonObject } from "../llm/types";
 import { openIndexedDbStorage } from "../storage/indexeddb";
 import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter } from "../storage/types";
 import documents from "../story/fixtures/lighthouse.documents.json";
 import { executeStoryCommand, loadStory, saveStory } from "../story/store";
-import { newStory, parseStory } from "../story/story";
+import { parseStory } from "../story/story";
 import { loadTopic, type TopicScope, topicRecord } from "./records";
 import { firstMessageTitle } from "./scope";
 import { createTalk, type TalkModel, topicSessionId } from "./talk";
@@ -120,13 +120,7 @@ for (const adapter of ["memory", "indexeddb"])
                 ? "attach"
                 : records.some((r) => "kind" in r && r.kind === "step")
                   ? "step"
-                  : records.some(
-                        (r) =>
-                          "kind" in r &&
-                          r.kind === "session" &&
-                          "data" in r &&
-                          (r.data as { next?: string }).next === "model",
-                      )
+                  : records.some((r) => "kind" in r && r.kind === "run")
                     ? "run"
                     : records.some((r) => "kind" in r && r.kind === "message")
                       ? "question"
@@ -183,10 +177,7 @@ for (const adapter of ["memory", "indexeddb"])
         if (
           fail &&
           writes.some(
-            (w) =>
-              w.kind === "saveAgentRecord" &&
-              w.record.kind === "session" &&
-              (w.record.data as { next: string }).next === "model",
+            (w) => w.kind === "saveAgentRecord" && w.record.kind === "run",
           )
         ) {
           fail = false;
@@ -220,18 +211,11 @@ for (const adapter of ["memory", "indexeddb"])
           3,
         )
       )._unsafeUnwrap();
-      const changedSession = readSession(
-        (
-          await env.storage.agentRecords.load(sessionRecordId(sessionId))
-        )._unsafeUnwrap(),
-      )._unsafeUnwrap();
-      changedSession.systemPrompt = "A newer session prompt";
-      changedSession.messages[0] = {
-        role: "system",
-        content: changedSession.systemPrompt,
-      };
       (
-        await env.storage.agentRecords.save(sessionRecord(changedSession))
+        await createAgentRunner({
+          storage: env.storage,
+          bindings: { plan: model.binding, prose: model.binding },
+        }).configure(sessionId, { systemPrompt: "A newer session prompt" })
       )._unsafeUnwrap();
       await env.reopen();
       (await env.service().resume(spec.id))._unsafeUnwrap();
@@ -316,7 +300,7 @@ for (const adapter of ["memory", "indexeddb"])
       { kind: "record", ref: "actor:mara" } as const,
       { kind: "world" } as const,
     ])
-      test(`retry refuses removed ${testScope.kind} context before calling the provider`, async () => {
+      test(`a failed question goes again after what its ${testScope.kind} shows went to Trash`, async () => {
         const env = await setup(adapter);
         const failed: Complete = () => overloaded();
         (
@@ -332,12 +316,20 @@ for (const adapter of ["memory", "indexeddb"])
           )
         )._unsafeUnwrap();
         await env.reopen();
-        const retried = await env.service().resume(spec.id);
-        expect(retried.isErr()).toBe(true);
-        expect(env.requests).toHaveLength(0);
+        (await env.service().resume(spec.id))._unsafeUnwrap();
+        expect(env.requests).toHaveLength(1);
         expect(
           (await loadTopic(env.storage, spec.id))._unsafeUnwrap().messages,
-        ).toHaveLength(1);
+        ).toHaveLength(2);
+        // The next one says what became of it.
+        (await env.service().send(spec.id, "And now?"))._unsafeUnwrap();
+        const last = JSON.stringify(
+          (env.requests.at(-1)?.messages as unknown[]).at(-1),
+        );
+        expect(last).toContain("Went to Trash: ");
+        expect(last.includes("is in Trash, or was part of")).toBe(
+          testScope.kind === "record",
+        );
         env.storage.close();
       });
 
@@ -350,7 +342,7 @@ for (const adapter of ["memory", "indexeddb"])
     } as const;
 
     for (const mode of ["start", "retry"] as const)
-      test(`removing the scene ends the discussion of its passage (${mode})`, async () => {
+      test(`removing the scene doesn't end the discussion of its passage (${mode})`, async () => {
         const retry = mode === "retry";
         const env = await setup(adapter);
         const tool: Complete = (_, req) => {
@@ -389,12 +381,12 @@ for (const adapter of ["memory", "indexeddb"])
           await (retry ? service.resume(spec.id) : service.start(start))
         )._unsafeUnwrap();
         expect(result.status).toBe("done");
-        expect(env.requests).toHaveLength(1);
-        expect(result.log.messages[1]?.calls.map((c) => c.ok)).toEqual([
-          true,
-          false,
-        ]);
-        expect(result.log.messages[1]?.endedByRemoval).toBe(true);
+        expect(env.requests).toHaveLength(2);
+        expect(result.log.messages[1]).toMatchObject({
+          body: "Answer",
+          calls: [{ ok: true }, { ok: true }],
+        });
+        expect(result.log.messages[1]?.endedByRemoval).toBeUndefined();
         await env.reopen();
         (await env.service(null).resume(spec.id))._unsafeUnwrap();
         const log = (await loadTopic(env.storage, spec.id))._unsafeUnwrap();
@@ -408,89 +400,7 @@ for (const adapter of ["memory", "indexeddb"])
         env.storage.close();
       });
 
-    for (const [id, retry, conflict] of [
-      ["member", false, true],
-      ["group", true, true],
-      ["member", false, false],
-    ] as const)
-      test(`World tracks the removed ${id} only for a displayed membership (conflict: ${conflict}, retry: ${retry})`, async () => {
-        const env = await setup(adapter);
-        (
-          await saveStory(
-            env.storage,
-            {
-              ...newStory(""),
-              timeline: fixture.timeline,
-              actors: [
-                {
-                  id: "member",
-                  name: "Private member",
-                  kind: "person",
-                  notes: "",
-                },
-                {
-                  id: "group",
-                  name: "Private group",
-                  kind: "organization",
-                  notes: "",
-                },
-              ],
-              memberships: [
-                {
-                  id: "conflict",
-                  member: "member",
-                  group: "group",
-                  since: conflict ? "tide" : "storm",
-                  until: conflict ? "storm" : "tide",
-                },
-              ],
-            },
-            2,
-          )
-        )._unsafeUnwrap();
-        (
-          await env
-            .service(model, (_, req) => {
-              env.requests.push(req.body);
-              return retry ? overloaded() : okAsync(answer());
-            })
-            .start({ ...spec, scope: { kind: "world" } })
-        )._unsafeUnwrap();
-        expect(JSON.stringify(env.requests[0]).includes("Private member")).toBe(
-          conflict,
-        );
-        expect(JSON.stringify(env.requests[0]).includes("Private group")).toBe(
-          conflict,
-        );
-        (
-          await executeStoryCommand(env.storage, { type: "removeActor", id }, 3)
-        )._unsafeUnwrap();
-        await env.reopen();
-        const attempt = () =>
-          retry
-            ? env.service().resume(spec.id)
-            : env.service().send(spec.id, "Why?");
-        if (!conflict) {
-          (await attempt())._unsafeUnwrap();
-          expect(env.requests).toHaveLength(2);
-          env.storage.close();
-          return;
-        }
-        expect((await attempt())._unsafeUnwrapErr().kind).toBe("invalid_scope");
-        expect(env.requests).toHaveLength(1);
-        (
-          await executeStoryCommand(
-            env.storage,
-            { type: "restoreActor", id },
-            4,
-          )
-        )._unsafeUnwrap();
-        (await attempt())._unsafeUnwrap();
-        expect(env.requests).toHaveLength(2);
-        env.storage.close();
-      });
-
-    test("stale passage anchors refuse retry without disclosing saved words", async () => {
+    test("a question about a passage goes again after the passage was rewritten", async () => {
       const env = await setup(adapter);
       (
         await env
@@ -513,24 +423,22 @@ for (const adapter of ["memory", "indexeddb"])
         })
       )._unsafeUnwrap();
       await env.reopen();
-      const result = await env.service().resume(spec.id);
-      expect(result._unsafeUnwrapErr()).toMatchObject({
-        kind: "invalid_scope",
-        message: expect.stringContaining("passage"),
-      });
-      expect(env.requests).toHaveLength(0);
+      (await env.service().resume(spec.id))._unsafeUnwrap();
+      expect(env.requests).toHaveLength(1);
       env.storage.close();
     });
 
-    for (const phase of ["during", "retry", "later", "legacy"] as const)
-      test(`a saved tool answer cannot disclose an unlinked character after removal (${phase})`, async () => {
+    for (const phase of ["during", "retry", "later"] as const)
+      test(`a character read before going to Trash can't be read again (${phase})`, async () => {
         const env = await setup(adapter);
-        const remove = () =>
-          executeStoryCommand(
-            env.storage,
-            { type: "removeActor", id: "ada" },
-            4,
-          );
+        const remove = async () =>
+          (
+            await executeStoryCommand(
+              env.storage,
+              { type: "removeActor", id: "ada" },
+              4,
+            )
+          )._unsafeUnwrap();
         (
           await executeStoryCommand(
             env.storage,
@@ -544,97 +452,60 @@ for (const adapter of ["memory", "indexeddb"])
             2,
           )
         )._unsafeUnwrap();
-        const batch = env.storage.batch;
-        if (phase === "during") {
-          env.storage.batch = (writes) => {
-            const saved = batch(writes);
-            if (
-              !writes.some(
-                (w) =>
-                  w.kind === "saveAgentRecord" &&
-                  w.record.kind === "session" &&
-                  readSession(w.record)._unsafeUnwrap().messages.at(-1)
-                    ?.role === "tool",
-              )
-            )
-              return saved;
-            env.storage.batch = batch;
-            return saved.map(async (snapshots) => {
-              (await remove())._unsafeUnwrap();
-              return snapshots;
-            });
-          };
-        }
+        const reading = (id: string) => ({
+          ...answer(""),
+          toolCalls: [
+            {
+              id,
+              type: "function" as const,
+              function: {
+                name: "read",
+                arguments: JSON.stringify({ refs: ["actor:ada"] }),
+              },
+            },
+          ],
+        });
+        let failed = false;
         const complete: Complete = (_, req) => {
           env.requests.push(req.body);
-          if (env.requests.length === 1)
-            return okAsync({
-              ...answer(""),
-              toolCalls: [
-                {
-                  id: "lookup",
-                  type: "function",
-                  function: {
-                    name: "read",
-                    arguments: JSON.stringify({ refs: ["actor:ada"] }),
-                  },
-                },
-              ],
-            });
-          return phase === "retry" || phase === "legacy"
-            ? overloaded()
-            : okAsync(answer());
-        };
-        const first = await env
-          .service(model, complete)
-          .start({ ...spec, scope: { kind: "world" } });
-        expect(JSON.stringify(env.requests[0])).not.toContain("Private oath");
-        if (phase === "during") {
-          expect(first.isErr()).toBe(true);
-          expect(env.requests).toHaveLength(1);
-        } else {
-          expect(first._unsafeUnwrap().status).toBe(
-            phase === "later" ? "done" : "stopped",
+          const said = JSON.stringify(req.body.messages);
+          if (!said.includes('"first"')) return okAsync(reading("first"));
+          if (phase === "retry" && !failed) {
+            failed = true;
+            return overloaded();
+          }
+          if (phase === "later" && !said.includes("Why?"))
+            return okAsync(answer());
+          if (said.includes('"again"')) return okAsync(answer());
+          return new ResultAsync(
+            (async () => {
+              if (phase === "during") await remove();
+              return ok(reading("again"));
+            })(),
           );
-          expect(JSON.stringify(env.requests[1])).toContain("Private oath");
-          (await remove())._unsafeUnwrap();
-        }
-        if (phase === "legacy") {
-          const session = readSession(
-            (
-              await env.storage.agentRecords.load(sessionRecordId(sessionId))
-            )._unsafeUnwrap(),
-          )._unsafeUnwrap();
-          delete session.toolSources;
-          (
-            await env.storage.agentRecords.save(sessionRecord(session))
-          )._unsafeUnwrap();
-        }
-        await env.reopen();
-        const before = env.requests.length;
-        const refused =
-          phase === "later"
-            ? await env.service().send(spec.id, "Why?")
-            : await env.service().resume(spec.id);
-        expect(refused.isErr()).toBe(true);
-        expect(env.requests).toHaveLength(before);
-        (
-          await executeStoryCommand(
-            env.storage,
-            { type: "restoreActor", id: "ada" },
-            5,
-          )
+        };
+        const service = () => env.service(model, complete);
+        const first = (
+          await service().start({ ...spec, scope: { kind: "world" } })
         )._unsafeUnwrap();
-        if (phase === "later") {
-          const original = (
-            await loadTopic(env.storage, spec.id)
+        if (phase !== "during") {
+          expect(first.status).toBe(phase === "later" ? "done" : "stopped");
+          await remove();
+          await env.reopen();
+          (phase === "later"
+            ? await service().send(spec.id, "Why?")
+            : await service().resume(spec.id)
           )._unsafeUnwrap();
-          expect(original.messages).toHaveLength(2);
-          expect(original.topic.pending).toBeUndefined();
-          (await env.service().send(spec.id, "Why?"))._unsafeUnwrap();
-        } else (await env.service().resume(spec.id))._unsafeUnwrap();
-        expect(env.requests).toHaveLength(before + 1);
-        expect(JSON.stringify(env.requests.at(-1))).toContain("Private oath");
+        }
+        const results = (
+          env.requests.at(-1)?.messages as { role: string; content: string }[]
+        ).filter(({ role }) => role === "tool");
+        expect(results).toHaveLength(2);
+        expect(results[0]?.content).toContain("Private oath");
+        expect(results[1]?.content).not.toContain("Private oath");
+        expect(
+          (await loadTopic(env.storage, spec.id))._unsafeUnwrap().topic.pending,
+        ).toBeUndefined();
         env.storage.close();
       });
 
@@ -643,7 +514,7 @@ for (const adapter of ["memory", "indexeddb"])
       ["fact", fixture.facts[0]?.id, true],
       ["actor", "mara", false],
     ] as const)
-      test(`a ${subject ? "record" : "world"} discussion that removes its ${kind} finishes without replaying removed writing`, async () => {
+      test(`a ${subject ? "record" : "world"} discussion that removes its ${kind} goes on`, async () => {
         const env = await setup(adapter);
         let calls = 0;
         const tool: Complete = () =>
@@ -669,7 +540,6 @@ for (const adapter of ["memory", "indexeddb"])
                 }
               : answer("Finished"),
           );
-        const continues = kind === "fact" && !subject;
         const result = (
           await env.service(model, tool).start({
             ...spec,
@@ -681,16 +551,15 @@ for (const adapter of ["memory", "indexeddb"])
         expect(result.status).toBe("done");
         expect(result.log.messages[1]?.calls.map((c) => c.ok)).toEqual([
           true,
-          continues,
+          true,
         ]);
-        expect(calls).toBe(continues ? 2 : 1);
+        expect(calls).toBe(2);
         await env.reopen();
         (await env.service(null).resume(spec.id))._unsafeUnwrap();
         const log = (await loadTopic(env.storage, spec.id))._unsafeUnwrap();
         expect(log.messages).toHaveLength(2);
         expect(log.topic.pending).toBeUndefined();
-        if (continues)
-          (await env.service().send(spec.id, "Continue"))._unsafeUnwrap();
+        (await env.service().send(spec.id, "Continue"))._unsafeUnwrap();
         env.storage.close();
       });
 
@@ -737,14 +606,14 @@ for (const adapter of ["memory", "indexeddb"])
           12,
         )
       )._unsafeUnwrap();
-      expect((await env.service().send(spec.id, "Hidden")).isErr()).toBe(true);
-      expect(
-        (await loadTopic(env.storage, spec.id))._unsafeUnwrap().messages,
-      ).toHaveLength(4);
+      (await env.service().send(spec.id, "Hidden"))._unsafeUnwrap();
+      expect(JSON.stringify(env.requests.at(-1))).toContain(
+        "(actor:ivo) is in Trash",
+      );
       env.storage.close();
     });
 
-    test("a changed passage refuses first and later messages before saving either", async () => {
+    test("a rewritten passage refuses a new discussion, and the one it has goes on", async () => {
       const env = await setup(adapter);
       (await env.service().start({ ...spec, scope: passage }))._unsafeUnwrap();
       const doc = (
@@ -753,7 +622,9 @@ for (const adapter of ["memory", "indexeddb"])
       (
         await env.storage.documents.save({ ...doc, content: [] })
       )._unsafeUnwrap();
-      expect((await env.service().send(spec.id, "New")).isErr()).toBe(true);
+      (await env.service().send(spec.id, "New"))._unsafeUnwrap();
+      const sent = JSON.stringify(env.requests.at(-1));
+      expect(sent).toContain("now says something else");
       expect(
         (
           await env.service().start({ ...spec, id: "new", scope: passage })
@@ -761,12 +632,12 @@ for (const adapter of ["memory", "indexeddb"])
       ).toBe(true);
       expect((await loadTopic(env.storage, "new")).isErr()).toBe(true);
       const log = (await loadTopic(env.storage, spec.id))._unsafeUnwrap();
-      expect(log.messages).toHaveLength(2);
+      expect(log.messages).toHaveLength(4);
       expect(log.topic.pending).toBeUndefined();
-      expect(env.requests).toHaveLength(1);
+      expect(env.requests).toHaveLength(2);
       env.storage.close();
     });
-    test("removed context prevents paused tools from running, and restoring it permits recovery", async () => {
+    test("a call the page closed on doesn't change what went to Trash since", async () => {
       const env = await setup(adapter);
       // Pause after saving tool calls, before executing any, by using the runner event boundary.
       const batch = env.storage.batch;
@@ -809,27 +680,14 @@ for (const adapter of ["memory", "indexeddb"])
         )
       )._unsafeUnwrap();
       await env.reopen();
-      expect((await env.service().resume(spec.id)).isErr()).toBe(true);
-      expect(env.requests).toHaveLength(0);
+      const resumed = (await env.service().resume(spec.id))._unsafeUnwrap();
+      expect(resumed.log.messages[1]?.calls).toMatchObject([{ ok: false }]);
+      expect(env.requests).toHaveLength(1);
       expect(
         (await loadStory(env.storage))
           ._unsafeUnwrap()
           .actors.find((a) => a.id === "mara")?.name,
       ).toBe("Mara");
-      (
-        await executeStoryCommand(
-          env.storage,
-          { type: "restoreActor", id: "mara" },
-          5,
-        )
-      )._unsafeUnwrap();
-      (await env.service().resume(spec.id))._unsafeUnwrap();
-      expect(
-        (await loadStory(env.storage))
-          ._unsafeUnwrap()
-          .actors.find((a) => a.id === "mara")?.name,
-      ).toBe("Provider suggestion");
-      expect(env.requests).toHaveLength(1);
       env.storage.close();
     });
 
@@ -897,31 +755,6 @@ for (const adapter of ["memory", "indexeddb"])
       ).toEqual([spec.message, "Answer"]);
       env.storage.close();
     });
-
-    test("an older stopped session remains readable and explicitly resumable", async () => {
-      const env = await setup(adapter);
-      (
-        await env.service(model, () => overloaded()).start(spec)
-      )._unsafeUnwrap();
-      const log = (await loadTopic(env.storage, spec.id))._unsafeUnwrap();
-      const { pending: _pending, ...topic } = log.topic;
-      (await env.storage.talkRecords.save(topicRecord(topic)))._unsafeUnwrap();
-      const session = readSession(
-        (
-          await env.storage.agentRecords.load(sessionRecordId(sessionId))
-        )._unsafeUnwrap(),
-      )._unsafeUnwrap();
-      delete session.runs[0]?.messageId;
-      (
-        await env.storage.agentRecords.save(sessionRecord(session))
-      )._unsafeUnwrap();
-      await env.reopen();
-      (await env.service().resume(spec.id))._unsafeUnwrap();
-      expect(
-        (await loadTopic(env.storage, spec.id))._unsafeUnwrap().messages,
-      ).toHaveLength(2);
-      env.storage.close();
-    });
   });
 
 for (const adapter of ["memory", "indexeddb"]) {
@@ -985,16 +818,12 @@ for (const adapter of ["memory", "indexeddb"]) {
     expect(savedDefaults.get("test", "plan").systemPrompt).not.toContain(
       "# This talk page",
     );
-    const before = readSession(
-      (
-        await env.storage.agentRecords.load(sessionRecordId(sessionId))
-      )._unsafeUnwrap(),
+    const before = (
+      await loadSessionLog(env.storage, sessionId)
     )._unsafeUnwrap();
     (await service().rename(spec.id, "Rename after answer"))._unsafeUnwrap();
-    const after = readSession(
-      (
-        await env.storage.agentRecords.load(sessionRecordId(sessionId))
-      )._unsafeUnwrap(),
+    const after = (
+      await loadSessionLog(env.storage, sessionId)
     )._unsafeUnwrap();
     expect(after).toEqual(before);
     expect(

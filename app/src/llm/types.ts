@@ -220,6 +220,8 @@ export type InvalidRequestError = {
   kind: "invalid_request";
   url: string;
   message: string;
+  /** Set when a shorter request could be sent. */
+  tooLong?: true;
 };
 
 export type LlmError =

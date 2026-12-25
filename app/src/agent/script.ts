@@ -141,7 +141,6 @@ interface Done {
   readonly shown: Map<string, ShownProse>;
   /** Records whose first text it wrote. */
   readonly started: Ref[];
-  readonly sources: Set<string>;
   /** The copy itself failed, which no script can put right. */
   broken: StoryStoreError | null;
 }
@@ -153,7 +152,6 @@ const newDone = (): Done => ({
   written: new Map(),
   shown: new Map(),
   started: [],
-  sources: new Set(),
   broken: null,
 });
 
@@ -220,8 +218,7 @@ function answering(
       done.broken = ran.error;
       return { ok: false, message: "The world can't be read." };
     }
-    const { result, prose = [], sources = [] } = ran.value;
-    for (const source of sources) done.sources.add(source);
+    const { result, prose = [] } = ran.value;
     for (const { documentId, shown } of prose)
       seen.shownProse[documentId] = shown;
     if (result.ok && result.kind === "prose") {
@@ -389,7 +386,6 @@ function save(
   const plan = onePlan(done.plans);
   const said = saidLines(end);
   const ids = [...done.prose.keys()];
-  const sources = [...done.sources];
 
   const answered = (
     prose: ProseResult[],
@@ -399,7 +395,6 @@ function save(
     const written: WriteResult | null =
       result?.ok && result.kind === "write" ? result : null;
     return {
-      sources: [...new Set([...sources, ...(write?.sources ?? [])])],
       prose: ids.map((documentId) => ({
         documentId,
         shown: shownNow(

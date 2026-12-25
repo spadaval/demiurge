@@ -52,10 +52,8 @@ async function run(name: string, args: unknown) {
     now: () => 5,
     log: () => [],
   };
-  const { result, changes, sources } = (
-    await runCoAuthorTool(input)
-  )._unsafeUnwrap();
-  return { result, changes, sources, said: toolTurnContent(result) };
+  const { result, changes } = (await runCoAuthorTool(input))._unsafeUnwrap();
+  return { result, changes, said: toolTurnContent(result) };
 }
 const story = async () => (await loadStory(storage))._unsafeUnwrap();
 
@@ -263,13 +261,12 @@ describe("edits", () => {
   });
 
   test("a removal says what named it, and restore brings it back", async () => {
-    const { said, sources } = await run("remove", {
+    const { said } = await run("remove", {
       refs: ["actor:ivo", "fact:oil-runs-out"],
     });
     expect(said).toStartWith("Removed actor:ivo, fact:oil-runs-out.");
     expect(said).toContain('scene:confession ("Confession"): actor, viewpoint');
     // The conversation that saw it can be told apart from ones that didn't.
-    expect(sources).toContain("actor:ivo");
     expect(batches).toBe(1);
     expect((await run("read", { refs: ["actor:ivo"] })).result.ok).toBe(false);
     expect((await run("remove", { restore: ["actor:ivo"] })).said).toBe(
