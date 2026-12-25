@@ -1,0 +1,33 @@
+---
+schema: atelier.item
+schema_version: 3
+id: worldcrafter-4c92
+title: Add anonymized multi-era stress fixture and real-model co-author eval harness
+status: open
+mission: worldcrafter-4jvf
+labels: []
+priority: high
+blocked_by: []
+implementers: []
+ready: null
+trivial: null
+caused_by: null
+created_at: 2026-12-25T22:38:57.959Z
+---
+
+## Goal
+
+Build a **from-scratch** multi-era stress-test fixture (original setting, original characters, original plot—matching only the scale of a real multi-era world, NEVER derived from or renaming any private world), a repeatable `N = 5` real-model Co-author eval harness covering all record kinds including those `worldcrafter-kv1y` will tier on demand, and an out-of-repo privacy denylist check script before any prompt or schema edits land.
+
+## Ready for review
+
+- [ ] A completely original, scratch-built multi-era world fixture lives in `app/src/test/` (or `app/scripts/fixtures/`) with 40+ events across backward and forward custom eras (e.g. `Before Tide` / `After Tide`), 20+ actors/entities, 15+ drives, memberships, objects, and a ~10k-char braindump source text—containing **zero** names, places, eras, or plot elements from any private world.
+- [ ] A runnable privacy-check script (`app/scripts/check-private-terms.ts`) reads an optional local denylist outside the repo (`~/.config/demiurge/private-terms.txt`, skipping cleanly when absent) and fails if staged/committed diffs match any listed term.
+- [ ] A runnable eval script (`app/scripts/eval-coauthor.ts`) exercises the real Co-author tools (`write`, `read`, `search`, `editProse`) with **no mocked passes**, reading credentials strictly from env vars (`DEMIURGE_EVAL_API_KEY`, `DEMIURGE_EVAL_BASE_URL`, `DEMIURGE_EVAL_MODEL`; optional `DEMIURGE_EVAL_LOCAL_URL` for `llama.cpp`; **never** reading from a D1/server export) under a `$5` mission spend cap.
+- [ ] The harness runs `N = 5` trials per case at `temperature: 0` (where supported) on named profiles (primary: Sumeet's co-author model `deepseek/deepseek-v4.1-flash-1214-uncensored`, plus a second fast hosted model; local `llama.cpp` if reachable), reporting mean pass rate, min/max spread, and exact prompt + tool schema character counts for: (a) dating 40 braindump events via `write` scored against the years in the text, (b) atomic multi-record creation with forward `kind:id` refs, (c) **every kind `worldcrafter-kv1y` will tier on demand** (`counts`, `versions`, `candidates`, `readerQuestions`, `deliberateGaps`, containers), and (d) prose edits.
+- [ ] Baseline `N = 5` numbers are recorded in the item report (or `docs/rebuild/`), and `cd app && bun run check` passes without requiring live API keys during unit tests.
+
+## Scope
+
+In: From-scratch multi-era fixture, `app/scripts/check-private-terms.ts`, runnable `N = 5` real-model eval harness, and recorded pre-change baseline numbers.
+Out: Modifying prompts or `write-schema.ts` (`worldcrafter-kv1y`), changing story schema (`worldcrafter-1tm3`, `worldcrafter-jpmc`), headless Chrome timed walkthrough scripts (dropped per plan review), or deriving anything from a private world.

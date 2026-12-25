@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Demiurge Reference Comp — Scroll-Driven Entity Dossier (Obsidian & Bone)</title>
+<style>
+  :root {
+    --rail: #090a0d;
+    --ground: #0e1015;
+    --field: #12151d;
+    --raised: #151821;
+    --popover: #181c27;
+    --selected: #1a1f2b;
+    --hover: #1c202c;
+    --rule: #232836;
+    --rule-strong: #343c50;
+
+    --ink: #f7f7f5;
+    --ink-2: #b5bcc9;
+    --ink-3: #848ea3;
+
+    --accent: #fbbf24;
+    --time: #7dd3fc;
+    --good: #6ee7b7;
+    --danger: #f87171;
+    --arc: #c084fc;
+
+    --font-prose: "Literata", Georgia, serif;
+    --font-apparatus: "Schibsted Grotesk", system-ui, -apple-system, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--font-apparatus);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Slim Sticky Horizon Bar — zero internal sidebar */
+  .horizon-bar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(14, 16, 21, 0.92);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--rule);
+  }
+  .horizon-inner {
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 10px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .horizon-identity {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    min-width: 0;
+  }
+  .horizon-name {
+    font-family: var(--font-prose);
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .horizon-coord {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    color: var(--time);
+    white-space: nowrap;
+  }
+  .horizon-jumps {
+    display: flex;
+    gap: 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .horizon-jumps a {
+    color: var(--ink-3);
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    padding: 4px 0;
+    border-bottom: 2px solid transparent;
+    transition: color 140ms ease, border-color 140ms ease;
+  }
+  .horizon-jumps a:hover,
+  .horizon-jumps a[aria-current="true"] {
+    color: var(--ink);
+    border-bottom-color: var(--time);
+  }
+  .horizon-progress {
+    height: 2px;
+    background: var(--time);
+    width: 38%;
+    transform-origin: left;
+  }
+
+  /* Single full-width page column */
+  main {
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+
+  .masthead {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .masthead h1 {
+    margin: 0;
+    font-family: var(--font-prose);
+    font-size: 32px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    line-height: 1.2;
+  }
+  .meta-line {
+    margin-top: 6px;
+    font-size: 14px;
+    color: var(--ink-3);
+  }
+  .menu-btn {
+    background: transparent;
+    color: var(--ink-3);
+    border: 0;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 16px;
+    cursor: pointer;
+  }
+  .menu-btn:hover { background: var(--hover); color: var(--ink); }
+
+  .summary-prose {
+    margin: 24px 0 40px;
+    max-width: 640px;
+    font-family: var(--font-prose);
+    font-size: 18px;
+    line-height: 1.7;
+    color: var(--ink-2);
+  }
+
+  /* Era Chapter */
+  .era-chapter {
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--rule);
+  }
+  .era-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .era-title {
+    margin: 0;
+    font-family: var(--font-prose);
+    font-size: 21px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .era-span {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    color: var(--time);
+  }
+
+  /* Clean unboxed vertical event stream */
+  .event-row {
+    display: grid;
+    grid-template-columns: 92px 1fr;
+    gap: 16px;
+    padding: 14px 0;
+    border-top: 1px solid rgba(35, 40, 54, 0.55);
+  }
+  .event-row:first-of-type { border-top: 0; }
+  .event-date {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    color: var(--time);
+    padding-top: 2px;
+  }
+  .event-title {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .event-note {
+    margin-top: 4px;
+    font-size: 14px;
+    color: var(--ink-2);
+  }
+
+  /* Verb-first predicates — no Key: Value boxes or always/from/until spam */
+  .predicates {
+    margin-top: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+  .pred-verb { font-weight: 600; margin-right: 4px; }
+  .verb-gain { color: var(--good); }
+  .verb-loss { color: var(--danger); }
+  .verb-arc  { color: var(--arc); }
+  .verb-time { color: var(--time); }
+  .verb-neutral { color: var(--ink-3); }
+
+  /* Inline Fractal Zoom Disclosure */
+  details.fractal-zoom {
+    margin-top: 10px;
+  }
+  details.fractal-zoom > summary {
+    cursor: pointer;
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--time);
+    font-weight: 500;
+  }
+  details.fractal-zoom > summary::-webkit-details-marker { display: none; }
+  .fractal-children {
+    margin-top: 10px;
+    padding-left: 16px;
+    border-left: 1px solid var(--rule-strong);
+    background: var(--raised);
+    border-radius: 0 6px 6px 0;
+    padding: 10px 16px;
+  }
+  .child-beat {
+    padding: 6px 0;
+    font-size: 14px;
+    color: var(--ink-2);
+  }
+  .child-beat + .child-beat {
+    border-top: 1px solid var(--rule);
+  }
+  .child-time {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: var(--ink-3);
+    margin-right: 10px;
+  }
+
+  @media (max-width: 540px) {
+    .horizon-inner { padding: 10px 16px; }
+    main { padding: 32px 16px 64px; }
+    .event-row { grid-template-columns: 1fr; gap: 4px; }
+  }
+</style>
+</head>
+<body>
+  <header class="horizon-bar" aria-label="Era navigation">
+    <div class="horizon-inner">
+      <div class="horizon-identity">
+        <span class="horizon-name">Mara Vance</span>
+        <span class="horizon-coord">12 AT · Glass Siege</span>
+      </div>
+      <nav class="horizon-jumps">
+        <a href="#core">Overview</a>
+        <a href="#era-apprentice">Before Tide</a>
+        <a href="#era-siege" aria-current="true">After Tide</a>
+      </nav>
+    </div>
+    <div class="horizon-progress" aria-hidden="true"></div>
+  </header>
+
+  <main>
+    <section id="core">
+      <div class="masthead">
+        <div>
+          <h1>Mara Vance</h1>
+          <div class="meta-line">Person · Also called “The Bell-Keeper” · 4 linked scenes</div>
+        </div>
+        <button class="menu-btn" aria-label="Article actions">⋯</button>
+      </div>
+      <p class="summary-prose">
+        Cartographer of the Kestrel Reach who refused to abandon the outer lighthouse after the harbor wall broke.
+        Her notes and prose live here directly—never orphaned in an empty center column beside a right-hand drawer.
+      </p>
+    </section>
+
+    <section class="era-chapter" id="era-apprentice">
+      <div class="era-head">
+        <h2 class="era-title">Before Tide</h2>
+        <span class="era-span">14 BT – 1 BT</span>
+      </div>
+
+      <div class="event-row">
+        <div class="event-date">14 BT</div>
+        <div>
+          <div class="event-title">Sworn into the Harbor Survey</div>
+          <div class="event-note">Apprenticed under Master Corin to chart the sunken shoals.</div>
+          <div class="predicates">
+            <span><span class="pred-verb verb-neutral">joined</span>Harbor Survey</span>
+            <span><span class="pred-verb verb-neutral">mentored by</span>Corin Hale</span>
+            <span><span class="pred-verb verb-gain">obtained</span>Brass Astrolabe</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="event-row">
+        <div class="event-date">1 BT</div>
+        <div>
+          <div class="event-title">Discovery of the Cracked Sluice</div>
+          <div class="event-note">First sign that the sea-gate foundation was failing.</div>
+          <div class="predicates">
+            <span><span class="pred-verb verb-time">learned</span>Sluice foundation is hollowed</span>
+            <span><span class="pred-verb verb-arc">entered</span>The Quiet Subsidence</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="era-chapter" id="era-siege">
+      <div class="era-head">
+        <h2 class="era-title">After Tide</h2>
+        <span class="era-span">0 AT – 12 AT</span>
+      </div>
+
+      <div class="event-row">
+        <div class="event-date">12 AT</div>
+        <div>
+          <div class="event-title">Three Days of the Glass Siege</div>
+          <div class="event-note">Held the lantern gallery while the inner harbor evacuated.</div>
+          <div class="predicates">
+            <span><span class="pred-verb verb-neutral">relocated to</span>Outer Lighthouse</span>
+            <span><span class="pred-verb verb-loss">lost</span>Brass Astrolabe</span>
+            <span><span class="pred-verb verb-loss">worsened</span>Frostbitten left hand</span>
+            <span><span class="pred-verb verb-arc">resolved</span>The Quiet Subsidence</span>
+          </div>
+
+          <details class="fractal-zoom" open>
+            <summary>▾ 3 nested events (Day 1 – Day 3)</summary>
+            <div class="fractal-children">
+              <div class="child-beat"><span class="child-time">Day 1 · Dawn</span>Outer beacon lit against Admiralty orders.</div>
+              <div class="child-beat"><span class="child-time">Day 2 · Night</span>Signal mirror shattered; Mara leaves the Harbor Survey.</div>
+              <div class="child-beat"><span class="child-time">Day 3 · Noon</span>Relief cutters breach the fog bank.</div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
