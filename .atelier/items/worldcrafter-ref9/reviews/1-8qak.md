@@ -70,6 +70,7 @@ Reproduced against `lighthouse.story.json`: `runCoAuthorTool` with `remove({ ref
 ## Finding 4: Useful: `placeHeading` does not verify chapter adjacency across non-adjacent books
 
 Recommendation: defer
+Dropped by c932b11b-bcb7-4e7a-bc88-f7e897f0783c: Taken into worldcrafter-00g1, which lists it
 
 In `app/src/story/write.ts` (`placeHeading`, lines 1210–1220), moving a chapter with `book: "book:three", after: "chapter:c1"` where `chapter:c1` is the last chapter of `book:one` (with `book:two` in between) sets `first = true` and silently places the chapter at the start of `book:three`, whereas `placeWritten` for scenes verifies `order[order.indexOf(id) - 1] === sibling` and refuses conflicting placement. Reproduced on a three-book story. Checking book/chapter order adjacency in `placeHeading` would make chapter placement match scene placement.
 
