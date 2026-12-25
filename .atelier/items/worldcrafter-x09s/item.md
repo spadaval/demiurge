@@ -26,6 +26,6 @@ The lead writes this list once worldcrafter-qmmy has landed. It owes the mission
 
 ## Scope
 
-In: applying one change's parts to another version, where each part still says what the change found, and listing the rest.
+In: bringing one change across as a merge of three states (decision 6): the source before the change, after it, and the target now. In the target it is a new change with its own ID, the same author and request, and a link to where it came from.
 
 Out: agents that run beside the writer or on a server, and bringing a change across that depends on another one not brought.

@@ -41,19 +41,19 @@ A device that has come to hold a different world from the server's finds out, in
 ## Success criteria
 
 1. **Merging keeps both sides.** Tests cover: each side changed a different part; both changed the same part; one side deleted what the other left alone, and what the other edited; both added paragraphs to one document and scenes to the scene order. Nothing either side wrote is lost: every text is in place or listed.
-2. **Merging again is right.** After a merge, both sides are edited and merged again, in each direction. No text that was settled is listed again, and no older text replaces a newer one. A merge that was undone and is made again gives the first result.
+2. **Merging again is right.** After a merge, both sides are edited and merged again, in each direction. No text that was settled is listed again, and no older text replaces a newer one. A merge that was undone and is made again gives the first result. Tests also merge again after an older merge was undone with a newer one standing, after a restore to a moment before a merge, and after **Use this version as Main** while it overwrites. In each, every text is in place or listed.
 3. **A merge is one change.** One Undo takes it back and keeps what was written since. The world loads after the merge and after the undo.
 4. **Merging holds up over a long time apart.** A random trial, in the manner of `bun scripts/combine-trial.ts`, has two versions make hundreds of edits each, moves and deletions included, before they merge. Every text is in place or listed, and the app can load the result. The report gives how many conflicts a typical run lists.
-5. **Main is a name that moves.** Making a version Main writes no record of the world and changes no text. A test makes a version Main, makes the old one Main again, and compares both versions with what they were. No code names the ID `main` to mean "the version that is Main"; a test or a lint rule keeps it so.
+5. **Main is a name that moves.** Making a version Main writes no record of the world and changes no text, and leaves the model settings and API keys as they were. A test makes a version Main, makes the old one Main again, and compares both versions, and the settings, with what they were. A device with the old Main open stays on it and says that Main moved. Outside a short list of stored keys and old upgrade steps, no code names the ID `main` to mean "the version that is Main"; a test or a lint rule keeps it so.
 6. **Every version syncs.** `bun run check:sync` starts a version on one profile, edits it, and reads it on the other, with its name. Making a version Main on one reaches the other. The three-device trial switches versions between syncs, with unsent changes in more than one, and no version's records reach another.
 7. **One change can be brought across.** A test brings one agent turn of several from a version into another. It is listed there with its author and its request, and Undo takes back that turn alone.
-8. **A device that differs finds out.** A test changes one record of a device's agreed copy behind sync's back. The next sync stops for that world and says why, and syncing a world that agrees costs no more than 5 ms longer at the median, on the world of `bun run measure:history`.
+8. **A device that differs finds out.** A test makes one device's replay of a received entry come out different. Its next push is refused, and its next pull stops, each saying why, and its unsent writing is kept. Two builds that agree on the records never stop each other. `docs/rebuild/sync.md` records what the fingerprint adds to a sync on the world of `bun run measure:history`.
 9. `base` is gone from `WorldVersion`, and nothing counts Main's changes since.
 10. `cd app && bun run check` and `bun run build` pass on each item and on assembled master, with `bun run check:versions` and `bun run check:sync` after the items that touch them. `docs/rebuild/history.md`, `docs/rebuild/sync.md`, `docs/glossary.md` and `PRODUCT.md` describe the result.
 
 **For Sumeet to judge:** whether a merge of two versions of a real world of his leaves a world he would keep, and whether the list of what clashed is short enough to read.
 
-**Not proven when this closes:** merging on a world a year old; versions that were started from other versions more than one deep; two people in one world.
+**Not proven when this closes:** merging on a world a year old; two devices that merge the same two versions while apart; two people in one world.
 
 ## Scope
 

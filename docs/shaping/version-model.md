@@ -178,7 +178,9 @@ Unchanged. A fork stores the whole world at that moment with its `start` entry. 
 
 Main is a name that one version carries. Making a version Main moves the name. Nothing is written to the world, what was Main stays as a version, and moving the name back undoes it. The name is one value for the whole world, and if two devices move it while apart, the one that syncs second wins.
 
-About ten places read the ID `main` to mean Main today ([Main](#main)). Each reads the name instead.
+About ten places read the ID `main` to mean Main today ([Main](#main)). Most read the name instead. Stored keys and old upgrade steps keep the ID, and the model settings must not follow the name: each version holds its own old copy of them, API keys included.
+
+A device stays on the version it has open when Main moves, and says so.
 
 Edits made to the old Main after a version was started stay on the old Main. To have them too, the writer merges.
 
@@ -206,6 +208,7 @@ result  = rebase(worldOf(S), server, entries)
 Around the merge:
 
 - **One change, one Undo,** written by the path `makeMain` uses today for its overwrite.
+- **A merge changes the open version.** Storage writes only there.
 - **Conflict records need a write of their own,** since that path leaves them alone. Undoing the merge leaves them listed until they are dismissed, as [sync](../rebuild/sync.md) says of any undo.
 - **Conversations and agent records are taken out first.** Conversations keep `gainedTalk`, and model settings are not merged at all.
 - **The result is checked with `combinedProblem`** before it is written. `rebase` does not check that a world loads.
@@ -218,7 +221,7 @@ A second merge from the same base is wrong. The version's older text replaces a 
 There are two ways to prevent it. The second is chosen, because with Main a name that moves, a version is merged by a writer who means to go on with both.
 
 1. **Merging a version archives it.** To carry on, the writer starts a new version. Figma's Branching does this.
-2. **Each merge stores the version's state as the next base,** and an Undo of the merge goes back to the base before. A version then lives on after it is merged, as it does today, at the cost of one more copy of the world for each merge. Merging the other way is the same function with the sides swapped, and moves the base in the same way.
+2. **Each merge stores the version's state as the next base.** A base stops counting when its merge is undone, in whole or in part, or the changed version is restored to a moment before it, and the base before it applies again. A version then lives on after it is merged, as it does today, at the cost of one more copy of the world for each merge. Merging the other way is the same function with the sides swapped, and moves the base in the same way.
 
 ### `base`
 
@@ -235,7 +238,9 @@ Removed from `WorldVersion`. The merge reads the stored state, and the dialog no
 
 ### A fingerprint on each push
 
-Each push carries a fingerprint of the version's agreed records as the push leaves them. The server stores it beside the revision. A device that has applied a pull works out its own and compares. If they differ, sync stops for that world and says so.
+Each push carries two fingerprints of the version's agreed records: as the push found them, and as it leaves them. The server refuses a push whose first doesn't match what it holds, and stores the second beside the revision. A device that has applied a pull works out its own and compares. If they differ, sync stops for that world and says so.
+
+It catches a replay or a combination that comes out different on one device. It does not catch storage changed behind the app's back, which would take hashing the whole world at every sync.
 
 - `hashRecord` in `app/src/storage/canonical.ts` is a SHA-256 of a record's canonical JSON. `stateDigest` in `change-log.ts` fingerprints a whole state with two 32-bit FNV passes, enough to notice drift.
 - A running sum of the record hashes avoids hashing the whole world at each sync: take out a record's old hash and add its new one. Darcs names a state this way, by the XOR of its patch hashes.
@@ -256,7 +261,7 @@ Each push carries a fingerprint of the version's agreed records as the push leav
 The second is the mission's last step. The first is not planned.
 
 - **Where a version came from.** The fork entry could name its source moment as a named moment does, by version, change ID and `seq`. History could then go on from a version's first entry into its parent, and the search across versions in `agent-marks.ts` could go.
-- **A version's changes arriving in Main one by one.** `rebase` can take the version's real entries in place of one difference, and returns them re-expressed on Main with their change IDs. The change index is keyed by `(device, version, change)`, so one change ID can already be in two versions. Who and why are in that index and would be copied across. Each change would then have its own row and Undo on Main.
+- **One change brought into another version.** It is a merge of three states: the source before the change, after it, and the target now. In the target it is a new change with its own ID, the same author and request, and a link to the change it came from. It can't keep the change ID, because undo's reports and dismissed marks are kept for the whole world under it.
 
 ## Why a fork cannot be a pointer
 

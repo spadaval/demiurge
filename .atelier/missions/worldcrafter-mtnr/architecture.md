@@ -26,11 +26,35 @@ What the caller must do:
 
 Not tried: discussions, passages, AI segments, a world of real size, and states that have been apart for weeks.
 
-## Where a base can be kept
+## Where a base is kept
 
-A `start` entry stores a whole state in `historyStates` under `[device, seq, collection, key]`, and `storage.sync.details` attaches that state to the push that carries the entry. So a state stored with an entry already reaches the server and other devices.
+A base is not a `start`, and must not be stored as one. The plan first assumed it could be, and its review showed why not:
 
-`Assumption: a merge can store its base the same way, with the entry that records the merge; verified by: worldcrafter-qmmy for storage, and worldcrafter-9xrl for sync.`
+- A `start`'s stored state is its own version's state right after that entry (`replayTo`, `readRecordAt`, `asDifferences`). A base is the other version's state.
+- Rebasing an unsent `start` turns it into differences and deletes its state (`rewrite` in `indexeddb-sync.ts`). A base has to stay as it was stored: what another device wrote in the meantime is then simply a change since the base.
+- `readDetails`, `checkReceived`, `receive`, `renameDevice`, `readArchive` and `restoreArchive` each handle stored states only as starts.
+
+The contract:
+
+- **The entry that records a merge is an `edit`,** so `undoChange` takes it back part by part.
+- **A base is a state stored under a key of its own** in `historyStates`, apart from starts and parked copies. `findStart` and `replayTo` never see it. It is not changed by a rebase, it moves with its device's ID in `renameDevice`, and a backup carries it.
+- **The list of bases for a version and the one it came from is in the version's details row,** oldest first: for each, the key of its state and the change ID of the merge that set it. The first is the version's own `start`. Decision 4 says when a base stops counting.
+- **Dropping bases is part of the write that undoes or restores.** `undoChange` and `restoreWorld` run in one version. The list belongs to the pair and is in the child's row, whichever of the two was changed.
+- **A device that has opened a world from the server and has not fetched its log yet** may lack a base's state. It says the history is still arriving and doesn't merge.
+- **Sync of the states and the list** is worldcrafter-9xrl's: a field of their own beside `starts` in what a push carries, not `starts` itself.
+
+`Assumption: a version's details row can carry the list without an upgrade step, since a row without one reads as "the start is the only base"; verified by: worldcrafter-qmmy.`
+
+## What a merge writes into
+
+`storage.batch()` writes to the open version, and a version that isn't open is a parked copy or a replay. So a merge changes the open version (decision 3), and needs no ticket in `app/src/app/history-session.ts` and no way to write a parked version.
+
+## Sync of versions: what worldcrafter-9xrl settles
+
+- **One push, one version.** A push names one `version` today (`protocol.ts`, `worlds.ts`) while `nextEntries` returns every version's entries. Planner's default: a push ends where the next entry is of another version. The fingerprint is then of one version too.
+- **Opening a world from the server.** `openWorld` runs before `fetchLog` and asks for `version: MAIN`. It has to learn which versions there are, with their names, archive state and source, and which is Main, and fetch the records of the one it opens. The server has no table or field for any of that.
+- **A migration.** Keeping versions and the Main role on the server takes one, in worldcrafter-9xrl or worldcrafter-6sjz.
+- **An upgrade step.** `syncRecords` in `indexeddb-sync.ts` is keyed `[collection, key]`, with no version. Agreed records for each version need a step that only adds.
 
 ## What already travels
 
@@ -43,7 +67,13 @@ What doesn't: a version's details row (`["details", id]` in `historyMeta`), `rec
 
 ## Where `main` means Main
 
-`docs/shaping/version-model.md` lists them under "Main". In short: the default open version, `editVersion`, `onMain` and the first upload and download in `sync/client.ts`, `generate/shared-settings.ts`, `makeMain`, `history-file.ts`, the in-memory store, upgrade step 13, `draftTabs`, the order of the list, and the server's check script.
+`docs/shaping/version-model.md` lists them under "Main". They are of three kinds.
+
+**Follow the role** once worldcrafter-6sjz lands: the default open version, `editVersion`'s guards, `onMain` and the first upload and download in `sync/client.ts`, `makeMain`, the order of the list, and the server's check script.
+
+**Keep the ID `main`,** because they are stored keys or history: `draftTabs` in `app/history-session.ts`, which leaves the keys of the version with that ID unprefixed; upgrade step 13 (`createVersions`, `renameToMain`); and `history-file.ts` reading a backup with no role in it. Criterion 5's check leaves these out.
+
+**To be settled by worldcrafter-6sjz:** `generate/shared-settings.ts`. `MODEL_SETTINGS_KEY` is under `STORY_IDENTITY_PREFIX`, so `stateOf` puts it in every version's state and `createVersion` copies it into every fork. If the settings followed the role, making an older version Main would put its copy, with old API keys, over the current ones.
 
 ## Seams
 
@@ -52,7 +82,9 @@ What doesn't: a version's details row (`["details", id]` in `historyMeta`), `rec
 - **The parked copy** of a version exists because a device's log lacks other devices' entries. Once worldcrafter-giw1 reads every device's entries in one order it may be only a cache. Nothing here depends on removing it.
 - **A named moment** finds its entry by change ID and `seq`, without the device, because a copied profile can change a device's ID (`renameDevice` in `indexeddb-sync.ts`). Anything new that points at an entry does the same.
 - **Mission worldcrafter-9t1b** moves the version controls (worldcrafter-swgq) and rebuilds the history screens (worldcrafter-kdz0). Its lead and this one agree who edits `app/src/app/versions-dialog.tsx` when.
-- **A migration** has to be applied to the live database before `master` is pushed (`docs/rebuild/sync.md`, "Deploying"). Only worldcrafter-5vtw, and perhaps worldcrafter-9xrl, add one.
+- **A migration** has to be applied to the live database before `master` is pushed (`docs/rebuild/sync.md`, "Deploying"). worldcrafter-5vtw adds one, and worldcrafter-9xrl or worldcrafter-6sjz another.
+- **`undoState` in `app/src/undo/undo.ts` reads the open version's entries.** Finding whether a merge in another version is undone needs it to take a version.
+- **Undo's reports and dismissed marks are kept for the whole world,** under `undo-reports/<hash of the undo's ID>` and by block and change ID. A change brought across therefore gets an ID of its own (decision 6).
 
 ## Hot files
 

@@ -22,10 +22,15 @@ Making a version Main moves a name and writes nothing to the world. What was Mai
 
 ## Ready for review
 
-The lead writes this list once worldcrafter-9xrl has landed. It owes the mission's criteria 5 and 9, and the part of criterion 6 about the name reaching another device.
+The lead writes this list once worldcrafter-9xrl has landed. It owes the mission's criteria 5 and 9, and the part of criterion 6 about the name reaching another device. From decision 2 it also owes:
+
+- Main shown as a role beside a version's own name, with the first version given another name when the role first leaves it, and the guards on renaming and archiving moved from the ID `main` to whichever version is Main.
+- A device that has what was Main open stays on it and says that Main moved. A tab on an older build loses nothing.
+- Model settings and API keys unchanged by a move, with where their record lives settled and written into `docs/rebuild/sync.md`.
+- A world opened from the server opens on the version that is Main.
 
 ## Scope
 
-In: every place that reads the ID `main` to mean Main (`architecture.md`, "Where `main` means Main"), the name itself and how it syncs, and the dialog's action.
+In: the places `architecture.md` ("Where `main` means Main") lists as following the role, the role itself and how it syncs, where the model settings live, and the dialog's action.
 
-Out: renaming the version whose ID is `main`, or any stored key.
+Out: changing the ID `main`, any stored key, upgrade step 13, or how a backup from before the role is read.
