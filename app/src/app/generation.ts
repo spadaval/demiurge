@@ -153,7 +153,16 @@ export interface Generation {
   accept(documentId: string, segmentId: string): Promise<void>;
   /** Accepts the ready AI segment holding the caret; says so if there is none. */
   acceptAtCaret(documentId: string): Promise<void>;
-  regenerate(documentId: string, segmentId: string): Promise<void>;
+  /**
+   * Writes a segment again from the request that made it. For the text of a
+   * beat, `beat.asks` is how a request for it as it is now puts it: when that
+   * request says anything else, `beat.task` is asked instead.
+   */
+  regenerate(
+    documentId: string,
+    segmentId: string,
+    beat?: { readonly asks: string; readonly task: string },
+  ): Promise<void>;
   /**
    * Shows the version before (-1) or after (1) the one a ready segment shows,
    * and resolves with the ID of the block then in its place.
@@ -254,6 +263,14 @@ function caretSegment(session: DocumentSession): string | null {
     ? node.id
     : null;
 }
+
+/** Whether a request has `asks` as a whole part of what it says. */
+const asksFor = (request: LlmRequest, asks: string) => {
+  const said = JSON.stringify(request);
+  const part = JSON.stringify(asks).slice(1, -1);
+  // Another part follows after a blank line, or nothing does.
+  return said.includes(`${part}\\n\\n`) || said.includes(`${part}"`);
+};
 
 export function createGeneration(options: GenerationOptions): Generation {
   const { workspace, storage, world, manuscript, profile } = options;
@@ -821,15 +838,32 @@ export function createGeneration(options: GenerationOptions): Generation {
       await accept(documentId, segmentId);
     },
 
-    async regenerate(documentId, segmentId) {
+    async regenerate(documentId, segmentId, beat) {
       const generator = generatorOf(documentId);
       if (!generator) return;
+      const target = profile.get();
       // A slip showing this segment's request would now be stale.
       if (slip.get()?.replaces === segmentId) slip.set(null);
       await run(
         documentId,
         generator,
-        () => generator.regenerate(segmentId),
+        () =>
+          generator.regenerate(segmentId, (made) =>
+            beat && target && !asksFor(made.request, beat.asks)
+              ? {
+                  after: segmentId,
+                  profile: target.name,
+                  instruction: null,
+                  pins: [],
+                  task: [target.guidance, beat.task]
+                    .filter(Boolean)
+                    .join("\n\n"),
+                  sections: sectionsOf(documentId),
+                  layout: target.layout ?? "chat",
+                  ...writingWindow(target),
+                }
+              : null,
+          ),
         null,
       );
     },

@@ -240,6 +240,12 @@ const SHOTS: readonly Shot[] = [
     still: BESIDE,
   },
   {
+    // What another draft should do differently, on a beat that has text.
+    name: "beat-again",
+    at: BEATS,
+    act: `document.querySelector(".beat[data-written] textarea").focus(); await wait(300); await typeIn(".beat-note", "Colder, and no moon"); await wait(300);`,
+  },
+  {
     name: "beat-matched",
     at: BEATS,
     act: `const field = document.querySelector(".beat[data-written] textarea"); field.focus(); type(field, "Kesh finds the door already open"); await wait(50); field.blur(); for (let i = 0; i < 100 && !document.querySelector(".beat-matched"); i++) await wait(100); if (!document.querySelector(".beat-matched")) throw new Error("the text was not changed"); await wait(200);`,

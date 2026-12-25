@@ -22,6 +22,7 @@ import { labelOf } from "~/generate/profile";
 import { SegmentControls } from "~/generate/segment-controls";
 import { ARIA_SHORTCUTS, shortcutLabel } from "~/generate/shortcuts";
 import type { DocumentSession } from "~/workspace/document-session";
+import { draftingSlot, regenerateText } from "./beat-drafting";
 import { READ_ONLY } from "./environment";
 import type { Slip } from "./generation";
 import { useServices, useStore } from "./hooks";
@@ -277,7 +278,7 @@ export function SegmentActions({
   id: string;
   status: AiSegmentStatus;
 }) {
-  const { generation, workspace } = useServices();
+  const { documentWork, generation, workspace } = useServices();
   const running = generation.active(documentId);
   const active = useStore(running);
   const here = useRef<HTMLSpanElement>(null);
@@ -300,7 +301,14 @@ export function SegmentActions({
       placed = next;
       void keepFocus(prose, [next], null);
     });
-    await generation.regenerate(documentId, id);
+    const session = workspace.session(documentId);
+    if (session)
+      await regenerateText(
+        draftingSlot(documentWork, documentId),
+        generation,
+        session,
+        id,
+      );
     stopWatching();
     // Without a result this segment is back.
     await keepFocus(prose, [placed ?? id, id], "Regenerate");
