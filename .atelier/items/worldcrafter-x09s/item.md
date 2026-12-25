@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-x09s
 title: Bring one change from a version into another, with who made it and why
-status: building
+status: in_review
 mission: worldcrafter-mtnr
 labels: []
 priority: high
