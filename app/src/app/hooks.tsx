@@ -38,6 +38,7 @@ import type { RecordDrafts } from "./record-drafts";
 import type { createScratchpad } from "./scratchpad";
 import type { createScratchpadProcess } from "./scratchpad-process";
 import type { SidebarStore } from "./sidebar";
+import type { StorageNoticeStore } from "./storage-notice";
 import type { StoryReviews } from "./story-reviews";
 import type { AppTrees } from "./story-trees";
 import type { AppSync } from "./sync";
@@ -77,6 +78,7 @@ export interface AppServices {
   readonly manuscript: Manuscript;
   readonly layers: LayerStore;
   readonly pageView: PageViewStore;
+  readonly storageNotice: StorageNoticeStore;
   /** The sidebar's folds and collapse, per world. */
   readonly sidebar: SidebarStore;
   readonly layerSource: LayerSource;

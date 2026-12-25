@@ -324,6 +324,16 @@
   vertical-align: middle;
 }
 
+/* What can be done stays at the end of the line, and the words wrap. */
+.storage-notice {
+  flex-wrap: nowrap;
+}
+
+.storage-notice > svg,
+.storage-notice > :is(a, button) {
+  flex: none;
+}
+
 .storage-notice a,
 .update-notice-actions {
   display: inline-flex;
@@ -418,10 +428,6 @@
   }
 
   /* One line here; the reason is still read out. */
-  .storage-notice {
-    flex-wrap: nowrap;
-  }
-
   .storage-notice a > svg {
     display: none;
   }

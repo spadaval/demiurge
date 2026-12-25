@@ -385,7 +385,7 @@ Prefer Undo to a question. Ask only when an action takes something the writer ma
 
 ### Notices and toasts
 
-- A `.notice` stands at the foot of the page, so it doesn't push the page down. Failures and storage warnings use the `warn` colours and offer the way out.
+- A `.notice` stands at the foot of the page, so it doesn't push the page down. Failures and storage warnings use the `warn` colours and offer the way out. The warning that the browser may remove a world can be dismissed for good, and the world's row in Settings, Worlds goes on saying it.
 - A toast stands in one place on every page: the middle of the foot, above the bar a document has there. That goes for a move, a removed beat, a deleted story tree page and what an edit on a World page left behind. It never covers the sidebar.
 - A toast answers a move or a removal with one Undo. Only the newest shows. A move's leaves after 8 seconds unless the pointer or focus is on it, and a removal's stays until it is dismissed or replaced.
 - An error says what happened and what to do, next to what failed. It never clears what the writer typed.
