@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-jpmc
-title: Add Relationship, EntityState, Etude/EtudeLink, Count.about, worldStateAt resolver and verb-first living dossiers
+title: Add Relationship, EntityState, Etude/EtudeLink, Count.about, all registrations and sync trials
 status: open
 mission: worldcrafter-4jvf
 labels: []
@@ -10,7 +10,6 @@ priority: high
 blocked_by:
 - worldcrafter-1tm3
 - worldcrafter-kv1y
-- worldcrafter-31xw
 implementers: []
 ready: null
 trivial: null
