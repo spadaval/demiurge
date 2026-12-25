@@ -4,12 +4,12 @@ schema_version: 3
 id: worldcrafter-9xrl
 title: Sync every version of a world
 status: open
-mission: worldcrafter-ezlm
+mission: worldcrafter-mtnr
 labels: []
 priority: high
 blocked_by:
-- worldcrafter-avfl
-- worldcrafter-0e3x
+- worldcrafter-giw1
+- worldcrafter-qmmy
 implementers: []
 ready: null
 trivial: null
@@ -31,4 +31,13 @@ Every version of a world is on every device. A writer can try another ending on 
 
 ## Scope
 
-The lead completes this list once worldcrafter-0e3x has landed and says where versions are recorded.
+Moved here from mission worldcrafter-ezlm on 2026-12-25, because what a version is changes in this mission.
+
+The lead of worldcrafter-mtnr completes the list above once worldcrafter-qmmy and worldcrafter-giw1 have landed. What is known now (`architecture.md` of worldcrafter-mtnr, "What already travels"):
+
+- Every version's entries and the state of each `start` already reach the server and other devices. What is missing is a version's name and archive state, `records` rows on the server for each version, and agreed records on each device for each version.
+- A merge's bases, and the list of them in a version's details, have to travel too, in a field of their own and not as `starts`.
+- `architecture.md` ("Sync of versions") has four things this item settles: one version to a push, what a device opening a world from the server learns before the log arrives, a migration, and an upgrade step for agreed records by version.
+- `base` is not synced. worldcrafter-6sjz removes it.
+- A `checkout` entry says which version a device has open. A device that receives one doesn't act on it.
+- The fourth line above, about **Use this version as Main**, becomes worldcrafter-6sjz's once Main is a name.
