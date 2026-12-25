@@ -180,13 +180,14 @@ describe.each(ADAPTERS)("requests and sessions on %s", (_, open) => {
       ...Object.fromEntries(first.map(({ id }) => [id, 2])),
     });
 
+    const late = { message: "not_sent" };
     // The head names a step, and that step a message, that haven't come yet.
     await save(piece("conversation", { settings: 1, runs: 1, steps: 2 }));
     await synced();
-    expect((await shown())._unsafeUnwrapErr().message).toBe("not_sent");
+    expect((await shown())._unsafeUnwrapErr()).toMatchObject(late);
     await save(step(2, { joined: 1 }));
     await synced();
-    expect((await shown())._unsafeUnwrapErr().message).toBe("not_sent");
+    expect((await shown())._unsafeUnwrapErr()).toMatchObject(late);
     await save(piece("joined/000001"));
     await synced();
     expect((await shown())._unsafeUnwrap()).toHaveLength(7);
