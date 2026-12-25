@@ -944,7 +944,10 @@ async function run(
       const undos = change.slice(0, -root.length).match(/undo\//g);
       const again = (undos?.length ?? 0) % 2 === 0;
       const since = done[side].slice(first);
-      const cut = (since[0] as Done).cut[again ? 1 : 0];
+      const [asBefore, asMade] = (since[0] as Done).cut;
+      // Doing it again goes back to right before it was undone, with what the
+      // writer had cut by then.
+      const cut = again ? new Map([...asMade, ...target.cut[0]]) : asBefore;
       wentTo(side, before, cut, since.filter(isFirst));
       if (isBrought(root)) stats.broughtUndone++;
     }
