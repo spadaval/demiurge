@@ -23,7 +23,7 @@ Demiurge's core thesis is that the words on the page are 5% of what makes a deep
 3. **22.6k-char co-author prompt + tool bloat & sidebar friction:** `defaultSystemPrompt("plan")` (`9,731` chars, including `4,111` chars of verbatim `craft.md`) plus tool JSON schemas (`12,833` chars, hidden from `"What is sent"`) bloat every turn; the conversation-list landing state floats the composer at the top over dead void, and the model selector is buried.
 4. **Catch-all `Fact` & missing temporal state:** Empirical audit of a real 21-fact world (`worldcrafter-khao`) showed 20 of 21 facts were duplicated bios, state changes, relationships, or calendar settings, with no typed home for enduring relationships, time-anchored entity state (`location`, `heldBy`, `status`), or multi-element narrative/world arcs (`Etudes`).
 
-The shaping synthesis lives in [docs/shaping/world-engine-north-star.md](../../../docs/shaping/world-engine-north-star.md) and the settled visual reference comp is committed at [comp-dossier.html](comp-dossier.html).
+The shaping synthesis lives in [north-star.md](north-star.md) and the settled visual reference comp is committed at [comp-dossier.html](comp-dossier.html).
 
 ## Outcome
 
