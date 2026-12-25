@@ -25,7 +25,11 @@ import {
   withBase,
   withoutBases,
 } from "../storage/versions";
-import { isConflictKey, readConflict } from "../sync/combine/conflicts";
+import {
+  type Ended,
+  isConflictKey,
+  readConflict,
+} from "../sync/combine/conflicts";
 import { openConflict } from "../sync/combine/merge";
 import { writesBetween } from "../sync/combine/stored-trial";
 import {
@@ -59,7 +63,14 @@ import {
 import { endBases, type Reach, reachOfRestore } from "./bases";
 import { combineVersions, mergeProblem, mergeVersion } from "./merge";
 import { readingsBack } from "./passages";
-import { isContentPart, restoreMoment, rootOf, undoChange } from "./undo";
+import {
+  isContentPart,
+  relist,
+  restoreMoment,
+  rootOf,
+  settledBy,
+  undoChange,
+} from "./undo";
 import { makeMain, mergeable, restoreWorld } from "./world";
 
 type Side = 0 | 1 | 2;
@@ -84,8 +95,11 @@ interface Kept {
   write(side: Side, next: World, at: number, change: string): Promise<void>;
   /** Takes `change` back. Gives the change that did, if anything did. */
   undo(side: Side, change: string, at: number): Promise<string | null>;
-  /** Back to right after change `to` of version `of`, itself or another. */
-  restore(side: Side, of: Side, to: string, at: number): Promise<string>;
+  /**
+   * Back to right after change `to` of version `of`, itself or another. Null
+   * when `to` wrote nothing, so the log has no such moment.
+   */
+  restore(side: Side, of: Side, to: string, at: number): Promise<string | null>;
   /** Takes one document back to right after `to`, if it can. */
   restoreDocument(
     side: Side,
@@ -177,7 +191,18 @@ function modelled(start: World): Kept {
       const own = { landed: logs[side], unsent: [] };
       const entry = logs[side].find((made) => made.change === change);
       if (!entry || isUndone(change, logs[side])) return null;
-      const next = undoEntry(worlds[side], entry, at);
+      const next = new Map(undoEntry(worlds[side], entry, at));
+      for (const [key, changed] of settledBy([entry])) {
+        const name = nameOf("annotations", key);
+        const held = next.get(name);
+        const data = held && relist(held.parts.get("data") ?? null, changed);
+        if (data)
+          next.set(name, {
+            ...held,
+            at,
+            parts: new Map(held.parts).set("data", data),
+          });
+      }
       if (loadProblem(next, worlds[side]) !== null) return null;
       if (changesBetween(worlds[side], next).length === 0) return null;
       const root = rootOf(change);
@@ -188,8 +213,10 @@ function modelled(start: World): Kept {
       return undo;
     },
     async restore(side, of, to, at) {
-      const next = withConflicts(after[of].get(to) ?? start, worlds[side]);
-      end(side, (of === side ? seqOf(side, to) : null) ?? "unknown");
+      const [then, seq] = [after[of].get(to), seqOf(of, to)];
+      if (!then || seq === null) return null;
+      const next = withConflicts(then, worlds[side]);
+      end(side, of === side ? seq : "unknown");
       save(side, next, at, `restore-${at}`);
       return `restore-${at}`;
     },
@@ -378,7 +405,7 @@ export async function stored(
     async restore(side, of, to, at) {
       await open(side);
       const found = await entryOf(of, to);
-      if (!found) return `none-${at}`;
+      if (!found) return null;
       const moment = { version: SIDES[of], seq: found.seq };
       const hooks = { now: () => at, newId: () => `restore-${at}` };
       await value(restoreWorld(storage, moment, hooks));
@@ -528,6 +555,13 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
       merged,
       cutInto: removed[side],
       cutFrom: removed[other],
+      accounted: (text) =>
+        EVERY.some(
+          (each) =>
+            copiesIn(now(each)).has(`placed ${text}`) ||
+            removed[each].has(`placed ${text}`) ||
+            removed[each].has(`listed ${text}`),
+        ),
     });
     joined(side, into, change);
     if (stats.merges++ === 0) {
@@ -635,6 +669,7 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
       const cut = new Set(removed[side]);
       const then = new Set(to.cut[1]);
       const change = await pair.restore(side, of, to.change, at);
+      if (change === null) continue;
       await read();
       const since =
         of === side ? done[side].slice(done[side].indexOf(to) + 1) : [];
@@ -696,7 +731,7 @@ async function run(pair: Kept, steps: readonly Step[]): Promise<MergeStats> {
   return stats;
 }
 
-const endedAs = (as: "gone" | "dismissed", world: World) =>
+const endedAs = (as: Ended, world: World) =>
   new Set(
     [...world.values()].flatMap((held) =>
       (readConflict(held)?.texts ?? [])
@@ -722,8 +757,11 @@ function checkMerge(options: {
   /** What each one's writer took out. */
   readonly cutInto: Cut;
   readonly cutFrom: Cut;
+  /** Whether a text is in place in any version, or a writer took it out. */
+  readonly accounted: (text: string) => boolean;
 }): void {
-  const { base, wentBack, into, from, merged, cutInto, cutFrom } = options;
+  const { base, wentBack, into, from, merged, cutInto, cutFrom, accounted } =
+    options;
   const problem = loadProblem(merged);
   if (problem) fail(`the merged world doesn't load: ${problem}`);
   const [ours, theirs, now] = [into, from, merged].map(textsIn) as [
@@ -733,20 +771,29 @@ function checkMerge(options: {
   ];
   const gone = (text: string) => !now.has(text) && !waiting(merged).has(text);
   // Only the other version's writer can have taken it out. One that is listed
-  // is also refused by writing over it where it stood there.
+  // is also refused by writing over it where it stood there, and one that
+  // stands by dismissing it where a merge had listed it.
   for (const [world, by, against] of [
     [into, cutFrom, from],
     [from, cutInto, into],
   ] as const) {
     // From an older base, a dismissal that one side has stands, though the
-    // other had taken it back (`docs/rebuild/history.md`, the known limits).
+    // other had taken it back. And a text that was taken stays off the list
+    // in a version that went back to before that, and wherever it is merged,
+    // though it is only in place where it was taken. Both are known limits
+    // (`docs/rebuild/history.md`).
     const dismissed = wentBack ? endedAs("dismissed", against) : new Set();
+    const taken = wentBack ? endedAs("taken", against) : new Set();
     for (const copy of copiesIn(world))
       if (
         gone(textOf(copy)) &&
-        !by.has(copy) &&
+        !by.has(`listed ${textOf(copy)}`) &&
         !by.has(`placed ${textOf(copy)}`) &&
-        !(copy.startsWith("listed ") && dismissed.has(textOf(copy)))
+        !(
+          copy.startsWith("listed ") &&
+          (dismissed.has(textOf(copy)) ||
+            (taken.has(textOf(copy)) && accounted(textOf(copy))))
+        )
       )
         fail(`${copy} is lost, and nobody took it out`);
   }

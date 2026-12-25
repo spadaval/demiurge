@@ -967,16 +967,13 @@ function documentIn(entries: readonly HistoryEntry[], key: string) {
   return undefined;
 }
 
-/**
- * The conflicts a change settled (`sync/conflicts.ts`), with each text it
- * ended back on the list. The record itself is otherwise left alone: other
- * texts may have joined it since. Undoing that ends them again.
- */
-async function relisted(
-  storage: StorageAdapter,
-  entries: readonly HistoryEntry[],
-  now: number,
-): Promise<BatchWrite[]> {
+/** How a text was ended before a change, and by it. */
+type Endings = ReadonlyMap<string, readonly [Ended?, Ended?]>;
+
+/** The conflicts a change settled, by key, with each text it ended. */
+export function settledBy(
+  entries: readonly Pick<HistoryEntry, "records">[],
+): ReadonlyMap<string, Endings> {
   const ends = new Map<string, Map<string, readonly [Ended?, Ended?]>>();
   for (const { collection, key, before, after, parts } of entries.flatMap(
     ({ records }) => records,
@@ -997,29 +994,48 @@ async function relisted(
     }
     ends.set(key, found);
   }
+  return ends;
+}
+
+/**
+ * A conflict's `data` with those texts as they were before the change; null
+ * when none is still as it left them.
+ */
+export function relist(data: JsonValue, changed: Endings): JsonValue | null {
+  let differs = false;
+  const texts = textsIn(data).map((text): ListedText => {
+    const [was, became] = changed.get(listedKey(text)) ?? [];
+    if (!changed.has(listedKey(text)) || text.ended !== became) return text;
+    differs = true;
+    const { ended: _, ...rest } = text;
+    return { ...(rest as ListedText), ...(was ? { ended: was } : {}) };
+  });
+  return differs
+    ? {
+        ...(data as Record<string, JsonValue>),
+        texts: texts as unknown as JsonValue,
+      }
+    : null;
+}
+
+/**
+ * The conflicts a change settled (`sync/conflicts.ts`), with each text it
+ * ended back on the list. The record itself is otherwise left alone: other
+ * texts may have joined it since. Undoing that ends them again.
+ */
+async function relisted(
+  storage: StorageAdapter,
+  entries: readonly HistoryEntry[],
+  now: number,
+): Promise<BatchWrite[]> {
   const writes: BatchWrite[] = [];
-  for (const [key, changed] of ends) {
+  for (const [key, changed] of settledBy(entries)) {
     const record = await take(absent(storage.annotations.load(key)));
-    if (!record || changed.size === 0) continue;
-    let differs = false;
-    const texts = textsIn(record.data).map((text): ListedText => {
-      const [was, became] = changed.get(listedKey(text)) ?? [];
-      if (!changed.has(listedKey(text)) || text.ended !== became) return text;
-      differs = true;
-      const { ended: _, ...rest } = text;
-      return { ...(rest as ListedText), ...(was ? { ended: was } : {}) };
-    });
-    if (differs)
+    const data = record && relist(record.data as JsonValue, changed);
+    if (record && data)
       writes.push({
         kind: "saveAnnotation",
-        record: {
-          ...record,
-          data: {
-            ...(record.data as Record<string, JsonValue>),
-            texts: texts as unknown as JsonValue,
-          },
-          updatedAt: now,
-        },
+        record: { ...record, data, updatedAt: now },
       });
   }
   return writes;
