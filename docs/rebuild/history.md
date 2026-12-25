@@ -54,8 +54,8 @@ A file with history has format version 8, or 9 once two versions have been merge
 
 - The list is `bases` in the record of the version that was started from the other, whichever of the two was changed. Each state is in `historyStates` under `["base", <change>]`. It is not a start: replay never reads it, a rebase leaves it alone, and since its key has no device ID, a new device ID leaves it alone too.
 - **A base is sure only while both versions stand on it.** `app/src/undo/bases.ts` decides, for every kind of change, and puts a base in doubt unless the change is known to be safe.
-- An ordinary edit, and undoing one, leave the bases sure: they come after the base, and the next merge carries them.
-- Every other change puts in doubt the bases set since the moment it reaches back to, of every pair the changed version is in, as the one started or the one it was started from. Those are a restore of the world, a document or a paragraph, putting back a text an undo had left, Use as Main, and undoing or redoing any of these or a merge. It reaches all the way when that moment is another version's or isn't known, and when the change takes away something the moment had, as a passage it closes. Use as Main reaches all the way too, and then sets a base of its own.
+- An ordinary edit, and undoing one, leave the bases sure: they come after the base, and the next merge carries them. Bringing one change across is such an edit. Undoing or redoing that isn't ([Bringing one change across](#bringing-one-change-across)).
+- Every other change puts in doubt the bases set since the moment it reaches back to, of every pair the changed version is in, as the one started or the one it was started from. Those are a restore of the world, a document or a paragraph, putting back a text an undo had left, Use as Main, and undoing or redoing any of these, a merge or a change brought across. It reaches all the way when that moment is another version's or isn't known, and when the change takes away something the moment had, as a passage it closes. Use as Main reaches all the way too, and then sets a base of its own.
 - What a version began with is in doubt in the same way (`startInDoubt`), as when Main goes back to before the version was started. A version started from a past moment begins in doubt when its source has gone back since then. In a world that syncs, any going back that another device ever sent counts, as this device's log doesn't say when it arrived.
 - What sync brings from another device puts every base of the open version in doubt, unless all of it is ordinary edits, undone edits and merges (`reachOfReceived`). It can't be compared with this device's own log how far another device went back.
 - **With a base in doubt, a merge goes by what the bases agree on** (`undo/agreed.ts`): the newest sure one, or the start, and every one in doubt after it. A part they differ on has no base. If both versions have it and differ, the one brought in goes in place and the other is listed. If only one has it, it stays. A listed text that one version settled and the other still lists stays listed. One that was dismissed because its paragraph was gone counts as listed in a version that has the paragraph. With the start in doubt, and no sure base since, no part has a base.
@@ -65,7 +65,7 @@ A file with history has format version 8, or 9 once two versions have been merge
 - Every base is kept with its state, in doubt or not: a later change can put the newest in doubt, and the ones before it are compared again. [What it costs](#what-it-costs) has the size.
 - A new kind of change in `app/src/undo/` that puts an older state back has to be named in `REACHING` in `storage/versions.ts`, or it doesn't compile.
 
-`app/src/undo/merge-trial.ts` runs Main, a version of it and a version of that one through random edits, merges, undos and restores, and looks for every text afterwards. In every other run the versions start only shortly before they first meet, so that a restore can go back past their start. `bun run check` makes a short run. After a change to the rule or to which base counts, make long ones with `bun scripts/merge-trial.ts <rule|IndexedDB> <first seed> <seeds> <steps> [deletions|restores|dismissals]`.
+`app/src/undo/merge-trial.ts` runs Main, a version of it and a version of that one through random edits, merges, single changes brought across, undos and restores, and looks for every text afterwards. In every other run the versions start only shortly before they first meet, so that a restore can go back past their start. `bun run check` makes a short run. After a change to the rule or to which base counts, make long ones with `bun scripts/merge-trial.ts <rule|IndexedDB> <first seed> <seeds> <steps> [deletions|restores|dismissals]`.
 
 Known limits: a conversation that went on in both versions is copied again when they are merged back and forth, and undoing a merge can leave a conflict listed whose texts now say the same. A version started from a past moment loses what its source has deleted since, once the source is merged into it: an ordinary deletion is a change like any other. A listed text can also be offered again after it was settled. If one version takes it from the list and then deletes the page it is in, while the other changes the same place and so keeps the page, merging lists the text beside what the other wrote. Sync does the same for two devices.
 
@@ -75,6 +75,32 @@ A base in doubt has a price, paid so that no text goes unlisted:
 - The older text can be the one in place, with the newer listed, since the one brought in always wins.
 - A paragraph deleted on purpose can come back once, and so can a listed text that was settled.
 - The states of bases in doubt stay stored, as every base's does.
+
+### Bringing one change across
+
+`bringChange` in `app/src/undo/bring.ts` takes one change of any other version, such as one agent turn of five, and makes it in the open version. The source isn't changed. In the app it is **Bring into “<the open version>”**, on a change in Versions.
+
+- **It is a merge of three states**, with the construction a merge uses: the source as it was before the change, the source with the change alone, and the open version now. The change goes in place where the two clash, and what it wrote over is listed with the other conflicts.
+- **The change is taken whole and alone.** When others wrote between two of its entries, each part of it is brought onto the parts before it, so what the others wrote stays out unless the change went on to write in it.
+- **It becomes a new change**, `brought/<id>/<the change it was>`, with the same author, label and `why`. `why.fromVersion` and `why.fromChange` say where it came from, and the lists say it in the title: "Edited, from “Darker”". `madeAs` gives back the ID it was made under, which is how the agent's mark and the request behind a text are found for it.
+- **Undo works as on any change.** Each of the two has its own undos, undo reports and dismissed marks, so taking one back leaves the other.
+- **The list of conflicts is only added to.** A text the change itself had listed in its version is listed here too, as the same listing: settling it in one version settles it in the other at the next merge. No text of the open version goes off its list.
+- **Conversations** follow the rule of a merge, for the ones the change belongs to: those it wrote in, the one it names, and the one its agent was answering. Model settings, requests and agent sessions aren't touched.
+
+It is refused, with the reason and with nothing written, when:
+
+- it is a start, a switch, a merge, a restore, Use as Main or an older text put back, or undoes one of these or a change brought across. Undoing an ordinary edit can be brought;
+- the app made it for its own records;
+- this device's log can't tell what was there before it, as when another device's changes came in between;
+- the result would name something that isn't there, or couldn't be loaded. That is so when it builds on another change that wasn't brought.
+
+**Bringing a change leaves the bases sure, and undoing or redoing that doesn't.** Bringing one is an edit made after the base, and a merge afterwards finds the same text in both versions. Undoing it is another matter once the two have merged. Say a paragraph of version V is brought into Main, Main is merged into V, and the change is undone in Main. By the new base, Main has deleted the paragraph, and the next merge would take it from V, whose own writing it is. So `reaches` in `storage/versions.ts` names it with the undoing of a merge, and the bases set since the change was brought go in doubt.
+
+Known limits:
+
+- A paragraph that was brought across and then edited in one of the two is listed at the next merge, because the base has neither. Deleted in one of the two, it comes back.
+- Bringing a deletion makes it the open version's own. Undoing it in the source doesn't take it back here, and a later merge can carry it to the source.
+- Bringing the same change again writes nothing, with one exception: where the open version had some of the same new items in another order, the second time can put them in the change's order.
 
 **Worlds from before this.** Versions used to live in Git, inside the browser's storage. Step 13 of the upgrade reads Git's list once and gives a record to each version the log had met: the one that was open, and any switched to since recording began. The other versions, and all checkpoints, are no longer shown, and Versions says so once. If Main was one of those, the version that was open becomes Main. The step deletes nothing.
 

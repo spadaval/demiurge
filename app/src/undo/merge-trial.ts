@@ -1356,7 +1356,7 @@ function checkMerge(options: {
     ...waiting(into),
     ...waiting(from),
     // With a base in doubt, one that both took out since can be listed again.
-    // It is rare: seeds 210204, 210564 and 210635, with deletions.
+    // It is rare: three seeds of a long sweep with deletions had it.
     ...(wentBack ? textsIn(base) : []),
   ]);
   // Sync's rule offers a text again that one took from the list, though it
