@@ -57,22 +57,20 @@ A device that has come to hold a different world from the server's finds out, in
 
 ## Scope
 
-**Enabler**
-
-1. worldcrafter-kr4m lands the two documents this plan rests on, so that later items and reviewers read them from `master`.
-
 **Walking skeleton**
 
-2. worldcrafter-h7qd: bring a version's changes into the version it came from, and the other way. It needs no sync and no change to what Main is, and it holds the mission's one real unknown, so it goes first.
+1. worldcrafter-qmmy: bring a version's changes into the version it came from, and the other way. It needs no sync and no change to what Main is, and it holds the mission's one real unknown, so it goes first.
 
 **Delivery, in order**
 
-3. worldcrafter-9xrl: sync every version. It moves here from mission worldcrafter-ezlm, which said it could go live without it. It waits for worldcrafter-giw1, which is changing the same readers.
-4. worldcrafter-w2ep: Main is a name that moves. It follows worldcrafter-9xrl, because the name can only move on a synced world once every version syncs.
-5. worldcrafter-t6yc: bring one change from a version into another.
-6. worldcrafter-n3fd: a fingerprint on each push.
+2. worldcrafter-9xrl: sync every version. It moves here from mission worldcrafter-ezlm, which said it could go live without it. It waits for worldcrafter-giw1, which is changing the same readers, and it carries the merge's base.
+3. worldcrafter-6sjz: Main is a name that moves. It follows worldcrafter-9xrl, because the name can only move on a synced world once every version syncs.
+4. worldcrafter-x09s: bring one change from a version into another.
+5. worldcrafter-5vtw: a fingerprint on each push.
 
-The first two have their full checklists. The lead writes the rest once the skeleton has landed.
+The skeleton has its full checklist. The lead writes the others as earlier work lands.
+
+The two documents the plan rests on, `docs/shaping/version-model.md` and `docs/glossary.md`, land with it.
 
 Out of scope:
 
@@ -80,7 +78,7 @@ Out of scope:
 - Versions that merge with any version but the one they came from.
 - A screen for comparing two versions side by side beyond what Versions has.
 - Where the version controls live. worldcrafter-swgq of mission worldcrafter-9t1b moves them under the world's name. This mission puts its new actions where the controls are when each item lands.
-- Running agents beside the writer, or on the server. worldcrafter-t6yc leaves the rule they would use.
+- Running agents beside the writer, or on the server. worldcrafter-x09s leaves the rule they would use.
 - Changing how a version is started. The whole world is still copied, for the reasons in `decisions.md`.
 
 The choices are in [decisions.md](decisions.md), and what the code allows is in [architecture.md](architecture.md).

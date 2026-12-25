@@ -31,4 +31,12 @@ Every version of a world is on every device. A writer can try another ending on 
 
 ## Scope
 
-The lead completes this list once worldcrafter-0e3x has landed and says where versions are recorded.
+Moved here from mission worldcrafter-ezlm on 2026-12-25, because what a version is changes in this mission.
+
+The lead of worldcrafter-mtnr completes the list above once worldcrafter-qmmy and worldcrafter-giw1 have landed. What is known now (`architecture.md` of worldcrafter-mtnr, "What already travels"):
+
+- Every version's entries and the state of each `start` already reach the server and other devices. What is missing is a version's name and archive state, `records` rows on the server for each version, and agreed records on each device for each version.
+- A merge's base has to travel too.
+- `base` is not synced. worldcrafter-6sjz removes it.
+- A `checkout` entry says which version a device has open. A device that receives one doesn't act on it.
+- The fourth line above, about **Use this version as Main**, becomes worldcrafter-6sjz's once Main is a name.

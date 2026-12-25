@@ -30,7 +30,7 @@ Not tried: discussions, passages, AI segments, a world of real size, and states 
 
 A `start` entry stores a whole state in `historyStates` under `[device, seq, collection, key]`, and `storage.sync.details` attaches that state to the push that carries the entry. So a state stored with an entry already reaches the server and other devices.
 
-`Assumption: a merge can store its base the same way, with the entry that records the merge; verified by: worldcrafter-h7qd for storage, and worldcrafter-9xrl for sync.`
+`Assumption: a merge can store its base the same way, with the entry that records the merge; verified by: worldcrafter-qmmy for storage, and worldcrafter-9xrl for sync.`
 
 ## What already travels
 
@@ -47,12 +47,12 @@ What doesn't: a version's details row (`["details", id]` in `historyMeta`), `rec
 
 ## Seams
 
-- **`app/src/undo/` and the history readers are being changed by worldcrafter-giw1.** worldcrafter-h7qd adds a file beside `undo/world.ts` and changes little in it. worldcrafter-9xrl waits for worldcrafter-giw1.
+- **`app/src/undo/` and the history readers are being changed by worldcrafter-giw1.** worldcrafter-qmmy adds a file beside `undo/world.ts` and changes little in it. worldcrafter-9xrl waits for worldcrafter-giw1.
 - **`mainChangesSince` reads one device's index.** It goes with `base`.
 - **The parked copy** of a version exists because a device's log lacks other devices' entries. Once worldcrafter-giw1 reads every device's entries in one order it may be only a cache. Nothing here depends on removing it.
 - **A named moment** finds its entry by change ID and `seq`, without the device, because a copied profile can change a device's ID (`renameDevice` in `indexeddb-sync.ts`). Anything new that points at an entry does the same.
 - **Mission worldcrafter-9t1b** moves the version controls (worldcrafter-swgq) and rebuilds the history screens (worldcrafter-kdz0). Its lead and this one agree who edits `app/src/app/versions-dialog.tsx` when.
-- **A migration** has to be applied to the live database before `master` is pushed (`docs/rebuild/sync.md`, "Deploying"). Only worldcrafter-n3fd, and perhaps worldcrafter-9xrl, add one.
+- **A migration** has to be applied to the live database before `master` is pushed (`docs/rebuild/sync.md`, "Deploying"). Only worldcrafter-5vtw, and perhaps worldcrafter-9xrl, add one.
 
 ## Hot files
 

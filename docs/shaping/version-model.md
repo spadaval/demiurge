@@ -2,18 +2,19 @@
 
 How Demiurge represents the versions of a world, what is wrong with that today, and the model proposed to replace it. [History and versions](../rebuild/history.md) and [Sync between devices](../rebuild/sync.md) describe the app as built. This page is about where the model should go next.
 
-**Status:** proposed on 2026-12-24, not decided. Code references are to master `9d3401b2`. Two choices are open, and both are Sumeet's ([Open questions](#open-questions)). Once they are settled, the decision belongs in `decisions.md` of missions worldcrafter-cele and worldcrafter-ezlm, and the two pages above change with the code.
+**Status:** decided on 2026-12-25, as mission worldcrafter-mtnr. Its `decisions.md` has what was chosen. Two choices there go beyond this page as first written, and both are marked below: Main is a name that moves, and a merged version lives on. Code references are to master `9d3401b2`. Nothing here is built yet.
 
 ## Summary
 
 A version of a world is a branch of its change log: a stored copy of the world at the fork, followed by the version's own entries. Demiurge already stores versions this way. It does not yet merge them.
 
-The proposal has four parts.
+The model has five parts.
 
-1. **"Use this version as Main" merges.** It combines three states by the rule sync already uses: the world at the fork, Main now, and the version now. Today it overwrites Main.
-2. **The copy made at a fork is the merge base.** It stays, and it syncs as it already does.
-3. **A version drops `base`,** a number that only one device can read.
-4. **Each push carries a fingerprint of the records it leaves,** so a device can tell that it has drifted from the server.
+1. **Versions merge.** Bringing one version's changes into another combines three states by the rule sync already uses: what the two last had in common, and what each says now.
+2. **Main is a name on one version.** "Use this version as Main" moves the name and writes nothing. Today it overwrites Main.
+3. **The copy made at a fork is the first merge base.** It stays, and it syncs as it already does.
+4. **A version drops `base`,** a number that only one device can read.
+5. **Each push carries a fingerprint of the records it leaves,** so a device can tell that it has drifted from the server.
 
 Everything else stays: the change log, undo, the server's numbering of pushes, the rebase of unsent entries, and conflicts as records.
 
@@ -146,7 +147,7 @@ Nothing does. The pushing device sends the records it worked out, and every othe
 
 ## Options
 
-| Need | Version-based | Change-based | Today | Proposed |
+| Need | Version-based | Change-based | Today | Chosen |
 |---|---|---|---|---|
 | Undo one old change | Weak. A change has no identity and is rebuilt by comparing states. Demiurge left Git for this | Strong | Met | Met, unchanged |
 | Who and why | For a commit only | For each change | Met | Met |
@@ -167,15 +168,23 @@ Nothing does. The pushing device sends the records it worked out, and every othe
 - A set of changes has no "moment". History, named moments and restores are all built on one. Pijul and Darcs both added tags or snapshots to get it back.
 - Every build would have to apply the same changes to the same result for ever, across blocks, block order, fields, beats, alternatives and discussion messages, and leave a story the app can load. Decision 2 of mission worldcrafter-ezlm declined that cost.
 
-## Proposed design
+## The design
 
 ### A fork
 
 Unchanged. A fork stores the whole world at that moment with its `start` entry. That stored state is the version's **base**: what Main and the version last had in common.
 
-### Using a version as Main
+### Main as a name
 
-A three-way merge of the base **S**, Main now **M**, and the version now **V**, by the rule in `app/src/sync/combine/`:
+Main is a name that one version carries. Making a version Main moves the name. Nothing is written to the world, what was Main stays as a version, and moving the name back undoes it. The name is one value for the whole world, and if two devices move it while apart, the one that syncs second wins.
+
+About ten places read the ID `main` to mean Main today ([Main](#main)). Each reads the name instead.
+
+Edits made to the old Main after a version was started stay on the old Main. To have them too, the writer merges.
+
+### Merging
+
+A version merges with the version it was started from, in either direction. It is a three-way merge of the base **S**, the version changed **M**, and the version brought in **V**, by the rule in `app/src/sync/combine/`:
 
 ```
 server  = remember(worldOf(S), [one entry: changesBetween(S, M)])
@@ -183,7 +192,7 @@ entries = [one entry: changesBetween(S, V)]
 result  = rebase(worldOf(S), server, entries)
 ```
 
-`result.world` is what Main becomes, and `result.conflicts` is what to list. The version takes the place sync gives the combining device, so its text wins a clash.
+`result.world` is what M becomes, and `result.conflicts` is what to list. The version takes the place sync gives the combining device, so its text wins a clash.
 
 | Since the fork | Result |
 |---|---|
@@ -192,25 +201,24 @@ result  = rebase(worldOf(S), server, entries)
 | One side deleted what the other left alone | Gone, nothing listed |
 | One side deleted what the other edited | It stays with the edit, and the deletion is listed |
 | Both added paragraphs to one document, or scenes to the scene order | All are there |
-| Main did not change | The same result as today |
+| M did not change | M says what V says |
 
 Around the merge:
 
-- **One change, one Undo,** written by the path `makeMain` uses today.
+- **One change, one Undo,** written by the path `makeMain` uses today for its overwrite.
 - **Conflict records need a write of their own,** since that path leaves them alone. Undoing the merge leaves them listed until they are dismissed, as [sync](../rebuild/sync.md) says of any undo.
 - **Conversations and agent records are taken out first.** Conversations keep `gainedTalk`, and model settings are not merged at all.
 - **The result is checked with `combinedProblem`** before it is written. `rebase` does not check that a world loads.
 - **The two entries have fixed, made-up IDs.** A listed text is known by its words and the change it came from (`listedKey` in `combine/conflicts.ts`), so a new ID at each merge would list the same text twice. Every listed text then names the merge as its source, and not the change that wrote it. Naming the real change is a lookup in the log that can be added later.
-- **The dialog says what it now does,** such as "Bring this version's changes into Main", and loses the count.
 
 ### Merging a version twice
 
 A second merge from the same base is wrong. The version's older text replaces a newer edit of Main's, and a paragraph Main deleted since comes back unlisted.
 
-There are two ways to prevent it. The first is proposed.
+There are two ways to prevent it. The second is chosen, because with Main a name that moves, a version is merged by a writer who means to go on with both.
 
-1. **Using a version as Main archives it.** To carry on, the writer starts a new version from Main. Merging again after an Undo is safe, because Main is back where the first merge found it. Figma's Branching does this.
-2. **Each merge stores the version's state as the next base,** and an Undo of the merge goes back to the base before. A version then lives on after it is merged, as it does today, at the cost of one more copy of the world for each merge. "Bring Main's changes into this version" is the same function with the sides swapped, and moves the base in the same way.
+1. **Merging a version archives it.** To carry on, the writer starts a new version. Figma's Branching does this.
+2. **Each merge stores the version's state as the next base,** and an Undo of the merge goes back to the base before. A version then lives on after it is merged, as it does today, at the cost of one more copy of the world for each merge. Merging the other way is the same function with the sides swapped, and moves the base in the same way.
 
 ### `base`
 
@@ -221,7 +229,7 @@ Removed from `WorldVersion`. The merge reads the stored state, and the dialog no
 - **What is new:** a version's name and archive state, `records` rows on the server for each version, and agreed records on each device for each version.
 - **The name** can be carried by the fork entry. Renaming and archiving are small entries, or one small record for the world merged by `updatedAt`, which `WorldVersion.updatedAt` allows for.
 - **Combining** needs no new rule. It already works one version at a time.
-- **Using a version as Main** is an ordinary change to Main. A device with unsent changes to Main rebases them over it like any other.
+- **A merge** is an ordinary change to one version, and a device with unsent changes to that version rebases them over it like any other. Its base has to travel too. **Making a version Main** is one value that syncs.
 - **`checkout` entries** say which version a device has open. They travel, and a device that receives one must not act on it.
 - **`finish` and `sync-server check`** become per version.
 
@@ -240,12 +248,12 @@ Each push carries a fingerprint of the version's agreed records as the push leav
 - `undoChange`, and its rule that a part goes back only if it still says what the change left.
 - Conflicts as records, and deleted records that keep what they last said.
 - The full copy at a fork.
-- Main's fixed ID, and the rule that a version relates only to Main. Figma has the same rule: a branch cannot be branched.
+- The ID `main` of the first version, and the rule that a version merges only with the version it came from.
 - Requests and agent sessions belonging to the whole world.
 
 ### Later
 
-Neither of these is needed for the proposal.
+The second is the mission's last step. The first is not planned.
 
 - **Where a version came from.** The fork entry could name its source moment as a named moment does, by version, change ID and `seq`. History could then go on from a version's first entry into its parent, and the search across versions in `agent-marks.ts` could go.
 - **A version's changes arriving in Main one by one.** `rebase` can take the version's real entries in place of one difference, and returns them re-expressed on Main with their change IDs. The change index is keyed by `(device, version, change)`, so one change ID can already be in two versions. Who and why are in that index and would be copied across. Each change would then have its own row and Undo on Main.
@@ -276,7 +284,7 @@ Removing Git lost none of this. Git's hashes named checkpoints inside one browse
 
 ## What has been tried
 
-The merge was run on small hand-made worlds, in a script outside the repository, with the construction under [Using a version as Main](#using-a-version-as-main). Every row of that table came out as shown, except the last, which follows from the rule and was not run. Two more cases were run:
+The merge was run on small hand-made worlds, in a script outside the repository, with the construction under [Merging](#merging). Every row of that table came out as shown, except the last, which follows from the rule and was not run. Two more cases were run:
 
 - Merge, undo, merge again from the same base: the same result as the first time, and the conflict record is not duplicated.
 - A second merge from the same base without an undo: wrong, as [Merging a version twice](#merging-a-version-twice) says. With the version's state at the first merge as the base, it came out right with nothing listed.
@@ -289,14 +297,16 @@ Not tried:
 - `combinedProblem` on a merged world.
 - A world of real size.
 - Two states that have drifted for weeks. Sync's trials cover minutes. How scene order comes out after a large restructure, and how many conflicts are listed, are the main unknowns. They need a trial on a real world.
+- Main as a name. Nothing of it was tried.
 - The fingerprint. None of it is built.
 
 No test in the repository covers any of this yet.
 
-## Open questions
+## What was decided
 
-1. **Does "Use this version as Main" merge, or replace?** The proposal is to merge. The button then no longer means "make Main say what the version says".
-2. **Does a version end when it is used as Main?** The proposal is that it is archived. Today it lives on.
+1. **Does "Use this version as Main" merge, or replace?** Neither. It moves a name, and merging is a separate action.
+2. **Does a version end when it is merged?** No. Each merge stores the next base.
+3. **Can one change be brought across by itself?** Yes, as the last step ([Later](#later)).
 
 ## Decisions this builds on
 
