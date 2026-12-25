@@ -53,6 +53,7 @@ import {
   coAuthorToolDefinition,
   isEdit,
   runCoAuthorTool,
+  SCRIPT_TOOL,
   toolTurnContent,
 } from "./co-author-tools";
 import {
@@ -89,6 +90,7 @@ import {
   stepRecord,
   stepRecordId,
 } from "./records";
+import type { ScriptHost } from "./script-host";
 
 /** How the runner calls a model; `send` unless a test or replay says. */
 export type Complete = (
@@ -112,6 +114,8 @@ export type AgentRunnerOptions = {
   newId?: () => string;
   /** The open editors prose is read from and written under, if there are any. */
   prose?: ProseHost;
+  /** Runs the scripts the model writes. Without it `run` isn't offered. */
+  scripts?: ScriptHost;
 };
 
 export type SessionSpec = {
@@ -245,13 +249,17 @@ export interface AgentRunner {
 }
 
 /** The tools a session with `access` offers, by name. */
-function offeredTools(access: ToolAccess): {
+function offeredTools(
+  access: ToolAccess,
+  scripts: boolean,
+): {
   definitions: ToolDefinition[];
   names: ReadonlySet<string>;
 } {
   const offered = CO_AUTHOR_TOOLS.filter(
-    ({ kind }) =>
-      access === "all" || (access === "queries" && kind === "query"),
+    ({ name, kind }) =>
+      (access === "all" || (access === "queries" && kind === "query")) &&
+      (scripts || name !== SCRIPT_TOOL),
   );
   return {
     definitions: offered.map(coAuthorToolDefinition),
@@ -758,7 +766,10 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       session.model === undefined
         ? binding.profile
         : { ...binding.profile, model: session.model };
-    const offered = offeredTools(toolAccess(session.role, binding));
+    const offered = offeredTools(
+      toolAccess(session.role, binding),
+      options.scripts !== undefined,
+    );
     const touched: AgentStep[] = [];
     const touch = (step: AgentStep) => {
       if (!touched.includes(step)) touched.push(step);
@@ -992,6 +1003,8 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
               call: actual,
               now,
               log,
+              ...(options.scripts ? { scripts: options.scripts } : {}),
+              ...(signal ? { signal } : {}),
             });
         if (ran.isErr()) return err(ran.error);
         const answer =

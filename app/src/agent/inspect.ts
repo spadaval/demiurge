@@ -157,15 +157,17 @@ const CONTRADICTION_LABELS: Record<string, string> = {
 export function keptContradictions(trace: TraceCall[]): KeptContradiction[] {
   return trace.flatMap((call) => {
     const { state } = call;
-    if (
-      state.kind !== "answered" ||
-      !state.result.ok ||
-      (state.result.kind !== "mutation" && state.result.kind !== "write")
-    ) {
-      return [];
-    }
+    if (state.kind !== "answered" || !state.result.ok) return [];
+    const { result } = state;
     const warnings =
-      state.result.kind === "write" ? state.result : state.result.warnings;
+      result.kind === "run"
+        ? result.write
+        : result.kind === "write"
+          ? result
+          : result.kind === "mutation"
+            ? result.warnings
+            : null;
+    if (warnings === null) return [];
     return [
       ...warnings.timelineProblems.map((message) => ({
         label: "Timeline",
@@ -241,6 +243,7 @@ function callSuspects(call: TraceCall): SuspectData[] {
     return stale?.kind === "suspects" ? stale.suspects : [];
   }
   if (result.kind === "write") return result.suspects;
+  if (result.kind === "run") return result.write?.suspects ?? [];
   if (result.kind !== "query") return [];
   // `trace` is how `check` was named before the six tools.
   const found =
@@ -428,8 +431,14 @@ export function callNamed(call: TraceCall): Named[] {
     );
   }
   const { result } = call.state;
-  if (result.ok && result.kind === "prose") {
-    const { of, documentId, blocks } = result;
+  const texts = !result.ok
+    ? []
+    : result.kind === "prose"
+      ? [result]
+      : result.kind === "run"
+        ? result.prose
+        : [];
+  for (const { of, documentId, blocks } of texts) {
     const target = parseRef(of);
     const scene = target.isOk() && target.value.kind === "scene";
     const references: Reference[] = scene

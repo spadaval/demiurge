@@ -58,6 +58,7 @@ import {
   type RunOutcome,
   runOrigin,
 } from "../agent/runner";
+import type { ScriptHost } from "../agent/script-host";
 import { mergeSampler } from "../llm/client";
 import type { ChatMessage, Fetch, Sampler } from "../llm/types";
 import { canonicalJson } from "../storage/canonical";
@@ -123,6 +124,8 @@ export type TalkOptions = {
   complete?: Complete;
   /** The open editors a turn reads and edits prose under. */
   prose?: ProseHost;
+  /** Runs the scripts the model writes. Without it, it can write none. */
+  scripts?: ScriptHost;
   /** Epoch milliseconds. */
   now?: () => number;
   /** A new topic's ID. */
@@ -459,6 +462,7 @@ export function createTalk(options: TalkOptions): Talk {
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       ...(options.complete === undefined ? {} : { complete: options.complete }),
       ...(options.prose === undefined ? {} : { prose: options.prose }),
+      ...(options.scripts === undefined ? {} : { scripts: options.scripts }),
     });
 
   // Use the same session snapshot for the stop reason and the disclosure.

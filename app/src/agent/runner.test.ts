@@ -32,6 +32,7 @@ import {
   createAgentRunner,
   type RunOptions,
 } from "./runner";
+import { scriptInPlace } from "./script-in-place";
 import {
   failure,
   hanging,
@@ -364,6 +365,22 @@ describe("cancelling", () => {
 });
 
 describe("tools", () => {
+  test("run is offered only where there is something to run scripts", async () => {
+    for (const scripts of [undefined, scriptInPlace]) {
+      const r = createAgentRunner({
+        storage,
+        bindings: { plan: { profile }, prose: { profile } },
+        ...(scripts ? { scripts } : {}),
+      });
+      const id = scripts ? "with" : "without";
+      await value(r.start({ id, role: "plan", scope: world }));
+      stub.script(reply("Ok."));
+      await value(r.send(id, "Hello."));
+      const offered = JSON.stringify(stub.received.at(-1)?.tools);
+      expect(offered.includes('"name":"run"')).toBe(scripts !== undefined);
+    }
+  });
+
   test("a session with read-only tools refuses an edit it wasn't offered", async () => {
     const r = runner({ prose: { profile, tools: "queries" } });
     await value(r.start({ id: "s", role: "prose", scope: world }));

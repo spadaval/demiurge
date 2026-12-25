@@ -52,6 +52,7 @@ import type {
   StoredAgentRecord,
   StoredDocument,
 } from "../storage/types";
+import type { StoryCommand } from "../story/commands";
 import { formatRef, parseRef } from "../story/refs";
 import { hasScratchpadPurpose, isScratchpadId } from "../story/scratchpad-id";
 import {
@@ -74,6 +75,7 @@ import {
 import type { ShownProse, StoryToolResult, StoryToolRun } from "../story/tools";
 import { refLabel } from "../story/touches";
 import { activeStory } from "../story/trash";
+import type { StoryPlan } from "../story/write";
 import { passagesLost } from "../undo/passages";
 import type {
   OutsideError,
@@ -81,18 +83,19 @@ import type {
   OutsideWritten,
 } from "../workspace/workspace";
 import type { AgentSession } from "./records";
+import type { ScriptHost } from "./script-host";
 
 /** Where prose is while the agent works: the open editors, or only storage. */
 export interface ProseHost {
   /** What an open editor holds now; undefined when none has the document. */
   live(documentId: string): unknown;
   /**
-   * Writes under the open editors (`Workspace.writeOutside`). `starting` is
-   * the record whose first text it is, which the writer may be typing now.
+   * Writes under the open editors (`Workspace.writeOutside`). `starting` are
+   * the records whose first text it is, which the writer may be typing now.
    */
   write<T, E>(
     request: OutsideRequest<T, E>,
-    starting?: Ref,
+    starting?: readonly Ref[],
   ): ResultAsync<T, E | OutsideError>;
 }
 
@@ -164,6 +167,17 @@ export interface LiveCall {
     run: StoryToolRun,
     after?: Story,
   ) => readonly StoredAgentRecord[];
+  /** Runs what the model wrote for `run`. Without it `run` isn't offered. */
+  readonly scripts?: ScriptHost;
+  /** Aborted when the writer stops the run. */
+  readonly signal?: AbortSignal;
+  /**
+   * Set when a script makes the call (`./script.ts`), on its own copy of the
+   * world. It is told the commands an edit made there.
+   */
+  readonly script?: {
+    planned(commands: readonly StoryCommand[], plan?: StoryPlan): void;
+  };
 }
 
 export const refused = (
@@ -221,11 +235,19 @@ const linesOf = (document: ContentDocument, only?: ReadonlySet<string>) =>
         `[${block.id}] ${marker}${withoutRanges(text, cuts)}`,
     );
 
+/** A document's paragraphs as `read` gives them to a script. */
+export const blocksOf = (document: ContentDocument) =>
+  addressableBlocks(document).map(({ block, text, cuts }) => ({
+    id: block.id,
+    text: withoutRanges(text, cuts),
+  }));
+
 /** A record's prose as the model is given it. */
 export interface ProseRead {
   readonly documentId: string;
   /** One for each paragraph, with its ID. */
   readonly lines: readonly string[];
+  readonly blocks: readonly { id: string; text: string }[];
   readonly shown: ShownProse;
 }
 
@@ -253,6 +275,7 @@ export function readProse(
       (shown): ProseRead => ({
         documentId,
         lines: linesOf(document.value),
+        blocks: blocksOf(document.value),
         shown,
       }),
     );
@@ -358,7 +381,7 @@ interface Refusal {
 
 /** Runs an `editProse` call. What the model can put right is a refusal. */
 export function editProse(
-  { storage, host, session, call, now, log }: LiveCall,
+  { storage, host, session, call, now, log, script }: LiveCall,
   {
     ref: asked,
     request,
@@ -551,6 +574,10 @@ export function editProse(
     return new ResultAsync(make()).andThen(
       ({ documentId, made, touched, shown }) => {
         const at = now();
+        const link: StoryCommand =
+          target.kind === "scene"
+            ? { type: "setSceneDocument", id: target.id, documentId }
+            : { type: "setArticleDocument", ref: target, documentId };
         const documentIn = (story: Story): StoredDocument => ({
           id: documentId,
           title: refLabel(story, target),
@@ -574,31 +601,22 @@ export function editProse(
                     .mapErr((message) => refuse("no_prose", message))
                     .andThen((place) =>
                       place.documentId === null
-                        ? ok([
-                            target.kind === "scene"
-                              ? {
-                                  type: "setSceneDocument" as const,
-                                  id: target.id,
-                                  documentId,
-                                }
-                              : {
-                                  type: "setArticleDocument" as const,
-                                  ref: target,
-                                  documentId,
-                                },
-                          ])
+                        ? ok([link])
                         : err(refuse("changed", stale(of, []))),
                     ),
                 alongside: (story) => [
                   { kind: "saveDocument", record: documentIn(story) },
                 ],
-                log: ({ changes, story }) => okAsync(log(run(changes), story)),
+                log: ({ changes, story }) => {
+                  script?.planned([link]);
+                  return okAsync(log(run(changes), story));
+                },
               }).map(({ changes, before }) => ({
                 value: run(changes),
                 written: { ...NOTHING, documents: [documentIn(before)] },
               })),
           },
-          target,
+          [target],
         );
       },
     );
