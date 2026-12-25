@@ -3,47 +3,50 @@
  * holds the sidebar beside the page (DESIGN.md). Controls everything shares
  * are in controls.css; each area keeps its own file.
  *
- * Neutrals are true graphite in visible steps. Hue is kept for meaning: brass
- * for the one current thing, vermilion for AI-made text, and one hue for each
- * layer and each kind of article. Pick every size, space, radius and colour from the tokens here.
+ * Obsidian & Bone: near-black surfaces in close steps, hairlines between the
+ * window's regions, and bone ink. Hue is kept for meaning, one job each. Pick
+ * every size, space, radius and colour from the tokens here. contrast.test.ts
+ * reads the colours from this file and holds them to WCAG AA.
  */
 :root {
   /* Surfaces, darkest to nearest. */
-  --rail: #0f1012;
-  --ground: #18191c;
-  --raised: #24262a;
-  --hover: #2d2f34;
-  --selected: #2b2d32;
-  --popover: #26282d;
-  --field: #212327;
-  --scrim: rgb(6 6 8 / 0.66);
+  --rail: #090a0d;
+  --ground: #0e1015;
+  --field: #12151d;
+  --raised: #151821;
+  --popover: #181c27;
+  --selected: #1a1f2b;
+  --hover: #1c202c;
+  --scrim: rgb(4 5 8 / 0.72);
 
   /* Ink in three steps, all readable on every surface above. */
-  --ink: #f3f2ee;
-  --ink-2: #c3c4c9;
-  --ink-3: #9799a2;
+  --ink: #f7f7f5;
+  --ink-2: #b5bcc9;
+  --ink-3: #848ea3;
 
-  --rule: #2b2d31;
-  --rule-strong: #43464d;
+  /* Between the window's regions and a list's rows; then what floats. */
+  --rule: #232836;
+  --rule-strong: #343c50;
   /* 3:1 on the page: the edge of a switch, and of a choice that has focus. */
-  --field-rule: #666a74;
+  --field-rule: #5d667c;
 
   /* The current thing and the focus ring; never a paragraph. Its only fill is
      the tint, behind the current row and the chosen half of a switch. */
-  --accent: #f0b468;
-  --tint: rgb(240 180 104 / 0.11);
-  --brass: #e8b06a;
-  --danger: #ff9a8f;
-  --danger-fill: #a92f24;
-  --warn: #f5cf97;
-  --warn-fill: #2f271b;
-  --warn-rule: #57452a;
-  --good: #8fd0a0;
+  --accent: #fbbf24;
+  --tint: rgb(251 191 36 / 0.11);
+  --brass: #eab354;
+  --good: #6ee7b7; /* a chosen answer, and what someone gains */
+  --danger: #f87171; /* what destroys, and what someone loses */
+  --danger-fill: #b91c1c;
+  --warn: #fcd34d; /* a failure or a refusal */
+  --warn-fill: #261f12;
+  --warn-rule: #57441e;
 
   --ai: #ff7657; /* vermilion: AI-made text only */
-  --ai-wash: rgb(255 118 87 / 0.07);
-  --time: #93a8ff;
-  --time-band: rgb(147 168 255 / 0.26);
+  --ai-wash: rgb(255 118 87 / 0.08);
+  --time: #7dd3fc; /* story time */
+  --time-band: rgb(125 211 252 / 0.22);
+  --arc: #c084fc; /* Etudes */
   --subtext: #f2cf3f;
   /* Speaker tints, assigned per scene in order of first speech. */
   --say-0: #6fd0c4;
@@ -183,7 +186,7 @@ a {
 }
 
 ::selection {
-  background: #5b4a31;
+  background: #554419;
   color: #fff;
 }
 
@@ -238,6 +241,7 @@ body > .visually-hidden {
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+  border-right: 1px solid var(--rule);
   background: var(--rail);
 }
 
@@ -288,6 +292,7 @@ body > .visually-hidden {
     inset: 0 auto 0 0;
     z-index: 10;
     width: min(320px, 86vw);
+    border-color: var(--rule-strong);
     visibility: hidden;
     opacity: 0;
     transition:

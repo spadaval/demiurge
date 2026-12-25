@@ -92,11 +92,11 @@
 .world-problem {
   margin-bottom: 12px;
   font-size: var(--text-sm);
-  color: var(--danger);
+  color: var(--warn);
 }
 
 .world-list .world-failed {
-  color: var(--danger);
+  color: var(--warn);
 }
 
 .world-list .world-detail {

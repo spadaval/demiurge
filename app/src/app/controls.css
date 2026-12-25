@@ -3,7 +3,7 @@
  * classes before writing a rule, and never restyle one inside an area.
  *
  *   .button                 the ordinary action: a quiet fill
- *   .button-primary         the page's one main action: bone on graphite
+ *   .button-primary         the page's one main action: bone on obsidian
  *   .button-ghost           a lesser action: no fill until hovered
  *   .button-danger          destroys something: ghost, in the danger hue
  *   .button-small           28px, beside dense rows
@@ -18,6 +18,7 @@
  *   .section-title          a heading inside a page
  *   .rows, .row             a list with hairlines between its rows
  *   .properties             a compact name and value grid
+ *   .tabular                a date, a badge or a meter: digits of one width
  *   .empty                  a list with nothing in it yet
  *   .dialog, .dialog-head   every modal
  */
@@ -72,7 +73,7 @@
 }
 
 .button-danger:hover:not(:disabled) {
-  background: rgb(255 154 143 / 0.12);
+  background: rgb(248 113 113 / 0.12);
 }
 
 /* The one that goes through with it, in a confirmation. */
@@ -281,7 +282,7 @@ select:focus-visible {
   appearance: none;
   padding-right: 32px;
   background: var(--field)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%239799a2' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E")
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23848ea3' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E")
     no-repeat right 8px center;
   text-overflow: ellipsis;
   cursor: pointer;
@@ -367,7 +368,7 @@ select:focus-visible {
 }
 
 .segmented > label[data-checked="true"] {
-  background: var(--hover);
+  background: var(--selected);
   color: var(--ink);
 }
 
@@ -481,6 +482,14 @@ summary::-webkit-details-marker {
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   color: var(--ink-3);
+}
+
+/* Era dates, worldline badges and meters: figures of one width, a step
+   smaller than the words beside them. `.time` gives a date its hue. */
+.tabular {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .rows {
@@ -628,15 +637,15 @@ summary::-webkit-details-marker {
 .field-problem {
   font-size: var(--text-xs);
   font-weight: 400;
-  color: var(--danger);
+  color: var(--warn);
 }
 
 /* A field whose value was refused, focused or not. */
 input[aria-invalid="true"],
 textarea[aria-invalid="true"],
 .inline-rename[aria-invalid] {
-  border-color: var(--danger);
-  outline-color: var(--danger);
+  border-color: var(--warn);
+  outline-color: var(--warn);
 }
 
 /* Under the name, on a line of its own, wherever the row stands. */
@@ -646,7 +655,7 @@ textarea[aria-invalid="true"],
   padding: 4px 0;
   font-size: var(--text-sm);
   line-height: 1.4;
-  color: var(--danger);
+  color: var(--warn);
 }
 
 /* ── Dialogs ──────────────────────────────────────────────────────────── */
