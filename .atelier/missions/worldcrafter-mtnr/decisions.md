@@ -72,6 +72,18 @@ No single stored state is the right base for both. So:
 - If the version's own start is in doubt, no part has a base.
 - A merge that completes sets a new sure base, as before.
 
+**As built by worldcrafter-qmmy** (`app/src/undo/bases.ts`, `agreed.ts`, `merge.ts`), the rule says more than the lines above:
+
+- **Lists.** The order of paragraphs, scenes, beats and alternatives agrees on the items all the bases have and say alike, in the oldest base's order.
+- **A record that can't be compared part by part** has a base only if all the bases say the same. Fields that mean nothing apart, as a scene's book and chapter, are one part. A passage's alternatives have a base only where the passage has.
+- **A listed text** stays listed when one version settled it and the other still lists it, unless every base says the same of it.
+- **A base's state is never deleted.** A later change can put the newest base in doubt, and the ones before it are then compared again.
+- **A version started from a past moment** starts in doubt if its source has gone back since that moment.
+- **What another device sends** puts the open version's bases in doubt unless all of it is ordinary edits, undone edits and merges.
+- **No change that puts an older or another state in place** may leave a dismissed listing as the only record of a text. It lists the text again.
+- **After Use this version as Main, the base is what Main then says,** with the listed texts both versions had settled.
+- A version's details row marks each base `inDoubt`, and the version `startInDoubt`.
+
 This is what Git does when two branches have more than one common ancestor: it merges the ancestors into one base, and what they disagree on is a conflict.
 
 What it costs: more texts listed after a restore or a whole-world undo, a paragraph deleted on purpose can come back once, and the states of bases in doubt stay stored.

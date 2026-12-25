@@ -4,7 +4,7 @@ Read on 2026-12-25 at master `9d3401b2`, by the planner and by a second agent th
 
 ## The merge
 
-The construction below was run on small hand-made worlds in a script outside the repository. It has no test in the repository yet.
+worldcrafter-qmmy built this as `mergeVersion` in `app/src/undo/merge.ts`, with `combineVersions` as the construction below. `app/src/undo/merge.test.ts` and the trial in `app/src/undo/merge-trial.ts` (`bun scripts/merge-trial.ts`) cover it. When a base is in doubt, `S` is `agreedBase` of `app/src/undo/agreed.ts` (decision 4).
 
 ```
 S = the base, M = the version changed, V = the version brought in
@@ -24,7 +24,7 @@ What the caller must do:
 - **Give the two entries fixed IDs.** A listed text is known by its words and the change it came from (`listedKey` in `combine/conflicts.ts`). A new ID at each merge would list one text twice.
 - **Turn any `start` into differences.** `rebase` refuses a `start`. With one difference on each side none arises, but a caller that passes real entries must run them through what `asDifferences` in `combine/stored.ts` does. It is private to that file.
 
-Not tried: discussions, passages, AI segments, a world of real size, and states that have been apart for weeks.
+Still not tried: a real world of Sumeet's, and states that have been apart for weeks of real writing. The trial covers hundreds of random edits a side.
 
 ## Where a base is kept
 
@@ -39,11 +39,15 @@ The contract:
 - **The entry that records a merge is an `edit`,** so `undoChange` takes it back part by part.
 - **A base is a state stored under a key of its own** in `historyStates`, apart from starts and parked copies. `findStart` and `replayTo` never see it. It is not changed by a rebase, it moves with its device's ID in `renameDevice`, and a backup carries it.
 - **The list of bases for a version and the one it came from is in the version's details row,** oldest first: for each, the key of its state and the change ID of the merge that set it. The first is the version's own `start`. Decision 4 says when a base stops counting.
-- **Dropping bases is part of the write that undoes or restores.** `undoChange` and `restoreWorld` run in one version. The list belongs to the pair and is in the child's row, whichever of the two was changed.
+- **Putting bases in doubt is part of the write that undoes or restores.** `undoChange` and `restoreWorld` run in one version. The list belongs to the pair and is in the child's row, whichever of the two was changed.
 - **A device that has opened a world from the server and has not fetched its log yet** may lack a base's state. It says the history is still arriving and doesn't merge.
 - **Sync of the states and the list** is worldcrafter-9xrl's: a field of their own beside `starts` in what a push carries, not `starts` itself.
 
-`Assumption: a version's details row can carry the list without an upgrade step, since a row without one reads as "the start is the only base"; verified by: worldcrafter-qmmy.`
+Verified by worldcrafter-qmmy: a version's details row carries the list without an upgrade step, since a row without one reads as "the start is the only base".
+
+**Doubt.** `doubtBases` in `app/src/undo/bases.ts` is the one function that decides which bases a change puts in doubt, and every change that isn't an ordinary edit calls it. A label for a new kind of change has to be named there or it doesn't compile. A base in doubt keeps its state and is marked `inDoubt` in the list; a version whose start is in doubt has `startInDoubt`. A backup with history that holds a merge has file version 9.
+
+**Sync and doubt.** `takeIn` in `app/src/sync/client.ts` works out `reachOfReceived` and passes `live.doubts`, and one line in `writeSync` (`app/src/storage/indexeddb-sync.ts`) applies it. How far another device went back can't be compared with this device's own `seq`s, so all the pair's bases go in doubt. worldcrafter-giw1 and worldcrafter-9xrl keep that line.
 
 ## What a merge writes into
 
