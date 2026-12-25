@@ -898,12 +898,9 @@ function checkMerge(options: {
     [into, sides.into, cutFrom, from, deletedFrom],
     [from, sides.from, cutInto, into, deletedInto],
   ] as const) {
-    // With a base in doubt, a dismissal that one side has stands, though the
-    // other had taken it back. And a text that was taken stays off the list
-    // in a version that went back to before that, and wherever it is merged,
-    // though it is only in place where it was taken. Both are known limits
-    // (`docs/rebuild/history.md`).
-    const dismissed = wentBack ? endedAs("dismissed", against) : new Set();
+    // A text that was taken stays off the list in a version that went back to
+    // before that, and wherever it is merged, though it is only in place where
+    // it was taken. That is a known limit (`docs/rebuild/history.md`).
     const taken = wentBack ? endedAs("taken", against) : new Set();
     for (const copy of copiesIn(world))
       if (
@@ -918,8 +915,8 @@ function checkMerge(options: {
         ) &&
         !(
           copy.startsWith("listed ") &&
-          (dismissed.has(textOf(copy)) ||
-            (taken.has(textOf(copy)) && accounted(textOf(copy))))
+          taken.has(textOf(copy)) &&
+          accounted(textOf(copy))
         )
       )
         fail(`${copy} is lost, and nobody took it out`);

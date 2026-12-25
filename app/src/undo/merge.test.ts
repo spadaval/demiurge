@@ -734,6 +734,23 @@ describe("what Main got back by a restore, after the version took the change", (
     });
 });
 
+test("a conflict settled in one and opened again in the other stays, once the base is in doubt", async () => {
+  const it = await Versions.start();
+  const { last: seq } = await value(it.storage.sync.place());
+  await it.write("v", say("b1", "version"));
+  await it.write(MAIN, say("b1", "main"));
+  await it.merge("v", MAIN);
+  const { change } = await it.settle(MAIN, true);
+  await it.merge(MAIN, "v");
+  await it.undo(MAIN, change);
+  const listed = await it.listed(MAIN);
+  expect(listed).toEqual([["d1 block:b1", "‹version›", "‹main›"]]);
+  await it.open("v");
+  await value(restoreWorld(it.storage, { version: "v", seq: seq + 1 }));
+  await it.merge("v", MAIN);
+  expect(await it.has(MAIN, "main")).toBe(true);
+});
+
 describe("Main goes back to before a version was started", () => {
   /** Main wrote "newer" and a paragraph, and `w` was started after that. */
   async function started() {
@@ -922,8 +939,9 @@ test("versions lose nothing in any run of edits and merges", async () => {
   let listing = 0;
   for (let seed = 1; seed <= 60; seed++)
     listing += (await mergeTrial(seed, 900)).listing;
-  // A change to the steps could leave the hard cases out unnoticed.
-  expect(listing).toBeGreaterThan(40);
+  // A change to the steps could leave the hard cases out unnoticed. Half of
+  // the runs start the versions late, with little to clash by then.
+  expect(listing).toBeGreaterThan(25);
   for (let seed = 1; seed <= 60; seed++)
     await mergeTrial(seed, 900, { only: DELETIONS });
 }, 60_000);
