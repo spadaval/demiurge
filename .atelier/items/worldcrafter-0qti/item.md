@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-0qti
 title: Keep the conflict list right in the two cases the merge trial still fails on
-status: open
+status: building
 mission: worldcrafter-mtnr
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A381ff07e-f53b-4441-9948-b2c383a9be56%3Adelegate-task%3A30dc82c6-ad79-4ba6-90dc-f7d6982c6738
 ready: null
 trivial: null
 caused_by: null
