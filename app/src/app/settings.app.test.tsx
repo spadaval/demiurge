@@ -409,7 +409,7 @@ test("NanoGPT needs only a key to save and run a Talk tool loop", async () => {
   const baseUrl = "https://api.nano-gpt.com/api/v1";
   const model = "deepseek/deepseek-v4.1-flash-1214-uncensored";
   const replies = [
-    streamedToolCalls({ name: "wiki", args: {}, id: "lookup" }),
+    streamedToolCalls({ name: "search", args: {}, id: "lookup" }),
     streamed(["No articles yet."]),
     streamed(["Try the lighthouse."]),
   ];
@@ -460,7 +460,7 @@ test("NanoGPT needs only a key to save and run a Talk tool loop", async () => {
   if (!first || !second || !third) throw new Error("Missing chat");
   expect(bodies[0]?.tools).toContainEqual(
     expect.objectContaining({
-      function: expect.objectContaining({ name: "wiki" }),
+      function: expect.objectContaining({ name: "search" }),
     }),
   );
   expect(bodies[1]?.tools).toEqual(bodies[0]?.tools);
@@ -468,7 +468,7 @@ test("NanoGPT needs only a key to save and run a Talk tool loop", async () => {
   expect(second.slice(first.length)).toMatchObject([
     {
       role: "assistant",
-      tool_calls: [{ id: "lookup", function: { name: "wiki" } }],
+      tool_calls: [{ id: "lookup", function: { name: "search" } }],
     },
     { role: "tool", tool_call_id: "lookup" },
   ]);

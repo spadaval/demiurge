@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
+import { estimateTokens } from "../llm/client";
 import { STORY_TOOLS } from "../story/tools";
+import { CO_AUTHOR_TOOLS, coAuthorToolDefinition } from "./co-author-tools";
 import {
   CRAFT_GUIDANCE,
   defaultSystemPrompt,
   PROSE_GUIDANCE,
+  promptForTools,
   TOOL_MECHANICS,
 } from "./prompt";
-import { PROSE_TOOLS } from "./prose-tools";
 
 test("the craft guidance is craft.md, word for word", async () => {
   const craft = await Bun.file(
@@ -29,24 +31,58 @@ test("the prose prompt is the drafting guidance", () => {
   expect(prompt).not.toContain(CRAFT_GUIDANCE.trim());
 });
 
-test("every tool the mechanics name is one the session has", () => {
-  const names = new Set(
-    [...STORY_TOOLS, ...PROSE_TOOLS].map((tool) => tool.name),
+test("the mechanics teach the six tools, their fields, and no tool that is gone", () => {
+  const six = new Set(CO_AUTHOR_TOOLS.map(({ name }) => name));
+  expect([...six]).toEqual([
+    "search",
+    "read",
+    "write",
+    "editProse",
+    "remove",
+    "check",
+  ]);
+  for (const name of six)
+    expect(TOOL_MECHANICS).toMatch(new RegExp(`\\b${name}\\b`));
+  // The camelCase words are tools, or fields the tools take.
+  const sent = JSON.stringify(CO_AUTHOR_TOOLS.map(coAuthorToolDefinition));
+  const camelCase = TOOL_MECHANICS.match(/\b[a-z]+[A-Z][A-Za-z]*\b/g) ?? [];
+  expect(camelCase.filter((word) => !sent.includes(`"${word}"`))).toEqual([]);
+  expect(promptForTools(defaultSystemPrompt("plan"))).toBe(
+    defaultSystemPrompt("plan"),
   );
-  // Tool names are the camelCase words; `kind:id` refs are not.
-  const named = [
-    ...new Set(TOOL_MECHANICS.match(/\b[a-z]+[A-Z][A-Za-z]*\b/g) ?? []),
-  ];
-  expect(named.length).toBeGreaterThan(10);
-  expect(named.filter((name) => !names.has(name))).toEqual([]);
-  for (const query of [
-    "touches",
-    "trace",
-    "gaps",
-    "contradictions",
+});
+
+test("a prompt that teaches the old tools says they have changed, once", () => {
+  for (const name of [
+    "addActor",
+    "setSceneLinks",
     "readerOrder",
+    "readProse",
   ]) {
-    expect(names.has(query)).toBe(true);
-    expect(TOOL_MECHANICS).toContain(query);
+    const sent = promptForTools(`Use ${name}.`);
+    expect(sent).toContain("# Your tools have changed");
+    expect(promptForTools(sent)).toBe(sent);
   }
+  expect(promptForTools("Be brief.")).toBe("Be brief.");
+});
+
+test("every story command is reached by a tool, or listed with why not", async () => {
+  const planner = await Bun.file(
+    new URL("../story/write.ts", import.meta.url),
+  ).text();
+  const doc = await Bun.file(
+    new URL("../../../docs/rebuild/story-agent.md", import.meta.url),
+  ).text();
+  const listed = doc.slice(doc.indexOf("### Commands no tool gives"));
+  const unreached = STORY_TOOLS.filter(
+    ({ kind, name }) => kind !== "query" && !planner.includes(`"${name}"`),
+  ).map(({ name }) => name);
+  expect(unreached.filter((name) => !listed.includes(`\`${name}\``))).toEqual(
+    [],
+  );
+});
+
+test("the definitions stay small: they go with every request", () => {
+  const sent = JSON.stringify(CO_AUTHOR_TOOLS.map(coAuthorToolDefinition));
+  expect(estimateTokens(sent)).toBeLessThan(6000);
 });

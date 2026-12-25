@@ -194,7 +194,7 @@ export type StoryCommand =
       chapterId?: string | null;
     }
   /**
-   * The app's own moves (`app/manuscript-moves.ts`): puts every scene and
+   * The app's own moves (`./manuscript-moves.ts`): puts every scene and
    * heading where the move was planned to leave it, counting those in Trash.
    * Refused when the manuscript is no longer the one it was planned on.
    */

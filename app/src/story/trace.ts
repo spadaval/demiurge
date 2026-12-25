@@ -309,8 +309,11 @@ export function traceDependents(
 ): Result<Suspect[], UnknownRef> {
   story = activeStory(story);
   const before = was ?? story;
+  // Text is matched whatever its capitals, so a change of those is none.
   const termKey = (s: Story) =>
-    JSON.stringify(terms(s, ref).map((t) => [t.pattern.source, t.how]));
+    JSON.stringify(
+      terms(s, ref).map((t) => [t.pattern.source, t.how]),
+    ).toLowerCase();
   const nameChanged = was === undefined || termKey(was) !== termKey(story);
   const position = (s: Story) =>
     JSON.stringify(

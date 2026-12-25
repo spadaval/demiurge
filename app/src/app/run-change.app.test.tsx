@@ -174,12 +174,14 @@ async function ask(...calls: StubCall[]) {
 }
 
 const RENAME = {
-  name: "updateActor",
-  args: { id: "mara", name: "Marah", notes: "Keeper now." },
+  name: "write",
+  args: {
+    actors: [{ ref: "actor:mara", name: "Marah", notes: "Keeper now." }],
+  },
 };
 const RETITLE = {
-  name: "updateScene",
-  args: { id: "arrival", title: "Landfall" },
+  name: "write",
+  args: { scenes: [{ ref: "scene:arrival", title: "Landfall" }] },
 };
 
 test("a turn that changed something says what, shows it, and takes it back", async () => {
@@ -228,7 +230,7 @@ test("a turn that changed something says what, shows it, and takes it back", asy
 });
 
 test("a turn that changed nothing says nothing", async () => {
-  await ask({ name: "show", args: { ref: "actor:mara" } });
+  await ask({ name: "read", args: { refs: ["actor:mara"] } });
   await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
   expect(texts(".run-change")).toEqual([]);
 });
@@ -273,7 +275,10 @@ test("says what stayed and why, and gives each older text back", async () => {
 });
 
 test("says so when all of it has changed since", async () => {
-  await ask({ name: "updateActor", args: { id: "mara", name: "Marah" } });
+  await ask({
+    name: "write",
+    args: { actors: [{ ref: "actor:mara", name: "Marah" }] },
+  });
   await until(() => line() !== "", "the line");
   await edit({ type: "updateActor", id: "mara", name: "Maren" });
   await press("Undo");
@@ -287,7 +292,10 @@ test("says so when all of it has changed since", async () => {
 });
 
 test("gives the agent's text back when a redo can bring nothing back", async () => {
-  await ask({ name: "updateActor", args: { id: "mara", name: "Marah" } });
+  await ask({
+    name: "write",
+    args: { actors: [{ ref: "actor:mara", name: "Marah" }] },
+  });
   await until(() => line() !== "", "the line");
   await press("Undo");
   await until(() => buttons().includes("Redo"), "the undo");
@@ -311,7 +319,10 @@ test("gives the agent's text back when a redo can bring nothing back", async () 
 });
 
 test("gives the first text back when an undo after a redo can undo nothing", async () => {
-  await ask({ name: "updateActor", args: { id: "mara", name: "Marah" } });
+  await ask({
+    name: "write",
+    args: { actors: [{ ref: "actor:mara", name: "Marah" }] },
+  });
   await until(() => line() !== "", "the line");
   await press("Undo");
   await until(() => buttons().includes("Redo"), "the undo");
@@ -330,7 +341,10 @@ test("gives the first text back when an undo after a redo can undo nothing", asy
 });
 
 test("puts an older order back without losing what was added", async () => {
-  await ask({ name: "moveScene", args: { id: "storm-night", position: 1 } });
+  await ask({
+    name: "write",
+    args: { scenes: [{ ref: "scene:storm-night", after: "start" }] },
+  });
   await until(() => line() !== "", "the line");
   const lamp = (await story()).scenes.find(({ id }) => id === "arrival");
   await edit({
@@ -430,8 +444,8 @@ test("undoes prose in an open scene, or says why it can't", async () => {
 
 test("won't take away an article with unsaved words about it", async () => {
   await ask({
-    name: "addActor",
-    args: { id: "tam", name: "Tam", kind: "person", notes: "" },
+    name: "write",
+    args: { actors: [{ ref: "actor:tam", name: "Tam", kind: "person" }] },
   });
   await until(() => line() !== "", "the line");
   expect(line()).toBe("Changed 1 article.");
@@ -459,15 +473,14 @@ test("won't take away an article with unsaved words about it", async () => {
 const PROSE_ASKED = "Please make the arrival colder.";
 const COLDER = "Ivo rowed in at dusk, past the ice.";
 const LAST = "Nobody spoke.";
-const readScene = { name: "readProse", args: { of: "scene:arrival" } };
+const readScene = { name: "read", args: { refs: ["scene:arrival"] } };
 const editScene = {
   name: "editProse",
   args: {
-    of: "scene:arrival",
+    ref: "scene:arrival",
     request: "make the arrival colder",
     replace: [{ block: "b_arr1", text: COLDER }],
     insert: [{ after: "b_arr2", text: LAST }],
-    delete: [],
   },
 };
 const marks = () => [
@@ -587,7 +600,7 @@ test("History leads from an agent's wording to its turn and conversation", async
   await until(() => inPage("Request") !== undefined, "the wording");
   await act(async () => inPage("Request")?.click());
   await until(
-    () => texts(".history-request")[0]?.includes("updateActor") === true,
+    () => texts(".history-request")[0]?.includes("Changed actor:mara") === true,
     "the turn",
   );
   // Escape puts it away from anywhere in it, back to what opened it.

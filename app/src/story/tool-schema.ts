@@ -268,20 +268,23 @@ export function object<
 
 /**
  * The schema's value turned into another by `convert`, which may refuse it
- * with a message about the value as a whole.
+ * with a message about the value as a whole, or issues with paths inside it.
  */
 export function convert<T, U>(
   base: Schema<T>,
   to: (value: T) => Result<U, string | Issue[]>,
 ): Schema<U> {
   return schema(base.json, (value, path) =>
-    base
-      .parse(value, path)
-      .andThen((parsed) =>
-        to(parsed).mapErr((e) =>
-          typeof e === "string" ? [{ path, message: e }] : e,
-        ),
+    base.parse(value, path).andThen((parsed) =>
+      to(parsed).mapErr((e) =>
+        typeof e === "string"
+          ? [{ path, message: e }]
+          : e.map((issue) => ({
+              ...issue,
+              path: [path, issue.path].filter((part) => part !== "").join("."),
+            })),
       ),
+    ),
   );
 }
 

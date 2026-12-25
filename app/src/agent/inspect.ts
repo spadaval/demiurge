@@ -2,7 +2,7 @@
  * A session's log read for the agent slip: each writer message with the
  * model calls it led to (a turn), and for each turn its tool calls in order,
  * the contradictions its edits added and kept, and what its edits and
- * `trace` queries suspect may now be stale, each as something to open.
+ * checks suspect may now be stale, each as something to open.
  *
  * Nothing here touches the DOM; the slip (`generate/agent-slip.tsx`) renders
  * what it returns.
@@ -132,7 +132,7 @@ export function argumentsLine(call: ToolCall): string {
   return Object.entries(args)
     .map(
       ([key, value]) =>
-        `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
+        `${key}: ${typeof value === "string" ? value : isStrings(value) ? value.join(", ") : JSON.stringify(value)}`,
     )
     .join(", ");
 }
@@ -160,11 +160,12 @@ export function keptContradictions(trace: TraceCall[]): KeptContradiction[] {
     if (
       state.kind !== "answered" ||
       !state.result.ok ||
-      state.result.kind !== "mutation"
+      (state.result.kind !== "mutation" && state.result.kind !== "write")
     ) {
       return [];
     }
-    const { warnings } = state.result;
+    const warnings =
+      state.result.kind === "write" ? state.result : state.result.warnings;
     return [
       ...warnings.timelineProblems.map((message) => ({
         label: "Timeline",
@@ -239,16 +240,24 @@ function callSuspects(call: TraceCall): SuspectData[] {
     const stale = result.warnings.stale;
     return stale?.kind === "suspects" ? stale.suspects : [];
   }
+  if (result.kind === "write") return result.suspects;
   if (result.kind !== "query") return [];
-  if (result.tool !== "trace" || !Array.isArray(result.data)) return [];
-  return result.data.flatMap((datum) => {
+  // `trace` is how `check` was named before the six tools.
+  const found =
+    result.tool === "trace"
+      ? result.data
+      : result.tool === "check" && isObject(result.data)
+        ? result.data.suspects
+        : null;
+  if (!Array.isArray(found)) return [];
+  return found.flatMap((datum) => {
     const suspect = suspectOf(datum);
     return suspect === undefined ? [] : [suspect];
   });
 }
 
 /**
- * What the turn's edits and `trace` queries suspect may depend on what
+ * What the turn's edits and checks suspect may depend on what
  * changed, each once, likeliest first. A target suspected twice keeps its
  * higher score and every reason.
  */
@@ -291,6 +300,7 @@ const REF_RECORD_KINDS: Record<string, string> = {
   version: "version",
   knowledge: "knowledge",
   object: "object",
+  entity: "entity",
   count: "count",
   event: "event",
 };
@@ -438,7 +448,12 @@ export function callNamed(call: TraceCall): Named[] {
       );
   }
   if (result.ok && result.kind === "query" && result.tool !== "trace") {
-    for (const ref of dataRefs(result.data)) {
+    // What a check suspects was added above; the rest is what it was about.
+    const about =
+      result.tool === "check" && isObject(result.data)
+        ? (result.data.refs ?? null)
+        : result.data;
+    for (const ref of dataRefs(about)) {
       add(
         {
           kind: "reference",

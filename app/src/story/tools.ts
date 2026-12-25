@@ -45,7 +45,6 @@ import type {
 } from "../llm/types";
 import type { StorageAdapter, StoredAgentRecord } from "../storage/types";
 import { WORLD_FRAME } from "../time/timeline";
-import { parseSpan, parseWhen } from "./calendar";
 import type { StoryCommand, StoryCommandType } from "./commands";
 import { type EditReport, editReport, editReportLines } from "./edit-report";
 import { ARTICLE_KINDS } from "./metadata";
@@ -109,6 +108,7 @@ import {
   string,
 } from "./tool-schema";
 import type { Suspect } from "./trace";
+import { gapFrom, positionFrom, SPAN_HELP, WHEN_HELP } from "./when";
 
 // ---------------------------------------------------------------------------
 // Results.
@@ -187,6 +187,23 @@ export type StoryToolResult =
       blocks: { id: string; text: string }[];
       proseNotRead?: never;
     }
+  /** Many records written or taken away as one (`agent/co-author-tools.ts`). */
+  | {
+      ok: true;
+      tool: string;
+      kind: "write";
+      lines: string[];
+      created: string[];
+      changed: string[];
+      removed: string[];
+      /** Added by the edit and kept, as `EditWarnings` has them. */
+      timelineProblems: string[];
+      contradictions: EditReport["contradictions"];
+      /** What may still state what it changed. */
+      suspects: SuspectData[];
+      /** Linked scenes whose prose couldn't be read to look for those. */
+      proseNotRead?: ProseNotRead[];
+    }
   | { ok: false; tool: string; error: StoryToolRefusal };
 
 /**
@@ -202,7 +219,7 @@ export function storyToolResultContent(result: StoryToolResult): string {
 const toJson = (value: unknown): JsonValue =>
   value === undefined ? null : JSON.parse(JSON.stringify(value));
 
-function suspectData(found: Suspect, prose: StoredProse): SuspectData {
+export function suspectData(found: Suspect, prose: StoredProse): SuspectData {
   const { target } = found;
   const place =
     target.kind === "prose"
@@ -241,7 +258,7 @@ function warningsData(report: EditReport, prose: StoredProse): EditWarnings {
   };
 }
 
-const notRead = (prose: StoredProse | undefined) =>
+export const notRead = (prose: StoredProse | undefined) =>
   prose === undefined || prose.notRead.length === 0
     ? {}
     : { proseNotRead: [...prose.notRead] };
@@ -364,11 +381,6 @@ const filedIn = (kind: string) =>
 const DRIVE_RELATIONS = ["opposes", "allies", "competes"] as const;
 const TIME_RELATIONS = ["before", "after", "during", "simultaneous"] as const;
 
-const WHEN_HELP =
-  'a year (1954), month (1954-10), day (1954-10-12) or minute ("1954-10-12 21:00"), each meaning all of that span, or a fractional year (1954.8) for that moment';
-
-const SPAN_HELP = "in years (3) or with a unit: 3d, 2w, 6h, 4mo, 2 weeks";
-
 const threshold = either(
   number(),
   oneOf(["more_than_half"]),
@@ -392,34 +404,14 @@ const setPosition = convert(
       ),
     },
   ),
-  ({
-    event,
-    start,
-    end,
-    precision,
-  }): Result<FieldsOf<"setPosition">, Issue[]> => {
-    if (start === null) {
-      return ok({ event, frame: WORLD_FRAME, position: null });
-    }
-    const from = parseWhen(start).mapErr((m): Issue[] => [
-      { path: "start", message: m },
-    ]);
-    const to =
-      end === undefined
-        ? ok(undefined)
-        : parseWhen(end).mapErr((m): Issue[] => [{ path: "end", message: m }]);
-    return from.andThen((span) =>
-      to.map((last) => ({
-        event,
-        frame: WORLD_FRAME,
-        position: {
-          start: span.start,
-          end: last === undefined ? span.end : last.end,
-          ...(precision === undefined ? {} : { precision }),
-        },
-      })),
-    );
-  },
+  ({ event, start, ...rest }): Result<FieldsOf<"setPosition">, Issue[]> =>
+    start === null
+      ? ok({ event, frame: WORLD_FRAME, position: null })
+      : positionFrom({ start, ...rest }).map((position) => ({
+          event,
+          frame: WORLD_FRAME,
+          position,
+        })),
 );
 
 const constrain = convert(
@@ -439,32 +431,11 @@ const constrain = convert(
       ),
     },
   ),
-  ({ gap, tolerance, ...rest }): Result<FieldsOf<"constrain">, Issue[]> => {
-    if (gap === undefined) {
-      return tolerance === undefined
-        ? ok(rest)
-        : fail([{ path: "tolerance", message: "is only for a gap" }]);
-    }
-    return parseSpan(gap)
-      .mapErr((m): Issue[] => [{ path: "gap", message: m }])
-      .andThen((span) => {
-        // A gap in years keeps the timeline's default of half a year.
-        const given =
-          tolerance === undefined
-            ? ok(span.unit === 1 ? undefined : span.unit / 2)
-            : parseSpan(tolerance)
-                .map((t): number | undefined => t.years)
-                .mapErr((m): Issue[] => [{ path: "tolerance", message: m }]);
-        return given.map((t) => ({
-          ...rest,
-          duration: {
-            amount: span.years,
-            frame: WORLD_FRAME,
-            ...(t === undefined ? {} : { tolerance: t }),
-          },
-        }));
-      });
-  },
+  ({ gap, tolerance, ...rest }): Result<FieldsOf<"constrain">, Issue[]> =>
+    gapFrom({ gap, tolerance }).map((duration) => ({
+      ...rest,
+      ...(duration === undefined ? {} : { duration }),
+    })),
 );
 
 /** A position from 1 as an index from 0. */
@@ -1368,12 +1339,12 @@ export type StoryToolRun = {
   /** For the session log only. Never part of the returned model message. */
   sources?: string[];
   /** The prose the model now knows, for the session: never sent. */
-  prose?: { documentId: string; shown: ShownProse };
+  prose?: readonly { documentId: string; shown: ShownProse }[];
   result: StoryToolResult;
   changes: readonly StoryRecordChange[];
 };
 
-type MutationLog = (
+export type MutationLog = (
   answer: StoryToolRun,
   after: Story,
 ) => readonly StoredAgentRecord[];

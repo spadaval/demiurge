@@ -770,11 +770,6 @@ export type StoryExecuted = StoryChange & {
   changes: readonly StoryRecordChange[];
 };
 
-/**
- * Applies `command` to the stored bible and saves the result, as one step
- * against other commands on this adapter. The result holds the bible from
- * before, so what the command did can be reported (`./edit-report.ts`).
- */
 /** App integrations flush pending/open editors before removal, then close after commit. */
 export type PreparedRemoval = {
   afterCommit(): Promise<void>;
@@ -812,34 +807,17 @@ type CommandLog = (
   edit: StoryExecuted,
 ) => ResultAsync<readonly StoredAgentRecord[], StoryStoreError>;
 
-export function executeStoryCommand(
+/**
+ * Applies `command` to the stored bible and saves the result, as one step
+ * against other commands on this adapter. The result holds the bible from
+ * before, so what the command did can be reported (`./edit-report.ts`).
+ */
+export const executeStoryCommand = (
   storage: StorageAdapter,
   command: StoryCommand,
   now: number = Date.now(),
   log?: CommandLog,
-) {
-  const prepare = prepareRemoval(storage, command);
-  return prepare.andThen((prepared) =>
-    serialised(
-      storage,
-      () =>
-        loadNow(storage).andThen((story) =>
-          validateLooseCommand(storage, story, command).andThen(() =>
-            saveChanged(storage, story, command, now, log),
-          ),
-        ),
-      onThrow,
-    )
-      .orElse((error) =>
-        ResultAsync.fromSafePromise(prepared.rollback()).andThen(() =>
-          errAsync<StoryExecuted, StoryStoreError>(error),
-        ),
-      )
-      .andThen((result) =>
-        ResultAsync.fromSafePromise(prepared.afterCommit()).map(() => result),
-      ),
-  );
-}
+) => executeStoryCommands(storage, [command], now, log);
 
 /**
  * The same, when `refusal` finds nothing against it in the bible as it is
@@ -886,31 +864,6 @@ function validateLooseCommand(
     );
   }
   return okAsync(undefined);
-}
-
-function saveChanged(
-  storage: StorageAdapter,
-  story: Story,
-  command: StoryCommand,
-  now: number,
-  log?: CommandLog,
-) {
-  const change = applyStoryCommand(story, command, now);
-  if (change.isErr()) {
-    return errAsync<StoryExecuted, StoryStoreError>(change.error);
-  }
-  const executed = (changes: readonly StoryRecordChange[]): StoryExecuted => ({
-    ...change.value,
-    before: story,
-    changes,
-  });
-  return saveNow(
-    storage,
-    change.value.story,
-    now,
-    [],
-    log ? (changes) => log(executed(changes)) : undefined,
-  ).map(({ changes }) => executed(changes));
 }
 
 /** Inside a book or chapter, at its end, or directly after another scene. */
@@ -1144,43 +1097,83 @@ export function startSceneDocument(
   );
 }
 
-/** Apply a form's name and placement as one atomic edit. */
-export function executeStoryCommands(
+/** Applies the commands in order as one atomic edit, with the log's records. */
+export const executeStoryCommands = (
   storage: StorageAdapter,
   commands: readonly StoryCommand[],
-  now = Date.now(),
-) {
+  now: number = Date.now(),
+  log?: CommandLog,
+) =>
+  executeStoryPlan(storage, {
+    removals: commands,
+    plan: () => ok(commands),
+    now,
+    log,
+  });
+
+/**
+ * Plans an edit on the bible as it is and saves it, as one step against
+ * other commands on this adapter. `removals` are what the plan may take
+ * away, since the editors of those close before the bible is read.
+ */
+export function executeStoryPlan<E extends { readonly kind: string } = never>(
+  storage: StorageAdapter,
+  {
+    removals,
+    plan,
+    alongside,
+    now,
+    log,
+  }: {
+    removals: readonly StoryCommand[];
+    plan: (story: Story) => Result<readonly StoryCommand[], E>;
+    /** What else goes in the same batch, given the bible before the edit. */
+    alongside?: (story: Story) => readonly BatchWrite[];
+    now: number;
+    log?: CommandLog | undefined;
+  },
+): ResultAsync<StoryExecuted, E | StoryStoreError> {
+  type Failure = E | StoryStoreError;
   const closers: PreparedRemoval[] = [];
   let preparing: ResultAsync<void, StoryStoreError> = okAsync(undefined);
-  for (const command of commands)
+  for (const command of removals)
     preparing = preparing.andThen(() =>
       prepareRemoval(storage, command).map((next) => {
         closers.push(next);
         return undefined;
       }),
     );
+  const save = (story: Story): ResultAsync<StoryExecuted, Failure> =>
+    plan(story)
+      .mapErr((error): Failure => error)
+      .asyncAndThen((commands) =>
+        validateLoose(storage, story, commands).andThen(() => {
+          const change = applyStoryCommands(story, commands, now);
+          if (change.isErr())
+            return errAsync<StoryExecuted, Failure>(change.error);
+          const executed = (
+            changes: readonly StoryRecordChange[],
+          ): StoryExecuted => ({ ...change.value, before: story, changes });
+          return saveNow(
+            storage,
+            change.value.story,
+            now,
+            alongside?.(story),
+            log ? (changes) => log(executed(changes)) : undefined,
+          )
+            .map(({ changes }) => executed(changes))
+            .mapErr((error): Failure => error);
+        }),
+      );
   return preparing
+    .mapErr((error): Failure => error)
     .andThen(() =>
       serialised(
         storage,
         () =>
-          loadNow(storage).andThen((story) => {
-            let validated: ResultAsync<Story, StoryStoreError> = okAsync(story);
-            for (const command of commands)
-              validated = validated.andThen((current) =>
-                validateLooseCommand(storage, current, command).andThen(() =>
-                  applyStoryCommand(current, command).map(
-                    (change) => change.story,
-                  ),
-                ),
-              );
-            return validated.andThen(() => {
-              const changed = applyStoryCommands(story, commands, now);
-              return changed.isErr()
-                ? errAsync<StorySaved, StoryStoreError>(changed.error)
-                : saveNow(storage, changed.value.story, now);
-            });
-          }),
+          loadNow(storage)
+            .mapErr((error): Failure => error)
+            .andThen(save),
         onThrow,
       ),
     )
@@ -1189,7 +1182,7 @@ export function executeStoryCommands(
         (async () => {
           for (const close of [...closers].reverse()) await close.rollback();
         })(),
-      ).andThen(() => errAsync<StorySaved, StoryStoreError>(error)),
+      ).andThen(() => errAsync<StoryExecuted, Failure>(error)),
     )
     .andThen((result) =>
       ResultAsync.fromSafePromise(
@@ -1198,6 +1191,25 @@ export function executeStoryCommands(
         })(),
       ).map(() => result),
     );
+}
+
+/** Checks the commands on loose documents, each on the story it will meet. */
+function validateLoose(
+  storage: StorageAdapter,
+  story: Story,
+  commands: readonly StoryCommand[],
+): ResultAsync<unknown, StoryStoreError> {
+  const loose = ({ type }: StoryCommand) =>
+    type === "removeDocument" || type === "restoreDocument";
+  let validated: ResultAsync<Story, StoryStoreError> = okAsync(story);
+  if (!commands.some(loose)) return validated;
+  for (const command of commands)
+    validated = validated.andThen((current) =>
+      validateLooseCommand(storage, current, command).andThen(() =>
+        applyStoryCommand(current, command).map((change) => change.story),
+      ),
+    );
+  return validated;
 }
 
 /**

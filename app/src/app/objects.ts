@@ -14,6 +14,16 @@ import {
   containerToRemove,
   type RemovedContainer,
 } from "~/story/containers";
+import {
+  addContainer,
+  type Direction,
+  type Drop,
+  lastBook,
+  placeContainer,
+  placeScene,
+  step,
+  type Unit,
+} from "~/story/manuscript-moves";
 import { formatRef } from "~/story/refs";
 import {
   executeStoryCommand,
@@ -40,16 +50,6 @@ import type { Bible } from "./bible";
 import { describeCommandError, describeRefusal } from "./environment";
 import type { Folders } from "./folders";
 import type { Manuscript } from "./manuscript";
-import {
-  addContainer,
-  type Direction,
-  type Drop,
-  lastBook,
-  placeContainer,
-  placeScene,
-  step,
-  type Unit,
-} from "./manuscript-moves";
 import {
   BOOK_FIELDS,
   CONTAINER_FIELDS,

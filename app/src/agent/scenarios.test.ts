@@ -23,11 +23,9 @@ import documentsFile from "../story/fixtures/lighthouse.documents.json";
 import { readerOrderQuery } from "../story/queries";
 import { loadStory, saveStory } from "../story/store";
 import { parseStory, type Story } from "../story/story";
-import { STORY_TOOLS } from "../story/tools";
 import { buildContextPacket, packetText } from "./context";
 import type { ProfileBindings } from "./profiles";
 import { defaultSystemPrompt } from "./prompt";
-import { PROSE_TOOLS } from "./prose-tools";
 import { loadSessionLog } from "./records";
 import { replayModel, sameRequest } from "./replay";
 import { type AgentEvent, createAgentRunner } from "./runner";
@@ -101,38 +99,47 @@ describe("a multi-turn outline and rework session", () => {
   /** Scripts the model's side of both runs. */
   function scriptModel() {
     stub.script(
-      // Run 1, step 1: an edit, a query, and a call with a mistake.
+      // Run 1, step 1: a connected set, a query, and a call with a mistake.
       toolCalls(
         {
-          name: "addEvent",
+          name: "write",
           args: {
-            id: "relight",
-            label: "The relighting",
-            summary: "Mara relights the lamp with the last barrel.",
+            scenes: [
+              {
+                ref: "scene:relight",
+                title: "Relit",
+                summary: "Mara climbs to the lamp.",
+                depicts: ["event:relight"],
+              },
+            ],
+            events: [
+              {
+                ref: "event:relight",
+                label: "The relighting",
+                summary: "Mara relights the lamp with the last barrel.",
+              },
+            ],
           },
         },
+        { name: "read", args: { at: "scene:confession" } },
         {
-          name: "addScene",
-          args: {
-            id: "relight",
-            title: "Relit",
-            summary: "Mara climbs to the lamp.",
-          },
+          name: "write",
+          args: { scenes: [{ ref: "scene:relight", viewpoint: "actor:mora" }] },
         },
-        { name: "readerOrder", args: { before: "confession" } },
-        { name: "setSceneEvents", args: { id: "relight" } },
       ),
       // Run 1, step 2: fixes the mistake.
       toolCalls({
-        name: "setSceneEvents",
-        args: { id: "relight", depicts: ["relight"] },
+        name: "write",
+        args: { scenes: [{ ref: "scene:relight", viewpoint: "actor:mara" }] },
       }),
       // Run 1, step 3: done.
       reply("Added the relighting and its scene, after the confession."),
       // Run 2, step 4: the rework.
       toolCalls({
-        name: "describeEvent",
-        args: { id: "storm", summary: "One night of gale." },
+        name: "write",
+        args: {
+          events: [{ ref: "event:storm", summary: "One night of gale." }],
+        },
       }),
       // Run 2, step 5: done.
       reply("The storm is one night now."),
@@ -166,12 +173,15 @@ describe("a multi-turn outline and rework session", () => {
       "confession",
       "relight",
     ]);
-    expect(story.scenes.at(-1)?.depicts).toEqual(["relight"]);
+    expect(story.scenes.at(-1)).toMatchObject({
+      depicts: ["relight"],
+      viewpoint: "mara",
+    });
     expect(story.timeline.events.find((e) => e.id === "storm")?.summary).toBe(
       "One night of gale.",
     );
 
-    // The first request: the plan profile, every tool, the default prompt,
+    // The first request: the plan profile, the six tools, the default prompt,
     // and the writer's message under the world's context.
     const [request1, request2, request3, request4, request5] = stub.received;
     if (request1 === undefined || request5 === undefined) {
@@ -186,7 +196,7 @@ describe("a multi-turn outline and rework session", () => {
       (request1.tools as { function: { name: string } }[]).map(
         (t) => t.function.name,
       ),
-    ).toEqual([...STORY_TOOLS, ...PROSE_TOOLS].map((t) => t.name));
+    ).toEqual(["search", "read", "write", "editProse", "remove", "check"]);
     expect(messages(request1)[0]).toEqual({
       role: "system",
       content: defaultSystemPrompt("plan"),
@@ -210,21 +220,16 @@ describe("a multi-turn outline and rework session", () => {
       (m): m is ToolCallMessage => m.role === "assistant" && "tool_calls" in m,
     );
     expect(calls?.tool_calls.map((c) => c.function.name)).toEqual([
-      "addEvent",
-      "addScene",
-      "readerOrder",
-      "setSceneEvents",
+      "write",
+      "read",
+      "write",
     ]);
     const results = messages(request2 ?? {}).filter((m) => m.role === "tool");
-    expect(results.map((m) => JSON.parse(m.content as string).ok)).toEqual([
-      true,
-      true,
-      true,
-      false,
+    expect(results.map((m) => m.content)).toEqual([
+      expect.stringMatching(/^Created event:relight, scene:relight\./),
+      expect.stringContaining("Held back and not told yet:"),
+      expect.stringMatching(/^Nothing was saved.*\n- scenes\[0\]\.viewpoint: /),
     ]);
-    expect(JSON.parse(results[3]?.content as string)).toMatchObject({
-      error: { kind: "invalid_arguments" },
-    });
     expect(messages(request3 ?? {})).toHaveLength(
       messages(request2 ?? {}).length + 2,
     );
@@ -244,11 +249,9 @@ describe("a multi-turn outline and rework session", () => {
       },
     ]);
     // The rework's result is the edit's whole report.
-    const rework = JSON.parse(
-      (lastOf(request5, "tool")?.content ?? "{}") as string,
+    expect(lastOf(request5 ?? {}, "tool")?.content).toStartWith(
+      "Changed event:storm (summary).",
     );
-    expect(rework).toMatchObject({ ok: true, kind: "mutation" });
-    expect(rework.warnings).toMatchObject({ contradictions: [], stale: null });
 
     // No API key reaches a request body or the log.
     const log = await value(loadSessionLog(storage, "s1"));
@@ -274,7 +277,7 @@ describe("a multi-turn outline and rework session", () => {
       [2, REWORK],
     ]);
     expect(steps.map((s) => [s.index, s.run, s.calls.length])).toEqual([
-      [1, 1, 4],
+      [1, 1, 3],
       [2, 1, 1],
       [3, 1, 0],
       [4, 2, 1],
@@ -289,31 +292,30 @@ describe("a multi-turn outline and rework session", () => {
     if (!step1?.response.ok || !step3?.response.ok) {
       throw new Error("expected the steps to have answers");
     }
-    expect(step1.response.completion.toolCalls).toHaveLength(4);
+    expect(step1.response.completion.toolCalls).toHaveLength(3);
     expect(step3.response.completion.text).toBe(
       "Added the relighting and its scene, after the confession.",
     );
 
     // The edits each call made, record by record.
-    const [addEvent, addScene, readerOrder, refused] = step1.calls;
-    expect(addEvent?.changes).toEqual([
-      {
-        id: "event/relight",
-        kind: "event",
-        before: null,
-        after: {
-          id: "relight",
-          label: "The relighting",
-          summary: "Mara relights the lamp with the last barrel.",
-        },
-      },
-    ]);
-    expect(addScene?.changes.map((c) => c.id).sort()).toEqual([
+    const [write, read, refused] = step1.calls;
+    expect(write?.changes.map((c) => c.id).sort()).toEqual([
+      "event/relight",
       "scene/relight",
       "sceneOrder",
     ]);
-    expect(readerOrder?.result).toMatchObject({ ok: true, kind: "query" });
-    expect(readerOrder?.changes).toEqual([]);
+    expect(write?.changes.find(({ id }) => id === "event/relight")).toEqual({
+      id: "event/relight",
+      kind: "event",
+      before: null,
+      after: {
+        id: "relight",
+        label: "The relighting",
+        summary: "Mara relights the lamp with the last barrel.",
+      },
+    });
+    expect(read?.result).toMatchObject({ ok: true, kind: "query" });
+    expect(read?.changes).toEqual([]);
     expect(refused?.result).toMatchObject({ ok: false });
     expect(refused?.changes).toEqual([]);
     expect(step4?.calls[0]?.changes).toEqual([

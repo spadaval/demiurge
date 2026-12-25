@@ -4,18 +4,18 @@
  * chapters between books.
  */
 import { useCallback, useMemo } from "react";
+import {
+  type Drop,
+  placeContainer,
+  placeScene,
+  type Unit,
+} from "~/story/manuscript-moves";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import { activeStory, ownedDocuments, trashedDocuments } from "~/story/trash";
 import { worldTab } from "~/workspace/tabs";
 import { useRowDrag } from "./drag";
 import { useServices, useStore } from "./hooks";
 import type { ManuscriptView, SceneRow } from "./manuscript";
-import {
-  type Drop,
-  placeContainer,
-  placeScene,
-  type Unit,
-} from "./manuscript-moves";
 import { useDocumentName } from "./names";
 import { useNewItems } from "./object-menus";
 import { untitled } from "./objects";
