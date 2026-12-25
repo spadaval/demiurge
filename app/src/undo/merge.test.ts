@@ -699,6 +699,45 @@ test("a document's restore puts the bases since its moment in doubt, and so does
   expect(await it.has("v", "version")).toBe(true);
 });
 
+describe("a text a merge wrote over, whose listing ended while the merge was undone", () => {
+  const ended = {
+    "by dismissing it": (it: Versions) => it.settle("v", false),
+    "by a merge from Main, which wrote over it and undid that": async (
+      it: Versions,
+    ) => {
+      await it.write(MAIN, say("b1", "newer"));
+      const [latest] = (await value(it.storage.history.changes())).changes;
+      await it.merge("v", MAIN);
+      await it.undo(MAIN, latest?.id ?? null);
+      await it.merge(MAIN, "v");
+    },
+  };
+  for (const [name, end] of Object.entries(ended))
+    test(`${name}, is listed when the merge is done again`, async () => {
+      const it = await Versions.start();
+      await it.open("v");
+      await it.fork("w");
+      await it.write("v", say("b1", "mine"));
+      await it.merge("v", MAIN);
+      await it.write("w", say("b1", "other"));
+      const { change } = await it.merge("w", "v");
+      const undone = await it.undo("v", change);
+      await end(it);
+      expect((await it.says("v"))[0]).toBe("b1: ‹mine›");
+      expect(await it.listed("v")).toEqual([]);
+      const again = await it.undo("v", undone.change);
+      const listed = [["d1 block:b1", "‹other›", "‹mine›"]];
+      expect(await it.listed("v")).toEqual(listed);
+      await it.merge("v", MAIN);
+      expect(await it.has(MAIN, "mine")).toBe(true);
+      // Undone and done once more, it says the same.
+      const back = await it.undo("v", again.change);
+      expect((await it.says("v"))[0]).toBe("b1: ‹mine›");
+      await it.undo("v", back.change);
+      expect(await it.listed("v")).toEqual(listed);
+    });
+});
+
 test("an ordinary edit and its undo keep the base", async () => {
   const it = await Versions.start();
   await it.write("v", say("b1", "version"));

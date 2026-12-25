@@ -30,7 +30,7 @@ import {
   isConflictKey,
   readConflict,
 } from "../sync/combine/conflicts";
-import { openConflict } from "../sync/combine/merge";
+import { openConflict, placeOf } from "../sync/combine/merge";
 import { writesBetween } from "../sync/combine/stored-trial";
 import {
   fail,
@@ -66,6 +66,9 @@ import { combineVersions, mergeProblem, mergeVersion } from "./merge";
 import { readingsBack } from "./passages";
 import {
   isContentPart,
+  isUndoing,
+  listAgain,
+  listedBy,
   relist,
   restoreMoment,
   rootOf,
@@ -233,9 +236,22 @@ function modelled(start: World): Kept {
             parts: new Map(held.parts).set("data", data),
           });
       }
+      const root = rootOf(change);
+      const merge = logs[side].find((made) => made.change === root);
+      if (isUndoing(change) && merge)
+        for (const [key, listed] of listedBy([merge])) {
+          const name = nameOf("annotations", key);
+          const held = next.get(name);
+          const data = held && listAgain(held, listed, worlds[side], next);
+          if (data)
+            next.set(name, {
+              ...held,
+              at,
+              parts: new Map(held.parts).set("data", data),
+            });
+        }
       if (loadProblem(next, worlds[side]) !== null) return null;
       if (changesBetween(worlds[side], next).length === 0) return null;
-      const root = rootOf(change);
       const first = seqOf(side, root);
       doubt(
         side,
@@ -596,10 +612,16 @@ async function run(
   const done = each((): Done[] => []);
   /** Whether a version has gone back, which puts bases in doubt. */
   let wentBack = false;
+  let usedAsMain = false;
+  /** The texts that were off each side's list once, for being dismissed. */
+  const dismissed = each(() => new Set<string>());
   let worlds = await pair.worlds();
   const now = (side: Side) => worlds[side];
   const read = async () => {
     worlds = await pair.worlds();
+    for (const side of EVERY)
+      for (const text of endedAs("dismissed", now(side)))
+        dismissed[side].add(text);
   };
   /** Notes what went from a side that said `before`, but for `given`. */
   const note = (
@@ -622,11 +644,12 @@ async function run(
     const cut = new Map(removed[side]);
     // One that a merge took from its place and listed wasn't taken out. One
     // that was listed before is there still, whoever took it from its place.
+    // And one that the other's writer dismissed is off the list, though the
+    // same words are in place.
     const isListed = (copy: Copy) =>
       has.has(textOf(copy)) &&
       !(
-        copy.startsWith("placed ") &&
-        had.has(`listed ${textOf(copy)}`) &&
+        (copy.startsWith("listed ") || had.has(`listed ${textOf(copy)}`)) &&
         mayTake(removed[other], copy, side)
       );
     note(side, before, new Set([...had].filter(isListed)), (copy) =>
@@ -649,6 +672,7 @@ async function run(
     checkMerge({
       base,
       wentBack,
+      reopened: (text, side) => usedAsMain && dismissed[side].has(text),
       into,
       from,
       merged,
@@ -773,6 +797,7 @@ async function run(
       const was = now(0);
       const cut = new Map(removed[0]);
       const change = await pair.makeMain(from, at);
+      usedAsMain = true;
       await read();
       const had = copiesIn(was);
       wentTo(0, was, cutOf(from, 0, removed[from]), []);
@@ -865,6 +890,19 @@ const endedAs = (as: Ended, world: World) =>
  */
 const waiting = (world: World) => endedAs("gone", world);
 
+/** Texts that `world` took from its list for a place it then deleted. */
+const takenThenDeleted = (world: World, other: World) =>
+  [...world.values()].flatMap((held) => {
+    const conflict = readConflict(held);
+    return conflict &&
+      placeOf(conflict, world) === null &&
+      placeOf(conflict, other) !== null
+      ? conflict.texts
+          .filter(({ ended }) => ended === "taken")
+          .flatMap((text) => [...textsOf(text)])
+      : [];
+  });
+
 /** The records that have a text in place. */
 const placesOf = (world: World, text: string): string[] =>
   [...withoutConflicts(world)].flatMap(([name, held]) =>
@@ -876,6 +914,11 @@ function checkMerge(options: {
   readonly base: World;
   /** Whether a version has gone back, which puts bases in doubt. */
   readonly wentBack: boolean;
+  /**
+   * Whether a side's writer may have undone dismissing a text while Use as
+   * Main has set a base: the side had dismissed it before.
+   */
+  readonly reopened: (text: string, side: Side) => boolean;
   readonly into: World;
   readonly from: World;
   readonly merged: World;
@@ -894,7 +937,7 @@ function checkMerge(options: {
 }): void {
   const { base, wentBack, into, from, merged, cutInto, cutFrom, accounted } =
     options;
-  const { deletedInto, deletedFrom, sides } = options;
+  const { deletedInto, deletedFrom, sides, reopened } = options;
   const problem = loadProblem(merged);
   if (problem) fail(`the merged world doesn't load: ${problem}`);
   const [ours, theirs, now] = [into, from, merged].map(textsIn) as [
@@ -914,6 +957,10 @@ function checkMerge(options: {
     // before that, and wherever it is merged, though it is only in place where
     // it was taken. That is a known limit (`docs/rebuild/history.md`).
     const taken = wentBack ? endedAs("taken", against) : new Set();
+    // So is this one. Use as Main sets a base that doesn't say that both had
+    // dismissed a text. If one side undoes that, so that the text is listed
+    // again, the other's old dismissal looks new and ends it once more.
+    const dismissed = endedAs("dismissed", against);
     for (const copy of copiesIn(world))
       if (
         gone(textOf(copy)) &&
@@ -929,6 +976,11 @@ function checkMerge(options: {
           copy.startsWith("listed ") &&
           taken.has(textOf(copy)) &&
           accounted(textOf(copy))
+        ) &&
+        !(
+          copy.startsWith("listed ") &&
+          dismissed.has(textOf(copy)) &&
+          reopened(textOf(copy), side)
         )
       )
         fail(`${copy} is lost, and nobody took it out`);
@@ -942,8 +994,16 @@ function checkMerge(options: {
     // It is rare: seeds 210204, 210564 and 210635, with deletions.
     ...(wentBack ? textsIn(base) : []),
   ]);
+  // Sync's rule offers a text again that one took from the list, though it
+  // then deleted what the text was in, if the other has changed the place and
+  // so keeps it.
+  const offered = new Set([
+    ...takenThenDeleted(into, from),
+    ...takenThenDeleted(from, into),
+  ]);
+  const placed = textsIn(withoutConflicts(merged));
   for (const text of now)
-    if (!known.has(text))
+    if (!known.has(text) && !(offered.has(text) && !placed.has(text)))
       fail(`${text} is back, though it was gone or settled in both`);
   // An older text never replaces a newer one.
   for (const [name, { key, parts }] of merged) {
