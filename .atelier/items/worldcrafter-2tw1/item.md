@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-2tw1
 title: Run the co-author on pi-durable, with its conversations kept in the world
-status: in_review
+status: approved
 mission: worldcrafter-9t1b
 labels: []
 priority: high
