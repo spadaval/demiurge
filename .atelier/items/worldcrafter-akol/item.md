@@ -43,3 +43,7 @@ Citations are their own part (`app/src/app/citations.tsx`), drawn in the frame o
 Articles never had the toolbar under selected words, so citing from one meant opening the panel first and then selecting. They have it now, with Rewrite and Cite.
 
 The column beside an article is at most 480px wide. On a full 4K window it was 990px, which put a row's "+" and menu far from its words.
+
+### Responses
+
+- 1-utgy.1: fixed in bd0a38819b1db6d4e411e28d203a007d633b764a
