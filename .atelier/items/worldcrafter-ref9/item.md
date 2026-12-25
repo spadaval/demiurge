@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-ref9
 title: Give the story agent six tools instead of 111, so one call can write a whole set of records
-status: in_review
+status: approved
 mission: worldcrafter-9t1b
 labels: []
 priority: high
@@ -72,3 +72,9 @@ What the models got wrong, and what changed for it:
 - `services.ts` refuses to start an article's text while the writer has an unsaved first draft of it. That glue has no test.
 
 `bun run check:fast`, `bun run build` and `bun run check:undo` pass on this branch with `master` at `a1cf6326` merged in.
+
+### Responses
+
+- 1-8qak.1: fixed in e33e9737b07d168a54bd98c2fa407ed7acc35f8d
+- 1-8qak.2: fixed in e33e9737b07d168a54bd98c2fa407ed7acc35f8d
+- 1-8qak.3: fixed in e33e9737b07d168a54bd98c2fa407ed7acc35f8d

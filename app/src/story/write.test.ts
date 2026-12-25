@@ -471,6 +471,48 @@ describe("write", () => {
     ]);
   });
 
+  test("an ID is never made of another kind's prefix, or of words", () => {
+    expect(
+      refused(lighthouse, {
+        actors: [
+          { ref: "person:nell", name: "Nell", kind: "person" },
+          { ref: "Nell Marsh", name: "Nell", kind: "person" },
+        ],
+        entities: [{ ref: "place:cove", name: "Cove", kind: "place" }],
+        scenes: [{ ref: "scene:arrival", actors: ["person:mara"] }],
+      }).map((line) => line.replace(/ For a new one.*/, "")),
+    ).toEqual([
+      'actors[0].ref: must be actor:id, not "person:nell"',
+      'actors[1].ref: must be actor:id, with no spaces, not "Nell Marsh".',
+      'entities[0].ref: must be entity:id, not "place:cove"',
+      'scenes[0].actors[0]: must be actor:id, not "person:mara"',
+    ]);
+    // One from before that has a colon in it is still reached by its ref.
+    const { after } = write(newStory(""), {
+      facts: [{ ref: "fact:old:one", text: "Old." }],
+    });
+    expect(after.facts.map(({ id }) => id)).toEqual(["old:one"]);
+  });
+
+  test("a place in the telling is a sibling or the start, and can't be cleared", () => {
+    const [first, second] = lighthouse.scenes;
+    expect(
+      refused(lighthouse, {
+        scenes: [
+          { ref: `scene:${second?.id}`, after: "" },
+          { ref: `scene:${first?.id}`, after: "chapter:one" },
+        ],
+        chapters: [{ ref: "chapter:new", title: "New", after: "" }],
+        books: [{ ref: "book:new", title: "New", after: "scene:arrival" }],
+      }),
+    ).toEqual([
+      `books[0].after: must be book:id, not "scene:arrival"`,
+      `chapters[0].after: can't be cleared: give chapter:id, or "start" for first`,
+      `scenes[0].after: can't be cleared: give scene:id, or "start" for first`,
+      `scenes[1].after: must be scene:id, not "chapter:one"`,
+    ]);
+  });
+
   test("a mistake inside a field says whose it is, and words aren't refs", () => {
     expect(
       refused(lighthouse, {
@@ -502,7 +544,7 @@ describe("write", () => {
         events: [{ ref: "event:wreck", causes: ["The rope parted."] }],
       }),
     ).toEqual([
-      'events[0].causes[0]: "The rope parted." is not a ref. Write it as an event of its own in this call, and give that one\'s ref here.',
+      'events[0].causes[0]: must be event:id, with no spaces, not "The rope parted.". For a new one, make up a short ID, such as event:the-rope-parted, and write the record under it in this call.',
     ]);
   });
 
@@ -570,6 +612,32 @@ describe("remove", () => {
     expect(activeStory(back.after).scenes.map((s) => s.id)).toContain(
       "arrival",
     );
+  });
+
+  test("a ref that was merged into another says which, and removes nothing", () => {
+    const mara = { kind: "actor", id: "entry-doc-mara" } as const;
+    expect(
+      planRemove(lighthouse, { refs: [mara], restore: [] })._unsafeUnwrapErr(),
+    ).toEqual([
+      {
+        path: "refs[0]",
+        message:
+          "actor:entry-doc-mara was merged into actor:mara. To take that one away, give its ref.",
+      },
+    ]);
+    const trashed = remove(lighthouse, {
+      refs: [{ kind: "scene", id: "arrival" }],
+      restore: [],
+    }).after;
+    const both = [{ kind: "scene", id: "arrival" }] as const;
+    expect(
+      planRemove(trashed, { refs: both, restore: both })._unsafeUnwrapErr(),
+    ).toEqual([
+      {
+        path: "refs[0]",
+        message: "scene:arrival is also in restore. Give one of the two.",
+      },
+    ]);
   });
 
   test("says what isn't there", () => {

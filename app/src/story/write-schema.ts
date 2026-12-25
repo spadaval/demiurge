@@ -49,22 +49,37 @@ export const isContainer = (kind: string): kind is ContainerKind =>
 export const kindName = (kind: WriteKind): string =>
   isContainer(kind) ? kind : KIND_NAMES[kind];
 
-const NAMES = new Set<string>([...Object.values(KIND_NAMES), ...CONTAINERS]);
-
 /** The ref of a record or a container, as text. */
 export const nameOf = (kind: WriteKind, id: string) =>
   `${kindName(kind)}:${id}`;
 
-/** An ID of one kind, from its ref or on its own. */
+/** `Mara Vance` as an ID: `mara-vance`. */
+const idLike = (words: string) =>
+  words
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .slice(0, 4)
+    .join("-");
+
+/**
+ * An ID of one kind, from its ref or on its own. An ID with a colon in it
+ * has to be given as a ref, since `person:mara` is a wrong kind and no ID.
+ */
 export const idOf = (kind: WriteKind): Schema<string> =>
   convert(string(), (text) => {
     const colon = text.indexOf(":");
     const prefix = text.slice(0, colon);
     const wanted = kindName(kind);
-    if (colon !== -1 && prefix !== wanted && NAMES.has(prefix))
+    if (colon !== -1 && prefix !== wanted)
       return err(`must be ${wanted}:id, not "${text}"`);
-    const id = prefix === wanted ? text.slice(colon + 1) : text;
-    return id.trim() === "" ? err(`must be ${wanted}:id`) : ok(id);
+    const id = text.slice(colon + 1);
+    if (id.trim() === "") return err(`must be ${wanted}:id`);
+    return /\s/.test(id)
+      ? err(
+          `must be ${wanted}:id, with no spaces, not "${text}". For a new one, make up a short ID, such as ${wanted}:${idLike(id)}, and write the record under it in this call.`,
+        )
+      : ok(id);
   });
 
 /** Any record's ref. Words in its place are the likeliest mistake. */
@@ -132,8 +147,18 @@ const container = {
 };
 
 /** A place in the telling: right after a sibling, or first. */
-const after = (kind: WriteKind, joins: string) =>
-  string(`A ${kind}, or "start". Alone, it also joins that one's ${joins}`);
+const after = (kind: ContainerKind | "scene", joins = "") =>
+  convert(string(`A ${kind}, or "start"${joins}`), (text) =>
+    text === "start"
+      ? ok(text)
+      : text === ""
+        ? err(
+            `can't be cleared: give ${kindName(kind)}:id, or "start" for first`,
+          )
+        : idOf(kind)
+            .parse(text, "")
+            .map((id) => nameOf(kind, id)),
+  );
 
 const when = convert(
   object(
@@ -297,7 +322,7 @@ export const WRITE_FIELDS = {
   books: array(
     object(
       { ref: idOf("book") },
-      { ...container, ...craft, after: string('A book, or "start"') },
+      { ...container, ...craft, after: after("book") },
     ),
   ),
   chapters: array(
@@ -306,7 +331,7 @@ export const WRITE_FIELDS = {
       {
         ...container,
         book: clearable(idOf("book")),
-        after: after("chapter", "book"),
+        after: after("chapter", ". Alone, it also joins that one's book"),
       },
     ),
   ),
@@ -318,7 +343,7 @@ export const WRITE_FIELDS = {
         summary: text,
         book: clearable(idOf("book")),
         chapter: clearable(idOf("chapter")),
-        after: after("scene", "chapter"),
+        after: after("scene", ". Alone, it also joins that one's chapter"),
         actors,
         viewpoint: clearable(idOf("actor")),
         depicts: events,
