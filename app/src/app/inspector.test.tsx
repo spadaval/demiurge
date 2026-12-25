@@ -384,10 +384,7 @@ describe("the World inspector", () => {
   });
 
   test("Scene order lists scenes, their years and the reader questions", async () => {
-    const { view, router } = await render(
-      await setup(),
-      "/world?at=reader-order",
-    );
+    const { view } = await render(await setup(), "/world?at=reader-order");
     expect(title(view)).toBe("Scene order");
     const reading = () =>
       [...view.querySelectorAll(".scene-order-row")].map((row) =>
@@ -407,21 +404,6 @@ describe("the World inspector", () => {
       "Will the light go out?never asked · not answered",
       "Why does Ivo come back?asked in 1.1 Arrival · answered in 1.1 Confession",
     ]);
-    // A scene's title opens its prose; its record says what it touches.
-    await act(() =>
-      router.navigate({ to: "/world", search: { at: "scene:confession" } }),
-    );
-    await until(() => title(view) === "Confession");
-    expect(view.querySelector(".page-meta")?.textContent).toStartWith(
-      "Scene 1.1Current scene · 7 words",
-    );
-    expect(touchList(view, "Touches")).toContainEqual({
-      kind: "Objects",
-      refs: ["The lamp"],
-    });
-    expect(view.querySelector(".page-head .button-primary")?.textContent).toBe(
-      "Open prose",
-    );
   });
 
   test("a question answered before it opens is a break", async () => {
@@ -863,18 +845,62 @@ describe("direct edits in the World inspector", () => {
         ...lighthouse,
         books: lighthouse.books.map((b) => ({ ...b, title: " " })),
         chapters: [],
+        // Only a scene with no text has a page of its own.
+        scenes: lighthouse.scenes.map(({ documentId: _, ...s }) => s),
       }),
       "/world?at=scene:storm-night",
     );
     expect(view.textContent).toContain("Untitled book › Chapter unavailable");
   });
 
+  test("a written scene's record opens beside its text, with what it touches", async () => {
+    const { view, router } = await render(
+      await setup(),
+      "/world?at=scene:confession",
+    );
+    await until(() => view.querySelector(".scene-details select") !== null);
+    const [scene] = lighthouse.scenes.filter((s) => s.id === "confession");
+    expect(router.state.location.pathname).toBe(`/doc/${scene?.documentId}`);
+    expect(view.querySelectorAll(".tab")).toHaveLength(1);
+    const part = (title: string) =>
+      [
+        ...(view
+          .querySelector(`.scene-details [aria-label="${title}"]`)
+          ?.querySelectorAll(".tool-row-main > a") ?? []),
+      ].map((a) => a.textContent);
+    // Its articles are with the world, and aren't listed again.
+    expect(part("World")).toContain("The lamp");
+    expect(part("Objects")).toEqual([]);
+    expect(part("Reader questions")).toEqual(["Why does Ivo come back?"]);
+  });
+
+  test("starting a planned scene turns its page into its text, with nothing open beside it", async () => {
+    const { view, router } = await render(
+      await setup({
+        ...lighthouse,
+        scenes: lighthouse.scenes.map(({ documentId, ...s }) =>
+          s.id === "confession"
+            ? s
+            : { ...s, ...(documentId && { documentId }) },
+        ),
+      }),
+      "/world?at=scene:confession",
+    );
+    await act(async () => button(view, "Start writing").click());
+    await until(() => view.querySelector(".prose") !== null);
+    await settle();
+    expect(router.state.location.pathname).toStartWith("/doc/");
+    expect(view.querySelectorAll(".tab")).toHaveLength(1);
+    expect(view.querySelector(".scene-details")).toBeNull();
+  });
+
   test("a scene's viewpoint is chosen from the cast", async () => {
     const { view } = await render(await setup(), "/world?at=scene:storm-night");
-    const select = field<HTMLSelectElement>(
-      view,
-      "Viewpoint of “The night the light failed”",
+    await until(() => view.querySelector(".scene-details select") !== null);
+    const select = view.querySelector<HTMLSelectElement>(
+      "[aria-label='Viewpoint of “The night the light failed”']",
     );
+    if (!select) throw new Error("no viewpoint control");
     await type(select, "ivo");
     await until(() => report(view) !== "");
     await settle();

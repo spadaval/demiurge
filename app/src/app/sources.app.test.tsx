@@ -1,5 +1,5 @@
 /**
- * `<Sources session={session} />` on scenes (an article's own page has its
+ * `<SceneDetails session={session} active />` on scenes (an article's own page has its
  * side of this, in `article.app.test.tsx`):
  * - Manual scene → Wiki link/unlink using the same story commands as the agent.
  * - Prose detection of article names and aliases for suggested links.
@@ -39,8 +39,8 @@ import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace, type Workspace } from "~/workspace/workspace";
 import { AppProviders, type AppServices } from "./hooks";
 import { createLayerSource } from "./layers";
+import { SceneDetails } from "./scene-details";
 import { createAppServices } from "./services";
-import { Sources } from "./sources";
 import { CITATION_KIND, listDocumentCitations } from "./sources-model";
 
 declare global {
@@ -259,7 +259,7 @@ afterEach(() => {
   storage.close();
 });
 
-describe("<Sources /> scene → Wiki linking and suggestions", () => {
+describe("<SceneDetails /> scene → Wiki linking and suggestions", () => {
   test("detects article names and aliases in active prose, and links/unlinks via story commands", async () => {
     const sceneSession: DocumentSession = (
       await workspace.commands.openDocument("ferry")
@@ -269,7 +269,7 @@ describe("<Sources /> scene → Wiki linking and suggestions", () => {
     const view = await mountNode(
       <div>
         <div data-testid="scene-panel">
-          <Sources session={sceneSession} />
+          <SceneDetails session={sceneSession} active />
         </div>
       </div>,
     );
@@ -338,12 +338,12 @@ describe("<Sources /> scene → Wiki linking and suggestions", () => {
   });
 });
 
-describe("<Sources /> passage-attached citations", () => {
+describe("<SceneDetails /> passage-attached citations", () => {
   test("creates URL and internal citations on selected passages, navigates to passage, and round-trips through world export/import", async () => {
     const session: DocumentSession = (
       await workspace.commands.openDocument("ferry")
     )._unsafeUnwrap();
-    const view = await mountNode(<Sources session={session} />);
+    const view = await mountNode(<SceneDetails session={session} active />);
 
     // Select "six cubits at full moon" in block b2 (path [1, 0]).
     const b2Text =

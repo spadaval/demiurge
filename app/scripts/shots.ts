@@ -279,7 +279,13 @@ const SHOTS: readonly Shot[] = [
     act: `await select(1, 4, 60); await press("Rewrite"); await wait(300); document.querySelector(".writing-actions .button-primary").click(); await wait(2500);`,
     still: true,
   },
-  { name: "links-tool", at: "/", act: tool("Links"), still: true },
+  { name: "details", at: "/", act: tool("Details"), still: true },
+  {
+    name: "details-end",
+    at: "/",
+    act: `await press("Details"); await wait(200); document.querySelector(".scene-check > summary").click(); await wait(200); document.querySelector(".document-tool:not([hidden])").scrollTo(0, 99999);`,
+    still: true,
+  },
   {
     name: "links-cite",
     at: "/",
@@ -388,7 +394,12 @@ const SHOTS: readonly Shot[] = [
   { name: "contradictions", at: "/world?at=contradictions" },
   { name: "scene-order", at: "/world?at=reader-order" },
   { name: "article", at: "/world?at=actor:ardelia" },
-  { name: "scene-record", at: "/world?at=scene:scene-4-2" },
+  // A written scene's record: its page, with Details open.
+  {
+    name: "scene-record",
+    at: "/world?at=scene:scene-4-2",
+    act: `await wait(300); if (!location.hash.startsWith("#/doc/") || !document.querySelector(".scene-details")) throw new Error("its details did not open");`,
+  },
   {
     name: "scene-order-menu",
     at: "/world?at=reader-order",
@@ -422,11 +433,6 @@ const SHOTS: readonly Shot[] = [
   { name: "quantity", at: "/world?at=count:lamps" },
   { name: "question", at: "/world?at=open-question:who-lit-lamps" },
   { name: "record-gone", at: "/world?at=drive:gone" },
-  {
-    name: "scene-record-menu",
-    at: "/world?at=scene:scene-4-2",
-    act: press("More actions for The Sealed Door"),
-  },
   ...["cast", "timeline", "questions", "contradictions", "reader-order"].map(
     (view): Shot => ({
       name: `empty-${view}`,

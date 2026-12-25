@@ -315,7 +315,7 @@ function Infobox({ subject }: { subject: ArticleSubject }) {
         </Part>
       )}
       <OfText subject={subject} />
-      <Gaps subject={subject} />
+      <Gaps subject={subject} frame={Part} />
     </aside>
   );
 }

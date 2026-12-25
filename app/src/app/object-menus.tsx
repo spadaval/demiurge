@@ -22,7 +22,6 @@ import type { Ref, Story } from "~/story/story";
 import { activeStory } from "~/story/trash";
 import { wikiTree } from "~/story/wiki";
 import { targetText } from "~/talk/scope";
-import { activeTab } from "~/workspace/tabs";
 import { articleRecord } from "./articles";
 import { useServices } from "./hooks";
 import { step } from "./manuscript-moves";
@@ -102,7 +101,7 @@ export function useObjectMenu(): (
 ) => readonly MenuItem[] {
   const { bible, talk, workspace, objects } = useServices();
   const newItems = useNewItems();
-  const navigate = useNavigate();
+  const _navigate = useNavigate();
   return (target, { at, rename, more = [] }) => {
     const state = bible.state.get();
     const story = state.kind === "ready" ? activeStory(state.story) : null;
@@ -157,7 +156,6 @@ export function useObjectMenu(): (
         run: () => void objects.addScene({ kind: "after", id: target.id }),
       },
       SEPARATOR,
-      ...open,
       // A page has it at its head already.
       about !== null &&
         at !== "page" && {

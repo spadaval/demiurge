@@ -2275,7 +2275,7 @@ test("an article says what its text names and cites, and Cite on its words opens
   await type(title(), "Harbour rolls");
   // It isn't a tool here, so the bar has nothing to say of it.
   expect(view.querySelector(".document-toolbar")?.textContent).not.toContain(
-    "Links",
+    "Details",
   );
   await type(
     view.querySelector('.infobox input[name="url"]'),

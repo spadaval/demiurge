@@ -7,7 +7,7 @@ import type { Scene, Story } from "~/story/story";
 import type { DocumentSession } from "~/workspace/document-session";
 import { Problem, useEditorSnapshot } from "./citations";
 import { describeRefusal } from "./environment";
-import { useServices, useStore } from "./hooks";
+import { useServices } from "./hooks";
 import { MenuButton, type MenuItem, useMenu } from "./menu";
 import {
   ARTICLE_LINK_LABELS,

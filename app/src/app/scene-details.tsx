@@ -4,6 +4,7 @@
  * opens. A scene with no text yet has these on a page (`./record-page.tsx`).
  */
 import { useMemo } from "react";
+import type { StoryCommand } from "~/story/commands";
 import { formatRef } from "~/story/refs";
 import { sceneOfDocument } from "~/story/scenes";
 import type { Actor, Ref, Scene } from "~/story/story";
@@ -72,14 +73,17 @@ export function SceneDetails({
 }
 
 /** How a scene's summary is asked for and saved, wherever it is written. */
-export const summaryOf = ({ id, summary }: Scene) =>
-  ({
-    field: "summary",
-    label: "Summary",
-    placeholder: "Add a summary",
-    value: summary,
-    command: (summary: string) => ({ type: "updateScene", id, summary }),
-  }) as const;
+export const summaryOf = ({ id, summary }: Scene) => ({
+  field: "summary",
+  label: "Summary",
+  placeholder: "Add a summary",
+  value: summary,
+  command: (text: string): StoryCommand => ({
+    type: "updateScene",
+    id,
+    summary: text,
+  }),
+});
 
 function SceneFields({ scene }: { scene: Scene }) {
   return (

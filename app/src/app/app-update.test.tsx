@@ -860,7 +860,7 @@ describe("Edits outside the manuscript autosave", () => {
 
   test("a citation draft blocks the update until cancelled", async () => {
     const { session, click, blocked, allowed } = await openEditor();
-    await click("Links");
+    await click("Details");
     await act(async () => {
       session.editor.tf.select({
         anchor: { path: [0, 0], offset: 0 },
