@@ -48,7 +48,7 @@ import { createFetchTransport } from "../sync/transport";
 import { inProcessWorker, sqliteD1 } from "../worker/testing";
 import { agreedBase } from "./agreed";
 import { mergeVersion } from "./merge";
-import { mergeTrial } from "./merge-trial";
+import { DISMISSALS, mergeTrial } from "./merge-trial";
 import {
   add,
   addScene,
@@ -1329,6 +1329,13 @@ test("versions lose nothing in any run of edits and merges", async () => {
   expect(listing).toBeGreaterThan(25);
   for (let seed = 1; seed <= 60; seed++)
     await mergeTrial(seed, 900, { only: DELETIONS });
+}, 60_000);
+
+test("a text listed twice counts as let go once its writer let go of each", async () => {
+  // It stood in the page its writer deleted, and was listed there as well.
+  await mergeTrial(720255, 900, { only: DELETIONS });
+  // Dismissed while an undone merge listed it once more.
+  await mergeTrial(740018, 900, { only: DISMISSALS });
 }, 60_000);
 
 test("nor on real storage, with undo, restore and new device IDs", async () => {

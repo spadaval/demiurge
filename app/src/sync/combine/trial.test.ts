@@ -28,6 +28,13 @@ test("three devices lose nothing when they delete what others write in", () => {
     trials({ from, count: 1, length: 200, only: DELETIONS });
 }, 60_000);
 
+test("a listed text is dropped only where its writer let it go", () => {
+  // One wrote over a text that another then lists, and a third had dismissed.
+  trials({ from: 18747, count: 1, length: 80, only: DELETIONS });
+  // An alternative deleted apart, in a passage that was deleted and put back.
+  trials({ from: 524823, count: 1, length: 80 });
+});
+
 test("a text that a device took outlasts another's dismissal of it", () => {
   // Seeds that lost one under an earlier rule.
   for (const from of [9, 98])

@@ -147,6 +147,10 @@ A settled text is listed again if:
 - it was settled because it stood in place, and another device that hadn't heard has something else there;
 - a later combination leaves the same text of the same change out again.
 
+A listed text also goes off the list when another device writes over it where it stood, since nobody wants it any more. The same goes for a listed deletion once what was deleted is put back. Putting back a passage says that of the passage alone: if another device had deleted one of its alternatives, that stays listed.
+
+**Known limit:** whether a text that was written over stays listed can depend on who syncs first. Say one device writes a paragraph and then writes over it. A second had listed the first text, dismissed it, and by undoing its own edit has it in place. A third still lists it. If the second syncs first, it lists the text again, and the third then takes it off without its writer having settled it. All devices end up the same, and what goes is a text that was written over by someone who saw it (seed 18747 of the rule, with deletions).
+
 Now and then one returns for no such reason, which loses nothing. The three-device test counts those and names their seeds, and doesn't fail on them.
 
 Undoing a change that took a text lists that text again, and redoing it settles it again, unless the paragraph has been written over since: then the text stays listed. Emptying Trash leaves these records alone, and so does undoing any other edit. A restore, Use as Main, or undoing one of those or a merge settles nothing either. It lists a settled text again where it takes that text out of its place ([Versions](history.md#versions)).

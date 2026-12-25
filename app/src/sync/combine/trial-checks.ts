@@ -1043,6 +1043,10 @@ function checkFields(
       ],
       writesIn(name),
       unsentIn(name),
+      (unit, text) =>
+        readConflict(local.get(conflictName({ ...now, unit })))?.texts.some(
+          (one) => one.ended && listedKey(one) === listedKey(text),
+        ) ?? false,
     );
   }
 }
@@ -1101,6 +1105,8 @@ function checkListed(
   [was, theirs, ours]: readonly [View, View, View],
   writes: readonly Wrote[],
   unsent: readonly Wrote[],
+  /** Whether this device had that very text off its list. */
+  ended: (unit: string, text: ListedText) => boolean,
 ): void {
   const says = (a: Text, b: Text) =>
     "gone" in a || "gone" in b
@@ -1162,6 +1168,11 @@ function checkListed(
         );
         if (replaced && side === ours && !hasOwner(was.held, unit) && over)
           continue;
+        // Somebody wrote over it where it stood, and this device took it off
+        // its list for that. A device that still had it in place, though
+        // dismissed, listed it again meanwhile, which says nothing new
+        // (docs/rebuild/sync.md, "Conflicts").
+        if (side === theirs && over && ended(unit, text)) continue;
         fail(`${canonicalJson(text)} was listed for ${unit} of ${name}`);
       }
 }
