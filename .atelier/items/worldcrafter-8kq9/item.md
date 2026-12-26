@@ -55,7 +55,7 @@ and lets the writer set a date or an order without leaving the list.
 ### Round 3
 
 A new implementer took this over from the round 2 thread to fix the three
-findings of `2-l497`, and merged `master` in, with the new article page. Nothing
+findings of `2-l497`, and merged `master` in. Nothing
 the writer set elsewhere is lost by a drag, and changing the eras no longer moves
 an event whose date form is open.
 
@@ -164,9 +164,11 @@ to annoy, the list's last order could be kept on the device as a hint.
 
 ### Checks
 
-- `bun run check:fast` passes on round 3's code with `master` merged in: types,
-  lint and 6,339 tests. One run before it failed only the 30 s CPU limit of the 50 KB
-  streaming test in `generate.test.ts`, with Chrome taking screenshots beside it.
+- `bun run check:fast` passes on round 3's code with `master` merged in, the
+  co-author's `worldcrafter-kv1y` included: types, lint and 6,344 tests. Four
+  earlier runs failed: one on an import order, since fixed, and three on time
+  limits in `generate.test.ts` and `undo/merge.test.ts` while other work had the
+  machine. This item changes neither.
 - `bun run build` passes.
 - `bun run shots` was run for the Timeline's eleven pages on both screens, 22
   pictures, none scrolling sideways. `timeline-reference-undated` and
