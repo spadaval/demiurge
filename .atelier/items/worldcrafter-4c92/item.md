@@ -10,6 +10,7 @@ priority: high
 blocked_by: []
 implementers:
 - thread:delegated-task:command%3Amcp%3A8892f929-2bcd-48c9-831f-f222283badbb%3Adelegate-task%3Aimpl-worldcrafter-4c92-r1
+- mcp:launch:f1e573ab7c00bb0f19e03b026201b27c2d3f51c1fc4b00e9bf67c03cd74a5bd8
 ready: null
 trivial: null
 caused_by: null
