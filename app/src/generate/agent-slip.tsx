@@ -33,7 +33,13 @@ import {
 } from "~/agent/inspect";
 import type { EditScope, NextTurnEdits } from "~/agent/next-turn";
 import { outputLimitProblem } from "~/llm/client";
-import type { ChatMessage, JsonObject, LlmRequest, Sampler } from "~/llm/types";
+import type {
+  ChatMessage,
+  JsonObject,
+  LlmRequest,
+  Sampler,
+  ToolDefinition,
+} from "~/llm/types";
 import { count, Part, ScopeChoice, SentPart, scopeState } from "./slip-parts";
 
 /** Where a request goes, for the slip's target line. */
@@ -274,6 +280,18 @@ function TraceItem({
   );
 }
 
+/** Count the actual serialized array, including its separators. */
+function ToolSchemas({ tools }: { tools: unknown }) {
+  return Array.isArray(tools) && tools.length > 0 ? (
+    <SentPart
+      label="Tool schemas"
+      kind="tools"
+      value={JSON.stringify(tools)}
+      code
+    />
+  ) : null;
+}
+
 /** A past or running agent turn: what it sent, and what it did. A record. */
 export function AgentTurnSlip({
   title,
@@ -320,6 +338,7 @@ export function AgentTurnSlip({
               kind="system"
               value={systemMessageOf(first) ?? ""}
             />
+            <ToolSchemas tools={first.body.tools} />
             <SentPart
               label="Model"
               kind="parameters"
@@ -424,6 +443,7 @@ export function AgentTurnSlip({
 
 /** What the next turn would send, before the writer's edits. */
 export type NextTurnBase = {
+  tools?: readonly ToolDefinition[];
   /** Exact saved conversation accompanying the next question, including tool results. */
   history?: readonly ChatMessage[];
   systemPrompt: string;
@@ -538,6 +558,7 @@ export function nextTurnEdits(
 
 export type NextTurnSlipProps = {
   readonly kind: "next";
+  readonly openModel?: boolean;
   readonly target: SlipTarget;
   readonly base: NextTurnBase;
   readonly draft: NextTurnDraft;
@@ -552,6 +573,7 @@ export type NextTurnSlipProps = {
  * are the caller's (`draft`), since the composer's Send sends them.
  */
 export function NextTurnSlip({
+  openModel,
   target,
   base,
   draft,
@@ -594,7 +616,12 @@ export function NextTurnSlip({
             />
           )}
         </Part>
-        <details className="context-viewer-part" data-role="model">
+        <ToolSchemas tools={base.tools} />
+        <details
+          className="context-viewer-part"
+          data-role="model"
+          open={openModel || undefined}
+        >
           <summary>
             <span className="context-viewer-part-label">Model</span>
             <span className="context-viewer-part-size">

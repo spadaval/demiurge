@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
 import { estimateTokens } from "../llm/client";
 import { STORY_TOOLS } from "../story/tools";
+import { WRITE_FIELDS } from "../story/write-schema";
 import { CO_AUTHOR_TOOLS, coAuthorToolDefinition } from "./co-author-tools";
 import {
   CRAFT_GUIDANCE,
   defaultSystemPrompt,
+  PLANNING_PRESETS,
   PROSE_GUIDANCE,
   promptForTools,
   TOOL_MECHANICS,
@@ -17,8 +19,10 @@ test("the craft guidance is craft.md, word for word", async () => {
   expect(CRAFT_GUIDANCE).toBe(craft);
 });
 
-test("the planning prompt is the craft guidance, then the tool mechanics", () => {
-  const prompt = defaultSystemPrompt("plan");
+test("only Story Sketch adds the craft guidance to the planning prompt", () => {
+  expect(PLANNING_PRESETS[0].prompt).toBe(defaultSystemPrompt("plan"));
+  expect(defaultSystemPrompt("plan")).not.toContain(CRAFT_GUIDANCE.trim());
+  const { prompt } = PLANNING_PRESETS[1];
   const craftAt = prompt.indexOf(CRAFT_GUIDANCE.trim());
   expect(craftAt).toBeGreaterThan(0);
   expect(prompt.indexOf(TOOL_MECHANICS)).toBeGreaterThan(craftAt);
@@ -86,4 +90,36 @@ test("every story command is reached by a tool, or listed with why not", async (
 test("the definitions stay small: they go with every request", () => {
   const sent = JSON.stringify(CO_AUTHOR_TOOLS.map(coAuthorToolDefinition));
   expect(estimateTokens(sent)).toBeLessThan(6700);
+  // Includes room for the next wave of story record kinds.
+  expect(defaultSystemPrompt("plan").length + sent.length).toBeLessThanOrEqual(
+    14000,
+  );
+});
+
+test("the one write tool still teaches nested and less common fields", () => {
+  const writes = CO_AUTHOR_TOOLS.filter((t) => t.name === "write").map(
+    coAuthorToolDefinition,
+  );
+  expect(writes).toHaveLength(1);
+  const fields = writes[0]?.function.parameters?.properties;
+  if (!fields || typeof fields !== "object" || Array.isArray(fields))
+    throw new Error("Missing write properties");
+  expect(Object.keys(fields)).toEqual(Object.keys(WRITE_FIELDS));
+  for (const [key, hints] of Object.entries({
+    actors: ["memberOf", "since", "until", "joining event ref"],
+    events: ["parent", "when", "start", "order"],
+    world: ["eras", "epoch", "backward", "forward"],
+    versions: ["event", "by:[actor ref]"],
+    counts: ["values", "at!", "value!:number", "more_than_half"],
+    candidates: ["candidate:question-id/its-id", "touches"],
+    readerQuestions: ["opensAt", "answeredAt"],
+    deliberateGaps: ["gap!", "reason!"],
+    books: ["wordTarget", "after"],
+    chapters: ["book", "after"],
+    folders: ["parent", "defaultKind"],
+    scenes: ["chapter", "depicts"],
+  })) {
+    for (const hint of hints)
+      expect(JSON.stringify(fields[key])).toContain(hint);
+  }
 });

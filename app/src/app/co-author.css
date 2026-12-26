@@ -117,8 +117,7 @@
   outline-offset: -2px;
 }
 
-/* The message box: at the foot of a conversation, where the next message
-   goes, and at the head of the list, where a conversation starts. */
+/* The conversation and the list both scroll above the box. */
 .co-author-foot {
   flex: none;
   padding: 8px var(--co-author-inset) 16px;
@@ -643,7 +642,43 @@ button.subject-link:hover {
   container: co-author-foot / inline-size;
 }
 
-@container co-author-foot (max-width: 480px) {
+.composer-foot > .composer-actions {
+  display: none;
+}
+
+.composer-foot > .composer-model {
+  min-width: 0;
+  max-width: 28%;
+  padding-inline: 4px;
+  gap: 4px;
+  font-size: var(--text-xs);
+}
+
+.composer-model > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.co-author-foot .composer-foot {
+  align-items: center;
+  column-gap: 4px;
+}
+
+.composer-foot .subject-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@container co-author-foot (width < 480px) {
+  .composer-foot > .composer-model {
+    display: none;
+  }
+
+  .composer-foot > .composer-actions {
+    display: inline-grid;
+  }
+
   .composer-foot {
     flex-wrap: wrap;
     align-items: center;

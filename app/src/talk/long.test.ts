@@ -208,9 +208,12 @@ const topic = (message: string) => ({
 });
 
 test("messages added to a turn that are summed up before any request had them count as given", async () => {
-  const added = [1, 2, 3, 4].map(
-    (n) => `ADDED ${n}. ${"The tide comes in and goes out. ".repeat(300)}`,
+  // Fill the window with the additions alone, regardless of prompt size.
+  const line = "The tide comes in and goes out. ";
+  const page = line.repeat(
+    Math.ceil(WINDOW / 4 / inputTokens({ prompt: line })),
   );
+  const added = [1, 2, 3, 4].map((n) => `ADDED ${n}. ${page}`);
   const { storage, talk, summed, asked } = await scripted(async (_, count) => {
     if (count > 1) return { text: "All read." };
     for (const each of added) await value(talk.add("t", each));

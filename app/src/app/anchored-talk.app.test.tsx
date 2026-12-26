@@ -529,7 +529,7 @@ async function raised(title: string, scope: TopicScope) {
   )._unsafeUnwrap();
 }
 
-test("Discuss counts what is open about a scene, and lists it under a new question", async () => {
+test("Discuss counts what is open about a scene and keeps it in the list", async () => {
   await raised("Too early for the storm?", {
     kind: "scene",
     scene: "storm-night",
@@ -537,6 +537,7 @@ test("Discuss counts what is open about a scene, and lists it under a new questi
   await openScene();
   await until(() => text(".talk-action") === "Discuss1", "the count");
   await click(query(".talk-action"));
+  await click(query(".co-author-all"));
   await until(() => query(".conversation-row") !== null, "the list");
   expect(workspace.tabs.get().open).toEqual(["doc-storm-night"]);
   expect(text(".conversations h3")).toBe(
@@ -580,6 +581,7 @@ test("an article's prose in a document tab has the article's Talk", async () => 
   await render("/doc/doc-lamp");
   await until(() => text(".talk-action") === "Discuss1", "the article's Talk");
   await click(query(".talk-action"));
+  await click(query(".co-author-all"));
   await until(() => query(".conversation-row") !== null, "the list");
   expect(text(".conversation-title")).toBe("Whose lamp?");
   expect(subject()).toBe("Pinned to The lamp");
@@ -764,7 +766,7 @@ test("a passage whose scene is removed keeps the unsent question, and Undo bring
   expect(stub.received).toHaveLength(0);
 });
 
-test("a story that can't be read says so over the list, and keeps the question", async () => {
+test("a story that can't be read says so in the new conversation, and keeps the question", async () => {
   await hostedPassage();
   const field = () => query<HTMLTextAreaElement>(".composer textarea");
   await type(field(), "Which word?");
@@ -777,11 +779,11 @@ test("a story that can't be read says so over the list, and keeps the question",
       cause: null,
     });
   await act(() => services.bible.refresh());
-  expect(text(".conversations .co-author-problem")).toContain("Read refused");
+  expect(text(".thread-scroll .co-author-problem")).toContain("Read refused");
   expect(field()?.value).toBe("Which word?");
   services.bible.storage.storyRecords.list = list;
-  await click(control("Try again", ".conversations"));
-  await until(() => query(".conversations .co-author-problem") === null);
+  await click(control("Try again", ".thread-scroll"));
+  await until(() => query(".thread-scroll .co-author-problem") === null);
   expect(quoted()).toBe("Echo");
   expect(stub.received).toHaveLength(0);
 });

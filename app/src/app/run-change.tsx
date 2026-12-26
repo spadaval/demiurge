@@ -230,7 +230,9 @@ function bringUp(head: HTMLElement | null) {
   ];
   const top = view.top + FOCUS_ROOM;
   if (at.top < top || at.bottom + FIRST_RECORD > view.bottom)
-    box.scrollTop += at.top - top;
+    // A fractional line height can put the target between pixels. Rounding
+    // up would scroll the top of the focus ring out of view.
+    box.scrollTop = Math.floor(box.scrollTop + at.top - top);
 }
 
 /** A thing as the page calls it: a scene with its number. */

@@ -16,6 +16,7 @@ import { refExists, resolveRef, type Story } from "~/story/story";
 import type { TopicScope } from "~/talk/records";
 import {
   firstMessageTitle,
+  openTopicsOn,
   parseTarget,
   refTarget,
   type TopicTarget,
@@ -37,7 +38,7 @@ import {
   type OldConversation,
   worldTabAt,
 } from "./tab-routes";
-import type { AppTalk, MessageSubject } from "./talk";
+import { type AppTalk, type MessageSubject, nextEdited } from "./talk";
 
 export type Aim =
   /** The page that is open, except the one (`without`) it was taken off. */
@@ -50,7 +51,9 @@ const PINNED: Aim = { kind: "pinned", to: null };
 
 export interface CoAuthorState {
   readonly open: boolean;
-  /** The conversation shown; null for the list with a new one's box. */
+  /** The list temporarily covers the active conversation. */
+  readonly list: boolean;
+  /** The active conversation, or null for a new one. */
   readonly showing: string | null;
   /** The new conversation the list's message box begins: a draft's ID. */
   readonly fresh: string;
@@ -190,6 +193,7 @@ export function createCoAuthor(input: {
   const wantsCaret = createStore(false);
   const state = createStore<CoAuthorState>({
     ...saved,
+    list: false,
     showing:
       saved.showing !== null && isStored(saved.showing) ? saved.showing : null,
     fresh: talk.draft({ kind: "world" }),
@@ -333,7 +337,7 @@ export function createCoAuthor(input: {
     // What is sent was edited for another subject, so that one stays.
     if (talk.heldSubject(fresh)) fresh = talk.draft(scope);
     else talk.rescope(fresh, scope);
-    set({ fresh, showing: null, open: true });
+    set({ fresh, showing: null, list: false, open: true });
     setAim(fresh, aim);
     focus();
   }
@@ -358,14 +362,76 @@ export function createCoAuthor(input: {
   });
   talk.topics.subscribe(save);
 
+  // Keep an active conversation, including a draft the writer has touched.
+  // Only choose a page match on entry, never while navigating the world.
+  function land() {
+    const { showing, fresh, aims } = state.get();
+    if (
+      showing !== null ||
+      aims.has(fresh) ||
+      !isUntouched(fresh) ||
+      nextEdited(talk.nextTurns.get().get(fresh)) ||
+      talk.slips.get().has(fresh)
+    ) {
+      set({ open: true, list: false });
+      return;
+    }
+    const current = story();
+    const at = tabNow();
+    const page = targetOfTab(at, current);
+    const latest = () =>
+      page &&
+      openTopicsOn(
+        talk.topics.get(),
+        talk.subjects.get(),
+        page,
+        current ?? undefined,
+      ).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    const match = latest();
+    set({
+      open: true,
+      showing: match?.id ?? null,
+      list: !match && talk.readOnly,
+    });
+    // The first message index can still be loading when a world opens.
+    // A late match must never displace a choice or anything already typed.
+    const entered = state.get();
+    const subjects = talk.subjects.get();
+    if (page && !match)
+      void talk.subjectsReady().then(() => {
+        if (
+          state.get() !== entered ||
+          tabNow() !== at ||
+          subjects === talk.subjects.get() ||
+          !isUntouched(fresh) ||
+          talk.nextTurns.get().has(fresh) ||
+          talk.slips.get().has(fresh)
+        )
+          return;
+        const found = latest();
+        if (found) set({ showing: found.id, list: false });
+      });
+  }
+
   const coAuthor: CoAuthor = {
     state,
     wantsCaret,
     setOpen(open) {
-      if (state.get().open !== open) set({ open });
+      if (state.get().open === open) return;
+      if (open) land();
+      else set({ open });
     },
     show(id, options) {
-      set({ showing: id === state.get().fresh ? null : id, open: true });
+      if (id === null) {
+        const { fresh } = state.get();
+        if (talk.slips.get().has(fresh)) talk.showSlip(fresh, null);
+        set({ list: true, open: true });
+      } else
+        set({
+          showing: id === state.get().fresh ? null : id,
+          list: false,
+          open: true,
+        });
       if (options?.focus) focus();
     },
     discuss(about) {
@@ -375,7 +441,7 @@ export function createCoAuthor(input: {
       const { fresh } = state.get();
       if (isUntouched(fresh)) restart({ kind: "world" }, FOLLOW);
       else {
-        set({ showing: null, open: true });
+        set({ showing: null, list: false, open: true });
         focus();
       }
     },
@@ -404,7 +470,7 @@ export function createCoAuthor(input: {
       const started = talk.start(id, firstMessageTitle(message), message);
       if (state.get().fresh === id) {
         const fresh = talk.draft({ kind: "world" });
-        set({ fresh, showing: id });
+        set({ fresh, showing: id, list: false });
       }
       return started;
     },
@@ -415,7 +481,7 @@ export function createCoAuthor(input: {
       aims.delete(id);
       set({
         aims,
-        showing: null,
+        showing: wasFresh ? state.get().showing : null,
         ...(wasFresh ? { fresh: talk.draft({ kind: "world" }) } : {}),
       });
     },
@@ -433,5 +499,6 @@ export function createCoAuthor(input: {
   for (const each of tabs.open)
     if (conversationOfTab(each)) void workspace.commands.closeTab(each);
   if (was) coAuthor.showOld(was);
+  else if (saved.open) land();
   return coAuthor;
 }
