@@ -1719,7 +1719,7 @@ for (const article of [false, true]) {
     await act(() => clickReview(el, "Discard Check scene"));
     expect(review.pending()).toBe(false);
     expect(writing.pending()).toBe(true);
-    expect(preventDeparture(f.services, "switching versions")).not.toBeNull();
+    expect(preventDeparture(f.services, "switching worldlines")).not.toBeNull();
     await act(() => clickReview(el, "Return to Write"));
     await waitFor(() => !!el.querySelector(".writing-body"));
     expect(el.querySelector(".writing-body textarea")?.textContent).toBe(

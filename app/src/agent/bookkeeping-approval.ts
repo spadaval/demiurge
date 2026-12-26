@@ -137,7 +137,7 @@ export function applyBookkeepingApproval(
       current(attempt).andThen((valid) => {
         if (!valid)
           return errAsync(
-            invalid("The active version changed. Re-review before applying."),
+            invalid("The open worldline changed. Re-review before applying."),
           );
         return attempt.agentRecords
           .load(receipt.id)

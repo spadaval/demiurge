@@ -23,11 +23,11 @@ Demiurge checks for updates when you open it, return to it or reconnect. Once an
 
 ## Try a different ending
 
-Open **Versions**, the branch icon at the foot of the sidebar, to see every change to your world, by day and by who made it. Open one to see the world as it was then, name that moment, start another version from it, or restore it. Restoring is one change, so **Undo** takes it back. Demiurge records each save as you work, so there is nothing to remember to do.
+Open **Worldlines**, the branch icon at the foot of the sidebar, to see every change to your world, by day and by who made it. Open one to see the world as it was then, name that moment, start another worldline from it, or restore it. Restoring is one change, so **Undo** takes it back. Demiurge records each save as you work, so there is nothing to remember to do.
 
-To try a different direction, choose **New version** and switch to it. You can change the manuscript, Wiki, citations and passage alternatives together, and compare the version with the one you left. **Use this version as Main** makes Main say what it says, and can be undone too.
+To try a different direction, choose **New worldline** and switch to it. You can change the manuscript, Wiki, citations and passage alternatives together, and compare the worldline with the one you left. **Use this worldline as Prime** makes Prime say what it says, and can be undone too.
 
-**Settings → Worlds → Export as JSON** saves the world with the history of every version. That history can hold text you have deleted, so turn it off for a file you mean to share. Importing the file makes a separate world with everything in it. [How versions and history work](docs/rebuild/history.md).
+**Settings → Worlds → Export as JSON** saves the world with the history of every worldline. That history can hold text you have deleted, so turn it off for a file you mean to share. Importing the file makes a separate world with everything in it. [How worldlines and history work](docs/rebuild/history.md).
 
 ## Choose models
 

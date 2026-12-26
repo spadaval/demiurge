@@ -233,7 +233,7 @@ test("removal explains recovery, allows cancellation, and restores the same worl
     await chooseMenuItem("Remove…");
   };
   await askToRemove();
-  expect(container?.textContent).toContain("Its writing and versions stay");
+  expect(container?.textContent).toContain("Its writing and worldlines stay");
   await act(async () => button("Cancel").click());
   expect(container?.textContent).not.toContain("Remove world");
   expect(document.activeElement?.getAttribute("aria-label")).toBe(

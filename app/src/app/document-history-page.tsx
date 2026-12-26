@@ -1062,8 +1062,8 @@ function ParagraphHistory({
               <li>
                 <p className="history-wording-title">
                   {paragraph.wordings.length === 0
-                    ? "As this version began"
-                    : "Before that, as this version's history began"}
+                    ? "As this worldline began"
+                    : "Before that, as this worldline's history began"}
                   {paragraph.earliest.behind && (
                     <span className="history-row-who">AI wording</span>
                   )}

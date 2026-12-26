@@ -331,7 +331,7 @@ export function WorldChooser({
     removing === row.id && (
       <div className="world-confirm">
         <p>
-          Remove {worldLabel(row)}? Its writing and versions stay on this
+          Remove {worldLabel(row)}? Its writing and worldlines stay on this
           device, and you can restore it.
         </p>
         <button

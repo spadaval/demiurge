@@ -1,34 +1,35 @@
 ---
 name: Demiurge
-description: A dark graphite writing desk. The manuscript is the page, and everything else stays quiet until it is wanted.
+description: An obsidian writing desk with bone ink. The manuscript is the page, and everything else stays quiet until it is wanted.
 colors:
-  rail: "#0f1012"
-  ground: "#18191c"
-  raised: "#24262a"
-  hover: "#2d2f34"
-  selected: "#2b2d32"
-  popover: "#26282d"
-  field: "#212327"
-  scrim: "rgb(6 6 8 / 0.66)"
-  ink: "#f3f2ee"
-  ink-2: "#c3c4c9"
-  ink-3: "#9799a2"
-  rule: "#2b2d31"
-  rule-strong: "#43464d"
-  field-rule: "#666a74"
-  accent: "#f0b468"
-  tint: "rgb(240 180 104 / 0.11)"
-  brass: "#e8b06a"
-  danger: "#ff9a8f"
-  danger-fill: "#a92f24"
-  warn: "#f5cf97"
-  warn-fill: "#2f271b"
-  warn-rule: "#57452a"
-  good: "#8fd0a0"
+  rail: "#090a0d"
+  ground: "#0e1015"
+  field: "#12151d"
+  raised: "#151821"
+  popover: "#181c27"
+  selected: "#1a1f2b"
+  hover: "#1c202c"
+  scrim: "rgb(4 5 8 / 0.72)"
+  ink: "#f7f7f5"
+  ink-2: "#b5bcc9"
+  ink-3: "#848ea3"
+  rule: "#232836"
+  rule-strong: "#343c50"
+  field-rule: "#5d667c"
+  accent: "#fbbf24"
+  tint: "rgb(251 191 36 / 0.11)"
+  brass: "#eab354"
+  good: "#6ee7b7"
+  danger: "#f87171"
+  danger-fill: "#b91c1c"
+  warn: "#fcd34d"
+  warn-fill: "#261f12"
+  warn-rule: "#57441e"
   ai: "#ff7657"
-  ai-wash: "rgb(255 118 87 / 0.07)"
-  time: "#93a8ff"
-  time-band: "rgb(147 168 255 / 0.26)"
+  ai-wash: "rgb(255 118 87 / 0.08)"
+  time: "#7dd3fc"
+  time-band: "rgb(125 211 252 / 0.22)"
+  arc: "#c084fc"
   subtext: "#f2cf3f"
   say-0: "#6fd0c4"
   say-1: "#ffa6a0"
@@ -95,6 +96,10 @@ typography:
     fontSize: "13px"
     fontWeight: 400
     lineHeight: 1.6
+  tabular: # with font-variant-numeric: tabular-nums
+    fontFamily: "ui-monospace, SF Mono, Menlo, Consolas, monospace"
+    fontSize: "13px"
+    fontWeight: 400
 rounded:
   small: "4px"
   control: "6px"
@@ -149,7 +154,7 @@ components:
     textColor: "{colors.ink-2}"
     padding: "4px 8px"
   segmented-selected:
-    backgroundColor: "{colors.hover}"
+    backgroundColor: "{colors.selected}"
     textColor: "{colors.ink}"
     rounded: "{rounded.small}"
   menu:
@@ -216,7 +221,7 @@ This file holds the rules for adding a page or a control that belongs in Demiurg
 
 ## Overview
 
-Demiurge is a place to write for hours, so the writer's words are the brightest and largest thing on screen. Around them is graphite, one line of facts, and controls that appear when the pointer or focus reaches them.
+Demiurge is a place to write for hours, so the writer's words are the brightest and largest thing on screen. Around them is a near-black frame, one line of facts, and controls that appear when the pointer or focus reaches them.
 
 - **The writer never loses their place.** The page may shift once, when the writer opens or closes the co-author, and the line they were reading is still in sight afterwards. Nothing else that opens may move the prose, and nothing moves it by itself.
 - **One main thing on each screen.** A page has a title, one line of facts, its content, and at most one primary button. To make something stand out, quiet what is next to it first.
@@ -238,27 +243,66 @@ Demiurge is a place to write for hours, so the writer's words are the brightest 
 
 ## Colors
 
+The palette is **Obsidian & Bone**: near-black surfaces in close steps, and bone ink. `app/src/app/contrast.test.ts` reads the colours from `styles.css`. It fails when an ink or a hue drops under 4.5:1 on any surface, or when a new colour isn't named in it.
+
 ### Surfaces and ink
 
-- **`rail`** is the darkest surface: the sidebar and the tab strips. **`ground`** is the page. The page is lighter than its frame, so the eye goes to it.
-- **`raised`**, **`hover`** and **`selected`** are fills for controls and rows at rest, under the pointer and current. The sidebar's current row is filled with `tint` instead. **`popover`** is for menus and anything else that floats. **`field`** is a small step up from the page: enough to find an input, too little to notice it.
-- **`ink`** is for writing, titles and what is current. **`ink-2`** is for ordinary interface text. **`ink-3`** is for metadata, icons and placeholders. All three are readable on every surface, so don't dim them further.
-- **`rule`** separates rows. **`rule-strong`** edges things that float. **`field-rule`** edges switches and a focused `select`, at 3:1 against the page. Inputs have no edge at rest.
+| Token | Value | Use |
+| --- | --- | --- |
+| `--rail` | `#090a0d` | The frame: the sidebar, the tab strip, the co-author |
+| `--ground` | `#0e1015` | The page |
+| `--field` | `#12151d` | An input at rest |
+| `--raised` | `#151821` | A control at rest, a sticky bar, the block a nested event opens into |
+| `--popover` | `#181c27` | What floats: menus, popovers, toasts |
+| `--selected` | `#1a1f2b` | A list's selected row, the chosen one of a few |
+| `--hover` | `#1c202c` | Under the pointer |
+| `--scrim` | `rgb(4 5 8 / 0.72)` | Over the page behind a dialog or the drawer |
+| `--rule` | `#232836` | The hairline between regions and between rows |
+| `--rule-strong` | `#343c50` | The edge of what floats, of a field in use and under a sticky bar |
+| `--field-rule` | `#5d667c` | The edge of a switch and of a focused `select`, at 3:1 on the page |
+| `--ink` | `#f7f7f5` | Writing, titles and what is current |
+| `--ink-2` | `#b5bcc9` | Ordinary interface text |
+| `--ink-3` | `#848ea3` | Metadata, icons, placeholders |
+
+- **The page is lighter than its frame**, so the eye goes to it. The steps are too close to part two regions alone, so a 1px `rule` stands where one region of the window meets another: the sidebar, the tab strip, the co-author, a document's bar, a sticky bar.
+- **Hairlines part regions and rows.** They never go round a row, a group or a note.
+- **Inputs have no edge at rest.** `field` is enough to find one, and too little to notice it.
+- **Don't dim ink.** `ink-3` is 4.94:1 on `hover`, so there is no room under it.
+- The sidebar's current row is filled with `tint`, not `selected`.
 
 ### Hues
 
-- **`accent`** marks the current thing and the focus ring: the line under the current tab, the current scene's number, a drop line, the caret. It never colours a paragraph or fills a button, because focus would stop standing out. Its one fill is **`tint`**, the same amber at 11%, behind the sidebar's current row and the chosen half of its switch.
-- **`brass`** is for the emblem, for the icons of books and planning pages in the sidebar, and for drawings.
-- **`ai`** marks text the model wrote, waiting for the writer's judgement: the segment in the prose, and the same draft in Write and in a comparison. Its fill is `ai-wash`.
-- **`time`** is story time wherever a date or a span appears. `time-band` is its highlight behind the words.
-- **`subtext`** is what is implied.
-- **`say-0`** to **`say-4`** are speakers, given out in each scene in the order they first speak. The fifth and later speakers share `say-4`.
-- **`kind-person`** to **`kind-history`** are kinds of article, taken from `kindHue(kind)` in `kind-hue.ts` and never by name. Species share the hue of cultures, natural laws that of magic, technology that of objects, and notes that of history, because more hues than seven can't be told apart. A person's and an object's are the same as two of the speakers', so never use both in one mark.
-- **`danger`** is for an action that destroys something, and `danger-fill` for the button that confirms it. **`warn`**, on `warn-fill` with `warn-rule`, is for a failure or a risk to the writing. **`good`** marks a chosen answer.
+| Token | Value | Its one job |
+| --- | --- | --- |
+| `--accent` | `#fbbf24` | Where the writer is in the app: the current thing, focus, the caret |
+| `--tint` | `rgb(251 191 36 / 0.11)` | `accent` as a fill |
+| `--brass` | `#eab354` | The emblem, book and planning icons in the sidebar, drawings |
+| `--time` | `#7dd3fc` | Story time |
+| `--time-band` | `rgb(125 211 252 / 0.22)` | Story time behind the words |
+| `--arc` | `#c084fc` | Etudes, the arcs of the story and its world |
+| `--good` | `#6ee7b7` | A chosen answer, the tick when the writing is saved, and what someone gains |
+| `--danger` | `#f87171` | An action that destroys, and what someone loses |
+| `--danger-fill` | `#b91c1c` | The button that confirms a destructive action, with white text |
+| `--warn` | `#fcd34d` | A failure, a refusal or a risk to the writing |
+| `--warn-fill`, `--warn-rule` | `#261f12`, `#57441e` | A warning's background and its edge |
+| `--ai` | `#ff7657` | Text the model wrote, waiting for the writer's judgement |
+| `--ai-wash` | `rgb(255 118 87 / 0.08)` | The same, behind the words |
+| `--subtext` | `#f2cf3f` | What is implied |
+| `--say-0` to `--say-4` | in `styles.css` | Speakers |
+| `--kind-*` | in `styles.css` | Kinds of article |
+
+- **`accent`** is the line under the current tab, the current scene's number, a drop line, the caret and the focus ring, and the small marks for what waits or is at work, such as the dot on a button. It never colours a paragraph or fills a button, because focus would stop standing out. Its one fill is `tint`, behind the sidebar's current row and the chosen half of its switch.
+- **`time`** is a story date or a span wherever it appears, the place and progress in an article's Horizon Bar, and the control that opens the events nested in one.
+- **`arc`** is an Etude's name or badge while it is active, and the verbs that enter or resolve one. An Etude never takes `accent`, which would say that it is the open one.
+- **`good` and `danger`** colour the verb of a change in the story, as in "obtained" and "lost". The verb is always written, so the hue is never the only sign. The names after it stay in ordinary ink.
+- **`danger` or `warn`.** What the writer is about to destroy is `danger`. What went wrong is `warn`: a save that failed, a value that was refused.
+- **`ai`** is the segment in the prose, and the same draft in Write and in a comparison.
+- **`say-0`** to **`say-4`** are given out in each scene in the order they first speak. The fifth and later speakers share `say-4`.
+- **`kind-person`** to **`kind-history`** are taken from `kindHue(kind)` in `kind-hue.ts` and never by name. Species share the hue of cultures, natural laws that of magic, technology that of objects, and notes that of history, because more hues than seven can't be told apart. A person's and an object's are the same as two of the speakers', so never use both in one mark.
 
 ### Named rules
 
-**The One Job Rule.** A hue means the same thing everywhere. A new feature takes a neutral.
+**The One Job Rule.** A hue means the same thing everywhere, and no two hues share a job. `accent` is for the app's own state and never for the story's. `arc`, `time`, `good` and `danger` say something about the story, or, for `danger`, that an action destroys. A new feature takes a neutral.
 
 **The Vermilion Rule.** `ai` appears only on AI-made text offered for the manuscript. A request, a model's turn in a conversation and a story tree are not that, so they stay neutral. Errors use `warn`.
 
@@ -281,9 +325,10 @@ There are two voices. **Literata** (`--font-prose`) sets what the writer wrote: 
 
 A window 2800px wide or more is a big screen at full size, seen from further off, so every size above is a step larger there (15px to 48px), and the controls, the sidebars and the page's widths grow with them. Take the tokens and it happens by itself.
 
-- Use sentence case everywhere. Don't use capitals or letter spacing for labels, because weight and colour already separate them.
+- Use sentence case everywhere, badges and era names included: “Prime”, never “PRIME”. Don't use capitals or letter spacing for labels, because weight and colour already separate them.
 - Interface weights are 400, 500 and 600. An open tab has the same weight as a closed one, so choosing it moves nothing.
 - Numbers that line up use `font-variant-numeric: tabular-nums`, as `.count` does.
+- `.tabular` sets figures in `--font-mono`, all of one width. It is for era dates (“14 BT”), worldline badges and meters, and nothing else, because a third face on ordinary text would blur the two voices. A story date is `.tabular.time`.
 - The writer's `[[ notes ]]` are the one crossover: italic Schibsted at 15px inside the prose, because they are not part of the text. They look the same whether or not the Notes layer is on.
 
 ## Layout
@@ -303,11 +348,17 @@ The app is made for two screens: a full 4K window (3840 by 2160 at 100%), and th
 
 | Page width | What changes |
 | --- | --- |
-| 1080px and more | The three columns |
+| 1080px and more | The three columns on the writing page. A structured page may dock a `.side-panel` |
 | Below 1080px | One column. Each beat stands above its text, notes follow the prose, and what the bar opens is a sheet above it |
 | Below 960px | A 24px margin |
 | 720px and below | The tab strip's controls fold into one "⋯" |
 | 540px and below | A 16px margin, one tab, and a list of the others |
+
+**Structured pages** are the ones that aren't prose.
+
+- **The World Timeline may dock a `.side-panel`** at the right for the event being edited, from 1080px. Below that, on the Fold too, the event opens as a page of its own.
+- **An article has no sidebar inside it.** Its story runs down one column under a slim sticky Horizon Bar, which has the name, the era being read, a way to jump to another era and how far down the page is. The Fold beside the co-author leaves about 499px, and a second column there would cut both.
+- Neither is built yet (`worldcrafter-syza`, `worldcrafter-31xw`). Until then an event opens as a page, and an article keeps its facts at the right.
 
 The window's width changes two things. At 1180px and below the sidebar is a drawer. The co-author is a column beside the page down to 700px, and covers the page below that.
 
@@ -325,11 +376,11 @@ One page shows at a time, and the tabs hold the others.
 
 **The Kept Place Rule.** Prose moves only when the co-author opens or closes. The page is then scrolled so that the line being read is still in sight, and `bun run shots` measures that (`keepsLine`). A layer may change only colour, background size and opacity. Anything else that opens over or beside prose is out of the flow, and the room it needs is kept while it is closed.
 
-**The One Page Rule.** The app shows one page at a time, so the writer has one place to look; reference material opens in a column beside it. The co-author is the one thing beside every page. Tasks that end, such as Find, Versions and Settings, are dialogs.
+**The One Page Rule.** The app shows one page at a time, so the writer has one place to look; reference material opens in a column beside it. The co-author is the one thing beside every page. Tasks that end, such as Find, Worldlines and Settings, are dialogs.
 
 ## Elevation & Depth
 
-Depth comes from the surface steps. Only what floats has a shadow.
+Depth comes from the surface steps, with a hairline where two regions meet. Only what floats has a shadow.
 
 - `--shadow-popover` is for menus, popovers and toasts, with `popover` or `raised` fill and a `rule-strong` edge.
 - `--shadow-dialog` is for dialogs, bottom sheets and the sidebar drawer. Dialogs dim the page with `scrim`.
@@ -360,10 +411,10 @@ Use these before writing a rule, and don't restyle one inside an area. If a shar
 - `.field` is a setting: a label above, the control, and an optional `.field-hint` below.
 - `FieldProblem` goes right under a control whose value was refused, and `refused()` marks the control. Say it at the field, never at the end of the form.
 - `Segmented` picks one of a few choices that fit side by side.
-- A field never calls for attention. It is a quiet fill with no border. In use, the brass caret marks it and its edge firms up to `rule-strong`, never `accent`. A field for something optional, beside the text, has no fill either: only its placeholder shows.
+- A field never calls for attention. It is a quiet fill with no border. In use, the `accent` caret marks it and its edge firms up to `rule-strong`, never `accent`. A field for something optional, beside the text, has no fill either: only its placeholder shows.
 - **Names and titles** save on Enter or on leaving. An empty name keeps the old one, and Escape restores it. A refused name stays in its field with the reason. Use `InlineRename` for a row and `useTitleKeys` for a page.
 - **A record's text** (`RecordText`) also saves on Enter or on leaving. **Other page fields** (`PageFieldEditor`) show Save and Discard with the first edit.
-- **Unsaved text is never dropped.** It survives closing the tab, a failed save and its record disappearing, until the writer saves or discards it. Home lists it under Unfinished, and leaving the world or switching versions waits for it.
+- **Unsaved text is never dropped.** It survives closing the tab, a failed save and its record disappearing, until the writer saves or discards it. Home lists it under Unfinished, and leaving the world or switching worldlines waits for it.
 
 ### Menus
 
@@ -468,7 +519,7 @@ The sidebar shows one half of the world at a time, so a name has the width and t
 - **Rows** are 32px high and 44px with a coarse pointer. What a heading holds stands flush under it: nothing indents except a folder inside a folder, so names aren't cut off. A row that comes after a chapter but isn't in it has a gap before it. A scene shows its number, an article its kind's icon in the kind's hue, and a folded heading its count. A scene not written yet is quieter.
 - **The last row** of each half adds to it. In World, dropping a row there takes it out of its folder.
 - **Lenses** are the half's planning pages, in sight under the scroll: Scene order, Open questions and Scratchpad, or Timeline, Cast and Contradictions. Only what waits for an answer is counted: open questions and contradictions.
-- **Foot:** one row of icons for Home, Versions, Trash and Settings, and how sync is going for a world that syncs. Sync counts only what waits to be settled. A line above them says that a demo isn't saved, or which version is being written when it isn't Main.
+- **Foot:** one row of icons for Home, Worldlines, Trash and Settings, and how sync is going for a world that syncs. Sync counts only what waits to be settled. A line above them says that a demo isn't saved, or which worldline is being written when it isn't Prime.
 - **Creating** a book, chapter or folder starts with its name open for typing. No forms open in the sidebar.
 - **Moving** works by dragging, by the menu, and with Alt+↑ or Alt+↓, which crosses into the next chapter at an edge.
 - **Undo** has one stack for moves, filing and removals. Ctrl or ⌘+Z in the sidebar reaches the older ones.
@@ -491,7 +542,7 @@ Home shows the world's name and summary, and one primary button that continues t
 
 ### World Inspector
 
-The Planning pages and the page of each record use `PlanningPage` and the shared rows. They show the story bible as lists to read, not as a dashboard.
+The Planning pages and the page of each record use `PlanningPage` and the shared rows. They show the story bible as lists to read, not as a dashboard. See [the plain page rules](#the-plain-page).
 
 - A planning page has a title, one line of counts and rows. An empty one has a drawing, one sentence and the first useful action.
 - **Direct edits** are the changes where a click is quicker than asking the agent: choosing or ruling out an answer, reordering scenes, setting a value, rewriting a fact or a note. Each one runs the same story command as the agent's tool.
@@ -544,7 +595,7 @@ Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+,
   - One line says who is signed in, with Sign in or Sign out. It is there only on a site that has accounts, and it never asks: everything but what is stored on the server works without one.
   - One list has every world, the open one first, each with where it lives and its controls. Sync is turned on and off in the row, whether the world is open or not. A world that is only on the server opens like any other. What a row can't do now is said in that row.
   - What two devices wrote in one place comes under the list, with both texts ([sync](docs/rebuild/sync.md)).
-  - Files downloads the manuscript, exports a backup and imports one. A checkbox, on by default, includes the history of every version, and the line under it says that this can hold deleted text. Provider connections and keys are never in the file. The import page says how much history a file has before anything is made. An import always makes a separate world ([contract](docs/rebuild/world-registry.md)).
+  - Files downloads the manuscript, exports a backup and imports one. A checkbox, on by default, includes the history of every worldline, and the line under it says that this can hold deleted text. Provider connections and keys are never in the file. The import page says how much history a file has before anything is made. An import always makes a separate world ([contract](docs/rebuild/world-registry.md)).
 
 ### Find
 
@@ -563,11 +614,11 @@ The Scratchpad is one private page for each world, kept out of the book. A model
 - **A read-only tab** shows the review without ×, Add or Decline.
 - **Home** lists the reviews that wait. Failed, stopped and declined attempts are listed nowhere.
 
-### Versions, Trash and worlds
+### Worldlines, Trash and worlds
 
-- **Versions** lists versions at the left, and the chosen one at the right: its named moments, then every change by day and by who made it. "Only the agent's" narrows the list.
-  - A change opens in place, with what it did, Undo, and See the world then. In a version that isn't open, Bring into with the open version's name takes the place of Undo. It doesn't ask first, and then shows the open version with the new change at the top. A moment takes the place of the list, and can be named, compared with now, restored or made the start of another version.
-  - Only what changes the whole world asks first: switching, restoring, using a version as Main, and bringing a version's changes in. The question says what happens to later work. All but switching are changes like any other afterwards, with Undo.
+- **Worldlines** lists worldlines at the left, with Prime first, and the chosen one at the right: its named moments, then every change by day and by who made it. "Only the agent's" narrows the list.
+  - A change opens in place, with what it did, Undo, and See the world then. In a worldline that isn't open, Bring into with the open worldline's name takes the place of Undo. It doesn't ask first, and then shows the open worldline with the new change at the top. A moment takes the place of the list, and can be named, compared with now, restored or made the start of another worldline.
+  - Only what changes the whole world asks first: switching, restoring, using a worldline as Prime, and bringing a worldline's changes in. The question says what happens to later work. All but switching are changes like any other afterwards, with Undo.
   - Every save is recorded, so there is nothing to remember to do. Switching reloads the app, and waits for unsaved work as leaving the world does.
 - **Trash** lists names, kinds and places, with Restore. It never shows the hidden writing, and nothing in the app deletes it for good.
 - **Worlds** opens from the world's name. Removing a world can be undone and says so. A world that is only on the server is a row of the same list with a quiet mark, and choosing it downloads and opens it.
@@ -615,9 +666,28 @@ A story tree is for trying ideas that are not canon. It is an outline of every p
 
 ## Motion
 
-Things fade in 140ms (`--fade`) and layer marks draw from left to right in 150ms (`--draw`), both on `--ease-out`. Menus fade in 90ms. Nothing slides or bounces, including the drawer, because movement at the edge of the page pulls the eye from the sentence. Only a model at work repeats: the caption of AI text breathes, and a story tree's row has a turning ring.
+Things fade in 140ms (`--fade`) and layer marks draw from left to right in 150ms (`--draw`), both on `--ease-out`. Menus fade in 90ms. Nothing bounces, nothing moves the prose, and panels and the drawer fade and never slide, because movement at the edge of the page pulls the eye from the sentence. Only a model at work repeats: the caption of AI text breathes, and a story tree's row has a turning ring.
 
-Use the tokens for transitions, because they become zero when the reader asks for reduced motion. Stop any other animation yourself in that case.
+An article's story and the World Timeline are read by moving through time, so four things may move there and nowhere else:
+
+- An era's chapter fades in as it is scrolled to, once.
+- The hairline over it draws from left to right.
+- Jumping to an era scrolls there smoothly.
+- The events nested in one open in place. What is under them moves down, and what is above them stays.
+
+What the writer reads is never held back by motion: a chapter is in the page, found by Find and by a screen reader, before it has been scrolled to.
+
+**With `prefers-reduced-motion: reduce` all of it is off**, and everything is simply there. Use the tokens for transitions, because they become zero then. Stop any other animation yourself, smooth scrolling and scroll-driven ones included.
+
+## The plain page
+
+Pages about the world are where an interface starts to look like a generated dashboard. They stay lists to read.
+
+- **No strip of figures.** Never head a page with a row of three or four boxed numbers. Counts go in the one meta line.
+- **No glowing banners.** No gradient callouts, glows or tinted panels to make a page look finished.
+- **No boxes round rows.** A hairline parts one row from the next, and the row has no edge, fill or rounded corner at rest.
+- **Nothing said twice.** Don't add a status panel that repeats events already on the screen.
+- **Sentences, not fields.** A change in the story is a verb and a name, “joined Harbor Survey”. Never set it as “Key: Value”, and never print “always”, “from X” or “until X” on every row.
 
 ## Do's and Don'ts
 
@@ -632,8 +702,9 @@ Use the tokens for transitions, because they become zero when the reader asks fo
 ### Don't
 
 - **Don't** let anything but the co-author's opening and closing move the prose.
-- **Don't** put labels above titles, use capitals for labels, or add rules as decoration.
+- **Don't** put labels above titles, use capitals for labels, or add rules as decoration. A hairline parts two regions or two rows.
 - **Don't** put boxes round groups, notes or empty space.
 - **Don't** use a hue because a page looks plain.
-- **Don't** add a second panel beside the page. What a model has to say goes in the co-author.
+- **Don't** add a second panel beside the page. What a model has to say goes in the co-author, and the Timeline's `.side-panel` holds only the event being edited.
+- **Don't** put a sidebar inside an article.
 - **Don't** ask "Are you sure?" where Undo would do.

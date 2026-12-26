@@ -87,7 +87,7 @@ async function render(
       storage: "indexeddb",
       worldName: "Review world",
     },
-    history: { active: "main", name: "Main", tabs: "main" },
+    history: { active: "main", name: "Prime", tabs: "main" },
   });
   const view = document.createElement("div");
   document.body.append(view);
@@ -600,7 +600,7 @@ for (const timing of ["before", "during"] as const)
         from: { version: "main" },
       })
     )._unsafeUnwrap();
-    await click(f.view, "Versions, Main");
+    await click(f.view, "Worldlines, Prime");
     await until(() =>
       Boolean(document.querySelector(".versions-dialog .versions-body")),
     );
@@ -609,7 +609,7 @@ for (const timing of ["before", "during"] as const)
     if (!dialog) throw Error("missing dialog");
     await click(dialog, "Other");
     await until(() => !dialog.querySelector("progress"));
-    await click(dialog, "Switch to this version");
+    await click(dialog, "Switch to this worldline");
     const replace = spyOn(location, "replace").mockImplementation(() => {});
     cleanups.push(() => replace.mockRestore());
     const original = f.workspace.flushAll.bind(f.workspace);

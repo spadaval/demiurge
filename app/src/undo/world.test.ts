@@ -1,6 +1,6 @@
 /**
  * Taking the whole world to a moment, and using a version as Main
- * (docs/rebuild/history.md, "Versions").
+ * (docs/rebuild/history.md, "Worldlines").
  */
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
@@ -404,4 +404,7 @@ test("Main gains a version's conversations and loses none of its own", () => {
   });
   const after = new Map([...ours, ...added].map((r) => [r.id, r]));
   expect(gainedTalk([...after.values()], theirs, from)).toEqual([]);
+  // What Main is stored as isn't what the writer knows it by.
+  const main = gainedTalk(ours, theirs, { id: "main", name: "Main" });
+  expect(main[2]?.data).toMatchObject({ title: "both (from Prime)" });
 });

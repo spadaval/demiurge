@@ -69,6 +69,7 @@ import {
   type WorldHistory,
   type WorldVersion,
   withBase,
+  worldlineName,
 } from "./versions";
 
 type Run<T> = (tx: IDBTransaction, abort: Abort) => () => T;
@@ -343,7 +344,7 @@ export const createVersion =
         meta.put(
           {
             id,
-            name: cleanName(name),
+            name: worldlineName(name, versions),
             archived: false,
             note: null,
             // One made from another version has of Main what that one had.
@@ -388,14 +389,14 @@ export const changeVersion =
   (id: string, change: Parameters<VersionStore["edit"]>[1]): Run<void> =>
   (tx, abort) => {
     const meta = tx.objectStore(META);
-    const held = meta.get([DETAILS, id]);
+    const held = meta.getAll(within(DETAILS));
     const active = askActive(tx);
     whenAll([held, active.request], abort, () => {
-      if (!held.result) throw new VersionProblem(NO_VERSION);
-      meta.put(editVersion(held.result, change, active.read(), Date.now()), [
-        DETAILS,
-        id,
-      ]);
+      const versions = held.result as WorldVersion[];
+      const version = versions.find((each) => each.id === id);
+      if (!version) throw new VersionProblem(NO_VERSION);
+      const list = { active: active.read(), versions };
+      meta.put(editVersion(version, change, list, Date.now()), [DETAILS, id]);
     });
     return () => undefined;
   };
@@ -508,7 +509,7 @@ export const openVersion =
       const next = details.result as WorldVersion | undefined;
       if (!next) throw new VersionProblem(NO_VERSION);
       if (next.archived)
-        throw new VersionProblem("Reopen the archived version first.");
+        throw new VersionProblem("Reopen the archived worldline first.");
       if (
         expected.version !== from ||
         expected.seq !== last ||

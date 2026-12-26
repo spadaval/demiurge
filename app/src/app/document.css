@@ -911,7 +911,7 @@ textarea.title-field:focus-visible {
 
 .save-icon[data-status="problem"] {
   font-weight: 500;
-  color: var(--danger);
+  color: var(--warn);
 }
 
 .document-toolbar .segmented {

@@ -234,7 +234,7 @@ test("a version nobody stored the beginning of says so, and isn't merged", async
   expect(refused._unsafeUnwrapErr()).toEqual({
     kind: "blocked",
     message:
-      "“She stays” is from before Demiurge kept what a version began with, so it can't tell what has changed since. Nothing was brought in.",
+      "“She stays” is from before Demiurge kept what a worldline began with, so it can't tell what has changed since. Nothing was brought in.",
   });
   expect(await live(storage)).toEqual(before);
   // One started now has a beginning, whatever it was started from.

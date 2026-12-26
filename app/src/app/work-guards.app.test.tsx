@@ -173,7 +173,7 @@ async function fixture(
       persistence: "granted",
       worldName: null,
     },
-    history: { name: "Main", active: "main", tabs: "main" },
+    history: { name: "Prime", active: "main", tabs: "main" },
     fetch: async () => {
       calls++;
       return streamed(["A reply."])({});
@@ -396,7 +396,7 @@ async function click(scope: ParentNode, text: string) {
   await act(async () => button.click());
 }
 async function openVersions(container: HTMLElement) {
-  await click(container, "Versions, Main");
+  await click(container, "Worldlines, Prime");
   await until(
     () => !!document.querySelector(".versions-dialog .versions-body"),
   );
@@ -407,7 +407,7 @@ async function openVersions(container: HTMLElement) {
 async function chooseOther(dialog: HTMLElement) {
   await click(dialog, "Other");
   await until(() => !dialog.querySelector("progress"));
-  await click(dialog, "Switch to this version");
+  await click(dialog, "Switch to this worldline");
 }
 async function openSwitch(f: Fixture, container: HTMLElement) {
   (
@@ -649,7 +649,7 @@ test("idle saved proposals do not trap departure; readers can't open Versions", 
   expect(await f.services.appUpdate.leave(() => undefined)).toBe(true);
   const view = await mount(await fixture("indexeddb", true));
   expect(view.querySelector(".versions-open")).toBeNull();
-  expect(view.textContent).toContain("Versions");
+  expect(view.textContent).toContain("Worldlines");
 });
 
 test("review registrations overlap, close idempotently, and keep failed operations guarded until settlement", async () => {

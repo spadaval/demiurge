@@ -1,6 +1,6 @@
 /**
  * Bringing one version's changes into another (docs/rebuild/history.md,
- * "Versions"). `merge-trial.ts` has the random runs.
+ * "Worldlines"). `merge-trial.ts` has the random runs.
  */
 import { describe, expect, test } from "bun:test";
 import { MODEL_SETTINGS_KEY, type WorldState } from "../storage/change-log";
@@ -1096,14 +1096,14 @@ test.each([
   expect(await other(MAIN)).toBe(true);
 });
 
-test("only a version and the one it was started from can be merged", async () => {
+test("only a worldline and the one it was started from can be merged", async () => {
   const it = await Versions.start();
   await it.fork("w");
   await it.open("w");
   const refused = await mergeVersion(it.storage, "v");
   expect(refused._unsafeUnwrapErr()).toMatchObject({
     kind: "blocked",
-    message: expect.stringContaining("Only a version and the one"),
+    message: expect.stringContaining("Only a worldline and the one"),
   });
 });
 
@@ -1327,6 +1327,9 @@ test("versions lose nothing in any run of edits and merges", async () => {
   // A change to the steps could leave the hard cases out unnoticed. Half of
   // the runs start the versions late, with little to clash by then.
   expect(listing).toBeGreaterThan(25);
+}, 60_000);
+
+test("nor in any run with many deletions", async () => {
   for (let seed = 1; seed <= 60; seed++)
     await mergeTrial(seed, 900, { only: DELETIONS });
 }, 60_000);

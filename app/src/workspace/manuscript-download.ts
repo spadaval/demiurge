@@ -11,7 +11,7 @@ import type { Workspace } from "./workspace";
 
 const changed = () =>
   err([
-    "Writing, placement or version changed while preparing the manuscript. Download manuscript again for a fresh attempt.",
+    "Writing, placement or worldline changed while preparing the manuscript. Download manuscript again for a fresh attempt.",
   ]);
 const unsettledTitle = () =>
   err([
