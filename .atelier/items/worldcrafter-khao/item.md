@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-khao
 title: Replace the catch-all fact with records named for the job each does
-status: open
+status: done
 mission: null
 labels:
 - needs-human
@@ -51,3 +51,7 @@ The sort is untested. The round bibles were not kept, so roughly 200 facts from 
 - Out: any change to `app/src/story/` or to what Process offers. `worldcrafter-5y4f` (building) and `worldcrafter-ipub` (queued behind it) both change Process, so the build items must be ordered after them or agreed with their owners.
 - Out: bringing back typed fields and relations for each kind of entry, as the legacy `app/src/world/facts.ts` had. Decision `worldcrafter-2y4g` cut those, and two blind comparisons preferred plain notes to the typed model (decision `worldcrafter-03rp`). The aim is fewer and clearer record types, not more.
 - Needs Sumeet: his Scratchpad text or world file for the first line, and the decision. The sorting itself is bulk work an agent can do and a second agent can check.
+
+## Report
+
+Resolved empirically by mission worldcrafter-4jvf. On 2026-12-25 Sumeet decided to keep the rich structured world graph (95% Iceberg Thesis) with single-home records rather than flattening into prose: Relationship (directional kind/inverseKind), EntityState (tagged /baseline vs /event/<id> keys for heldBy/location/status), Etude + EtudeLink, Count.about, and narrowed Fact reserved for discrete plot-tracked secrets/truths/rules (keeping Membership stored and unified in UI/write). All 12 items of worldcrafter-4jvf merged through f239861a (including docs/rebuild/story-model.md and docs/rebuild/coauthor-eval.md with N=5 assembled evals at 13,561 chars and before/after continuity audit). Note: the first checklist line asking for a published table of Sumeet's audited Scratchpad/world facts is intentionally not met as written because those facts come from Sumeet's private synced world and this repository (spadaval/demiurge) is public.
