@@ -593,6 +593,43 @@ describe("write", () => {
       'events[0].when.start: "0 BT" is no year: BT counts back from 1',
     ]);
     expect(dated("12 BC", [])[0]).toContain("-1000 for 1000 BC");
+    // Longest-match era parsing works even when CE precedes BCE.
+    const CE_FIRST = [
+      {
+        label: "CE",
+        name: "Common Era",
+        direction: "forward" as const,
+        epoch: 0,
+      },
+      {
+        label: "BCE",
+        name: "Before Common Era",
+        direction: "backward" as const,
+        epoch: 0,
+      },
+    ];
+    for (const start of ["44 BCE", "44 Before Common Era"]) {
+      const result = write(newStory(""), {
+        world: { eras: CE_FIRST },
+        events: [{ ref: "event:ides", label: "Ides", when: { start } }],
+      });
+      expect(result.after.timeline.positions).toContainEqual(
+        expect.objectContaining({ event: "ides", start: -44, end: -43 }),
+      );
+    }
+    // Invalid present years are refused on write.
+    for (const present of [0, -1, 1.5]) {
+      expect(
+        refused(newStory(""), {
+          world: { eras: [{ ...TIDE[0], present }] },
+        })[0],
+      ).toContain("present");
+    }
+    expect(
+      refused(newStory(""), {
+        world: { eras: [{ ...TIDE[1], present: -1 }] },
+      })[0],
+    ).toContain("present");
   });
 
   test("puts events inside others, whatever order they are given in", () => {

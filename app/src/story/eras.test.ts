@@ -116,6 +116,36 @@ describe("a year in an era", () => {
   test("a fraction of one is a moment, in an era that counts on", () => {
     expect(parsed("12.5 AT")).toEqual({ start: 12.5, end: 12.5 });
   });
+
+  test("prefers the longest matching label or name regardless of era order", () => {
+    const CE: Era = {
+      id: "ce",
+      label: "CE",
+      name: "Common Era",
+      direction: "forward",
+      epoch: 0,
+    };
+    const BCE: Era = {
+      id: "bce",
+      label: "BCE",
+      name: "Before Common Era",
+      direction: "backward",
+      epoch: 0,
+    };
+    for (const eras of [
+      [CE, BCE],
+      [BCE, CE],
+    ]) {
+      expect(parsed("44 BCE", eras)).toEqual({ start: -44, end: -43 });
+      expect(parsed("44 Before Common Era", eras)).toEqual({
+        start: -44,
+        end: -43,
+      });
+      expect(parsed("44 CE", eras)).toEqual({ start: 44, end: 45 });
+      expect(parsed("44 Common Era", eras)).toEqual({ start: 44, end: 45 });
+      expect(refused("122A", AGES)).toContain("is not a time");
+    }
+  });
 });
 
 describe("a time written in its era", () => {
@@ -249,5 +279,15 @@ test("eras that would be read two ways, or not at all, aren't set", () => {
   expect(problem({ ...BT, label: "12" })).toContain("needs a letter");
   expect(problem({ ...BT, epoch: 0.5 })).toContain("whole year");
   expect(problem({ ...BT, present: Number.NaN })).toContain("present");
+  expect(problem({ ...BT, present: 0 })).toContain("present");
+  expect(problem({ ...BT, present: -1 })).toContain("present");
+  expect(problem({ ...BT, present: 1.5 })).toContain("present");
+  expect(problem({ ...BT, present: 1 })).toBeUndefined();
+  expect(problem({ ...AT, present: -1 })).toContain("present");
+  expect(problem({ ...AT, present: Number.POSITIVE_INFINITY })).toContain(
+    "present",
+  );
+  expect(problem({ ...AT, present: 0 })).toBeUndefined();
+  expect(problem({ ...AT, present: 12.5 })).toBeUndefined();
   expect(eraProblem([BT, { ...AT, name: " " }])?.index).toBe(1);
 });

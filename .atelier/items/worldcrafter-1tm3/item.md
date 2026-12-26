@@ -103,3 +103,5 @@ stores nothing new and goes on syncing with builds at `405ec020`.
 - Not run: the long `combine-trial.ts` seeds, because only a comment changed in
   `sync/combine/`, and a new device on the old build joining a world that already
   has one of the fields.
+
+*Lead takeover note:* Mission lead took over after conditional approval (`1-aqco`) solely to apply the two small fixes in `eras.ts` (longest-match era parsing and `present` validation) with tests, record responses `1-aqco.1` and `1-aqco.2`, and merge.

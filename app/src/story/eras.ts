@@ -84,8 +84,16 @@ export function eraProblem(
     }
     if (!Number.isSafeInteger(era.epoch))
       return wrong(`an era's epoch is a whole year, not ${era.epoch}`);
-    if (era.present !== undefined && !Number.isFinite(era.present))
-      return wrong("an era's present is a year in it");
+    if (era.present !== undefined) {
+      if (era.direction === "backward") {
+        if (!Number.isSafeInteger(era.present) || era.present < 1)
+          return wrong(
+            `an era's present in ${era.label} is a whole year of 1 or more`,
+          );
+      } else if (!Number.isFinite(era.present) || era.present < 0) {
+        return wrong(`an era's present in ${era.label} is year 0 or later`);
+      }
+    }
   }
   return undefined;
 }
@@ -158,12 +166,15 @@ export function eraIn(
   eras: readonly Era[],
 ): { era: Era; rest: string } | undefined {
   const words = text.trim().replace(/\s+/g, " ");
+  let best: { era: Era; rest: string; length: number } | undefined;
   for (const era of eras)
     for (const word of [era.label, era.name]) {
+      const length = key(word).length;
+      if (best !== undefined && length <= best.length) continue;
       const rest = besides(words, word);
-      if (rest !== undefined) return { era, rest };
+      if (rest !== undefined) best = { era, rest, length };
     }
-  return undefined;
+  return best === undefined ? undefined : { era: best.era, rest: best.rest };
 }
 
 const DATED = /^(\d+)(-.*)?$/;
