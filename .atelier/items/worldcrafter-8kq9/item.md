@@ -189,3 +189,4 @@ to annoy, the list's last order could be kept on the device as a hint.
 - 1-pee1.5: fixed in 935709ab0f48aee44417e9cb32b988905bc6797e
 - 2-l497.6: fixed in a2069f48d973aac7a438ec36fe19dce2d289b6e7
 - 2-l497.7: fixed in a2069f48d973aac7a438ec36fe19dce2d289b6e7
+- 2-l497.8: fixed in a2069f48d973aac7a438ec36fe19dce2d289b6e7
