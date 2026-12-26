@@ -8,6 +8,7 @@
  * `./inspector-edits.tsx`).
  */
 
+import type { Result } from "neverthrow";
 import {
   createContext,
   type ReactNode,
@@ -21,6 +22,7 @@ import {
 import type { StoryCommand } from "~/story/commands";
 import type { StoryStoreError } from "~/story/store";
 import type { ProseNotRead } from "~/story/stored-prose";
+import type { Story } from "~/story/story";
 import type { EditWarnings } from "~/story/tools";
 import { describeRefusal } from "./environment";
 import { useServices } from "./hooks";
@@ -70,6 +72,15 @@ export interface BibleEdits {
     command: StoryCommand,
     done: () => string | null,
   ): Promise<string | null>;
+  /**
+   * Runs what `plan` makes of the story as it is then, as one change called
+   * `label` in History. Its error says why nothing was changed.
+   */
+  arrange(
+    label: StoryCommand["type"],
+    plan: (story: Story) => Result<readonly StoryCommand[], string>,
+    done: string,
+  ): Promise<boolean>;
   dismiss(): void;
 }
 
@@ -141,6 +152,31 @@ export function BibleEditsProvider({
     [write],
   );
 
+  const arrange = useCallback<BibleEdits["arrange"]>(
+    async (label, plan, done) => {
+      const on = shown.current;
+      setPending(true);
+      const result = await bible.editTogether(label, (story) =>
+        plan(story).mapErr((message) => ({
+          kind: "invalid_command",
+          command: label,
+          message,
+        })),
+      );
+      setPending(false);
+      if (shown.current === on)
+        setOutcome(
+          result.isOk()
+            ? { kind: "saved", done, warnings: null, proseNotRead: [] }
+            : "command" in result.error
+              ? { kind: "refused", done, message: result.error.message }
+              : { kind: "failed", message: describeEditError(result.error) },
+        );
+      return result.isOk();
+    },
+    [bible],
+  );
+
   const value = useMemo(
     (): BibleEdits => ({
       writable: !workspace.readOnly,
@@ -148,9 +184,10 @@ export function BibleEditsProvider({
       outcome,
       edit,
       write,
+      arrange,
       dismiss: () => setOutcome(null),
     }),
-    [workspace.readOnly, pending, outcome, edit, write],
+    [workspace.readOnly, pending, outcome, edit, write, arrange],
   );
   return <EditsContext value={value}>{children}</EditsContext>;
 }

@@ -22,6 +22,7 @@ import { parseArgs } from "node:util";
 import { type Chrome, openChrome, serveApp, sleep } from "./chrome";
 import { seedDossier } from "./dossier-seed";
 import { seedTree } from "./story-tree-seed";
+import { ERAS_WORLD, LOOPED_WORLD } from "./timeline-seed";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -150,6 +151,15 @@ const BAR_SAYS = (era: string, date: string) => `{
 
 /** The story tree with this piece open. */
 const PIECES = { at: "/tree/t", empty: true, seed: TREE } as const;
+/** The Timeline of a world with eras, with everything in its war shown. */
+const UNFOLD = `${press("3 nested in The Kiln War")} ${press("3 nested in The nine days")} ${press("2 nested in The ninth day")}`;
+const timeline = (name: string, act: string, seed = ERAS_WORLD): Shot => ({
+  name: `timeline-${name}`,
+  at: "/world?at=timeline",
+  empty: true,
+  seed,
+  act,
+});
 const inOutline = (id: string) =>
   `document.querySelector('.story-tree [data-id="${id}"]')`;
 /** Shows the outline, where it takes turns with the piece. */
@@ -667,6 +677,34 @@ const SHOTS: readonly Shot[] = [
     act: press("Add motivation"),
   },
   { name: "event-add", at: "/world?at=timeline", act: press("Add event") },
+  timeline("eras", UNFOLD),
+  timeline(
+    "table",
+    // Too narrow a page has no switch to it.
+    `const wide = document.querySelector(".page").clientWidth >= 1080; const offered = !!document.querySelector(".timeline-tools .segmented"); if (wide !== offered) throw new Error("the table is offered on the wrong pages"); if (wide) ${press("Table")}`,
+  ),
+  timeline("date", `${UNFOLD} ${press("41 to 38 BL")}`),
+  timeline(
+    "relation",
+    `${press("Set date of “The unfired plate")} ${press("Another event")}`,
+  ),
+  timeline("eras-edit", press("Eras…")),
+  timeline("loop", "", LOOPED_WORLD),
+  timeline(
+    "reference",
+    press("The sluice at Low Gate gives way inside The lower town floods"),
+  ),
+  timeline(
+    "reference-undated",
+    press("The defenders are counted, and one is missing inside"),
+  ),
+  // The era a typed date was in counts from another year.
+  timeline(
+    "date-shifted",
+    `${press("1 LY")} ${typeIn(".when-form input.tabular", "5")} ${press("Eras…")} ${typeIn("dialog .rows > li:last-child .era-epoch input", "2")} ${press("Save")} ${press("Set date")}`,
+  ),
+  // The narrowest a page gets on the Fold.
+  timeline("beside", `${UNFOLD} ${BESIDE}`),
   {
     name: "question-add",
     at: "/world?at=questions",
