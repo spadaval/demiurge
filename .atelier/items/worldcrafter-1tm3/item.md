@@ -109,3 +109,4 @@ stores nothing new and goes on syncing with builds at `405ec020`.
 ### Responses
 
 - 1-aqco.1: fixed in ddcc87315056d9bbf86316dbcd257d4c9fdd88cb
+- 1-aqco.2: fixed in 6e7ae53de591210c3d5e3f49a2ee21b8a644dabd
