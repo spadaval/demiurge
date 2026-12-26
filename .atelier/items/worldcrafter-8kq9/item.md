@@ -195,3 +195,4 @@ to annoy, the list's last order could be kept on the device as a hint.
 - 2-l497.6: fixed in a2069f48d973aac7a438ec36fe19dce2d289b6e7
 - 2-l497.7: fixed in a2069f48d973aac7a438ec36fe19dce2d289b6e7
 - 2-l497.8: fixed in a2069f48d973aac7a438ec36fe19dce2d289b6e7
+- 3-3dmt.4: fixed in a0583f004cbfaa1cf695f75c715d0796c0d16012
