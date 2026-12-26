@@ -73,3 +73,7 @@ Total mission spend: **`$0.30534` of `$5.00`** (`$0.28945` full 10-case N=5 run 
   - `knowledge`: 5/5, `counts`: 4/5, `versions`: 5/5, `candidates`: 5/5, `readerQuestions`: 3/5, `deliberateGaps`: 5/5, `containers`: 5/5, `prose`: 5/5
 
 Full baseline table is also recorded in `docs/rebuild/coauthor-eval.md`.
+
+### Responses
+
+- 1-bps0.1: fixed in 4fc60ba7ed2f1c67570ef09acd7601fe39112d86
