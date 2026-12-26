@@ -200,10 +200,11 @@ without inheriting manuscript-order dates. It attaches all three scenes in the
 same telling order before checking any scene.
 
 `Check scene` uses the actual `runBookkeeping` flow with identical bounds on
-both builds (`maxTurns: 8`, `maxToolCalls: 24`, `maxSuggestions: 12` — matching
-the raised production defaults after the live eval showed the old 8-call limit
-aborted after Turn 1's parallel `show` queries before any `propose_discrepancy`
-could run). At `405ec020` it inspects the bible through query tools; assembled
+both builds (`maxTurns: 8` and `maxToolCalls: 24` match the raised production
+defaults after the live eval showed the old 8-call limit aborted after Turn 1's
+parallel `show` queries before any `propose_discrepancy` could run;
+`maxSuggestions: 12` gives headroom above production's `8` for the 9-seed
+fixture, though neither measured run exceeded 4). At `405ec020` it inspects the bible through query tools; assembled
 code also supplies resolved temporal scene evidence (including described
 told/withheld refs) and explicit structural targets. No `405ec020` production
 code is patched. The CLI uses nonstreaming transport so `Meter` can settle

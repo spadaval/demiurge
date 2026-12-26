@@ -173,17 +173,21 @@ const FOCUSED = `(() => {
 })()`;
 /** Tab until what is named has the focus, checking each stop on the way. */
 async function tabTo(name: string, modifiers = 0) {
-  for (let i = 0; i < 60; i++) {
-    await key(page, "Tab", { modifiers, windowsVirtualKeyCode: 9 });
+  const check = async () => {
     const now = (await page.evaluate(FOCUSED)) as {
       name: string;
       seen: boolean;
       inWindow: boolean;
     } | null;
-    if (!now) continue;
+    if (!now) return false;
     expect(`the focus should show on “${now.name}”`, now.seen);
     expect(`“${now.name}” should be in sight`, now.inWindow);
-    if (now.name.startsWith(name)) return;
+    return now.name.startsWith(name);
+  };
+  if (name !== "" && (await check())) return;
+  for (let i = 0; i < 60; i++) {
+    await key(page, "Tab", { modifiers, windowsVirtualKeyCode: 9 });
+    if (await check()) return;
   }
   throw new Error(`Tab never reaches “${name}”`);
 }
