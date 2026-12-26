@@ -127,7 +127,7 @@ describe("the Etudes page", () => {
     await fill(field(view, "Begins at"), "siege");
     await click(button(view, "Add"));
     await until(() => titles(view).includes("The long fog"));
-    const [fog] = (await saved()).etudes.slice(-1);
+    const fog = (await saved()).etudes.find((e) => e.title === "The long fog");
     expect(fog).toMatchObject({
       title: "The long fog",
       scope: "world",

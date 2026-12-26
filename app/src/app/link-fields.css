@@ -85,6 +85,11 @@
     align-items: center;
   }
 
+  /* The name stands beside the first link, which is as tall as a finger. */
+  .record .properties > div:has(> dd > .link-field .link-list) > dt {
+    line-height: 44px;
+  }
+
   .link-list .icon-button {
     width: 44px;
     height: 44px;

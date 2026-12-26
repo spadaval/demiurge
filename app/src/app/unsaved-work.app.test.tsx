@@ -675,8 +675,14 @@ test("a form changed back to what it was keeps nothing, so it opens again with w
 });
 
 test("a first note refused by the storage is on its page when the writer comes back from Home", async () => {
+  // Beside a text: without one, notes are the text.
   const f = await render("/world?at=actor:mara", [
     { type: "addActor", id: "mara", name: "Mara", kind: "person", notes: "" },
+    {
+      type: "setArticleDocument",
+      ref: { kind: "actor", id: "mara" },
+      documentId: "hers",
+    },
   ]);
   const stored = async () => (await f.stored()).actors[0]?.notes;
   const notes = () => [
