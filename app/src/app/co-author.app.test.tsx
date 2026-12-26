@@ -287,6 +287,7 @@ test("conversations the model raised are counted at the head of the page and mar
     text('#sidebar-plan a[href="/world?at=contradictions"] .rail-count'),
   ).toBe(String(storyContradictions(fixture).length));
   await click(open);
+  await click(query(".co-author-all"));
   expect(queryAll(".conversation-row[data-raised]")).toHaveLength(1);
   expect(text(".conversation-about")).toContain("raised by Planner");
 });
@@ -304,6 +305,7 @@ test("a discussion about the world is listed on the scene one of its messages is
   }).send(topic.id, "Which is right here?", { about });
   expect(sent.isOk()).toBe(true);
   await render("/talk?about=scene%3Aarrival");
+  await click(query(".co-author-all"));
   await until(() => query(".conversation-title") !== null, "the discussion");
   expect(queryAll(".conversation-title").map((e) => e.textContent)).toEqual([
     "The log and the storm disagree",
@@ -438,6 +440,7 @@ test("resolve and archive close a conversation to turns; reopen brings the messa
 
   // Reopen, then archive.
   await click(query(".co-author-show"));
+  await click(query(".co-author-all"));
   await click(query(".conversation-open"));
   await click(control("Reopen", ".thread-closed"));
   await until(() => query(".composer") !== null, "the message box");
@@ -533,7 +536,7 @@ test("setting up a model is one press away, and keeps the unsent message", async
 });
 
 test("unsent writing survives going to another page and to another conversation", async () => {
-  await raise("The log and the storm disagree");
+  const { topic } = await raise("The log and the storm disagree");
   const router = await render("/overview");
   await click(query(".co-author-show"));
   const field = () => query<HTMLTextAreaElement>(".composer textarea");
@@ -546,12 +549,15 @@ test("unsent writing survives going to another page and to another conversation"
   // Nothing is stored for it meanwhile.
   expect((await listTopics(storage))._unsafeUnwrap()).toHaveLength(1);
 
-  await click(query(".conversation-open"));
+  await click(query(".co-author-all"));
+  expect(unfinished()[0]?.[0]).toBe("My unsent message");
+  const row = () => query(`[data-conversation="${topic.id}"]`);
+  await click(row());
   await until(() => turns().length === 1, "the conversation");
   await type(field(), "Half a thought");
   await click(control("Back to all conversations"));
   expect(field()?.value).toBe("My unsent message");
-  await click(query(".conversation-open"));
+  await click(row());
   expect(field()?.value).toBe("Half a thought");
   stub.script(streamed(["Noted."]));
   await click(send());
@@ -779,6 +785,9 @@ test("what was sent for a turn opens over the conversation", async () => {
   expect(sentPart("System prompt")).toContain(
     'Its topic is "Who lit the lamp on the storm night?"',
   );
+  expect(sentPart("Tool schemas")).toBe(
+    JSON.stringify(stub.received[0]?.tools),
+  );
   const model0 = JSON.parse(sentPart("Model"));
   expect(model0).toMatchObject({
     model: "reasoner",
@@ -815,6 +824,11 @@ test("what is sent next opens from the message box, whose Send sends its edits",
   await click(control("What is sent", ".composer"));
   await until(() => slipField("System prompt") !== null, "the next slip");
   expect(text(".co-author-slip .request-slip-title")).toBe("Next turn");
+  const tools = JSON.stringify(stub.received[0]?.tools);
+  expect(sentPart("Tool schemas")).toBe(tools);
+  expect(text('[data-role="tools"] summary')).toContain(
+    `${tools.length.toLocaleString("en")} characters`,
+  );
   // Its Send is the composer's.
   expect(control("Send", ".co-author-slip")).toBeNull();
   // The same button puts it away and brings it back.
@@ -2013,6 +2027,8 @@ test("the lists are this page's first, then the rest, then what is closed", asyn
   )._unsafeUnwrap();
   const router = await render(sceneOf("storm-night"));
   await click(query(".co-author-show"));
+  expect(services.coAuthor.state.get().showing).toBe(raised.id);
+  await click(query(".co-author-all"));
   const lists = () =>
     queryAll(".conversations > section, .closed-conversations").map((list) => [
       list.querySelector("h3, summary")?.textContent,
@@ -2189,6 +2205,7 @@ test("each group of conversations has the last one written in first", async () =
     )._unsafeUnwrap();
   await render("/overview");
   await click(query(".co-author-show"));
+  await click(query(".co-author-all"));
   expect(queryAll(".conversation-title").map((e) => e.textContent)).toEqual([
     "Old",
     "New",
@@ -2316,6 +2333,7 @@ test("edits to what is sent stay in the list when Discuss begins another convers
   // Discuss has a box of its own, and the edits still hold the writer here.
   expect(control("What is sent, edited", ".composer")).toBeNull();
   expect(held()).toContain("edits to what the co-author is sent");
+  await click(query(".co-author-all"));
   expect(unfinished()).toEqual([
     ["Nothing written yet", "1.1 Arrival · what is sent was edited"],
   ]);
@@ -2488,4 +2506,75 @@ test("a message is sent while the writer goes on typing in the page", async () =
   expect(asked(0)).toContain("Before it.");
   expect(query(".co-author-problem")).toBeNull();
   expect(text(".prose")).toContain("Before it. On.");
+});
+
+test("opening goes to the latest open conversation on this page and the list toggles back", async () => {
+  const old = (await raise("Earlier")).topic;
+  const newest = (await raise("Latest")).topic;
+  (
+    await saveTalk(storage, { ...old, updatedAt: newest.updatedAt - 1 })
+  )._unsafeUnwrap();
+  await render(sceneOf("storm-night"));
+  await click(query(".co-author-show"));
+  await until(() => turns().length === 1);
+  expect(services.coAuthor.state.get().showing).toBe(newest.id);
+  expect(query(".conversations")).toBeNull();
+  expect(query(".co-author > :last-child .composer")).not.toBeNull();
+  await click(query(".co-author-all"));
+  expect(queryAll(".conversation-title")).toHaveLength(2);
+  expect(query(".co-author > :last-child .composer")).not.toBeNull();
+  await click(query(".co-author-all"));
+  expect(services.coAuthor.state.get().showing).toBe(newest.id);
+  expect(query(".conversations")).toBeNull();
+});
+
+test("the composer changes the session model on Send and both pickers reflect the slip", async () => {
+  await render(sceneOf("arrival"));
+  const providers = services.models.providers;
+  const catalog = providers.get();
+  await act(async () => {
+    providers
+      .save({
+        ...catalog,
+        providers: catalog.providers.map((p) => ({
+          ...p,
+          extraModels: ["swift"],
+        })),
+      })
+      ._unsafeUnwrap();
+  });
+  await click(query(".co-author-show"));
+  expect(text(".composer-model")).toBe("reasoner");
+  await click(query(".composer-model"));
+  const choice = (name: string) =>
+    [...document.querySelectorAll('[role="menuitemradio"]')].find(
+      (item) => item.textContent === name,
+    ) ?? null;
+  await until(() => !!choice("swift"));
+  await click(choice("swift"));
+  expect(text(".composer-model")).toBe("swift");
+  expect(held()).toContain("edits to what the co-author is sent");
+  stub.script(streamed(["Hello"]));
+  await say("Hello?");
+  expect(stub.received[0]?.model).toBe("swift");
+  expect(text(".composer-model")).toBe("swift");
+  await click(query(".composer-actions"));
+  await until(() => !!choice("swift"));
+  expect(choice("swift")?.getAttribute("aria-checked")).toBe("true");
+  await click(choice("reasoner"));
+  await click(control("What is sent, edited", ".composer"));
+  await until(() => !!slip());
+  expect(query<HTMLInputElement>('[data-role="model"] input')?.value).toBe("");
+  expect(text(".composer-model")).toBe("reasoner");
+});
+
+test("the list stays accessible over a fresh request and keeps its edits", async () => {
+  await render(sceneOf("arrival"));
+  await click(query(".co-author-show"));
+  await editSent(services.coAuthor.state.get().fresh);
+  await click(query(".co-author-all"));
+  expect(slip()).toBeNull();
+  expect(unfinished()[0]?.[1]).toContain("what is sent was edited");
+  await click(query(".co-author-all"));
+  expect(control("What is sent, edited", ".composer")).not.toBeNull();
 });

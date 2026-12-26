@@ -82,7 +82,9 @@ const NOTHING_UNSENT: Unsent = { title: "", text: "" };
  * turn's (by the message's index) or the next turn's, beside the composer.
  * One at a time; it stays open while the writer follows its references.
  */
-export type TopicSlip = { kind: "turn"; message: number } | { kind: "next" };
+export type TopicSlip =
+  | { kind: "turn"; message: number }
+  | { kind: "next"; model?: boolean };
 
 /** What a message is about, settled when the writer presses Send. */
 export interface MessageSubject {
@@ -141,6 +143,8 @@ export interface AppTalk {
   readonly topics: Store<readonly Topic[]>;
   /** What their messages are about, for `topicsOn`. */
   readonly subjects: Store<TopicSubjects>;
+  /** Finishes indexing the messages of the topics listed so far. */
+  subjectsReady(): Promise<void>;
   /** The story bible as last read; null until read or when it can't be. */
   readonly story: Store<Story | null>;
   /** Conversations begun and not sent yet, by ID: what each is about. */
@@ -216,6 +220,8 @@ export interface AppTalk {
    */
   readonly nextTurns: Store<ReadonlyMap<string, NextTurn>>;
   setNextDraft(id: string, draft: NextTurnDraft): void;
+  /** Read the next request only when opening the model menu. */
+  prepareModel(id: string): Promise<boolean>;
   /** A model turn's request and trace, as stored, for its slip. */
   loadTurn(author: ModelAuthor): Promise<Result<AgentTurn, string>>;
 }
@@ -738,8 +744,8 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     // here would change the message count used to settle this submission.
     let view: TopicView | undefined;
     if (outcome.isOk()) {
-      const { log, stop } = outcome.value;
-      view = { ...log, stop };
+      const { log, status: _status, ...state } = outcome.value;
+      view = { ...log, ...state };
     } else {
       fail(id, outcome.error);
       // A failed write may have committed. Keep the original error if
@@ -837,6 +843,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     defaults: options.defaults,
     topics,
     subjects,
+    subjectsReady: () => subjectsRead,
     story,
     drafts,
     missing,
@@ -991,6 +998,13 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       if (slip?.kind === "next") void loadNext(id);
     },
     nextTurns,
+    async prepareModel(id) {
+      if (nextTurns.get().get(id)?.kind === "ready") return true;
+      if (await loadNext(id)) return true;
+      if (nextTurns.get().get(id)?.kind === "problem")
+        setIn(slips, id, { kind: "next" });
+      return false;
+    },
     setNextDraft(id, draft) {
       const next = nextTurns.get().get(id);
       if (next?.kind === "ready") setIn(nextTurns, id, { ...next, draft });

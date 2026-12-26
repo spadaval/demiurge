@@ -36,7 +36,7 @@ import {
   type NextTurnError,
   prepareNextTurn,
 } from "../agent/next-turn";
-import type { ModelBinding } from "../agent/profiles";
+import { type ModelBinding, toolAccess } from "../agent/profiles";
 import type { ProseHost } from "../agent/prose-tools";
 import {
   type AgentRecordError,
@@ -54,12 +54,13 @@ import {
   type AgentEvent,
   type Complete,
   createAgentRunner,
+  offeredTools,
   type RunOutcome,
   runOrigin,
 } from "../agent/runner";
 import type { ScriptHost } from "../agent/script-host";
 import { mergeSampler } from "../llm/client";
-import type { ChatMessage, Fetch, Sampler } from "../llm/types";
+import type { ChatMessage, Fetch, Sampler, ToolDefinition } from "../llm/types";
 import { canonicalJson } from "../storage/canonical";
 import type { ChangeOrigin } from "../storage/change-log";
 import { describeStorageError } from "../storage/describe";
@@ -158,7 +159,7 @@ export type TurnStop = {
   error: string | null;
 };
 
-export type TurnOutcome = {
+export type TurnOutcome = SessionState & {
   /** The topic and its messages after the turn, as stored. */
   log: TopicLog;
   /**
@@ -166,16 +167,25 @@ export type TurnOutcome = {
    * see `stop`; `resume` goes on. `cancelled`: the writer stopped it.
    */
   status: RunOutcome["status"];
-  stop: TurnStop | null;
 };
 
 /** A topic as the sheet shows it: its messages, and a turn left stopped. */
 type SessionState = {
+  /** An existing session overrides the profile model, or inherits it (null). */
+  sessionModel?: string | null;
   stop: TurnStop | null;
   /** Read alongside the topic even on a device without a model profile. */
   scratchpad?: { history: readonly ChatMessage[]; model?: string };
 };
 export type TopicView = TopicLog & SessionState;
+
+/** Only the topic and messages travel in the stored log. */
+function turnOutcome(
+  { topic, messages, ...state }: TopicView,
+  status: RunOutcome["status"],
+): TurnOutcome {
+  return { log: { topic, messages }, status, ...state };
+}
 
 function wrongConversation(): TalkError {
   return {
@@ -296,6 +306,7 @@ export type TurnOptions = {
  * session would start with), the profile's, and the context packet.
  */
 export type NextTurnRequest = {
+  tools: ToolDefinition[];
   systemPrompt: string;
   /** The model the session asks for in place of the profile's, or null. */
   model: string | null;
@@ -537,8 +548,11 @@ export function createTalk(options: TalkOptions): Talk {
     const { session, steps } = loaded.value;
     if (scratchpadScopeMismatch(topic.scope, session.scope))
       return err(wrongConversation());
-    if (outgrown(topic, session)) return ok({ stop: null });
-    const state: SessionState = { stop: null };
+    const state: SessionState = {
+      stop: null,
+      sessionModel: session.model ?? null,
+    };
+    if (outgrown(topic, session)) return ok(state);
     if (topic.scope.kind === "scratchpad")
       state.scratchpad = {
         history: providerHistory(session),
@@ -757,8 +771,7 @@ export function createTalk(options: TalkOptions): Talk {
     }
     const shown = await view(topicId);
     if (shown.isErr()) return err(shown.error);
-    const { stop, ...log } = shown.value;
-    return ok({ log, status: outcome.status, stop });
+    return ok(turnOutcome(shown.value, outcome.status));
   }
 
   /**
@@ -1164,8 +1177,7 @@ export function createTalk(options: TalkOptions): Talk {
     if (!pending && session.next === "user") {
       const shown = await view(id);
       if (shown.isErr()) return err(shown.error);
-      const { stop, ...log } = shown.value;
-      return ok({ log, stop, status: "done" });
+      return ok(turnOutcome(shown.value, "done"));
     }
     if (currentTopic.status !== "open")
       return err({ kind: "topic_closed", id, status: currentTopic.status });
@@ -1638,6 +1650,10 @@ export function createTalk(options: TalkOptions): Talk {
           );
           if (packet.isErr()) return err(packet.error);
           return ok({
+            tools: offeredTools(
+              toolAccess("plan", model.value.binding),
+              options.scripts !== undefined,
+            ).definitions,
             systemPrompt: start.systemPrompt,
             model: start.model ?? null,
             profileModel: profile.model ?? null,

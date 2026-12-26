@@ -213,18 +213,13 @@ try {
     `(${messages} messages made in ${Math.round((performance.now() - from) / 1000)} s)`,
   );
 
-  // Opening it, first from the list and then with a world that opens on it.
+  // The latest conversation on this scene opens directly.
   await page.evaluate(`location.hash = "#/doc/doc-arrival"`);
   await reload();
   await page.until(`!!${PROSE}`, "the scene");
-  await ctrl("j");
-  await page.until(
-    `!!document.querySelector(".conversation-open")`,
-    "the list",
-  );
   const SHOWN = `document.querySelectorAll(".co-author .turn-reply .said").length > 5 && [...document.querySelectorAll(".turn-said")].at(-1).textContent.includes("Question ${TURNS}:")`;
   const opens = await page.evaluate(
-    `trial.timed(() => document.querySelector(".conversation-open").click(), () => ${SHOWN})`,
+    `trial.timed(() => document.querySelector(".co-author-show").click(), () => ${SHOWN})`,
   );
   const changes = `document.querySelectorAll(".co-author .changed-things").length > 0`;
   await page.until(changes, "what the turns changed");

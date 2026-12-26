@@ -6,6 +6,8 @@
 import { Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
+  ChevronDown,
+  Ellipsis,
   MessageSquarePlus,
   MessagesSquare,
   PanelRightClose,
@@ -29,6 +31,7 @@ import { type CallSoFar, createTeller, lookedLine } from "~/agent/doing";
 import type { AgentTurn } from "~/agent/inspect";
 import { closeOnEscape, nextTurnEdits } from "~/generate/agent-slip";
 import { ContextViewer } from "~/generate/context-viewer";
+import { activeModel, modelIds } from "~/generate/providers";
 import type { Story } from "~/story/story";
 import { isRaised } from "~/talk/inbox";
 import {
@@ -38,7 +41,7 @@ import {
   type Topic,
   type TopicScope,
 } from "~/talk/records";
-import { sameScope, type TopicTarget, topicsOn } from "~/talk/scope";
+import { sameScope, topicsOn } from "~/talk/scope";
 import type { TopicView, TurnStop } from "~/talk/talk";
 import type { BoxSubject } from "./co-author";
 import {
@@ -106,14 +109,14 @@ export function focusThePage() {
 
 function Sidebar() {
   const { coAuthor, talk } = useServices();
-  const { showing, fresh } = useStore(coAuthor.state);
+  const { showing: active, list: isList, fresh } = useStore(coAuthor.state);
+  const showing = isList ? null : (active ?? fresh);
   const topics = useStore(talk.topics);
   const raised = topics.filter(isRaised).length;
-  const isList = showing === null;
   // Neither has anything to show or to start until there is a model.
   const needsModel = useNeedsModel();
   const isBegun = [...useStore(talk.drafts).keys()].some((id) => id !== fresh);
-  const isBare = needsModel && isList && topics.length === 0 && !isBegun;
+  const isBare = needsModel && topics.length === 0 && !isBegun;
   const aside = useRef<HTMLElement>(null);
   const was = useRef(showing);
   // What had the focus went with the conversation or the list it was in. It
@@ -169,7 +172,7 @@ function Sidebar() {
               }
               title="All conversations"
               aria-pressed={isList}
-              onClick={() => coAuthor.show(null)}
+              onClick={() => coAuthor.show(isList ? (active ?? fresh) : null)}
             >
               <MessagesSquare size={16} aria-hidden="true" />
               {raised > 0 && !isList && <span className="co-author-dot" />}
@@ -196,7 +199,7 @@ function Sidebar() {
           <PanelRightClose size={16} aria-hidden="true" />
         </button>
       </header>
-      {isList ? (
+      {showing === null ? (
         <Conversations key="list" fresh={fresh} />
       ) : (
         <Conversation key={showing} id={showing} />
@@ -261,6 +264,26 @@ function useSubject(id: string): BoxSubject {
 /** Rows drawn at once. A world can have years of conversations. */
 const ROWS = 40;
 
+function ReadProblem() {
+  const { talk, bible } = useServices();
+  const readProblem = useStore(bible.error);
+  const problem = useStore(talk.problem) ?? readProblem;
+  return (
+    problem && (
+      <p className="co-author-problem" role="alert">
+        {problem}{" "}
+        <button
+          type="button"
+          className="text-action"
+          onClick={() => void Promise.all([talk.refresh(), bible.refresh()])}
+        >
+          Try again
+        </button>
+      </p>
+    )
+  );
+}
+
 function Conversations({ fresh }: { fresh: string }) {
   const { talk, bible } = useServices();
   const topics = useStore(talk.topics);
@@ -275,13 +298,7 @@ function Conversations({ fresh }: { fresh: string }) {
   const story = useStoryNow();
   const readProblem = useStore(bible.error);
   const problem = useStore(talk.problem) ?? readProblem;
-  const { of, page } = useSubject(fresh);
-  // A page taken off the message is still the page that is open.
-  const here = of.kind === "world" ? page : of;
-  const target: TopicTarget | null =
-    here?.kind === "passage"
-      ? { kind: "scene", scene: here.scene }
-      : (here ?? null);
+  const { page: target } = useSubject(fresh);
   const on = new Set(
     target && target.kind !== "world"
       ? topicsOn(topics, subjects, target, story ?? undefined)
@@ -292,8 +309,7 @@ function Conversations({ fresh }: { fresh: string }) {
   const waiting = new Map(
     [...unfinished].filter(
       ([id, { message, isEdited }]) =>
-        id !== fresh &&
-        (message !== "" || (isEdited ? !running.has(id) : errors.has(id))),
+        message !== "" || (isEdited ? !running.has(id) : errors.has(id)),
     ),
   );
   const isStored = new Set(topics.map(({ id }) => id));
@@ -307,27 +323,13 @@ function Conversations({ fresh }: { fresh: string }) {
   const closed = newest.filter((topic) => !isOpen(topic));
   return (
     <>
-      {!talk.readOnly && <Composer id={fresh} view={undefined} />}
       <div className="co-author-body">
         <div
           ref={scroll}
           className="co-author-scroll conversations"
           tabIndex={talk.readOnly ? -1 : undefined}
         >
-          {problem && (
-            <p className="co-author-problem" role="alert">
-              {problem}{" "}
-              <button
-                type="button"
-                className="text-action"
-                onClick={() =>
-                  void Promise.all([talk.refresh(), bible.refresh()])
-                }
-              >
-                Try again
-              </button>
-            </p>
-          )}
+          <ReadProblem />
           {waiting.size > 0 && (
             <ListSection name="Unfinished">
               {begun.map(([id, what]) => (
@@ -388,6 +390,7 @@ function Conversations({ fresh }: { fresh: string }) {
         </div>
         {slip?.kind === "next" && <NextSlip id={fresh} />}
       </div>
+      {!talk.readOnly && <Composer id={fresh} view={undefined} />}
     </>
   );
 }
@@ -630,6 +633,7 @@ function Thread({ id, view }: { id: string; view: TopicView | undefined }) {
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the arrow keys have to reach it */}
         <div className="co-author-scroll thread-scroll" ref={body} tabIndex={0}>
           <div className="thread">
+            {!topic && !running && <ReadProblem />}
             {first > 0 && (
               <button
                 type="button"
@@ -1259,6 +1263,7 @@ function NextSlip({ id }: { id: string }) {
   const { talk } = useServices();
   const running = useStore(talk.running).has(id);
   const next: NextTurn | undefined = useStore(talk.nextTurns).get(id);
+  const slip = useStore(talk.slips).get(id);
   const close = () => talk.showSlip(id, null);
   if (next === undefined) return null;
   return (
@@ -1266,6 +1271,7 @@ function NextSlip({ id }: { id: string }) {
       {next.kind === "ready" ? (
         <ContextViewer
           kind="next"
+          openModel={slip?.kind === "next" && !!slip.model}
           target={next.target}
           base={next.base}
           draft={next.draft}
@@ -1437,6 +1443,103 @@ function Composer(props: { id: string; view: TopicView | undefined }) {
   );
 }
 
+/** Session choices use the same draft and scope as What is sent. Only
+ * models on the active provider can run in this conversation. */
+function ComposerModel({
+  id,
+  view,
+}: {
+  id: string;
+  view: TopicView | undefined;
+}) {
+  const { talk, models } = useServices();
+  const catalog = useStore(models.providers);
+  const profile = useStore(models.agent);
+  const running = useStore(talk.running).has(id);
+  const next = useStore(talk.nextTurns).get(id);
+  const menu = useMenu();
+  if (!profile) return null;
+  const source = activeModel(catalog.roles.agent)?.provider;
+  const provider = catalog.providers.find((p) => p.name === source);
+  const override =
+    running && view?.topic.pending
+      ? view.topic.pending.request.model
+      : next?.kind === "ready"
+        ? next.draft.model.trim()
+        : view?.sessionModel === undefined
+          ? talk.defaults.get(profile.name, "plan").model
+          : view.sessionModel;
+  const model = override || profile.model || "";
+  const name = model || "Server default";
+  const label = `Model, ${name}`;
+  async function open(button: HTMLButtonElement, narrow: boolean) {
+    if (
+      !(await talk.prepareModel(id)) ||
+      !button.isConnected ||
+      talk.running.get().has(id)
+    )
+      return;
+    const choices = new Set([
+      profile?.model ?? "",
+      ...(provider ? modelIds(provider) : []),
+      model,
+    ]);
+    const items = [...choices]
+      .filter((value) => value || !profile?.model)
+      .map((value) => ({
+        label: value || "Server default",
+        checked: value === model,
+        run() {
+          if (value === model) return;
+          const current = talk.nextTurns.get().get(id);
+          if (current?.kind !== "ready" || talk.running.get().has(id)) return;
+          talk.setNextDraft(id, {
+            ...current.draft,
+            model: value === profile?.model ? "" : value,
+          });
+        },
+      }));
+    menu.openUnder(button, narrow ? "Message actions" : label, [
+      { kind: "heading", label: "Model" },
+      ...items,
+      {
+        label: "Other model…",
+        run: () => talk.showSlip(id, { kind: "next", model: true }),
+      },
+    ]);
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="button button-small button-ghost composer-model"
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={menu.isOpen}
+        disabled={running}
+        onClick={(e) => void open(e.currentTarget, false)}
+      >
+        <span>{name.split("/").at(-1) || name}</span>
+        <ChevronDown size={14} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="icon-button composer-actions"
+        aria-label="Message actions"
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={menu.isOpen}
+        disabled={running}
+        onClick={(e) => void open(e.currentTarget, true)}
+      >
+        <Ellipsis size={16} aria-hidden="true" />
+      </button>
+      {menu.node}
+    </>
+  );
+}
+
 function Box({ id, view }: { id: string; view: TopicView | undefined }) {
   const { talk, coAuthor } = useServices();
   const failed = useStore(talk.errors).has(id);
@@ -1514,6 +1617,7 @@ function Box({ id, view }: { id: string; view: TopicView | undefined }) {
           ariaShortcut="Control+Enter Meta+Enter"
           actions={
             <>
+              <ComposerModel id={id} view={view} />
               {discards && (
                 <button
                   type="button"

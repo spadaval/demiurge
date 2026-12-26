@@ -19,6 +19,7 @@ import {
   useState,
 } from "react";
 import { isMaxSteps } from "~/agent/defaults";
+import { PLANNING_PRESETS } from "~/agent/prompt";
 import { DEFAULT_MAX_STEPS } from "~/agent/runner";
 import {
   formOf,
@@ -557,6 +558,9 @@ export function RoleSettings({
       : null,
   );
   const [, redraw] = useState(0);
+  const [savedCustomPrompt, setSavedCustomPrompt] = useState<string | null>(
+    null,
+  );
   const saved = (result: Result<unknown, string>) => {
     feedback.report(result.isErr() ? `Not saved. ${result.error}` : "", true);
     // A model picked in a closed row has its message inside.
@@ -760,6 +764,61 @@ export function RoleSettings({
               problems={problems}
             />
           )}
+          {agent &&
+            (() => {
+              const activePreset =
+                PLANNING_PRESETS.find((item) => item.prompt === prompt)?.name ??
+                "";
+              return (
+                <>
+                  <div className="settings-line">
+                    <label htmlFor={`${id}-preset`}>Prompt preset</label>
+                    <select
+                      id={`${id}-preset`}
+                      value={activePreset}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (value === "") {
+                          if (savedCustomPrompt !== null)
+                            instruct(savedCustomPrompt);
+                          return;
+                        }
+                        const preset = PLANNING_PRESETS.find(
+                          (item) => item.name === value,
+                        );
+                        if (!preset) return;
+                        if (activePreset === "") setSavedCustomPrompt(prompt);
+                        instruct(preset.prompt);
+                      }}
+                    >
+                      <option
+                        value=""
+                        disabled={
+                          activePreset !== "" && savedCustomPrompt === null
+                        }
+                      >
+                        Custom
+                      </option>
+                      {PLANNING_PRESETS.map(({ name }) => (
+                        <option key={name}>{name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {activePreset !== "" && savedCustomPrompt !== null && (
+                    <p className="field-hint">
+                      Replaced your custom prompt.{" "}
+                      <button
+                        className="text-action"
+                        type="button"
+                        onClick={() => instruct(savedCustomPrompt)}
+                      >
+                        Undo
+                      </button>
+                    </p>
+                  )}
+                </>
+              );
+            })()}
           <div className="field settings-prompt">
             <label htmlFor={`${id}-prompt`}>
               {agent ? "System prompt" : "Writing guidance"}

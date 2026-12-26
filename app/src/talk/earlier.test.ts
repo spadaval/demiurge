@@ -5,7 +5,6 @@
  */
 import { beforeEach, expect, test } from "bun:test";
 import { okAsync, type ResultAsync } from "neverthrow";
-import { TOOL_MECHANICS } from "../agent/prompt";
 import { loadSessionLog } from "../agent/records";
 import type { Complete } from "../agent/runner";
 import type { ChatMessage, Completion } from "../llm/types";
@@ -109,10 +108,14 @@ test("one with calls to tools that are gone goes on, told what they are now", as
       ),
     ),
   );
+  const saved = (await old("answered")).session.systemPrompt;
   expect((await value(talk().load("answered"))).messages).toHaveLength(4);
   await value(talk().send("answered", "And now?"));
   expect(JSON.stringify(requests[0])).toContain('"name":"addActor"');
-  expect(requests[0]?.[0]?.content).toContain(TOOL_MECHANICS);
+  // The fixture predates the shorter default. Its own instructions still
+  // teach write even though the history contains an old addActor call.
+  expect(requests[0]?.[0]?.content).toBe(saved);
+  expect(saved).toContain("write creates and changes");
 });
 
 test("one whose model call failed after an edit is answered, and the edit isn't made again", async () => {

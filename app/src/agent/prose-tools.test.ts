@@ -548,8 +548,12 @@ describe("what may be read and edited", () => {
     expect(texts(await w.content("one"))).toEqual(["It rained."]);
     // The rule the model is given says so as well.
     const sent = JSON.stringify(w.requests.at(-1));
-    expect(sent).toContain("Leave it alone unless their latest message asks");
-    expect(sent).toContain("Never for a question");
+    expect(sent).toContain(
+      "Only change prose when the latest writer message asks for text itself.",
+    );
+    expect(sent).toContain(
+      "Questions, planning and bible edits leave prose alone.",
+    );
   });
 
   test("a session with queries only reads and can't edit", async () => {
