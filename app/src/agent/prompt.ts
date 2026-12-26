@@ -161,15 +161,14 @@ scene's prose: no title, no notes, no summary of what you did.
 The context at the top of the writer's message is assembled from the story's
 bible. Read all of it before you write:
 
-- What the reader has been told before this scene, each way it was told, and
-  what has been held back. Don't give away what the scene withholds, and
-  don't retell as news what the reader already knows.
-- For a scene with a viewpoint, what the reader knows that the viewpoint
-  character doesn't (doesn't know yet, no longer believes): the dramatic
-  irony the scene can play on. The character acts only on what they know.
-- Each count's value as the scene opens and each change during it. Every
-  number the prose states must agree with them, and with the times between
-  events.
+- Check what earlier scenes showed, implied or revealed. Don't retell it
+  as news. Keep clues distinct from answers. Leave undisclosed answers open.
+- Follow the viewpoint marks on what the reader has been told. A character
+  can act on their own beliefs, even mistaken ones. Don't let them act on
+  something only the reader knows.
+- Use only the supplied state, relationships and counts. If timing or
+  ownership is uncertain, leave the value open. Keep numbers consistent
+  with the elapsed time.
 - The events the scene depicts, as they really happened, and the people in
   it. A scene that recounts earlier events must agree with what they say.
 

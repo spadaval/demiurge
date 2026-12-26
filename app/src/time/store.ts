@@ -82,7 +82,10 @@ export interface TimelineStore {
     change: RecordFactChange,
   ): ResultAsync<Entry, TimelineStoreError>;
   /** Facts that hold at the scene, split by whether they've been revealed. */
-  sceneContext(scene: string): ResultAsync<SceneContext, TimelineStoreError>;
+  sceneContext(
+    scene: string,
+    forProse?: boolean,
+  ): ResultAsync<SceneContext, TimelineStoreError>;
   /** Time from `from` to `to` on the clock `entity` follows. */
   elapsedFor(
     entity: string,
@@ -219,9 +222,10 @@ export function createTimelineStore(
     load,
     execute,
     recordFactChange,
-    sceneContext: (scene) =>
+    sceneContext: (scene, forProse) =>
       ResultAsync.combine([load(), world.facts()]).andThen(
-        ([{ chronology }, facts]) => sceneContext(chronology, facts, scene),
+        ([{ chronology }, facts]) =>
+          sceneContext(chronology, facts, scene, forProse),
       ),
     elapsedFor: (entity, from, to) =>
       load().map(({ chronology }) => elapsedFor(chronology, entity, from, to)),

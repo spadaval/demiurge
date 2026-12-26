@@ -34,6 +34,7 @@ import type { StorageAdapter } from "../storage/types";
 import type { ArticleRef, StoryCommand } from "../story/commands";
 import { describe, formatRef, parseRef } from "../story/refs";
 import { wordCount } from "../story/render";
+import { projectScene, sceneEvidence } from "../story/scene-evidence";
 import { isScratchpadId } from "../story/scratchpad-id";
 import {
   articleOfDocument,
@@ -43,7 +44,13 @@ import {
   storyRecordId,
   transactStory,
 } from "../story/store";
-import { type Ref, refExists, type Story } from "../story/story";
+import {
+  ENTITY_STATE_KEY,
+  ETUDE_LINK_KEY,
+  type Ref,
+  refExists,
+  type Story,
+} from "../story/story";
 import { executeStoryTool, storyTool } from "../story/tools";
 import { refLabel } from "../story/touches";
 import type { DocumentSession } from "../workspace/document-session";
@@ -449,19 +456,39 @@ function buildSystemPrompt(subject: BookkeepingSubject): string {
     "2. Never invent record IDs when referencing existing subjects. Use exact `kind:id` refs returned by query tools (e.g. `actor:mara`, `entity:old-mill`, `object:lantern`, `scene:s1`).",
     "3. Only stage genuinely useful suggestions:",
     "   - `propose_summary`: propose an updated concise scene summary or article summary when the current summary is missing or clearly out of date with the active prose.",
-    "   - `propose_fact`: propose a concrete inferred fact grounded in the prose, linked to one or more existing bible subject refs.",
+    "   - `propose_fact`: only a discrete secret, truth or rule grounded in prose. Keep biography in notes, occurrences in events and changing state in its own record.",
     "   - `propose_discrepancy`: flag a concrete discrepancy or contradiction between the active prose and existing bible records (staged as a conflict open question).",
+    "For a scene, check structural contradictions against EntityState (location, heldBy and status), Relationship, Membership, Count and its subjects, Knowledge and Etude. Inspect linked records and event boundaries. Separate what the viewpoint knows in story time from what the reader knows in telling order. Check premature disclosures. An uncertain value or a change during the scene alone proves no conflict.",
     "4. Do not duplicate facts or conflicts already recorded in the bible. Stay concise, faithful to the prose, and finish once you have checked the bible and staged any worthwhile suggestions.",
     `You are reviewing the active prose of ${targetDescription}.`,
   ].join("\n");
 }
 
 function buildUserPrompt(
+  story: Story,
   subject: BookkeepingSubject,
   snapshot: ProseSnapshot,
 ): string {
   const headerLines: string[] = [];
   if (subject.kind === "scene") {
+    const scene = story.scenes.find((s) => s.id === subject.ref.id);
+    if (scene) {
+      const context = projectScene(story, scene.id);
+      const evidence = sceneEvidence(story, scene, context);
+      headerLines.push(
+        "Resolved scene state",
+        ...evidence.lines,
+        ...evidence.depicted,
+        ...evidence.peopleLines,
+        ...[...evidence.cards]
+          .filter(([ref]) => !ref.startsWith("actor:"))
+          .map(([ref, lines]) => `${ref} ${lines.join(", ")}`),
+        "Reader already told",
+        ...context.reader.told.map((t) => formatRef(t.ref)),
+        "Withheld",
+        ...[...context.reader.withheld, ...scene.withholds].map(formatRef),
+      );
+    }
     headerLines.push(
       `Target: Scene ${formatRef(subject.ref)} — "${subject.title}"`,
     );
@@ -617,7 +644,7 @@ const PROPOSE_FACT_SCHEMA: Record<string, unknown> = {
     },
     text: {
       type: "string",
-      description: "Plain, concise statement of the inferred fact.",
+      description: "A discrete secret, truth or rule.",
     },
     subjects: {
       type: "array",
@@ -792,7 +819,7 @@ function createProposalTools(
     name: "propose_fact",
     label: "Propose inferred fact",
     description:
-      "Stage a new inferred fact linked to one or more existing bible subject refs (`addFact`). Held for writer review; never writes directly.",
+      "Stage a discrete secret, truth or rule linked to existing subject refs (`addFact`). Flag conflicting state, ties or numbers with propose_discrepancy.",
     parameters: PROPOSE_FACT_SCHEMA,
     execute: async (_toolCallId, params) => {
       if (!isRecord(params))
@@ -1008,6 +1035,8 @@ function activeIdentities(story: Story): string[] {
       ["knowledge", active.knowledge],
       ["version", active.versions],
       ["membership", active.memberships],
+      ["relationship", active.relationships],
+      ["etude", active.etudes],
       ["openQuestion", active.openQuestions],
       ["readerQuestion", active.readerQuestions],
       ["count", active.counts],
@@ -1016,9 +1045,18 @@ function activeIdentities(story: Story): string[] {
       ["chapter", active.chapters],
       ["folder", active.folders],
     ] as const
-  ).flatMap(([kind, records]) =>
-    records.map((record) => storyRecordId(kind, record.id)),
-  );
+  )
+    .flatMap(([kind, records]) =>
+      records.map((record) => storyRecordId(kind, record.id)),
+    )
+    .concat(
+      active.entityStates.map((s) =>
+        storyRecordId("entityState", ...ENTITY_STATE_KEY(s)),
+      ),
+      active.etudeLinks.map((l) =>
+        storyRecordId("etudeLink", ...ETUDE_LINK_KEY(l)),
+      ),
+    );
 }
 
 /**
@@ -1295,7 +1333,9 @@ export async function runBookkeeping(
     });
 
     try {
-      await agent.prompt(buildUserPrompt(subject, snapshot));
+      await agent.prompt(
+        buildUserPrompt(activeStory(story), subject, snapshot),
+      );
       await agent.waitForIdle();
     } catch (cause) {
       if (signal?.aborted) {

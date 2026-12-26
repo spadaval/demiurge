@@ -57,11 +57,12 @@ import {
   suspectData,
 } from "../story/tools";
 import { activeStory } from "../story/trash";
+import { isWorldKind } from "../story/world-refs";
 import {
+  beforeRemove,
   planRemove,
   planWrite,
   type Removable,
-  removeCommand,
 } from "../story/write";
 import {
   compactWriteSchema,
@@ -86,7 +87,7 @@ const readable: Schema<Readable> = convert(
   (text): Result<Readable, string> => {
     if (text === "world") return ok({ kind: "world" });
     const kind = text.slice(0, text.indexOf(":"));
-    if (!isContainer(kind)) return parseRef(text);
+    if (!isContainer(kind) && !isWorldKind(kind)) return parseRef(text);
     const id = idOf(kind).parse(text, "");
     return id.isOk() ? ok({ kind, id: id.value }) : err(`must be ${kind}:id`);
   },
@@ -172,7 +173,8 @@ export const CO_AUTHOR_TOOLS: readonly CoAuthorTool[] = [
     "write",
     "edit",
     `Save connected records together in ONE call, all or none. Links take refs, including forward refs in this call. Use kind:id (actor:mara, open-question:why, reader-question:who). Invent short IDs to create, reuse to update. Omitted fields stay. Lists replace, so read first. Clear text or refs with "", lists with [], nullable fields with null.
-In field hints ! marks required keys, bare fields are strings, [] lists, | alternatives. Use the exact keys without !. A candidate ref includes its open question ID. For deliberateGaps use a gap name from check.`,
+In field hints ! marks required keys, bare fields are strings, [] lists, | alternatives. Use the exact keys without !. A candidate ref includes its open question ID. For deliberateGaps use a gap name from check.
+Give each detail one home. Use actors.memberOf for group ties, relationships for other enduring bonds (relationship:id, from kind to, symmetric unless inverseKind). Use entityStates for mutable location, status or heldBy (object to actor ref), one resulting value per subject and attribute at event, omit event for baseline. Numeric ranks, reputations and supplies go in counts with about refs. Arcs go in etudes (etude:id): world uses since/until events, story spans linked scenes. Add etudeLinks to scenes, events, actors, objects, entities, drives or open questions (remove:true to unlink). Reserve facts for discrete secrets, truths or rules. Bios go in notes and occurrences in events.`,
     { ...WRITE, json: compactWriteSchema() },
     (input, args) => edit(input, [], (story) => planWrite(story, args)),
   ),
@@ -186,10 +188,10 @@ In field hints ! marks required keys, bare fields are strings, [] lists, | alter
   tool(
     "remove",
     "edit",
-    "Take records out of the world. People, things, places and scenes go to Trash with their text, and restore brings those back. A book, chapter or folder goes alone: what is in it stays. The answer says what named them.",
+    "Take records out of the world by ref, including relationships, Etudes and entity states. To move a state to another event, remove its old ref from search and write it at the new event. People, things, places and scenes go to Trash with their text, and restore brings those back. A book, chapter or folder goes alone: what is in it stays. The answer says what named them.",
     REMOVE,
     (input, { refs = [], restore = [] }) =>
-      edit(input, refs.map(removeCommand), (story) =>
+      edit(input, beforeRemove(refs), (story) =>
         planRemove(story, { refs, restore }),
       ),
   ),

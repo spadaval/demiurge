@@ -7,8 +7,8 @@ import { activeStory } from "../story/trash";
  * scope. It is deterministic: the same bible and prose give the same packet,
  * byte for byte, so a session can be replayed and two packets compared.
  *
- * Every section is the output of a story query (`story/queries.ts`), the same
- * lines the CLI prints, so the model reads what a writer using the CLI would.
+ * Planning uses story queries (`story/queries.ts`). Prose uses only the
+ * scene projection, since a record’s full history can disclose later events.
  *
  * - World: the premise, the scenes in telling order, the open questions and
  *   the contradictions.
@@ -25,16 +25,17 @@ import {
   type Contradiction,
   storyContradictions,
 } from "../story/contradictions";
-import { drivesAt } from "../story/learning";
 import {
   contradictionReport,
   listQuery,
   readerOrderQuery,
   scenesQuery,
   showQuery,
+  toldBeforeLines,
   touchesQuery,
 } from "../story/queries";
 import { formatRef, parseRef } from "../story/refs";
+import { projectScene, sceneEvidence } from "../story/scene-evidence";
 import { linkedSources } from "../story/sources";
 import {
   articleDocument,
@@ -85,12 +86,8 @@ export type PacketOptions = {
    * writing the next lines.
    */
   touches?: boolean;
-  /**
-   * Whether the people in a scene packet have the wants that ended before it.
-   * Prose generation leaves them out: told of one, a model writes a character
-   * who still has it. Planning may need to know that it was there.
-   */
-  endedDrives?: boolean;
+  /** Prose sees only resolved scene state. Planning sees the full history. */
+  forProse?: boolean;
 };
 
 /** The title of a scene packet's prose section. */
@@ -282,14 +279,41 @@ function sceneSections(
   story: Story,
   prose: StoredProse,
   id: string,
-  { endedDrives = true }: PacketOptions,
+  { forProse }: PacketOptions,
 ): ContextSection[] {
   const scene = story.scenes.find((s) => s.id === id);
   if (scene === undefined) return [];
-  const drives = endedDrives
-    ? undefined
-    : drivesAt(story, story.scenes.indexOf(scene));
-  const show = (ref: Ref) => linesOf(showQuery(story, ref, prose, drives));
+  // Planning can consult the full record. A prose request must never inherit
+  // showQuery's backlinks, which include later changes and disclosures.
+  if (forProse) {
+    const context = projectScene(story, id);
+    const { lines, peopleLines, depicted, visible, name } = sceneEvidence(
+      story,
+      scene,
+      context,
+    );
+    return [
+      {
+        title: "The scene",
+        lines: [
+          name({ kind: "scene", id }),
+          scene.summary,
+          ...(scene.viewpoint && visible({ kind: "actor", id: scene.viewpoint })
+            ? [`Viewpoint: ${name({ kind: "actor", id: scene.viewpoint })}`]
+            : []),
+          ...lines,
+        ].filter(Boolean),
+      },
+      {
+        title: "What the reader has been told before it",
+        lines: toldBeforeLines(story, story.scenes.indexOf(scene), context),
+      },
+      { title: "Events it depicts", lines: orNone(depicted) },
+      { title: "People in it", lines: orNone(peopleLines) },
+      { title: SCENE_PROSE_SECTION, lines: [sceneProse(prose, id)] },
+    ];
+  }
+  const show = (ref: Ref) => linesOf(showQuery(story, ref, prose));
   const people = [
     ...scene.actors,
     ...(scene.viewpoint === undefined || scene.actors.includes(scene.viewpoint)

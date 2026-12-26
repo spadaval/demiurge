@@ -987,16 +987,23 @@ function applyCanonicalCommand(
       const found = story.etudeLinks.find(
         (l) => JSON.stringify(ETUDE_LINK_KEY(l)) === key,
       );
+      // Concurrent deletion can leave a link whose target no longer exists.
+      if (
+        command.type === "removeEtudeLink" &&
+        refExists(story, target) &&
+        !available(target)
+      )
+        return refuse("unknown_id", "This Etude link is suspended.");
+      if (command.type === "removeEtudeLink")
+        return found
+          ? kept({
+              ...story,
+              etudeLinks: story.etudeLinks.filter((l) => l !== found),
+            })
+          : refuse("unknown_id", "This Etude link does not exist.");
       return existing("etude", story.etudes, etudeId)
         .andThen(() => resolveRefs([target]))
         .andThen(() => {
-          if (command.type === "removeEtudeLink")
-            return found
-              ? kept({
-                  ...story,
-                  etudeLinks: story.etudeLinks.filter((l) => l !== found),
-                })
-              : refuse("unknown_id", "This Etude link does not exist.");
           return kept(
             found
               ? story

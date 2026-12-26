@@ -162,7 +162,7 @@ const arrivalPacket = () =>
     buildContextPacket(
       storage,
       { kind: "scene", scene: "arrival" },
-      { prose: false, touches: false },
+      { prose: false, touches: false, forProse: true },
     ),
   );
 
@@ -254,26 +254,21 @@ describe("a scene's prose request carries its story bible sections", () => {
     // A budget with room for little more than the window's minimum: the
     // pinned section claims it first, ahead of the others.
     const loose = await prepare();
-    const people = loose.breakdown.bible?.sections.find(
-      (s) => s.title === "People in it",
-    );
-    if (!people) throw new Error("expected the people section");
-    const base = await value(
-      generator.prepare({
-        after: null,
-        profile: drafter.name,
-        instruction: null,
-        pins: [],
-        layout: "chat",
-        budget: { limit: 16_000 },
-        sections: {
+    // Measure either section alone, including the envelope and separators.
+    const alone = async (title: string) =>
+      (
+        await prepare({
           pinned: [],
-          excluded: loose.breakdown.bible?.sections.map((s) => s.title) ?? [],
-        },
-      }),
+          excluded:
+            loose.breakdown.bible?.sections
+              .map((s) => s.title)
+              .filter((t) => t !== title) ?? [],
+        })
+      ).breakdown.budget.used;
+    const limit = Math.max(
+      await alone("People in it"),
+      await alone("The scene"),
     );
-    const limit =
-      base.breakdown.budget.used + BIBLE_NOTES.length + people.size + 200;
     const tight = await value(
       generator.prepare({
         after: null,

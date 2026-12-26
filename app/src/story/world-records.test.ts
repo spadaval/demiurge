@@ -161,6 +161,12 @@ test("orphan links round-trip but never appear in active reads", () => {
   expect(activeStory(orphan).etudeLinks).toEqual([]);
   expect(renderStory(orphan)).not.toContain("Lessons");
   expect(applyStoryCommands(orphan, [link]).isErr()).toBe(true);
+  const suspended = edited(full, { type: "removeActor", id: source.id });
+  expect(
+    applyStoryCommands(suspended, [
+      { ...link, type: "removeEtudeLink" },
+    ]).isErr(),
+  ).toBe(true);
 });
 test.each([
   false,
@@ -287,4 +293,21 @@ test("reads name both directions, state changes, Etudes and count subjects", () 
       prose: [],
     }).alsoRemoved,
   ).toContain("the location of actor:z at event:baseline");
+});
+
+test("an Etude link can be removed after another device deletes its target", () => {
+  const orphan = {
+    ...full,
+    actors: full.actors.filter((a) => a.id !== source.id),
+  };
+  expect(
+    edited(orphan, { ...link, type: "removeEtudeLink" }).etudeLinks,
+  ).toEqual([]);
+  expect(applyStoryCommands(orphan, [link]).isErr()).toBe(true);
+  const suspended = edited(full, { type: "removeActor", id: source.id });
+  expect(
+    applyStoryCommands(suspended, [
+      { ...link, type: "removeEtudeLink" },
+    ]).isErr(),
+  ).toBe(true);
 });

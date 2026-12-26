@@ -385,3 +385,63 @@ describe("a turn's trace", () => {
     expect(refsOf(scenes)).toEqual(["scene:act:one", "scene:actor:mara"]);
   });
 });
+
+test("world changes identify compound records and their linked subjects", () => {
+  const actor = { kind: "actor", id: "keeper" };
+  const [named] = turnTrace(
+    turn([
+      step(
+        1,
+        [
+          answered("a", traced([]), 1, [
+            {
+              kind: "relationship",
+              id: "relationship/r",
+              before: null,
+              after: { from: actor, to: { kind: "actor", id: "other" } },
+            },
+            {
+              kind: "entityState",
+              id: "entityState/actor/keeper/location/baseline",
+              before: null,
+              after: { subject: actor, value: "actor:literal" },
+            },
+            { kind: "etude", id: "etude/watch", before: null, after: {} },
+            {
+              kind: "etudeLink",
+              id: "etudeLink/watch/actor/keeper",
+              before: null,
+              after: { target: actor },
+            },
+            {
+              kind: "count",
+              id: "count/rank",
+              before: null,
+              after: { about: [{ kind: "entity", id: "harbor" }] },
+            },
+          ]),
+        ],
+        1,
+        2,
+      ),
+    ]),
+  ).map(callNamed);
+  expect(
+    named?.map((n) =>
+      n.kind === "record"
+        ? n.id
+        : n.reference.kind === "record"
+          ? n.reference.ref
+          : "",
+    ),
+  ).toEqual([
+    "relationship:r",
+    "actor:keeper",
+    "actor:other",
+    "entity-state:actor/keeper/location/baseline",
+    "etude:watch",
+    "etude-link:watch/actor/keeper",
+    "count:rank",
+    "entity:harbor",
+  ]);
+});

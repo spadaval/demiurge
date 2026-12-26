@@ -16,6 +16,7 @@ import type {
   StoryToolResult,
   SuspectData,
 } from "../story/tools";
+import { isWorldKind } from "../story/world-refs";
 import { packetText } from "./context";
 import type { AgentRun, AgentStep, SessionLog } from "./records";
 
@@ -321,6 +322,13 @@ function changeRef(change: StoryRecordChange): string | undefined {
 /** Keys whose string value is a whole ref, by the queries' own schema. */
 const REF_KEYS = new Set(["ref", "on"]);
 
+const worldRef = (text: string) => {
+  const colon = text.indexOf(":");
+  return (
+    colon > 0 && colon < text.length - 1 && isWorldKind(text.slice(0, colon))
+  );
+};
+
 /**
  * A list item that reads as a ref: it parses, and the ID neither starts nor
  * ends with space, so a line of free text that happens to start `fact:` is
@@ -329,7 +337,9 @@ const REF_KEYS = new Set(["ref", "on"]);
 function listedRef(text: string): string | undefined {
   const colon = text.indexOf(":");
   const id = text.slice(colon + 1);
-  return colon > 0 && id === id.trim() && parseRef(text).isOk()
+  return colon > 0 &&
+    id === id.trim() &&
+    (parseRef(text).isOk() || worldRef(text))
     ? text
     : undefined;
 }
@@ -362,7 +372,8 @@ function storedRef(value: Record<string, JsonValue | undefined>) {
 function dataRefs(data: JsonValue): string[] {
   const refs: string[] = [];
   const keep = (text: string | undefined) => {
-    if (text !== undefined && parseRef(text).isOk()) refs.push(text);
+    if (text !== undefined && (parseRef(text).isOk() || worldRef(text)))
+      refs.push(text);
   };
   const visit = (
     value: JsonValue | undefined,
@@ -418,12 +429,56 @@ export function callNamed(call: TraceCall): Named[] {
     const ref = changeRef(change);
     const removed = change.after === null;
     if (ref === undefined) {
-      add({ kind: "record", id: change.id, removed }, change.id);
+      const prefix =
+        change.kind === "entityState"
+          ? "entity-state"
+          : change.kind === "etudeLink"
+            ? "etude-link"
+            : change.kind;
+      const key = change.id.slice(change.kind.length + 1);
+      const id = isWorldKind(prefix)
+        ? `${prefix}:${prefix === "relationship" || prefix === "etude" ? decodeURIComponent(key) : key}`
+        : change.id;
+      add({ kind: "record", id, removed }, id);
     } else {
       add(
         { kind: "reference", reference: { kind: "record", ref }, removed },
         ref,
       );
+    }
+    if (
+      [
+        "entityState",
+        "etudeLink",
+        "relationship",
+        "membership",
+        "count",
+      ].includes(change.kind)
+    ) {
+      const data = change.after ?? change.before;
+      if (!isObject(data)) continue;
+      // Inspect only reference-valued fields. A note resembling a ref is prose.
+      const refs = dataRefs([
+        data.about ?? null,
+        data.subject ?? null,
+        data.from ?? null,
+        data.to ?? null,
+        data.target ?? null,
+        typeof data.value === "object" ? data.value : null,
+      ]);
+      if (change.kind === "membership") {
+        for (const id of [data.member, data.group])
+          if (typeof id === "string") refs.push(`actor:${id}`);
+      }
+      for (const ref of refs)
+        add(
+          {
+            kind: "reference",
+            reference: { kind: "record", ref },
+            removed: false,
+          },
+          ref,
+        );
     }
   }
   for (const suspect of callSuspects(call)) {
@@ -465,6 +520,10 @@ export function callNamed(call: TraceCall): Named[] {
         ? (result.data.refs ?? null)
         : result.data;
     for (const ref of dataRefs(about)) {
+      if (worldRef(ref)) {
+        add({ kind: "record", id: ref, removed: false }, ref);
+        continue;
+      }
       add(
         {
           kind: "reference",

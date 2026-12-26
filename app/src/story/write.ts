@@ -24,9 +24,14 @@ import { describe, formatRef } from "./refs";
 import {
   type Article,
   type DriveRelationType,
+  type EntityState,
+  type Etude,
   isAnswered,
+  normalizedRelationship,
+  normalizeStateAttribute,
   type Ref,
   type RefKind,
+  type Relationship,
   refExists,
   resolveRef,
   SCENE_LINK_KINDS,
@@ -36,6 +41,7 @@ import {
 import type { Issue } from "./tool-schema";
 import { activeStory, inTrash } from "./trash";
 import { positionFrom } from "./when";
+import { isWorldKind, linkId, stateId, type WorldTarget } from "./world-refs";
 import {
   type ContainerKind,
   idLike,
@@ -82,6 +88,14 @@ const eventRef = (id: string) => nameOf("event", id);
 /** Records of a kind that aren't in Trash. */
 function idsOf(story: Story, kind: WriteKind): readonly { id: string }[] {
   switch (kind) {
+    case "relationship":
+      return story.relationships;
+    case "etude":
+      return story.etudes;
+    case "entity-state":
+      return story.entityStates.map((s) => ({ id: stateId(s) }));
+    case "etude-link":
+      return story.etudeLinks.map((l) => ({ id: linkId(l) }));
     case "actor":
       return story.actors;
     case "drive":
@@ -158,7 +172,7 @@ function likely(story: Story, kind: WriteKind, id: string): string {
           );
         })
         .map(({ id: other }) =>
-          isContainer(k)
+          isContainer(k) || isWorldKind(k)
             ? nameOf(k, other)
             : describe(story, { kind: k, id: other }),
         ),
@@ -225,7 +239,9 @@ class Draft {
 
   /** The ID a record goes by now: one folded into another is the other. */
   current(kind: WriteKind, id: string): string {
-    return isContainer(kind) ? id : resolveRef(this.story, { kind, id }).id;
+    return isContainer(kind) || isWorldKind(kind)
+      ? id
+      : resolveRef(this.story, { kind, id }).id;
   }
 
   /** The ID a field names, or undefined with an issue when there is none. */
@@ -1566,6 +1582,16 @@ function writeCounts(draft: Draft, all: readonly Entry<Written<"counts">>[]) {
       ["label", "notes", "total", "of", "threshold", "direction"],
       (changed) => ({ type: "updateCount", id, ...changed }),
     );
+    if (given.about !== undefined)
+      replaceList(
+        draft,
+        entry,
+        "about",
+        find(draft.active.counts, id)?.about ?? [],
+        draft.refs(`${at}.about`, given.about),
+        formatRef,
+        (about) => ({ type: "updateCount", id, about }),
+      );
     if (given.values === undefined) continue;
     const kept = new Set<string>();
     let whole = true;
@@ -1976,6 +2002,7 @@ export function planWrite(
   writeCounts(draft, counts);
   writeStatements(draft, statements);
   writeSceneLinks(draft, scenes);
+  writeWorldRecords(draft, args);
   writeGaps(draft, args.deliberateGaps);
   return draft.plan();
 }
@@ -1983,12 +2010,12 @@ export function planWrite(
 // -------------------------------------------------------------- Taking away
 
 /** A ref `remove` takes: any record's, or a book's, chapter's or folder's. */
-export type Removable = Ref | { kind: ContainerKind; id: string };
+export type Removable = Ref | WorldTarget | { kind: ContainerKind; id: string };
 
 export const removableText = (target: Removable): string =>
-  isContainer(target.kind)
-    ? nameOf(target.kind, target.id)
-    : formatRef(target as Ref);
+  target.kind === "candidate"
+    ? formatRef(target)
+    : nameOf(target.kind, target.id);
 
 const REMOVES = {
   actor: "removeActor",
@@ -2006,7 +2033,12 @@ const REMOVES = {
   book: "removeBook",
   chapter: "removeChapter",
   folder: "removeFolder",
-} as const satisfies Record<RefKind | ContainerKind, StoryCommand["type"]>;
+  relationship: "removeRelationship",
+  etude: "removeEtude",
+} as const satisfies Record<
+  RefKind | ContainerKind | "relationship" | "etude",
+  StoryCommand["type"]
+>;
 
 const RESTORES: Partial<
   Record<Removable["kind"], Extract<StoryCommand, { id: string }>["type"]>
@@ -2017,21 +2049,48 @@ const RESTORES: Partial<
   entity: "restoreEntity",
 };
 
-/**
- * The commands `remove` makes, known from its refs alone, since the editors
- * of what goes to Trash are closed before the story is read.
- */
-export const removeCommand = (target: Removable): StoryCommand =>
-  target.kind === "candidate"
-    ? {
+/** Compound keys come from search and read. Match their canonical encoding
+ * against active records inside the edit, without parsing user-supplied IDs.
+ * Neither kind owns an editor that needs closing before the story is read. */
+function removeCommand(
+  target: Removable,
+  story?: Story,
+): StoryCommand | undefined {
+  switch (target.kind) {
+    case "entity-state": {
+      const state = story?.entityStates.find((s) => stateId(s) === target.id);
+      if (!state) return undefined;
+      const { subject, attribute, event } = state;
+      return {
+        type: "removeEntityState",
+        subject,
+        attribute,
+        ...(event === undefined ? {} : { event }),
+      };
+    }
+    case "etude-link": {
+      const link = story?.etudeLinks.find((l) => linkId(l) === target.id);
+      return link && { type: "removeEtudeLink", ...link };
+    }
+    case "candidate":
+      return {
         type: "removeCandidate",
         questionId: target.questionId,
         id: target.id,
-      }
-    : { type: REMOVES[target.kind], id: target.id };
+      };
+    default:
+      return { type: REMOVES[target.kind], id: target.id };
+  }
+}
 
-/** The ref a `removeCommand` was made from, as text. */
+export const beforeRemove = (refs: readonly Removable[]) =>
+  refs.flatMap((target) => removeCommand(target) ?? []);
+
 export const removedBy = (command: StoryCommand): string | undefined => {
+  if (command.type === "removeEntityState")
+    return nameOf("entity-state", stateId(command));
+  if (command.type === "removeEtudeLink")
+    return nameOf("etude-link", linkId(command));
   if (command.type === "removeCandidate")
     return formatRef({
       kind: "candidate",
@@ -2117,9 +2176,9 @@ export function planRemove(
 ): Result<StoryPlan, Issue[]> {
   const draft = new Draft(story);
   const known = (target: Removable) =>
-    isContainer(target.kind)
-      ? draft.has(target.kind, target.id)
-      : refExists(draft.active, target as Ref);
+    target.kind === "candidate"
+      ? refExists(draft.active, target)
+      : draft.has(target.kind, target.id);
   const there = new Set(refs.filter(known).map(removableText));
   const restored: string[] = [];
   for (const [i, target] of restore.entries()) {
@@ -2157,7 +2216,11 @@ export function planRemove(
     // One that went with another in the list is gone as asked.
     const parts =
       target.kind === "event" ? partsOf(draft.story, target.id) : [];
-    if (known(target) && !draft.run(path, removeCommand(target))) continue;
+    if (known(target)) {
+      const command = removeCommand(target, draft.active);
+      if (!command) throw new Error(`Missing removal command for ${text}`);
+      if (!draft.run(path, command)) continue;
+    }
     for (const part of parts) moved.add(part);
     if (!removed.includes(text)) removed.push(text);
   }
@@ -2170,4 +2233,145 @@ export function planRemove(
     );
   }
   return draft.plan().map((plan) => ({ ...plan, removed, restored }));
+}
+
+/** Full-record setters need the previous values of omitted fields. All
+ * possible link targets have been created before this pass. */
+function writeWorldRecords(draft: Draft, args: WriteArgs) {
+  const span = (
+    given: { since?: string | null; until?: string | null },
+    was?: { since?: string; until?: string },
+  ) => {
+    const since = given.since === undefined ? was?.since : given.since;
+    const until = given.until === undefined ? was?.until : given.until;
+    return { ...(since ? { since } : {}), ...(until ? { until } : {}) };
+  };
+  function save<T extends Relationship | Etude | EntityState>(
+    at: string,
+    ref: string,
+    was: T | undefined,
+    next: T,
+    command: StoryCommand,
+  ) {
+    if (was && sameStoryRecord(was, next)) return;
+    if (!draft.run(at, command)) return;
+    if (!was) {
+      draft.created.add(ref);
+      return;
+    }
+    const fields = new Set<string>();
+    for (const key of new Set([...Object.keys(was), ...Object.keys(next)])) {
+      const old: unknown = Reflect.get(was, key);
+      const value: unknown = Reflect.get(next, key);
+      if (same(old, value)) continue;
+      fields.add(key);
+      if (typeof old === "string" && isProse(old))
+        draft.replaced.push({ ref, field: key, was: old });
+    }
+    draft.changed.set(ref, fields);
+  }
+  for (const { at, ref, id, given: g } of entries(
+    draft,
+    "relationships",
+    "relationship",
+    args.relationships,
+  )) {
+    const was = find(draft.active.relationships, id);
+    const from = g.from ? draft.ref(`${at}.from`, g.from) : was?.from;
+    const to = g.to ? draft.ref(`${at}.to`, g.to) : was?.to;
+    const kind = g.kind ?? was?.kind;
+    if (!from || !to || !kind) {
+      draft.fail(at, "A relationship needs from, to and kind.");
+      continue;
+    }
+    const inverseKind =
+      g.inverseKind === undefined ? was?.inverseKind : g.inverseKind;
+    const next = normalizedRelationship({
+      id,
+      from,
+      to,
+      kind,
+      ...(inverseKind ? { inverseKind } : {}),
+      note: g.note ?? was?.note ?? "",
+      ...span(g, was),
+    });
+    save(at, ref, was, next, { type: "setRelationship", ...next });
+  }
+  for (const { at, ref, id, given: g } of entries(
+    draft,
+    "etudes",
+    "etude",
+    args.etudes,
+  )) {
+    const was = find(draft.story.etudes, id);
+    const title = g.title ?? was?.title;
+    const scope = g.scope ?? was?.scope;
+    if (!title || !scope) {
+      draft.fail(at, "An Etude needs title and scope.");
+      continue;
+    }
+    const outcome = g.outcome === undefined ? was?.outcome : g.outcome;
+    const next = {
+      id,
+      title,
+      scope,
+      summary: g.summary ?? was?.summary ?? "",
+      ...span(g, was),
+      ...(outcome ? { outcome } : {}),
+    };
+    save(at, ref, was, next, { type: "setEtude", ...next });
+  }
+  const seen = new Set<string>();
+  for (const [i, g] of (args.entityStates ?? []).entries()) {
+    const at = `entityStates[${i}]`;
+    const subject = draft.ref(`${at}.subject`, g.subject);
+    const value =
+      typeof g.value === "string" ? g.value : draft.ref(`${at}.value`, g.value);
+    if (!subject || value === undefined) continue;
+    const key = {
+      subject,
+      attribute: normalizeStateAttribute(g.attribute),
+      ...(g.event ? { event: g.event } : {}),
+    };
+    const id = stateId(key);
+    const ref = nameOf("entity-state", id);
+    if (seen.has(ref)) {
+      draft.fail(at, "Give one value per subject, attribute and event.");
+      continue;
+    }
+    seen.add(ref);
+    const was = draft.active.entityStates.find((s) => stateId(s) === id);
+    const note = g.note === undefined ? was?.note : g.note;
+    const next = {
+      ...key,
+      id: g.id ?? was?.id ?? id,
+      value,
+      ...(note != null ? { note } : {}),
+    };
+    save(at, ref, was, next, { type: "setEntityState", ...next });
+  }
+  for (const [i, g] of (args.etudeLinks ?? []).entries()) {
+    const at = `etudeLinks[${i}]`;
+    const target = g.remove ? g.target : draft.ref(`${at}.target`, g.target);
+    if (!target) continue;
+    const link = { etudeId: g.etude, target };
+    const id = linkId(link);
+    const ref = nameOf("etude-link", id);
+    if (seen.has(ref)) {
+      draft.fail(at, "Give each Etude link once.");
+      continue;
+    }
+    seen.add(ref);
+    if (g.remove) {
+      draft.change(at, nameOf("etude", g.etude), "etudeLinks", {
+        type: "removeEtudeLink",
+        ...link,
+      });
+      draft.drop(nameOf("etude", g.etude), "etudeLinks", [formatRef(target)]);
+    } else if (
+      !draft.active.etudeLinks.some((l) => linkId(l) === id) &&
+      draft.run(at, { type: "setEtudeLink", ...link })
+    )
+      draft.created.add(ref);
+  }
 }

@@ -6,18 +6,13 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter, StoredDocument } from "../storage/types";
+import { lighthouse as fixture } from "../story/fixtures/lighthouse";
 import documentsFile from "../story/fixtures/lighthouse.documents.json";
 import { SEARCH_KINDS } from "../story/reading";
 import { executeStoryCommand, loadStory, saveStory } from "../story/store";
-import { parseStory } from "../story/story";
 import { runCoAuthorTool, toolTurnContent } from "./co-author-tools";
 import { type LiveCall, STORED_PROSE } from "./prose-tools";
 
-const fixture = parseStory(
-  await Bun.file(
-    new URL("../story/fixtures/lighthouse.story.json", import.meta.url),
-  ).text(),
-)._unsafeUnwrap();
 const documents: StoredDocument[] = documentsFile;
 
 let storage: StorageAdapter;
@@ -309,7 +304,7 @@ describe("edits", () => {
     expect((await run("remove", { restore: ["actor:ivo"] })).said).toBe(
       "Brought back actor:ivo.",
     );
-    expect((await story()).trash ?? []).toEqual([]);
+    expect((await story()).trash ?? []).toEqual(fixture.trash ?? []);
   });
 
   test("a field that isn't there is refused with the ones that are", async () => {
@@ -354,4 +349,133 @@ describe("check", () => {
       },
     });
   });
+});
+
+test("one linked write supports both kinds of ties, state, arcs and count subjects", async () => {
+  const args = {
+    actors: [
+      {
+        ref: "actor:ada",
+        name: "Ada",
+        kind: "person",
+        memberOf: [{ group: "actor:guild", since: "event:pass" }],
+      },
+    ],
+    relationships: [
+      {
+        ref: "relationship:teacher",
+        from: "actor:mara",
+        to: "actor:ada",
+        kind: "Mentors",
+        inverseKind: "mentored by",
+        since: "event:pass",
+      },
+    ],
+    entityStates: [
+      {
+        subject: "object:lamp",
+        attribute: "held by",
+        value: "actor:ada",
+        event: "event:pass",
+      },
+    ],
+    etudes: [{ ref: "etude:transfer", scope: "story", title: "Handover" }],
+    etudeLinks: [{ etude: "etude:transfer", target: "scene:arrival" }],
+    counts: [
+      {
+        ref: "count:rank",
+        label: "Rank",
+        about: ["actor:ada"],
+        values: [{ at: "event:pass", value: 2 }],
+      },
+    ],
+    events: [{ ref: "event:pass", label: "Pass the torch" }],
+  };
+  const failed = await run("write", {
+    ...args,
+    etudeLinks: [{ etude: "etude:transfer", target: "scene:missing" }],
+  });
+  expect(failed.result.ok).toBe(false);
+  expect((await story()).actors.some((a) => a.id === "ada")).toBe(false);
+  const saved = await run("write", args);
+  expect(saved.result.ok).toBe(true);
+  expect((await run("write", args)).changes).toEqual([]);
+  const read = await run("read", {
+    refs: ["actor:ada", "etude:transfer", "count:rank", "relationship:teacher"],
+  });
+  for (const text of [
+    "memberOf: actor:guild",
+    "mentored by",
+    "heldBy",
+    "scene:arrival",
+    "about: actor:ada",
+  ])
+    expect(read.said).toContain(text);
+  for (const [kind, text] of [
+    ["relationship", "mentors"],
+    ["relationship", "Mara Ada"],
+    ["entity-state", "heldBy"],
+    ["etude", "handover"],
+    ["etude-link", "arrival"],
+    ["count", "Ada"],
+  ]) {
+    const found = await run("search", { kind, text });
+    expect(found.said).toContain(`${kind}:`);
+  }
+});
+
+test("remove accepts world refs from search and moves a state without leaving the old event in effect", async () => {
+  const old = "entity-state:actor/mara/status/event/storm";
+  const refs = ["relationship:debt", "etude:watch", old];
+  const all = (await run("search", {})).said;
+  for (const ref of refs) expect(all).toContain(ref);
+  const failed = await run("remove", {
+    refs: [...refs, "entity-state:missing"],
+  });
+  expect(failed.result.ok).toBe(false);
+  expect((await story()).entityStates).toEqual(fixture.entityStates);
+  expect((await run("remove", { refs })).result).toMatchObject({
+    ok: true,
+    removed: refs,
+  });
+  expect(
+    (
+      await run("write", {
+        entityStates: [
+          {
+            subject: "actor:mara",
+            attribute: "status",
+            value: "on watch",
+            event: "event:wreck",
+          },
+        ],
+      })
+    ).result.ok,
+  ).toBe(true);
+  const saved = await story();
+  expect(saved.relationships).toEqual([]);
+  expect(saved.etudes).toEqual([]);
+  expect(saved.etudeLinks).toEqual([]);
+  expect(saved.entityStates).toMatchObject([
+    {
+      subject: { kind: "actor", id: "mara" },
+      attribute: "status",
+      value: "on watch",
+      event: "wreck",
+    },
+  ]);
+  const states = (await run("search", { kind: "entity-state" })).said;
+  expect(states).not.toContain(old);
+  expect(states).toContain("entity-state:actor/mara/status/event/wreck");
+});
+
+test("removing a single Etude link keeps its Etude", async () => {
+  const ref = "etude-link:watch/actor/mara";
+  expect((await run("remove", { refs: [ref] })).result).toMatchObject({
+    ok: true,
+    removed: [ref],
+  });
+  const saved = await story();
+  expect(saved.etudeLinks).toEqual([]);
+  expect(saved.etudes).toEqual(fixture.etudes);
 });
