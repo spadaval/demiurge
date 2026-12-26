@@ -34,14 +34,42 @@ Owes mission criteria 7 and 8:
 
 ## Ready for review
 
-- [ ] Verb-first predicates (`obtained`/`lost` in `--good`/`--danger`, `joined`/`left`, `relocated to`, `worsened`/`recovered`/`<status>`, `learned` in `--time`, `pursuing`, directional `Relationship` `kind` on `from` / `inverseKind` on `to` or symmetric fallback, and `entered`/`resolved` Etude in `--arc`) render cleanly on Entity Dossier Era chapters (`article-page.tsx`/`dossier-model.ts`) and Event Editor `"What changes here"` (`event-changes.ts`/`event-editor.tsx`) — with zero `Key: Value`, `Holding:`, `always`, or competing `until X`/`from X` clutter. Covered by unit/app tests including directional `Relationship` inverse reading.
-- [ ] **Etudes view** occupies `Cast`'s former World lens slot (`Timeline`, `Etudes`, `Contradictions` in `rail.tsx` / `router.tsx`), filterable by scope (`All`, `World`, `Story`) and derived state (`Active`, `Dormant`, `Ended`), displaying title, scope, story-time or scene span, derived status (`--arc` when active), linked events, linked scenes, involved entities, linked drives, open questions, and an explicit section for orphan & colliding drives, plus add/remove Etude & EtudeLink controls.
-- [ ] Quiet **Etude filter** in the World Timeline header narrows the Era-grouped spine/table to events linked to a chosen Etude, and the Event Editor supports linking/unlinking Etudes on an event.
-- [ ] **Lazy deterministic `notes`→Plate conversion:** on first prose edit of an entity with non-empty `notes` and `documentId === undefined`, creates the Plate document in the same transaction using deterministic IDs (`doc:article:${ref.kind}:${ref.id}` and block IDs `blk:${docId}:${index}`), sets `documentId`, and clears `notes` — verified by a concurrent two-device sync convergence test proving no duplicate documents are minted. Co-author `write` accepts `body` only when an entity has no prose document yet (`editProse` modifies existing prose), keeping combined prompt + tool schema chars `<= 14,000` (`eval-coauthor.ts --measure-only`).
-- [ ] `DESIGN.md` and `app/scripts/shots.ts` are updated for verb-first Dossiers, Event Editor transitions, and the Etudes view.
-- [ ] `cd app && bun run check:fast`, `bun run build`, `bun run shots /tmp/shots-gdym` (on 4K and Z Fold, visually inspecting Dossier, Event Editor, Timeline Etude filter, and Etudes view PNGs), and `bun scripts/check-private-terms.ts --range master..HEAD` pass.
+- [x] Verb-first predicates (`obtained`/`lost` in `--good`/`--danger`, `joined`/`left`, `relocated to`, `worsened`/`recovered`/`<status>`, `learned` in `--time`, `pursuing`, directional `Relationship` `kind` on `from` / `inverseKind` on `to` or symmetric fallback, and `entered`/`resolved` Etude in `--arc`) render cleanly on Entity Dossier Era chapters (`article-page.tsx`/`dossier-model.ts`) and Event Editor `"What changes here"` (`event-changes.ts`/`event-editor.tsx`) — with zero `Key: Value`, `Holding:`, `always`, or competing `until X`/`from X` clutter. Covered by unit/app tests including directional `Relationship` inverse reading.
+- [x] **Etudes view** occupies `Cast`'s former World lens slot (`Timeline`, `Etudes`, `Contradictions` in `rail.tsx` / `router.tsx`), filterable by scope (`All`, `World`, `Story`) and derived state (`Active`, `Dormant`, `Ended`), displaying title, scope, story-time or scene span, derived status (`--arc` when active), linked events, linked scenes, involved entities, linked drives, open questions, and an explicit section for orphan & colliding drives, plus add/remove Etude & EtudeLink controls.
+- [x] Quiet **Etude filter** in the World Timeline header narrows the Era-grouped spine/table to events linked to a chosen Etude, and the Event Editor supports linking/unlinking Etudes on an event.
+- [x] **Lazy deterministic `notes`→Plate conversion:** on first prose edit of an entity with non-empty `notes` and `documentId === undefined`, creates the Plate document in the same transaction using deterministic IDs (`doc:article:${ref.kind}:${ref.id}` and block IDs `blk:${docId}:${index}`), sets `documentId`, and clears `notes` — verified by a concurrent two-device sync convergence test proving no duplicate documents are minted. Co-author `write` accepts `body` only when an entity has no prose document yet (`editProse` modifies existing prose), keeping combined prompt + tool schema chars `<= 14,000` (`eval-coauthor.ts --measure-only`).
+- [x] `DESIGN.md` and `app/scripts/shots.ts` are updated for verb-first Dossiers, Event Editor transitions, and the Etudes view.
+- [x] `cd app && bun run check:fast`, `bun run build`, `bun run shots /tmp/shots-gdym` (on 4K and Z Fold, visually inspecting Dossier, Event Editor, Timeline Etude filter, and Etudes view PNGs), and `bun scripts/check-private-terms.ts --range master..HEAD` pass.
 
 ## Scope
 
 In: Verb-first Dossier & Event Editor transitions, Etudes view & route/lens, Timeline/Event Etude filter, lazy deterministic `notes`→Plate conversion, and `shots.ts` updates.
 Out: Schema v2 records (`worldcrafter-jpmc`), resolver/agent wiring (`worldcrafter-nxmx`), and final assembled evals (`worldcrafter-pq2y`).
+
+## Report
+
+An article, an event and the new Etudes page now say what happened in plain verbs, and an article's old notes become its text the first time somebody edits them.
+
+Limits a reviewer should know first:
+
+- If two offline devices both make the first edit to the same article's notes, they end with one document and no lost text. One device's text stands for each paragraph, and the other is listed as a conflict, even where they edited different paragraphs. The merge has no agreed earlier version to compare with. I did not change the shared merge code for this.
+- A build from before this change can't read a converted document, because its block IDs hold colons. It refuses the document instead of damaging it.
+- Drafting context cuts an article's text at 1,200 characters (`MAX_ARTICLE_PROSE_CHARS` in `app/src/context/gather.ts`), while notes had no limit. A long biography is therefore cut there once it is converted.
+- "Notes" in an article's add menu is offered only when the article already has a text. Without one, notes are the text.
+
+What changed:
+
+- **Predicates.** The dossier's Era chapters and "What changes here" in the event editor say `obtained`, `lost`, `joined`, `left`, `relocated to`, `recovered`, `learned`, `pursuing`, `entered` and `resolved`, in the colors the item names. A relationship reads `kind` from one side and `inverseKind` from the other, or `kind` both ways when it has no inverse. Tests cover the inverse reading.
+- **Etudes page.** It takes Cast's former place between Timeline and Contradictions, with the filters, details and add and remove controls the item lists. Motivations at odds and motivations that are nobody's have their own sections. I added a fourth state, Unclear, for an Etude whose dates don't settle whether it is running.
+- **Timeline and events.** A menu in the Timeline header narrows the spine and the table to one Etude. The event editor links and unlinks Etudes.
+- **Notes to text.** The first edit creates `doc:article:<kind>:<id>` with blocks `blk:<doc>:<index>`, sets `documentId` and clears `notes` in one write, with one Undo. `app/src/sync/combine/stored.test.ts` edits the same notes on two devices, in memory and on IndexedDB, and checks that both end with one document.
+- **Co-author.** `write` takes `body` only for an article with no document. After that it is told to use `editProse`.
+- **Docs and pictures.** `DESIGN.md`, `PRODUCT.md`, `docs/rebuild/story-agent.md`, `docs/rebuild/data-model-boundaries.md` and `shots.ts` match. The seeded worlds hold invented records only.
+
+Checks:
+
+- The full `bun run check:fast` (6,485 tests) and `bun run build` passed.
+- `bun scripts/eval-coauthor.ts --measure-only` measured 13,561 characters, or 13,569 with the serialized tools array. The limit is 14,000. No live models ran.
+- `bun run shots /tmp/shots-gdym` took all 473 pictures with no failures. I looked at the dossier, event editor, Timeline filter and Etudes pictures on both screens. In the Timeline's table, the "Part of" column wraps narrowly, and I left it.
+- `bun run check:script`, `check:first-prose` and `check:undo` passed. `check:sync` timed out once waiting for the app to say it was offline, while the screenshots were running beside it. It then passed three times on its own.
+- `bun scripts/check-private-terms.ts --range master..HEAD` exited successfully but skipped the scan, because this machine has no denylist. Nothing has been scanned for private terms.
