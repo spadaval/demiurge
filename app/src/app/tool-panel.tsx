@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 
 /** A document tool's name and, at its right, what else it can do. */
 export function ToolTitle({
@@ -62,6 +62,21 @@ export function ToolSection({ title, count, add, children }: PartFrame) {
         )}
         {add && <AddButton add={add} />}
       </div>
+      {children}
+    </section>
+  );
+}
+
+/** One thing the story holds about a page's subject, and the `+` that adds to
+ * it. */
+export function Part({ title, add, children }: PartFrame) {
+  const id = useId();
+  return (
+    <section className="dossier-part" aria-labelledby={id}>
+      <h2 id={id} className="section-title">
+        {title}
+        {add && <AddButton add={add} />}
+      </h2>
       {children}
     </section>
   );

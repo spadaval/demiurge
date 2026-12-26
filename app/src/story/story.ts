@@ -438,7 +438,6 @@ export const GAP_KINDS = [
   "drive_unopposed",
   "scene_without_pressure",
   "drive_without_scene",
-  "event_unreferenced",
   "no_reader_question",
   "reader_question_never_opens",
   "open_question_without_candidates",
@@ -452,12 +451,16 @@ export type GapKind = (typeof GAP_KINDS)[number];
  * file has nothing left to silence, so it is dropped on load. A person with
  * no drive is no gap: reporting it pushed sessions to delete minor characters.
  * Nor is a fact linked to nothing: listing each one pushed a writer to link
- * every world fact just to clear the list (Round 1 reading, issue 4).
+ * every world fact just to clear the list (Round 1 reading, issue 4). Nor is an
+ * event linked to nothing: a scene that depicts it links it, so the gap could
+ * only ever be raised about what happened off the page, which is most of a
+ * world's past (mission worldcrafter-4jvf).
  */
 const RETIRED_GAP_KINDS: readonly string[] = [
   "reader_question_never_answered",
   "person_without_drive",
   "fact_unconnected",
+  "event_unreferenced",
 ];
 
 /** The kind of record each gap is about, or null for the whole story. */
@@ -467,7 +470,6 @@ export const GAP_SUBJECTS: Record<GapKind, RefKind | null> = {
   drive_unopposed: "drive",
   scene_without_pressure: "scene",
   drive_without_scene: "drive",
-  event_unreferenced: "event",
   no_reader_question: null,
   reader_question_never_opens: "readerQuestion",
   open_question_without_candidates: "openQuestion",

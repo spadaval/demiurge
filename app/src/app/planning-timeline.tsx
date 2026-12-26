@@ -3,6 +3,8 @@
  * place to the events inside one, or on a wide page in a table. A date is set
  * on the event's own row, and rows are dragged, or moved with Alt and the
  * arrow keys, into the order they happened. Then the quantities that change.
+ * On a wide page an event opens in a panel beside the list
+ * (`./event-editor.tsx`); on any other it opens as a page.
  */
 import { ArrowDown, ArrowUp, CalendarClock, ChevronRight } from "lucide-react";
 import { nanoid } from "platejs";
@@ -24,12 +26,14 @@ import type { Count, Story } from "~/story/story";
 import { refLabel } from "~/story/touches";
 import { useBibleEdits } from "./bible-edit";
 import { useRowDrag } from "./drag";
+import { EventPanel } from "./event-editor";
 import { type Forms, useForms } from "./form-drafts";
 import { useServices, useStore } from "./hooks";
 import type { EventRow } from "./inspector-model";
 import {
   ActionRow,
   Dotted,
+  EventBeside,
   event,
   plural,
   quoted,
@@ -66,12 +70,12 @@ import {
   worldTimeline,
 } from "./timeline-model";
 import type { TimelineView } from "./timeline-view";
-import { WhenForm } from "./timeline-when";
+import { WhenButton, WhenForm } from "./timeline-when";
 import "./timeline.css";
 
-/** The page width a table needs, which is also where a page may dock an
- * editor beside it (DESIGN.md, "Layout"). */
-const TABLE_WIDTH = 1080;
+/** The page width the table needs, and the editor beside the list (DESIGN.md,
+ * "Layout"). */
+const WIDE = 1080;
 
 /** Deeper events still open, and stand no further in. */
 const DEEPEST = 6;
@@ -94,6 +98,8 @@ interface Rows {
   /** Opens what an event is inside of and goes to its row. */
   find(reference: TimelineReference): void;
   readonly open: ReadonlySet<string>;
+  /** The one in the panel. */
+  readonly beside: string | null;
   readonly dnd: ReturnType<typeof useRowDrag<string>>;
   move(event: string, beside: string, after: boolean): void;
 }
@@ -109,8 +115,8 @@ export function TimelinePage() {
   const { story, contradictions } = useInspector();
   const { timelineView } = useServices();
   const { writable, pending, arrange } = useBibleEdits();
-  const { view, open } = useStore(timelineView);
-  const wide = usePageAtLeast(TABLE_WIDTH);
+  const { view, open, beside: kept } = useStore(timelineView);
+  const wide = usePageAtLeast(WIDE);
   const forms = useForms("timeline:when");
   const eras = useForms("timeline:eras");
   const editing = eras.open("eras");
@@ -142,6 +148,20 @@ export function TimelinePage() {
     row?.scrollIntoView?.({ block: "center" });
   }, [sought]);
 
+  const beside =
+    wide && story.timeline.events.some(({ id }) => id === kept) ? kept : null;
+  /** A new one each time an event is opened, which takes focus to it. */
+  const [opened, setOpened] = useState<object | null>(null);
+  const eventBeside = wide
+    ? {
+        at: beside,
+        open(id: string) {
+          timelineView.showBeside(id);
+          setOpened({});
+        },
+      }
+    : null;
+
   const rows: Rows = {
     forms,
     date(id) {
@@ -164,6 +184,7 @@ export function TimelinePage() {
       setSought({ id: row.event.id });
     },
     open,
+    beside,
     dnd,
     move(id, beside, after) {
       if (pending) return;
@@ -186,7 +207,7 @@ export function TimelinePage() {
     },
   };
   const table = wide && view === "table" && story.timeline.events.length > 0;
-  return (
+  const page = (
     <PlanningPage
       view="timeline"
       empty={story.timeline.events.length === 0 && story.counts.length === 0}
@@ -246,6 +267,25 @@ export function TimelinePage() {
       </RowsContext>
       {editing && <ErasDialog form={editing} />}
     </PlanningPage>
+  );
+  return (
+    <EventBeside value={eventBeside}>
+      {page}
+      {beside !== null && (
+        <EventPanel
+          id={beside}
+          opened={opened}
+          close={() => {
+            timelineView.showBeside(null);
+            document
+              .querySelector<HTMLElement>(
+                `[data-event="${CSS.escape(beside)}"] .row-link`,
+              )
+              ?.focus();
+          }}
+        />
+      )}
+    </EventBeside>
   );
 }
 
@@ -480,6 +520,7 @@ function SpineItem({
         name={name}
         items={items}
         className="record-row spine-row"
+        data-beside={rows.beside === id || undefined}
         {...moving}
       >
         <When row={row} />
@@ -524,44 +565,16 @@ function SpineItem({
 
 /** When it happens, which opens the form that sets it. */
 function When({ row: { event: e, position } }: { row: EventRow }) {
-  const { story } = useInspector();
-  const { writable } = useBibleEdits();
   const rows = useRows();
-  const open = rows.forms.open(e.id) !== null;
-  const button = useRef<HTMLButtonElement>(null);
-  const was = useRef(open);
-  // Back from the form to where it was opened, unless focus has gone on.
-  useLayoutEffect(() => {
-    if (was.current && !open && document.activeElement === document.body)
-      button.current?.focus();
-    was.current = open;
-  }, [open]);
-  const text = position && coordinate(story, position);
-  const name = quoted(story, event(e.id));
-  if (!writable)
-    return (
-      <span className="event-when">
-        {text && <span className="tabular time">{text}</span>}
-      </span>
-    );
+  const form = rows.forms.open(e.id);
   return (
     <span className="event-when">
-      <button
-        ref={button}
-        type="button"
-        className={text ? "when tabular time" : "when when-unset"}
-        aria-expanded={open}
-        aria-label={
-          text ? `${text}, when ${name} happens` : `Set date of ${name}`
-        }
-        onClick={() => {
-          const form = rows.forms.open(e.id);
-          if (form) form.close();
-          else rows.date(e.id);
-        }}
-      >
-        {text ?? "Set date"}
-      </button>
+      <WhenButton
+        id={e.id}
+        position={position}
+        open={form !== null}
+        toggle={() => (form ? form.close() : rows.date(e.id))}
+      />
     </span>
   );
 }
@@ -725,7 +738,7 @@ function EventTable({ timeline }: { timeline: Timeline }) {
           <th scope="col">When</th>
           <th scope="col">Event</th>
           {columns.map(({ title }) => (
-            <th key={title} scope="col">
+            <th key={title} scope="col" className="table-more">
               {title}
             </th>
           ))}
@@ -799,7 +812,12 @@ function TableRow({
   ].filter(Boolean);
   return (
     <>
-      <tr className="table-event" {...menu.context(label, items)}>
+      <tr
+        className="table-event"
+        data-event={id}
+        data-beside={rows.beside === id || undefined}
+        {...menu.context(label, items)}
+      >
         <td>
           <When row={row} />
         </td>
@@ -812,7 +830,9 @@ function TableRow({
           )}
         </td>
         {columns.map(({ title, cell }) => (
-          <td key={title}>{cell(row)}</td>
+          <td key={title} className="table-more">
+            {cell(row)}
+          </td>
         ))}
         <td className="table-actions">
           <MenuButton label={label} items={items} />

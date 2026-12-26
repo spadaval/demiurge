@@ -70,7 +70,7 @@ import {
 import { formatRef } from "./refs";
 import { RENDER_SECTION_NAMES } from "./render";
 import {
-  executeStoryCommand,
+  executeStoryPlan,
   loadStory,
   type StoryExecuted,
   type StoryRecordChange,
@@ -1545,6 +1545,18 @@ export function runStoryTool(
 }
 
 /**
+ * A command that depends on what the bible holds: a list with one name more,
+ * or words for something that may be gone. `plan` makes it from the active
+ * bible as it is just before the save, or says why it no longer applies, so
+ * no edit queued ahead of it is undone. It may take nothing away that has an
+ * editor.
+ */
+export interface PlannedCommand {
+  readonly type: StoryCommandType;
+  readonly plan: (story: Story) => Result<StoryCommand, string>;
+}
+
+/**
  * Runs `command` as the agent's tool call of the same name runs it: the same
  * save and the same report of what it kept and what may now be stale. A
  * control that edits the bible directly builds its command and calls this,
@@ -1552,7 +1564,7 @@ export function runStoryTool(
  */
 export function runStoryCommand(
   storage: StorageAdapter,
-  command: StoryCommand,
+  command: StoryCommand | PlannedCommand,
   now: number = Date.now(),
 ): ResultAsync<StoryToolRun, StoryStoreError> {
   return runMutation(storage, command.type, command, now);
@@ -1561,18 +1573,32 @@ export function runStoryCommand(
 function runMutation(
   storage: StorageAdapter,
   name: string,
-  command: StoryCommand,
+  asked: StoryCommand | PlannedCommand,
   now: number,
   log?: MutationLog,
 ) {
+  let planned: StoryCommand | null = null;
+  const plan = (story: Story): Result<readonly StoryCommand[], StoryError> =>
+    ("plan" in asked ? asked.plan(activeStory(story)) : ok(asked))
+      .map((command) => {
+        planned = command;
+        return [command];
+      })
+      .mapErr((message) => ({
+        kind: "invalid_command",
+        command: asked.type,
+        message,
+      }));
   // A failed prose read narrows the report without losing a valid mutation.
   const reportFor = ({
     before,
     story: after,
     problems,
     changes,
-  }: StoryExecuted) =>
-    storedProse(storage, after)
+  }: StoryExecuted) => {
+    const command = planned;
+    if (command === null) throw new Error("an edit was saved without its plan");
+    return storedProse(storage, after)
       .orElse((error) =>
         okAsync<StoredProse, StoryStoreError>(unreadProse(after, error)),
       )
@@ -1596,21 +1622,22 @@ function runMutation(
           changes,
         };
       });
+  };
   // Agent answers must be known before commit. Direct edits can still read
   // their prose after releasing the writer queue.
   let logged: StoryToolRun | undefined;
-  return executeStoryCommand(
-    storage,
-    command,
+  return executeStoryPlan<StoryError>(storage, {
+    removals: "plan" in asked ? [] : [asked],
+    plan,
     now,
-    log
+    log: log
       ? (edit) =>
           reportFor(edit).map((answer) => {
             logged = answer;
             return log(answer, edit.story);
           })
       : undefined,
-  )
+  })
     .andThen((edit) => (logged ? okAsync(logged) : reportFor(edit)))
     .orElse((error) =>
       isRefusal(error)

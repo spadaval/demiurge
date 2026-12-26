@@ -811,23 +811,15 @@ export function registerTrashGuard(storage: StorageAdapter, guard: TrashGuard) {
   trashGuards.set(rootStorage(storage), guard);
 }
 
-function prepareRemoval(storage: StorageAdapter, command: StoryCommand) {
-  const guard =
-    command.type === "removeScene" ||
-    command.type === "removeActor" ||
-    command.type === "removeObject" ||
-    command.type === "removeEntity" ||
-    command.type === "removeDocument"
-      ? trashGuards.get(rootStorage(storage))
-      : undefined;
-  const prepare = guard
-    ? guard(command)
-    : okAsync<PreparedRemoval, StoryStoreError>({
-        async afterCommit() {},
-        async rollback() {},
-      });
-  return prepare;
-}
+/** What closes the editors of what `command` removes, if it can have any. */
+const removalGuard = (storage: StorageAdapter, command: StoryCommand) =>
+  command.type === "removeScene" ||
+  command.type === "removeActor" ||
+  command.type === "removeObject" ||
+  command.type === "removeEntity" ||
+  command.type === "removeDocument"
+    ? trashGuards.get(rootStorage(storage))
+    : undefined;
 
 /** Prepare the agent's exact answer under the writer queue, before the
  * combined save. Only read documents here, never queue a second command. */
@@ -1210,13 +1202,18 @@ export function withRemovals<T, E extends { readonly kind: string } = never>(
   type Failure = E | StoryStoreError;
   const closers: PreparedRemoval[] = [];
   let preparing: ResultAsync<void, StoryStoreError> = okAsync(undefined);
-  for (const command of removals)
+  // One with no editor to close waits for nothing here, so edits are saved in
+  // the order they were made, whether or not they name what they remove.
+  for (const command of removals) {
+    const prepare = removalGuard(storage, command);
+    if (!prepare) continue;
     preparing = preparing.andThen(() =>
-      prepareRemoval(storage, command).map((next) => {
+      prepare(command).map((next) => {
         closers.push(next);
         return undefined;
       }),
     );
+  }
   return preparing
     .mapErr((error): Failure => error)
     .andThen(work)

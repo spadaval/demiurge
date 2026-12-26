@@ -160,6 +160,9 @@ const timeline = (name: string, act: string, seed = ERAS_WORLD): Shot => ({
   seed,
   act,
 });
+/** An event picked on the Timeline: beside it where the page has the room,
+ * and the event's own page where it hasn't. */
+const PICK_EVENT = `const wide = document.querySelector(".page").clientWidth >= 1080; ${press("The nine days at Low Gate")} await wait(300); if (wide !== !!document.querySelector(".event-panel")) throw new Error("the event opened in the wrong place"); if (wide && document.querySelector(".event-panel").clientWidth < 380) throw new Error("the event's panel is squeezed"); if (!document.querySelector(".event-editor")) throw new Error("the event didn't open");`;
 const inOutline = (id: string) =>
   `document.querySelector('.story-tree [data-id="${id}"]')`;
 /** Shows the outline, where it takes turns with the piece. */
@@ -703,6 +706,20 @@ const SHOTS: readonly Shot[] = [
     "date-shifted",
     `${press("1 LY")} ${typeIn(".when-form input.tabular", "5")} ${press("Eras…")} ${typeIn("dialog .rows > li:last-child .era-epoch input", "2")} ${press("Save")} ${press("Set date")}`,
   ),
+  timeline("event", `${press("3 nested in The Kiln War")} ${PICK_EVENT}`),
+  timeline(
+    "event-table",
+    `if (document.querySelector(".page").clientWidth >= 1080) { ${press("Table")} } else { ${press("3 nested in The Kiln War")} } ${PICK_EVENT}`,
+  ),
+  timeline(
+    "event-when",
+    `${press("3 nested in The Kiln War")} ${PICK_EVENT} { const at = document.querySelector(".event-editor .when"); at.click(); await wait(300); if (!document.querySelector(".event-editor .when-form")) throw new Error("no form for the date"); }`,
+  ),
+  {
+    ...timeline("event-add", press("Add a participant")),
+    at: "/world?at=event:siege",
+  },
+  { ...timeline("event-page", ""), at: "/world?at=event:siege" },
   // The narrowest a page gets on the Fold.
   timeline("beside", `${UNFOLD} ${BESIDE}`),
   {
