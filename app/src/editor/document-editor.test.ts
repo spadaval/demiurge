@@ -454,6 +454,145 @@ describe("placeholders", () => {
   });
 });
 
+describe("a selection that spans a placeholder", () => {
+  const hint = (text: string, id: string) => ({
+    type: "placeholder",
+    id,
+    children: [{ text }],
+  });
+  const ORDERS = {
+    "a paragraph, then a placeholder": [p("old", "a"), hint("cue", "b")],
+    "a placeholder, then a paragraph": [hint("cue", "a"), p("old", "b")],
+  };
+  /** The same document with its hints as ordinary writing. */
+  const asProse = (blocks: Value): Value =>
+    blocks.map((block) => ({ ...block, type: "p" }));
+  const range = (from: number, to: number, backward: boolean) => {
+    const start = { path: [0, 0], offset: from };
+    const end = { path: [1, 0], offset: to };
+    return backward
+      ? { anchor: end, focus: start }
+      : { anchor: start, focus: end };
+  };
+  const caret = (offset: number) => {
+    const point = { path: [0, 0], offset };
+    return { anchor: point, focus: point };
+  };
+
+  for (const [order, blocks] of Object.entries(ORDERS))
+    for (const backward of [false, true])
+      describe(`${order}, selected ${backward ? "backward" : "forward"}`, () => {
+        const open = (from = 0, to = 3, value: Value = blocks) => {
+          const editor = createDocumentEditor(structuredClone(value));
+          editor.tf.select(range(from, to, backward));
+          return editor;
+        };
+
+        test("typing keeps every letter, and what is saved opens the same", () => {
+          const editor = open();
+          // The block that stays is the one that would between paragraphs.
+          const ordinary = open(0, 3, asProse(blocks));
+          ordinary.tf.insertText("O");
+          const id = String(ids(ordinary)[0]);
+
+          editor.tf.insertText("O");
+          expect(content(editor)).toEqual([p("O", id)] as ContentDocument);
+          expect(editor.selection).toEqual(caret(1));
+          editor.tf.insertText("n");
+          expect(content(editor)).toEqual([p("On", id)] as ContentDocument);
+          expect(editor.selection).toEqual(caret(2));
+
+          const saved = JSON.parse(JSON.stringify(content(editor)));
+          expect(content(createDocumentEditor(saved))).toEqual([
+            p("On", id),
+          ] as ContentDocument);
+        });
+
+        test("a whole string or a paste replaces it too", () => {
+          const typed = open();
+          typed.tf.insertText("One storm");
+          expect(content(typed)).toMatchObject([
+            { type: "p", children: [{ text: "One storm" }] },
+          ]);
+          const pasted = open();
+          pasted.tf.insertData(dataTransfer({ "text/plain": "One storm" }));
+          type(pasted, "s");
+          expect(content(pasted)).toMatchObject([
+            { type: "p", children: [{ text: "One storms" }] },
+          ]);
+        });
+
+        test("writing outside the selection stays, and none of the hint does", () => {
+          const editor = open(1, 2);
+          type(editor, "On");
+          const text = blocks[0]?.type === "p" ? "oOn" : "Ond";
+          expect(content(editor)).toMatchObject([
+            { type: "p", children: [{ text }] },
+          ]);
+        });
+
+        test("deleting it first, as an input method does, keeps the writing", () => {
+          const editor = open(1, 2);
+          editor.tf.deleteFragment();
+          type(editor, "On");
+          const text = blocks[0]?.type === "p" ? "oOn" : "Ond";
+          expect(content(editor)).toMatchObject([
+            { type: "p", children: [{ text }] },
+          ]);
+        });
+
+        test("undo brings both blocks back, and redo the typing", async () => {
+          const editor = open();
+          // Undo steps are split where the editor has reported a change.
+          await Promise.resolve();
+          type(editor, "On");
+          const typed = content(editor);
+          while (editor.history.undos.length > 0) editor.tf.undo();
+          expect(content(editor)).toEqual(blocks as ContentDocument);
+          while (editor.history.redos.length > 0) editor.tf.redo();
+          expect(content(editor)).toEqual(typed);
+          type(editor, "e");
+          expect(editor.api.string([])).toBe("One");
+        });
+      });
+
+  test("a selection that ends where the placeholder starts leaves its hint", () => {
+    const editor = createDocumentEditor([p("old", "a"), hint("cue", "b")]);
+    editor.tf.select(range(0, 0, false));
+    type(editor, "On");
+    expect(content(editor)).toEqual([
+      p("On", "a"),
+      hint("cue", "b"),
+    ] as ContentDocument);
+  });
+
+  test("an empty placeholder at the end of the document is replaced", () => {
+    const editor = createDocumentEditor([p("old", "a"), hint("", "b")]);
+    editor.tf.select(range(0, 0, false));
+    type(editor, "On");
+    expect(content(editor)).toMatchObject([
+      { type: "p", children: [{ text: "On" }] },
+    ]);
+  });
+
+  test("a placeholder between two paragraphs, and two placeholders", () => {
+    for (const blocks of [
+      [p("one", "a"), hint("cue", "b"), p("two", "c")],
+      [hint("one", "a"), hint("two", "b")],
+    ]) {
+      const editor = createDocumentEditor(blocks);
+      editor.tf.select({
+        anchor: { path: [0, 0], offset: 0 },
+        focus: { path: [blocks.length - 1, 0], offset: 3 },
+      });
+      type(editor, "On");
+      expect(content(editor)).toMatchObject([
+        { type: "p", children: [{ text: "On" }] },
+      ]);
+    }
+  });
+});
+
 test("a suspended editor takes selections but no writing until released", () => {
   const editor = createDocumentEditor([p("Kept", "a")]);
   editor.tf.select({ path: [0, 0], offset: 4 });
