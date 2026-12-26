@@ -341,3 +341,74 @@ test("shows what the eras were and what they are", async () => {
     },
   ]);
 });
+
+test("history names relationships, state, Etudes and their links", async () => {
+  const w = await world();
+  for (const id of ["Ada", "Jo"])
+    await w.command(
+      { type: "addActor", id, name: id, kind: "person", notes: "" },
+      w.storage,
+    );
+  const from = { kind: "actor", id: "Ada" } as const,
+    to = { kind: "actor", id: "Jo" } as const;
+  await w.command({
+    type: "setRelationship",
+    id: "r",
+    from,
+    to,
+    kind: "mentors",
+    note: "",
+  });
+  await w.command({
+    type: "setEntityState",
+    id: "s",
+    subject: to,
+    attribute: "status",
+    value: "ready",
+  });
+  await w.command({
+    type: "setEtude",
+    id: "e",
+    title: "Training",
+    summary: "",
+    scope: "story",
+  });
+  await w.command({ type: "setEtudeLink", etudeId: "e", target: to });
+  const records = (await w.describe())?.records;
+  for (const [key, kind, name] of [
+    ["relationship/r", "Relationship", "Ada mentors Jo"],
+    ["entityState/actor/Jo/status/baseline", "State", "Jo: status"],
+    ["etude/e", "Etude", "Training"],
+    ["etudeLink/e/actor/Jo", "Etude link", "Training: Jo"],
+  ])
+    expect(records?.find((r) => r.key === `storyRecords/${key}`)).toMatchObject(
+      { kind, name },
+    );
+});
+
+test("changing only a relationship predicate shows both verbs", async () => {
+  const w = await world();
+  for (const id of ["a", "b"])
+    await w.command(
+      { type: "addEvent", id, label: id, summary: "" },
+      w.storage,
+    );
+  const tie = {
+    type: "setRelationship",
+    id: "tie",
+    from: { kind: "event", id: "a" },
+    to: { kind: "event", id: "b" },
+    kind: "echoes",
+    note: "",
+  } as const;
+  await w.command(tie, w.storage);
+  await w.command({ ...tie, kind: "precedes" });
+  expect((await w.describe())?.records[0]?.parts).toEqual([
+    {
+      key: "data:kind",
+      label: "Relationship",
+      before: "echoes",
+      after: "precedes",
+    },
+  ]);
+});

@@ -19,6 +19,9 @@ import {
   type Count,
   type DeliberateGap,
   type Drive,
+  type EntityState,
+  type Etude,
+  type EtudeLink,
   type Fact,
   type Knowledge,
   type Membership,
@@ -27,6 +30,7 @@ import {
   REF_KINDS,
   type ReaderQuestion,
   type Ref,
+  type Relationship,
   type Scene,
   type Story,
   type StoryObject,
@@ -84,6 +88,10 @@ interface RecordData {
   participant: Participant;
   count: Count;
   membership: Membership;
+  relationship: Relationship;
+  entityState: EntityState;
+  etude: Etude;
+  etudeLink: EtudeLink;
   entity: WorldEntity;
   folder: WikiFolder;
   wikiSeeded: true;
@@ -125,13 +133,13 @@ type CanName<T> = [T] extends [string]
   ? string extends T
     ? true
     : false
-  : [T] extends [object]
+  : [T] extends [object | string]
     ? true
     : false;
 
 type RuleFor<T> = [T] extends [string]
   ? IdRule
-  : [T] extends [Ref]
+  : [T] extends [Ref | string]
     ? "ref"
     : [T] extends [FactRef]
       ? "fact"
@@ -263,7 +271,34 @@ const TYPED_RULES: {
     until: "event",
   },
   participant: { event: "event", who: "ref", role: "text" },
+  relationship: {
+    id: "text",
+    from: "ref",
+    to: "ref",
+    kind: "text",
+    inverseKind: "text",
+    note: "text",
+    since: "event",
+    until: "event",
+  },
+  entityState: {
+    id: "text",
+    subject: "ref",
+    attribute: "text",
+    event: "event",
+    value: "ref",
+    note: "text",
+  },
+  etude: {
+    id: "text",
+    title: "text",
+    summary: "text",
+    since: "event",
+    until: "event",
+  },
+  etudeLink: { etudeId: "etude", target: "ref" },
   count: {
+    about: "ref",
     id: "text",
     label: "text",
     notes: "text",

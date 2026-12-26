@@ -70,6 +70,14 @@ const writeTimes = async () =>
 
 describe("the registry", () => {
   const COMMANDS: Record<StoryCommandType, true> = {
+    setRelationship: true,
+    removeRelationship: true,
+    setEntityState: true,
+    removeEntityState: true,
+    setEtude: true,
+    removeEtude: true,
+    setEtudeLink: true,
+    removeEtudeLink: true,
     restoreScene: true,
     restoreActor: true,
     restoreObject: true,

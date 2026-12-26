@@ -212,6 +212,7 @@ export type CountDirection = (typeof COUNT_DIRECTIONS)[number];
  * that moves the other way is a contradiction.
  */
 export type Count = {
+  about?: Ref[];
   id: string;
   label: string;
   notes: string;
@@ -513,6 +514,102 @@ export type Ref =
   | { kind: RefKind; id: string }
   | { kind: "candidate"; questionId: string; id: string };
 
+export interface Relationship {
+  readonly id: string;
+  readonly from: Ref;
+  readonly to: Ref;
+  readonly kind: string;
+  readonly inverseKind?: string;
+  readonly note: string;
+  readonly since?: EventId;
+  readonly until?: EventId;
+}
+
+export const normalizeRelationshipKind = (kind: string) =>
+  kind.trim().replace(/\s+/g, " ").toLowerCase();
+
+export function normalizedRelationship(tie: Relationship): Relationship {
+  return {
+    ...tie,
+    kind: normalizeRelationshipKind(tie.kind),
+    ...(tie.inverseKind === undefined
+      ? {}
+      : { inverseKind: normalizeRelationshipKind(tie.inverseKind) }),
+  };
+}
+
+export const RESERVED_STATE_ATTRIBUTES = [
+  "location",
+  "heldBy",
+  "status",
+] as const;
+
+export function normalizeStateAttribute(attribute: string): string {
+  const key = attribute
+    .replace(/[\s_-]+/g, " ")
+    .trim()
+    .toLowerCase();
+  if (key === "held by" || key === "heldby") return "heldBy";
+  return key === "loc" ? "location" : key;
+}
+
+export interface EntityState {
+  readonly id: string;
+  readonly subject: Ref;
+  readonly attribute: string;
+  /** Omitted for a starting value. An event may itself be called "baseline". */
+  readonly event?: EventId;
+  readonly value: Ref | string;
+  readonly note?: string;
+}
+
+export interface Etude {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly scope: "world" | "story";
+  readonly since?: EventId;
+  readonly until?: EventId;
+  readonly outcome?: "resolved" | "abandoned";
+}
+
+export interface EtudeLink {
+  readonly etudeId: string;
+  readonly target: Ref;
+}
+
+export const etudeTarget = (ref: Ref) =>
+  [
+    "event",
+    "scene",
+    "actor",
+    "entity",
+    "object",
+    "drive",
+    "openQuestion",
+  ].includes(ref.kind);
+
+// Candidate IDs are local to their question.
+export const refParts = (ref: Ref): string[] =>
+  ref.kind === "candidate"
+    ? [ref.kind, ref.questionId, ref.id]
+    : [ref.kind, ref.id];
+
+export const ENTITY_STATE_KEY = ({
+  subject,
+  attribute,
+  event,
+}: Pick<EntityState, "subject" | "attribute" | "event">) => [
+  ...refParts(subject),
+  normalizeStateAttribute(attribute),
+  ...(event === undefined ? ["baseline"] : ["event", event]),
+];
+
+export const ETUDE_LINK_KEY = ({ etudeId, target }: EtudeLink) => [
+  etudeId,
+  ...refParts(target),
+];
+
 export type Story = {
   /** Recoverable removal markers; all canonical records remain in place. */
   trash?: import("./trash").TrashTarget[];
@@ -546,6 +643,10 @@ export type Story = {
   /** Left out of the file when empty, as `causes` is. */
   counts: Count[];
   /** Left out of the file when empty, as `causes` is. */
+  relationships: Relationship[];
+  entityStates: EntityState[];
+  etudes: Etude[];
+  etudeLinks: EtudeLink[];
   memberships: Membership[];
   /** Left out of the file when empty, as `causes` is. */
   entities: WorldEntity[];
@@ -655,6 +756,10 @@ export function newStory(premise: string, now?: number): Story {
     knowledge: [],
     objects: [],
     participants: [],
+    relationships: [],
+    entityStates: [],
+    etudes: [],
+    etudeLinks: [],
     memberships: [],
     counts: [],
     entities: [],
@@ -1102,6 +1207,7 @@ function checkCount(v: JsonRecord, at: string): Check<Count> {
     "of",
     "threshold",
     "direction",
+    "about",
     "values",
   ]);
   if (known.isErr()) return err(known.error);
@@ -1119,38 +1225,29 @@ function checkCount(v: JsonRecord, at: string): Check<Count> {
     v.direction === undefined
       ? ok(undefined)
       : checkOneOf(v.direction, COUNT_DIRECTIONS, `${at}.direction`),
+    v.about === undefined
+      ? ok(undefined)
+      : checkRecords(v.about, `${at}.about`, checkRef),
     checkRecords(v.values, `${at}.values`, checkCountValue),
-  ]).andThen(([id, label, notes, total, of, threshold, direction, values]) => {
-    if (total !== undefined && of !== undefined) {
-      return err(`${at} has both total and of`);
-    }
-    if (new Set(values.map((x) => x.at)).size !== values.length) {
-      return err(`${at}.values has two values at one event`);
-    }
-    return ok({
-      id,
-      label,
-      notes,
-      ...(total === undefined ? {} : { total }),
-      ...(of === undefined ? {} : { of }),
-      ...(threshold === undefined ? {} : { threshold }),
-      ...(direction === undefined ? {} : { direction }),
-      values,
-    });
-  });
-}
-
-function checkParticipants(value: unknown): Check<Participant[]> {
-  if (value === undefined) return ok([]);
-  return checkRecords(value, "participants", checkParticipant).andThen(
-    (participants) => {
-      const seen = new Set<string>();
-      for (const p of participants) {
-        const key = JSON.stringify(PARTICIPANT_KEY(p));
-        if (seen.has(key)) return err(`participants has duplicate ${key}`);
-        seen.add(key);
+  ]).andThen(
+    ([id, label, notes, total, of, threshold, direction, about, values]) => {
+      if (total !== undefined && of !== undefined) {
+        return err(`${at} has both total and of`);
       }
-      return ok(participants);
+      if (new Set(values.map((x) => x.at)).size !== values.length) {
+        return err(`${at}.values has two values at one event`);
+      }
+      return ok({
+        id,
+        label,
+        notes,
+        ...(about === undefined ? {} : { about }),
+        ...(total === undefined ? {} : { total }),
+        ...(of === undefined ? {} : { of }),
+        ...(threshold === undefined ? {} : { threshold }),
+        ...(direction === undefined ? {} : { direction }),
+        values,
+      });
     },
   );
 }
@@ -1308,6 +1405,144 @@ function checkKnowledge(v: JsonRecord, at: string): Check<Knowledge> {
     ...(since === undefined ? {} : { since }),
     ...(until === undefined ? {} : { until }),
   }));
+}
+
+const requiredRef = (value: unknown, at: string): Check<Ref> =>
+  isRecord(value) ? checkRef(value, at) : err(`${at} must be a ref`);
+
+function checkSpan(v: JsonRecord, at: string) {
+  return Result.combine([
+    checkOptionalString(v.since, `${at}.since`),
+    checkOptionalString(v.until, `${at}.until`),
+  ]).map(([since, until]) => ({
+    ...(since === undefined ? {} : { since }),
+    ...(until === undefined ? {} : { until }),
+  }));
+}
+
+function checkRelationship(v: JsonRecord, at: string): Check<Relationship> {
+  return Result.combine([
+    checkString(v.id, `${at}.id`),
+    requiredRef(v.from, `${at}.from`),
+    requiredRef(v.to, `${at}.to`),
+    checkString(v.kind, `${at}.kind`),
+    checkOptionalString(v.inverseKind, `${at}.inverseKind`),
+    checkString(v.note, `${at}.note`),
+    checkSpan(v, at),
+    checkKeys(v, at, [
+      "id",
+      "from",
+      "to",
+      "kind",
+      "inverseKind",
+      "note",
+      "since",
+      "until",
+    ]),
+  ]).andThen(([id, from, to, kind, inverseKind, note, span]) =>
+    !kind.trim() || inverseKind?.trim() === ""
+      ? err(`${at} has an empty predicate`)
+      : ok(
+          normalizedRelationship({
+            id,
+            from,
+            to,
+            kind,
+            ...(inverseKind === undefined ? {} : { inverseKind }),
+            note,
+            ...span,
+          }),
+        ),
+  );
+}
+
+function checkEntityState(v: JsonRecord, at: string): Check<EntityState> {
+  return Result.combine([
+    checkString(v.id, `${at}.id`),
+    requiredRef(v.subject, `${at}.subject`),
+    checkString(v.attribute, `${at}.attribute`).map(normalizeStateAttribute),
+    checkOptionalString(v.event, `${at}.event`),
+    typeof v.value === "string"
+      ? ok(v.value)
+      : requiredRef(v.value, `${at}.value`),
+    checkOptionalString(v.note, `${at}.note`),
+    checkKeys(v, at, ["id", "subject", "attribute", "event", "value", "note"]),
+  ]).andThen(([id, subject, attribute, event, value, note]) =>
+    !attribute
+      ? err(`${at} has an empty attribute`)
+      : ok({
+          id,
+          subject,
+          attribute,
+          ...(event === undefined ? {} : { event }),
+          value,
+          ...(note === undefined ? {} : { note }),
+        }),
+  );
+}
+
+function checkEtude(v: JsonRecord, at: string): Check<Etude> {
+  return Result.combine([
+    checkString(v.id, `${at}.id`),
+    checkString(v.title, `${at}.title`),
+    checkString(v.summary, `${at}.summary`),
+    checkOneOf(v.scope, ["world", "story"] as const, `${at}.scope`),
+    checkSpan(v, at),
+    v.outcome === undefined
+      ? ok(undefined)
+      : checkOneOf(
+          v.outcome,
+          ["resolved", "abandoned"] as const,
+          `${at}.outcome`,
+        ),
+    checkKeys(v, at, [
+      "id",
+      "title",
+      "summary",
+      "scope",
+      "since",
+      "until",
+      "outcome",
+    ]),
+  ]).map(([id, title, summary, scope, span, outcome]) => ({
+    id,
+    title,
+    summary,
+    scope,
+    ...span,
+    ...(outcome === undefined ? {} : { outcome }),
+  }));
+}
+
+// A concurrent deletion may leave an orphan. Keep it for sync and Undo.
+function checkEtudeLink(v: JsonRecord, at: string): Check<EtudeLink> {
+  return Result.combine([
+    checkString(v.etudeId, `${at}.etudeId`),
+    requiredRef(v.target, `${at}.target`),
+    checkKeys(v, at, ["etudeId", "target"]),
+  ]).andThen(([etudeId, target]) =>
+    etudeTarget(target)
+      ? ok({ etudeId, target })
+      : err(`${at} has an invalid Etude target`),
+  );
+}
+
+function checkKeyed<T>(
+  value: unknown,
+  at: string,
+  check: (v: JsonRecord, at: string) => Check<T>,
+  key: (item: T) => string[],
+): Check<T[]> {
+  if (value === undefined) return ok([]);
+  return checkRecords(value, at, check).andThen((items) => {
+    const seen = new Set<string>();
+    for (const item of items) {
+      const identity = JSON.stringify(key(item));
+      if (seen.has(identity)) return err(`${at} has duplicate ${identity}`);
+      seen.add(identity);
+    }
+    return ok(items);
+  });
 }
 
 function checkMembership(v: JsonRecord, at: string): Check<Membership> {
@@ -1641,6 +1876,10 @@ function checkStory(value: JsonValue): Check<Story> {
     "objects",
     "participants",
     "counts",
+    "relationships",
+    "entityStates",
+    "etudes",
+    "etudeLinks",
     "memberships",
     "entities",
     "folders",
@@ -1690,6 +1929,27 @@ function checkStory(value: JsonValue): Check<Story> {
       ? ok(undefined)
       : checkEraConfig(value.eraConfig);
   if (eraConfig.isErr()) return err(eraConfig.error);
+  const records = Result.combine([
+    value.relationships === undefined
+      ? ok([])
+      : checkIdentified(
+          value.relationships,
+          "relationships",
+          checkRelationship,
+        ),
+    checkKeyed(
+      value.entityStates,
+      "entityStates",
+      checkEntityState,
+      ENTITY_STATE_KEY,
+    ),
+    value.etudes === undefined
+      ? ok([])
+      : checkIdentified(value.etudes, "etudes", checkEtude),
+    checkKeyed(value.etudeLinks, "etudeLinks", checkEtudeLink, ETUDE_LINK_KEY),
+  ]);
+  if (records.isErr()) return err(records.error);
+  const [relationships, entityStates, etudes, etudeLinks] = records.value;
   const parsedTrash =
     value.trash === undefined ? ok([]) : parseTrash(value.trash);
   if (parsedTrash.isErr()) return err(parsedTrash.error);
@@ -1731,7 +1991,12 @@ function checkStory(value: JsonValue): Check<Story> {
     value.objects === undefined
       ? ok([])
       : checkIdentified(value.objects, "objects", checkObject),
-    checkParticipants(value.participants),
+    checkKeyed(
+      value.participants,
+      "participants",
+      checkParticipant,
+      PARTICIPANT_KEY,
+    ),
     value.counts === undefined
       ? ok([])
       : checkIdentified(value.counts, "counts", checkCount),
@@ -1805,6 +2070,10 @@ function checkStory(value: JsonValue): Check<Story> {
         objects,
         participants,
         counts,
+        relationships,
+        entityStates,
+        etudes,
+        etudeLinks,
         memberships,
         entities,
         folders,
@@ -1907,9 +2176,14 @@ function normalized(story: Story): Story {
     counts: byId(
       story.counts.map((count) => ({
         ...count,
+        ...(count.about ? { about: sortedRefs(count.about) } : {}),
         values: sortedBy(count.values, ({ at }) => [at]),
       })),
     ),
+    relationships: byId(story.relationships),
+    entityStates: sortedBy(story.entityStates, ENTITY_STATE_KEY),
+    etudes: byId(story.etudes),
+    etudeLinks: sortedBy(story.etudeLinks, ETUDE_LINK_KEY),
     memberships: byId(story.memberships),
     entities: byId(story.entities),
     folders: byId(story.folders),
@@ -1961,6 +2235,10 @@ const KEY_ORDER = [
   "objects",
   "participants",
   "counts",
+  "relationships",
+  "entityStates",
+  "etudes",
+  "etudeLinks",
   "memberships",
   "entities",
   "folders",
@@ -2051,6 +2329,10 @@ export function serializeStory(story: Story): string {
     objects,
     participants,
     counts,
+    relationships,
+    entityStates,
+    etudes,
+    etudeLinks,
     memberships,
     entities,
     folders,
@@ -2084,6 +2366,10 @@ export function serializeStory(story: Story): string {
     ...(objects.length === 0 ? {} : { objects }),
     ...(participants.length === 0 ? {} : { participants }),
     ...(counts.length === 0 ? {} : { counts }),
+    ...(relationships.length === 0 ? {} : { relationships }),
+    ...(entityStates.length === 0 ? {} : { entityStates }),
+    ...(etudes.length === 0 ? {} : { etudes }),
+    ...(etudeLinks.length === 0 ? {} : { etudeLinks }),
     ...(memberships.length === 0 ? {} : { memberships }),
     ...(entities.length === 0 ? {} : { entities }),
     ...(folders.length === 0 ? {} : { folders }),

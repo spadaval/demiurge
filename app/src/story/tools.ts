@@ -53,9 +53,9 @@ import {
   backlinksQuery,
   contradictionsQuery,
   gapsQuery,
-  LIST_KINDS,
   listQuery,
   mentionsQuery,
+  PROPOSAL_LIST_KINDS,
   type QueryError,
   type QueryResult,
   readerOrderQuery,
@@ -1097,12 +1097,85 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
     "Remove a World Wiki folder but nothing in it: its folders and articles move up into its parent, or to the top.",
     object({ id: id("folder") }),
   ),
+  setRelationship: mutation(
+    "setRelationship",
+    "Set a relationship in full. The reverse predicate defaults to kind.",
+    object(
+      {
+        id: id("relationship"),
+        from: ref(),
+        to: ref(),
+        kind: string(),
+        note: string(),
+      },
+      { inverseKind: string(), since: id("event"), until: id("event") },
+    ),
+  ),
+  removeRelationship: mutation(
+    "removeRelationship",
+    "Remove a relationship.",
+    object({ id: id("relationship") }),
+  ),
+  setEntityState: mutation(
+    "setEntityState",
+    "Set a starting value or the result of an event. Give text or {ref: 'actor:ivo'}.",
+    object(
+      {
+        id: id("state"),
+        subject: ref(),
+        attribute: string(),
+        value: either(
+          string(),
+          convert(object({ ref: ref() }), ({ ref }) => ok(ref)),
+        ),
+      },
+      { event: id("event"), note: string() },
+    ),
+  ),
+  removeEntityState: mutation(
+    "removeEntityState",
+    "Remove a starting value or a change at one event.",
+    object({ subject: ref(), attribute: string() }, { event: id("event") }),
+  ),
+  setEtude: mutation(
+    "setEtude",
+    "Set an Etude in full, keeping its links.",
+    object(
+      {
+        id: id("Etude"),
+        title: string(),
+        summary: string(),
+        scope: oneOf(["world", "story"]),
+      },
+      {
+        since: id("event"),
+        until: id("event"),
+        outcome: oneOf(["resolved", "abandoned"]),
+      },
+    ),
+  ),
+  removeEtude: mutation(
+    "removeEtude",
+    "Remove an Etude and its links.",
+    object({ id: id("Etude") }),
+  ),
+  setEtudeLink: mutation(
+    "setEtudeLink",
+    "Link an Etude to a record.",
+    object({ etudeId: id("Etude"), target: ref() }),
+  ),
+  removeEtudeLink: mutation(
+    "removeEtudeLink",
+    "Remove one Etude link.",
+    object({ etudeId: id("Etude"), target: ref() }),
+  ),
   addCount: mutation(
     "addCount",
     "Add a number that changes at events: hands aboard, days of food. total and of (another count's ID, as its total) are alternatives. Set its values with setCount.",
     object(
       { id: id("count"), label: string(), notes: string() },
       {
+        about: refs("What the count measures."),
         total: number(),
         of: string("Another count's ID, whose value is this one's total."),
         threshold,
@@ -1118,6 +1191,7 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
       {
         label: string(),
         notes: string(),
+        about: nullable(refs("What the count measures.")),
         total: nullable(number()),
         of: nullable(string()),
         threshold: nullable(threshold),
@@ -1206,6 +1280,13 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
   ),
 };
 
+// Scratchpad proposals compare the offered tool definitions exactly when
+// loading or replaying a saved request. Keep their list and render schemas
+// stable as the CLI gains options. Changing them needs a proposal version.
+const proposalSections = RENDER_SECTION_NAMES.filter(
+  (name) => !["relationships", "states", "etudes"].includes(name),
+);
+
 const QUERIES: readonly StoryTool[] = [
   query(
     "show",
@@ -1216,8 +1297,8 @@ const QUERIES: readonly StoryTool[] = [
   ),
   query(
     "list",
-    `List records with their IDs or refs: one kind (${LIST_KINDS.join(", ")}), or everything.`,
-    object({}, { kind: oneOf(LIST_KINDS) }),
+    `List records with their IDs or refs: one kind (${PROPOSAL_LIST_KINDS.join(", ")}), or everything.`,
+    object({}, { kind: oneOf(PROPOSAL_LIST_KINDS) }),
     ({ story }, { kind }) => ok(listQuery(story, kind)),
   ),
   query(
@@ -1290,7 +1371,7 @@ const QUERIES: readonly StoryTool[] = [
   ),
   query(
     "render",
-    `The whole bible as readable text, or only some sections: ${RENDER_SECTION_NAMES.join(", ")}.`,
+    `The whole bible as readable text, or only some sections: ${proposalSections.join(", ")}.`,
     object({}, { sections: array(string()) }),
     ({ story }, { sections }) => renderQuery(story, sections),
   ),

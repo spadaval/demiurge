@@ -1959,7 +1959,7 @@ describe.each([
 describe.each([
   ["memory", TRIAL_STORAGES.memory.open],
   ["IndexedDB", TRIAL_STORAGES.IndexedDB.open],
-] as const)("events inside events, and eras, on %s", (_, open) => {
+] as const)("events, eras and world state on %s", (_, open) => {
   const nest = (event: string, parentEventId: string | null) =>
     ({ type: "setEventParent", event, parentEventId }) as const;
   const add = (id: string) =>
@@ -2079,6 +2079,94 @@ describe.each([
       summary: t("a"),
       parentEventId: "p",
     });
+  });
+
+  test.each([
+    true,
+    false,
+  ])("world state pairs survive independent offline edits, first device A: %s", async (firstA) => {
+    const { a, b, agree } = await begin();
+    const from = { kind: "event", id: "a" } as const,
+      to = { kind: "event", id: "b" } as const;
+    const etude = {
+      type: "setEtude",
+      id: "t",
+      scope: "world",
+      title: "Rise",
+      summary: "",
+      until: "c",
+      outcome: "resolved",
+    } as const;
+    const state = {
+      type: "setEntityState",
+      id: "s",
+      subject: from,
+      attribute: "status",
+      value: "ready",
+      note: "plan",
+    } as const;
+    const tie = {
+      type: "setRelationship",
+      id: "r",
+      from,
+      to,
+      kind: "echoes",
+      inverseKind: "echoed by",
+      note: "",
+    } as const;
+    await command(a, etude);
+    await command(a, state);
+    await command(a, tie);
+    await command(a, { type: "addCount", id: "n", label: "N", notes: "" });
+    await a.sync();
+    await b.sync();
+    await command(a, { ...state, value: "over" });
+    await command(b, { ...state, note: "tomorrow" });
+    await command(a, { ...state, id: "second", event: "p" });
+    await command(a, { ...etude, until: "p" });
+    await command(b, { ...etude, outcome: "abandoned" });
+    await command(a, { ...tie, kind: "precedes" });
+    await command(b, { ...tie, inverseKind: "came before" });
+    await command(a, { type: "setEtudeLink", etudeId: "t", target: from });
+    await command(b, { type: "setEtudeLink", etudeId: "t", target: to });
+    await command(a, { type: "updateCount", id: "n", about: [from] });
+    await command(b, { type: "updateCount", id: "n", about: [to] });
+    await agree(...(firstA ? [a, b] : [b, a]));
+    const { story } = await read(a);
+    expect(story.entityStates).toHaveLength(2);
+    const kept = story.entityStates.find((s) => s.event === undefined);
+    expect(kept).toMatchObject(
+      kept?.value === "over"
+        ? { value: "over", note: "plan" }
+        : { value: "ready", note: "tomorrow" },
+    );
+    const end = story.etudes[0];
+    expect(end).toMatchObject(
+      end?.until === "p"
+        ? { until: "p", outcome: "resolved" }
+        : { until: "c", outcome: "abandoned" },
+    );
+    const pair = story.relationships[0];
+    expect(pair).toMatchObject(
+      pair?.kind === "precedes"
+        ? { kind: "precedes", inverseKind: "echoed by" }
+        : { kind: "echoes", inverseKind: "came before" },
+    );
+    expect(story.etudeLinks).toHaveLength(2);
+    const about = story.counts.find((c) => c.id === "n")?.about;
+    expect(about).toEqual(about?.[0]?.id === "a" ? [from] : [to]);
+    await command(a, { type: "removeEtude", id: "t" });
+    await command(b, {
+      type: "setEtudeLink",
+      etudeId: "t",
+      target: { kind: "event", id: "p" },
+    });
+    await agree(...(firstA ? [a, b] : [b, a]));
+    const orphan = (await read(b)).story;
+    expect(orphan.etudes).toEqual([]);
+    expect(orphan.etudeLinks).toEqual([
+      { etudeId: "t", target: { kind: "event", id: "p" } },
+    ]);
   });
 
   test("eras set on both are one device's, whole", async () => {

@@ -242,11 +242,24 @@ const recordSchema = shape({
   createdAt: integer(),
   updatedAt: integer(),
 });
+// Older builds check every key of the embedded story too. Keep its
+// original array order for replay, omitting only unused new collections.
+function proposalSnapshot(story: Story) {
+  const result: Partial<Story> = { ...story };
+  for (const key of [
+    "relationships",
+    "entityStates",
+    "etudes",
+    "etudeLinks",
+  ] as const)
+    if (story[key].length === 0) delete result[key];
+  return result;
+}
 export const proposalRecord = (p: Proposal): StoredAgentRecord => ({
   id: proposalRecordId(p.id),
   sessionId: p.id,
   kind: "proposal",
-  data: json(p),
+  data: json({ ...p, snapshot: proposalSnapshot(p.snapshot) }),
   updatedAt: p.updatedAt,
 });
 
