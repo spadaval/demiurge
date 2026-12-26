@@ -31,7 +31,12 @@ Owes mission criteria 4 and 8:
 
 ## Ready for review
 
-The lead refines the checkable list once `worldcrafter-4c92` lands. It must verify `EraConfig` parse/format round-trips, `resolveEventHierarchy` cycle-breaking in both merge orders + delete vs reparent + Undo after sync, all registration points including `undo/describe.ts`, extended `sync-builds-trial.ts`, `cd app && bun run check`, and `bun run build`.
+- [ ] Singleton `EraConfig` (`StoryRecordKind`: `"eraConfig"`, key `"eraConfig"`, `{ eras: readonly Era[] }` with `id`, `label`, `name`, `direction: "backward" | "forward"`, `epoch`, optional `present`) is stored and parsed with pure parse/format helpers over existing numeric `Position.start` / `Position.end` (zero position migration), verified by round-trip unit tests covering backward/forward eras and custom epochs.
+- [ ] Optional `parentEventId?: EventId` is added to `TimeEvent` (`app/src/time/timeline.ts`): local commands reject invalid or cyclic parents (`eventWithin`), `removeEvent` reparents children to the removed event's parent (or root), and chronology compiles valid `parentEventId` edges as implicit `during` containment while preserving explicit `during` constraints for overlapping spans.
+- [ ] Deterministic sync cycle-breaking & missing-parent tolerance (`resolveEventHierarchy`): `storyFromJson`/`storyFromRecords` never refuse a world with a synced cycle (`A→B` + `B→A`) or dangling `parentEventId`; cycles break deterministically at the lexicographically largest `EventId` (emitting a non-blocking `TimelineProblem`), and missing parents act as roots. Unit tests cover both merge orders (`A→B` then `B→A` and reverse), concurrent delete vs reparent, and Undo after sync.
+- [ ] `eraConfig` and `parentEventId` are registered across every applicable point of the 9-point checklist: `story.ts`, `store.ts`, `undo/references.ts`, `undo/describe.ts` (`KINDS`, explicitly tested), `sync/combine/merge.ts` (`TOGETHER`), `trash.ts` (`activeStory`), `commands.ts` (`removeEvent`), read/query/render/inspect (`render.ts`, `queries.ts`, `inspect.ts`, `edit-report.ts`), and Co-author `write` (`write-schema.ts`, `write.ts`, `co-author-tools.ts`). Untouched worlds write neither `eraConfig` nor `parentEventId`.
+- [ ] Extended `app/scripts/sync-builds-trial.ts` proves both cross-build paths against `405ec020`: (a) two-way interop when neither `eraConfig` nor `parentEventId` is written, and (b) clean fail-closed reload boundary on `405ec020` once `eraConfig` or `parentEventId` is written, without corrupting server data and reopening cleanly on the updated build.
+- [ ] `cd app && bun run check`, `bun run build`, and `bun scripts/check-private-terms.ts --range master..HEAD` pass.
 
 ## Scope
 
