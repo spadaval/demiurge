@@ -332,7 +332,9 @@ export const WRITE_FIELDS = {
         about: refs,
         conflict: boolean(),
         answer: clearable(candidateRef),
-        leftOpen: clearableText,
+        leftOpen: clearable(
+          string("reason only if never answered; omit while open"),
+        ),
       },
     ),
   ),

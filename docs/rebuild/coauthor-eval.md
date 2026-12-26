@@ -107,25 +107,30 @@ Measured on `https://api.nano-gpt.com/api/v1` (`N = 5`, `temperature: 0`, cumula
 - **`openai/gpt-5.4-mini` (secondary):** Mean **84.00%** with rerun (`86.00%` initial; Min `80.00%`, Max `90.00%`, `$0.23222` full + `$0.01119` `atomic` rerun). Passes: `dating` 5/5 (40/40 dates × 5), `atomic` 0/5 on rerun / 1/5 initial (5/5 rerun single-`write` payloads omitted `memberOf` and put `actor:bench` into `event.who`), `knowledge` 5/5, `counts` 4/5, `versions` 5/5, `candidates` 5/5, `readerQuestions` 3/5, `deliberateGaps` 5/5, `containers` 5/5, `prose` 5/5.
 - **Note for `worldcrafter-kv1y`:** Because `atomic` is at `0/5` on the primary baseline due to omitted `memberOf.since`, use `knowledge` (`5/5` on both models, also creating 4 forward-referenced records in one `write`) alongside `atomic` to guard against atomic-write regressions while tracking whether schema compaction improves `memberOf.since`.
 
-## Compact planning request (`worldcrafter-kv1y`)
+## Compact planning request (`worldcrafter-kv1y`, 2026-12-25)
 
-The planning request costs 11,176 fewer characters per call (48.5%).
-Both measurements use `--measure-only`. The comparison starts at
-`8d82b715`, after `worldcrafter-1tm3` added eras and parent events.
+The planning request costs **11,129 fewer characters per call (48.3%)**.
+The comparison starts at `8d82b715` (after `worldcrafter-1tm3` added eras and parent events) on `https://api.nano-gpt.com/api/v1` (`N = 5`, `temperature: 0`, cumulative mission spend `$1.09465` of `$5.00`; no local `llama.cpp` endpoint reachable, follow-up filed as `worldcrafter-kgxn`).
 
-| Characters | Before | After |
+| Characters | Pre-diet (`8d82b715`) | Post-diet (`worldcrafter-kv1y`) |
 | --- | ---: | ---: |
 | Default system prompt | 9,731 | 1,941 |
-| Seven tool definitions | 13,308 | 9,922 |
-| Of which `write` | 9,228 | 5,842 |
-| Prompt plus definitions | 23,039 | 11,863 |
-| Serialized tool array shown in What is sent | 13,316 | 9,930 |
-| Prompt plus serialized array | 23,047 | 11,871 |
+| Seven tool definitions | 13,308 | 9,969 |
+| Of which `write` | 9,228 | 5,889 |
+| Prompt plus definitions | 23,039 | **11,910** (-48.3%) |
+| Serialized tool array shown in What is sent | 13,316 | 9,977 |
+| Prompt plus serialized array | 23,047 | 11,918 |
+
+| Hosted profile (`N = 5`, `temperature: 0`) | Pre-diet (`8d82b715`, 23,039 chars) | Post-diet (`worldcrafter-kv1y`, 11,910 chars) |
+| --- | --- | --- |
+| `deepseek/deepseek-v4.1-flash-1214-uncensored` | Mean **84.00%** (80%–90%; `atomic` 0/5, `readerQuestions` 2/5, others 5/5) | Mean **100.00%** (100%–100%; 5/5 on all 10 cases, 40/40 dates × 5, `atomic` full refs 5/5) |
+| `openai/gpt-5.4-mini` | Mean **80.00%** (80%–80%; `atomic` 4/5, `knowledge` 0/5, `candidates` 1/5, others 5/5) | Mean **100.00%** (100%–100%; 5/5 on all 10 cases, 40/40 dates × 5, `atomic` full refs 5/5) |
 
 The default omits the craft essay. Choose Story Sketch / Brainstorm in
 Settings to include it. The single atomic `write` still accepts every kind.
 Its compact field descriptions come from the same schemas as the parser.
-The membership hint names the joining and leaving events explicitly so
-`atomic` tests whether the model links the joining event with `since`.
-These size measurements alone say nothing about model accuracy or local
-grammar support.
+Explicit hints on `memberOf` (`since`/`until`) and `openQuestions[].leftOpen`
+(`reason only if never answered; omit while open` — added after the first
+post-diet run caught `candidates` dropping to 0/5 without it) lifted both
+models to 50/50 passes. Local `llama.cpp` grammar verification is tracked in
+`worldcrafter-kgxn`.
