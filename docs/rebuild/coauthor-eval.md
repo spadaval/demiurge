@@ -1,0 +1,108 @@
+# Measuring Co-author changes
+
+Run these commands from `app/` after `bun install --frozen-lockfile`.
+The first command checks the fixture and case setup offline. The second
+sends the public fixture to the configured models and costs money.
+
+```sh
+bun scripts/eval-coauthor.ts --measure-only
+bun scripts/eval-coauthor.ts --trials 5 --cap 5 --out /tmp/coauthor-baseline
+```
+
+`--dry-run` is another spelling of `--measure-only`. Either mode writes
+`<path>.json` and `<path>.md` with `--out <path>`. A dry run has no scores.
+For comparisons, keep the same profiles, trials and prices and use a fresh
+output path for each revision.
+
+## Live profiles
+
+- Set `DEMIURGE_EVAL_API_KEY` in the environment for hosted runs.
+  `DEMIURGE_EVAL_BASE_URL` defaults to `https://openrouter.ai/api/v1`.
+  Supply the API root including its version, without `/chat/completions`.
+  The hosted key goes to this address.
+- `DEMIURGE_EVAL_MODEL` defaults to
+  `deepseek/deepseek-v4.1-flash-1214-uncensored`. Set
+  `DEMIURGE_EVAL_SECONDARY_MODEL` to the second fast model's ID for
+  the two-model mission baseline. Omitting it runs only the primary hosted
+  model. Both use the same endpoint.
+- Set `DEMIURGE_EVAL_LOCAL_URL` to a llama.cpp API root such as
+  `http://localhost:8080/v1` to include its loaded model. This profile
+  uses no API key and assumes a free server. It can run alone.
+- Each profile starts at temperature zero. An HTTP 400 or 422 naming
+  temperature causes one request without it, and the profile keeps that
+  setting for the rest of the run. The JSON records the setting per trial
+  and the model names returned by the provider.
+
+## Mission spend
+
+The default and maximum `--cap` is $5 across runs under the same home
+directory. Every worktree shares the dollar amounts in
+`~/.local/state/demiurge/worldcrafter-4jvf.sqlite`. Keep the runs on one
+machine. The ledger cannot see charges from other machines or other tools.
+
+`--input-price 1 --output-price 4` sets the default ceilings in dollars per
+million tokens. The harness sends these ceilings to OpenRouter. For a
+different hosted endpoint, set both flags to upper bounds for its rates.
+The guard is an estimate and relies on the provider honoring the rates
+and output limit.
+
+Before each hosted request, including follow-up calls, the harness reserves
+one input token per UTF-8 byte of the request plus 1,024 for framing and
+limits the reply to 8,192 tokens. It replaces the reservation with
+`usage.cost` when supplied, otherwise with token usage at the selected
+prices. Missing usage, lost responses and interruptions leave the full
+reservation in place. A refused temperature setting releases its reservation.
+If the next request cannot fit, the run stops. Provider failures and budget
+stops leave incomplete results and a nonzero exit code. Only complete
+profiles get summary statistics.
+
+## What counts as a pass
+
+Each trial starts a fresh in-memory planning session through the app's
+agent runner. It uses the default system prompt and all seven production
+tool definitions. The CLI has no browser sandbox, so it refuses to execute
+JavaScript through `run` and tells the model to call the tools directly.
+A pass requires a completed turn, successful direct calls and the expected
+state in storage. The JSON lists failed calls even when the model recovers.
+
+The dating trial starts empty. Each bracketed key in the kiln notes must
+have a matching event ID and a whole-year position on the world clock.
+Before Molt counts backward, the Molt is zero, and After Molt counts
+forward. All 40 dates must match with no extra events. The report also
+gives partial scores and the keys missed. Other trials start with the
+populated world and one scene. They check an atomic write with mutual
+references, a fact and who knows it, counts, attributed versions, candidate
+answers, reader questions, deliberate gaps, book and chapter placement,
+wiki filing and a paragraph edit that preserves its neighbors.
+
+Each round runs every case once. Mean, minimum and maximum are over the
+round pass rates for one profile. The mission's size metric adds the system
+prompt length to the sum of the serialized tool definitions. The second
+total includes the array brackets and commas. Both use JavaScript string
+lengths and exclude the writer's message and world context.
+
+## Check for private terms before publishing
+
+Keep one literal term per line in `~/.config/demiurge/private-terms.txt`
+outside the checkout. Blank lines are ignored. A missing file produces an
+explicit skip. Use `--denylist <path>` to select another file.
+
+```sh
+bun scripts/check-private-terms.ts
+bun scripts/check-private-terms.ts --staged
+bun scripts/check-private-terms.ts --range origin/master..HEAD
+```
+
+The default checks staged and unstaged additions and untracked files
+that Git does not ignore. The range checks each commit, including text
+removed by a later commit. Matching is case insensitive. It reports file
+and line numbers without printing the lines. A match exits nonzero.
+
+## Recorded pre-change baseline (`worldcrafter-4c92`, 2026-12-25)
+
+Measured on `https://api.nano-gpt.com/api/v1` (`N = 5`, `temperature: 0`, cumulative mission spend `$0.30534` of `$5.00` including the `$0.01589` `atomic` rerun after `1-bps0.1`; no local `llama.cpp` endpoint reachable):
+
+- **Prompt + tool overhead:** `9,731` system prompt + `12,833` tool definitions = **`22,564` chars** (`22,572` including JSON array punctuation; `write` alone is `8,753`).
+- **`deepseek/deepseek-v4.1-flash-1214-uncensored` (primary):** Mean **90.00%** (Min `90.00%`, Max `90.00%`, `$0.05723` full + `$0.00470` `atomic` rerun). Passes: `dating` 5/5 (40/40 dates × 5), `atomic` 0/5 (5/5 single-`write` payloads omitted `memberOf[].since`, setting only `memberOf: [{ group: "actor:bench" }]`), `knowledge` 5/5, `counts` 5/5, `versions` 5/5, `candidates` 5/5, `readerQuestions` 5/5, `deliberateGaps` 5/5, `containers` 5/5, `prose` 5/5.
+- **`openai/gpt-5.4-mini` (secondary):** Mean **84.00%** with rerun (`86.00%` initial; Min `80.00%`, Max `90.00%`, `$0.23222` full + `$0.01119` `atomic` rerun). Passes: `dating` 5/5 (40/40 dates × 5), `atomic` 0/5 on rerun / 1/5 initial (5/5 rerun single-`write` payloads omitted `memberOf` and put `actor:bench` into `event.who`), `knowledge` 5/5, `counts` 4/5, `versions` 5/5, `candidates` 5/5, `readerQuestions` 3/5, `deliberateGaps` 5/5, `containers` 5/5, `prose` 5/5.
+- **Note for `worldcrafter-kv1y`:** Because `atomic` is at `0/5` on the primary baseline due to omitted `memberOf.since`, use `knowledge` (`5/5` on both models, also creating 4 forward-referenced records in one `write`) alongside `atomic` to guard against atomic-write regressions while tracking whether schema compaction improves `memberOf.since`.
