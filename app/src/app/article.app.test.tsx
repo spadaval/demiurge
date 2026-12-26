@@ -2,7 +2,7 @@
  * A World Wiki article in a fresh world, not the demo: an empty store, a
  * place made with a bible command, and a scene made with New scene. The
  * article's sheet shows its prose (its document made on the first write),
- * its Infobox, and the scenes that name it; the scene's gloss leads back.
+ * its facts, and the scenes that name it; the scene's gloss leads back.
  */
 import { afterEach, expect, test } from "bun:test";
 import {
@@ -19,6 +19,7 @@ import type { StoryCommand } from "~/story/commands";
 import { ARTICLE_KINDS } from "~/story/metadata";
 import { formatRef } from "~/story/refs";
 import { executeStoryCommand, loadStory, saveStory } from "~/story/store";
+import { newStory } from "~/story/story";
 import { defaultFolder, reconcileArticles, wikiTree } from "~/story/wiki";
 import { pickMenu } from "~/test/menu";
 import { createStorageConnection } from "~/workspace/connection";
@@ -250,22 +251,22 @@ test("a place's article: write prose, reload, edit a fact, follow a backlink and
     "the reloaded prose",
   );
 
-  // Edit the fact in the Infobox.
-  const infobox = () => again.view.querySelector(".infobox") as HTMLElement;
+  // Edit the fact under it.
+  const facts = () => part(again.view, "Facts") as HTMLElement;
   await act(async () =>
-    infobox()
+    facts()
       .querySelector<HTMLButtonElement>(
         '[aria-label="More actions for Saltcombe has one harbour."]',
       )
       ?.click(),
   );
   await act(async () => button(document.body, "Edit").click());
-  const field = infobox().querySelector<HTMLInputElement>(".edit-form input");
+  const field = facts().querySelector<HTMLInputElement>(".edit-form input");
   expect(field?.value).toBe("Saltcombe has one harbour.");
   await type(field, "Saltcombe has two harbours.");
-  await act(async () => button(infobox(), "Save").click());
+  await act(async () => button(facts(), "Save").click());
   await until(
-    () => infobox().textContent?.includes("two harbours") ?? false,
+    () => facts().textContent?.includes("two harbours") ?? false,
     "the rewritten fact",
   );
   expect(
@@ -2069,7 +2070,9 @@ test("Add person after leaving a pending organization creates a new person", asy
     });
     await write.started;
   });
-  await act(() => router.navigate({ to: "/world", search: { at: "cast" } }));
+  await act(() =>
+    router.navigate({ to: "/world", search: { at: "timeline" } }),
+  );
   write.release();
   await act(async () => {
     await creating;
@@ -2077,7 +2080,14 @@ test("Add person after leaving a pending organization creates a new person", asy
   memory.batch = batch;
   const organization = services.articles.creation.get().saved;
   expect(organization).not.toBeNull();
-  await act(async () => button(view, "Add person").click());
+  await act(() =>
+    router.navigate({ to: "/folder", search: { id: "starter-people" } }),
+  );
+  await pickMenu(
+    view.querySelector(".collection-page") as HTMLElement,
+    "New article or folder in People",
+    "New person",
+  );
   const story = (await loadStory(memory))._unsafeUnwrap();
   expect(story.actors).toHaveLength(2);
   expect(story.actors.find((a) => a.id === organization?.id)?.kind).toBe(
@@ -2236,7 +2246,7 @@ async function openWritten(readOnly = false) {
 }
 
 const part = (view: HTMLElement, title: string) =>
-  [...view.querySelectorAll<HTMLElement>(".infobox-part")].find(
+  [...view.querySelectorAll<HTMLElement>(".dossier-part")].find(
     (p) => p.querySelector("h2")?.textContent === title,
   ) ?? null;
 
@@ -2278,7 +2288,7 @@ test("an article says what its text names and cites, and Cite on its words opens
     "Details",
   );
   await type(
-    view.querySelector('.infobox input[name="url"]'),
+    view.querySelector('.dossier-part input[name="url"]'),
     "https://rolls.test",
   );
   await act(async () => button(view, "Save citation").click());
@@ -2294,11 +2304,9 @@ test("a scene is linked and unlinked where the article lists its scenes", async 
   const { view, storage } = await openWritten();
   const section = () =>
     view.querySelector<HTMLElement>(".article-backlinks") as HTMLElement;
-  expect(section().textContent).toContain("No scenes linked yet.");
-  const add = section().querySelector<HTMLElement>(
-    '[aria-label="Link a scene"]',
-  );
-  await act(async () => add?.click());
+  // With none there is no list of them, only a way to add the first.
+  expect(section()).toBeNull();
+  await pickMenu(view, "Add to the story in Saltcombe", "Scene it is in");
   const [scene, kind] = section().querySelectorAll("select");
   if (!scene || !kind) throw new Error("no form");
   await act(async () => {
@@ -2324,10 +2332,7 @@ test("a scene is linked and unlinked where the article lists its scenes", async 
   expect((await quay())?.plants).toEqual([PLACE]);
 
   await pickMenu(section(), "More actions for The Quay", "Unlink");
-  await until(
-    () => section().querySelector(".article-scenes li") === null,
-    "it to go",
-  );
+  await until(() => section() === null, "it to go");
   expect((await quay())?.plants).toEqual([]);
 });
 
@@ -2337,4 +2342,144 @@ test("a read-only tab shows an article's mentions, and offers no link or citatio
   expect(part(view, "Citations")).toBeNull();
   expect(view.querySelector('[aria-label="Link a scene"]')).toBeNull();
   expect(view.querySelector(".article-backlinks")).toBeNull();
+});
+
+/** A person with notes and no text, whose story is in two eras and undated. */
+async function openLived() {
+  const storage = createMemoryStorage();
+  const who = { kind: "actor", id: "ardelia" } as const;
+  const at = (event: string, start: number) => ({
+    event,
+    frame: "world",
+    start,
+    end: start + 1,
+    precision: null,
+    authority: { level: "asserted" as const },
+  });
+  const empty = newStory("");
+  (
+    await saveStory(
+      storage,
+      {
+        ...empty,
+        actors: [
+          {
+            id: "ardelia",
+            kind: "person",
+            name: "Ardelia Voss",
+            notes: "She counts the bells.",
+          },
+        ],
+        eraConfig: {
+          eras: [
+            {
+              id: "old",
+              label: "OT",
+              name: "Old Tides",
+              direction: "backward",
+              epoch: 0,
+            },
+            {
+              id: "new",
+              label: "NT",
+              name: "New Tides",
+              direction: "forward",
+              epoch: 0,
+            },
+          ],
+        },
+        participants: [
+          { event: "oath", who, role: "" },
+          { event: "breach", who, role: "holds the gate" },
+          { event: "siege", who, role: "" },
+          { event: "dream", who, role: "" },
+        ],
+        timeline: {
+          ...empty.timeline,
+          worldUnit: "year",
+          events: [
+            { id: "oath", label: "The oath", summary: "" },
+            { id: "siege", label: "The siege", summary: "" },
+            {
+              id: "breach",
+              label: "The breach",
+              summary: "",
+              parentEventId: "siege",
+            },
+            { id: "dream", label: "The dream", summary: "" },
+          ],
+          positions: [at("oath", -3), at("siege", 4), at("breach", 4)],
+        },
+      },
+      1,
+    )
+  )._unsafeUnwrap();
+  const batch = storage.batch;
+  const writes: unknown[] = [];
+  storage.batch = (list) => {
+    writes.push(...list);
+    return batch(list);
+  };
+  const world = await renderWorld(storage);
+  writes.length = 0;
+  await act(() =>
+    world.router.navigate({ to: "/world", search: { at: "actor:ardelia" } }),
+  );
+  await until(
+    () => world.view.querySelector(".dossier") !== null,
+    "the dossier",
+  );
+  await settle();
+  return { ...world, storage, writes };
+}
+
+const texts = (scope: ParentNode, selector: string) =>
+  [...scope.querySelectorAll(selector)].map((each) => each.textContent);
+
+test("an article's story is told era by era, with an event's own events in it", async () => {
+  const { view } = await openLived();
+  expect(texts(view, ".era-title")).toEqual([
+    "Old Tides",
+    "New Tides",
+    "Unplaced",
+  ]);
+  const siege = view.querySelector<HTMLElement>('[data-event="siege"]');
+  if (!siege) throw new Error("no siege");
+  // What it holds names Ardelia, so it is open, and isn't told twice.
+  expect(siege.querySelector("details")?.open).toBe(true);
+  expect(texts(siege, ".fractal-children .row-link")).toEqual(["The breach"]);
+  expect(siege.querySelector(".fractal-children")?.textContent).toContain(
+    "Holds the gate",
+  );
+  expect(view.querySelectorAll('[data-event="breach"]')).toHaveLength(1);
+});
+
+test("the Horizon Bar gives the article's dates and goes to each part of it", async () => {
+  const { view } = await openLived();
+  const bar = view.querySelector<HTMLElement>(".horizon-bar");
+  if (!bar) throw new Error("no bar");
+  expect(bar.querySelector(".horizon-name")?.textContent).toBe("Ardelia Voss");
+  const stops = texts(bar, ".horizon-stops button");
+  expect(stops.slice(1, 4)).toEqual(["Old Tides", "New Tides", "Unplaced"]);
+  await act(async () => button(bar, "New Tides").click());
+  expect(texts(bar, "[aria-current]")).toEqual(["New Tides"]);
+  expect(bar.querySelector(".time")?.textContent).toBe("4 NT");
+  // The keyboard goes on from there.
+  expect(document.activeElement?.querySelector("h2")?.textContent).toBe(
+    "New Tides",
+  );
+});
+
+test("notes stand where an article has no text, and reading it writes nothing", async () => {
+  const { view, storage, writes } = await openLived();
+  const core = view.querySelector<HTMLElement>(".dossier-core");
+  expect(core?.querySelector(".dossier-notes")?.textContent).toContain(
+    "She counts the bells.",
+  );
+  expect(part(view, "Notes")).toBeNull();
+  expect(writes).toEqual([]);
+  expect((await storage.documents.list())._unsafeUnwrap()).toEqual([]);
+  expect(
+    (await loadStory(storage))._unsafeUnwrap().actors[0]?.documentId,
+  ).toBeUndefined();
 });

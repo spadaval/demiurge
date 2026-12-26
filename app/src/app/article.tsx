@@ -3,8 +3,7 @@ import { activeStory, inTrash } from "~/story/trash";
  * A World Wiki article's own parts (architecture §1 and §5 of mission
  * `worldcrafter-ux8o`): its name, which is the record's `name` and renames
  * the record, and its prose, a Plate document the record links by
- * `documentId`. The Article sheet around them, with the Infobox and the
- * backlinks, is in `./article-page.tsx`.
+ * `documentId`. The dossier around them is in `./article-page.tsx`.
  *
  * Viewing an article creates nothing. Its document is made the first time
  * the writer writes, stored and linked in one batch (`addArticleDocument`),
@@ -201,18 +200,25 @@ function useHeld(workspace: Workspace, documentId: string | undefined): Held {
   return held;
 }
 
+/** The article's document, from the moment its first words are stored. */
+export function useArticleDocument(
+  subject: ArticleSubject,
+): string | undefined {
+  const { articleDrafts, bible } = useServices();
+  const state = useStore(bible.state);
+  const links = useStore(articleDrafts.links);
+  return state.kind === "ready"
+    ? (articleDocument(activeStory(state.story), subject) ??
+        pendingArticleDocument(links, subject))
+    : undefined;
+}
+
 /** The session of an article's document, once it has one and it is open. */
 export function useArticleSession(
   subject: ArticleSubject,
 ): DocumentSession | null {
-  const { articleDrafts, bible, workspace } = useServices();
-  const state = useStore(bible.state);
-  const links = useStore(articleDrafts.links);
-  const documentId =
-    state.kind === "ready"
-      ? (articleDocument(activeStory(state.story), subject) ??
-        pendingArticleDocument(links, subject))
-      : undefined;
+  const { workspace } = useServices();
+  const documentId = useArticleDocument(subject);
   const held = useHeld(workspace, documentId);
   return held.kind === "open" && held.session.documentId === documentId
     ? held.session

@@ -68,6 +68,9 @@ export function createRecordDrafts(
     /** Unsaved words by record and field, with the page they are on. */
     pending,
     hasPending: () => pending.get().size > 0,
+    /** Whether a field has words that aren't saved, or are being saved. */
+    isPending: (subject: Ref, field: string) =>
+      pending.get().has(keyOf(subject, field)),
     unfinished: (subject: Ref): RecordDraft[] =>
       [...drafts.values()].filter(
         (entry) =>

@@ -225,7 +225,7 @@ test("a fresh world: its name, one switch, and only the chosen half's things, wi
   await until(() => railLines(view, "World").length > 0, "the tree");
   expect(railLines(view, "World")).toEqual(["Empty folders +"]);
   expect(view.querySelector("#sidebar-trees")).toBeNull();
-  expect(lenses(view)).toEqual(["Timeline", "Cast", "Contradictions"]);
+  expect(lenses(view)).toEqual(["Timeline", "Contradictions"]);
   await openMenu(view, "New article or folder");
   expect(menuLabels()).toContain("New place");
   await pressKey(required(document.activeElement ?? undefined), "Escape");
@@ -314,7 +314,6 @@ test("the sidebar follows the page to its half and its row, and leaves a switch 
     ["reader-order", "manuscript"],
     ["contradictions", "world"],
     ["questions", "manuscript"],
-    ["cast", "world"],
   ] as const) {
     await go(lens);
     expect(half(view)).toBe(where);
@@ -698,11 +697,15 @@ test("a scene drop changes reading order while a tab drop only changes the strip
 });
 
 test("create a character and a motivation from planning, then file the Wiki entry by dragging", async () => {
-  const { view, storage, router } = await renderWorld();
+  const { view, storage } = await renderWorld();
   await showEmptyFolders(view);
-  await click(placeRow(view, "Cast"));
-  await until(() => view.querySelector(".report-start .empty-sky") !== null);
-  await click(control(view, "Add person", ".report-start"));
+  await clickRow(view, "People");
+  await until(() => view.querySelector(".collection-page") !== null);
+  await openMenu(
+    findElement(view, ".collection-page"),
+    "New article or folder in People",
+  );
+  await chooseMenuItem("New person");
   const write = async (selector: string, text: string) => {
     const field = findElement(view, selector);
     await act(async () => {
@@ -721,12 +724,13 @@ test("create a character and a motivation from planning, then file the Wiki entr
         new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
       ),
   );
-  await act(() => router.navigate({ to: "/world", search: { at: "cast" } }));
   await until(() => railLines(view, "World").includes("  Tove"));
-  await click(findElement(view, '[aria-label="Add motivation for Tove"]'));
-  await write(".motivation-row input", "Find a way home");
-  await click(control(view, "Save", ".motivation-row"));
-  await until(() => view.querySelector(".motivation-row") === null);
+  await openMenu(findElement(view, ".dossier"), "Add to the story in Tove");
+  await chooseMenuItem("Motivation");
+  await write(".edit-form input", "Find a way home");
+  await click(control(view, "Save", ".edit-form"));
+  await until(() => view.querySelector(".edit-form") === null);
+  // Nothing of it is left to say in the folder: it is in Tove's row.
   const story = async () => (await loadStory(storage))._unsafeUnwrap();
   const before = await story();
   expect(before.drives[0]?.actorId).toBe(before.actors[0]?.id);

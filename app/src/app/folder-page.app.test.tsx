@@ -260,7 +260,7 @@ test("folder fields keep first input, outlast the page and save through tab repl
     "Shared description",
   );
   await act(async () =>
-    f.router.navigate({ to: "/world", search: { at: "cast" } }),
+    f.router.navigate({ to: "/world", search: { at: "timeline" } }),
   );
   expect(f.services.folders.field(ID, "description").state.get().text).toBe(
     "Shared description",

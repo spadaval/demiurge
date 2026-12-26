@@ -374,6 +374,27 @@
   border-top: 0;
 }
 
+/* ── A folder's index ─────────────────────────────────────────────────── */
+
+/* Names down one side and what each is about down the other, so that either
+   can be run through with the eye. */
+@container pane (min-width: 900px) {
+  .folder-index .object-name {
+    display: grid;
+    grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 24px;
+  }
+
+  .folder-index .object-problem {
+    grid-column: 1 / -1;
+  }
+}
+
+.folder-index .object-name > a {
+  font-weight: 500;
+}
+
 /* ── Manuscript download ──────────────────────────────────────────────── */
 
 .manuscript-download {
@@ -487,11 +508,4 @@
   margin-inline: auto;
   max-width: calc(var(--margin-width) * 2 + var(--wide-width));
   padding: var(--page-top) var(--margin-width) 96px;
-}
-
-.article-prose {
-  grid-column: 2;
-  grid-row: 2;
-  position: relative;
-  min-height: 3.2em;
 }

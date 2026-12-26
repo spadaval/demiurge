@@ -2,7 +2,7 @@
  * The night over an empty planning page, drawn in the manner of Home's
  * (nightscape.svg). One land and one set of stars, and in the middle of the
  * sky what the page is about: a path of stars for the order of scenes, the
- * moon's phases for time, travellers for the cast, a question no star has
+ * moon's phases for time, a question no star has
  * finished, and two moons that agree.
  */
 import type { ReactNode } from "react";
@@ -135,50 +135,6 @@ function Phases() {
   );
 }
 
-/** Someone in a cloak, standing on the ground at their feet. */
-const Traveller = ({
-  x,
-  y,
-  size,
-  children,
-}: {
-  x: number;
-  y: number;
-  size: number;
-  children?: ReactNode;
-}) => (
-  <g transform={`translate(${x} ${y}) scale(${size})`}>
-    <circle cy="-46" r="5.2" />
-    <path d="M-4-41Q-11-36-11-24L-15 0H15L10-25Q10-37 4-41Q0-38-4-41Z" />
-    {children}
-  </g>
-);
-
-function Travellers() {
-  return (
-    <>
-      <circle
-        cx="380"
-        cy="128"
-        r="99"
-        stroke="#d1b37a"
-        strokeDasharray="1 6"
-        opacity=".7"
-      />
-      <circle cx="380" cy="128" r="112" stroke="#d1b37a" opacity=".45" />
-      <circle cx="380" cy="128" r="82" fill="url(#empty-moon)" />
-      <g fill="#171a24" stroke="none">
-        <path d="M150 290Q312 196 380 192Q452 194 612 290Z" />
-        <Traveller x={344} y={201} size={0.92}>
-          <path d="M16-60h2V2h-2zM8-28l9-6 1 3-9 7z" />
-        </Traveller>
-        <Traveller x={382} y={197} size={1.2} />
-        <Traveller x={418} y={201} size={0.72} />
-      </g>
-    </>
-  );
-}
-
 const QUESTION = [
   [338, 72],
   [352, 40],
@@ -243,7 +199,6 @@ function TwoMoons() {
 const skies = {
   "reader-order": ScenePath,
   timeline: Phases,
-  cast: Travellers,
   questions: Question,
   contradictions: TwoMoons,
 } satisfies Record<InspectorView, () => ReactNode>;
@@ -317,12 +272,11 @@ export function EmptySky({ view }: { view: InspectorView }) {
         opacity=".5"
         d="m92 194 52-44 36 34-24-14-10 6-8-10-14 18Zm448-4 52-36 40 36-26-18-10 8-10-10-14 16Z"
       />
-      {view !== "cast" && <Middle />}
+      <Middle />
       <path
         fill="#262b3b"
         d="M0 226q96 6 166 24l92-8 104 14 96-16 108 8q92-26 194-28v70H0Z"
       />
-      {view === "cast" && <Middle />}
       <g fill="#14161f">
         {PINES.map(([x, y, size]) => (
           <path
