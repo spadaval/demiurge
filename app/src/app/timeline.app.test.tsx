@@ -1,0 +1,581 @@
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { errAsync } from "neverthrow";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { createMemoryStorage } from "~/storage/memory";
+import type { StorageAdapter } from "~/storage/types";
+import { applyStoryCommands, type StoryCommand } from "~/story/commands";
+import { loadStory, saveStory } from "~/story/store";
+import { newStory, type Story } from "~/story/story";
+import { WORLD_FRAME } from "~/time/timeline";
+import { createStorageConnection } from "~/workspace/connection";
+import type { KeyValueStore } from "~/workspace/tabs";
+import { createWorkspace } from "~/workspace/workspace";
+import { AppProviders } from "./hooks";
+import { createLayerSource } from "./layers";
+import { createAppRouter } from "./router";
+import { createAppServices } from "./services";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | undefined;
+let container: HTMLElement | undefined;
+let storage: StorageAdapter;
+
+/** How wide the page is, which happy-dom doesn't lay out. */
+let pageWidth = 800;
+const resized = new Set<() => void>();
+const { ResizeObserver: realObserver } = globalThis;
+globalThis.ResizeObserver = class implements ResizeObserver {
+  private readonly tell: () => void;
+  constructor(callback: ResizeObserverCallback) {
+    this.tell = () => callback([], this);
+  }
+  observe() {
+    resized.add(this.tell);
+  }
+  unobserve() {}
+  disconnect() {
+    resized.delete(this.tell);
+  }
+};
+const measured = Object.getOwnPropertyDescriptor(
+  HTMLElement.prototype,
+  "clientWidth",
+);
+Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+  configurable: true,
+  get() {
+    return pageWidth;
+  },
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  container?.remove();
+  pageWidth = 800;
+});
+afterAll(() => {
+  globalThis.ResizeObserver = realObserver;
+  if (measured)
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", measured);
+  else Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+});
+
+const event = (id: string, label: string): StoryCommand => ({
+  type: "addEvent",
+  id,
+  label,
+  summary: "",
+});
+const inside = (id: string, parentEventId: string): StoryCommand => ({
+  type: "setEventParent",
+  event: id,
+  parentEventId,
+});
+const date = (id: string, start: number, end = start + 1): StoryCommand => ({
+  type: "setPosition",
+  event: id,
+  frame: WORLD_FRAME,
+  position: { start, end },
+});
+
+const base: Story = applyStoryCommands(newStory("", 1), [
+  {
+    type: "setEraConfig",
+    eras: [
+      {
+        id: "b",
+        label: "BT",
+        name: "Before Tide",
+        direction: "backward",
+        epoch: 0,
+      },
+      {
+        id: "a",
+        label: "AT",
+        name: "After Tide",
+        direction: "forward",
+        epoch: 0,
+      },
+    ],
+  },
+  event("war", "The war"),
+  event("day", "The long day"),
+  event("gate", "The gate falls"),
+  event("truce", "The truce"),
+  event("lamps", "The lamps are lit"),
+  event("flood", "The flood"),
+  event("letter", "The letter"),
+  event("plate", "The plate"),
+  inside("day", "war"),
+  inside("gate", "day"),
+  inside("truce", "war"),
+  date("war", -14, -10),
+  date("day", -12),
+  date("truce", -11),
+  date("lamps", 3),
+])._unsafeUnwrap().story;
+
+const settle = () => act(() => new Promise((r) => setTimeout(r, 5)));
+async function until(done: () => boolean) {
+  for (let i = 0; i < 60 && !done(); i++) await settle();
+  if (!done()) throw new Error("timed out waiting for the page");
+}
+
+async function show(story: Story = base, readOnly = false) {
+  storage = createMemoryStorage();
+  (await saveStory(storage, story, 1))._unsafeUnwrap();
+  const kept = new Map<string, string>();
+  const keyValue: KeyValueStore = {
+    getItem: (key) => kept.get(key) ?? null,
+    setItem: (key, value) => void kept.set(key, value),
+  };
+  const workspace = createWorkspace({
+    worldId: "w1",
+    connection: createStorageConnection(storage, () =>
+      errAsync({
+        kind: "failure",
+        operation: "open",
+        message: "no reopen",
+        cause: null,
+      }),
+    ),
+    tabStore: keyValue,
+    readOnly,
+    saveDelayMs: 60_000,
+  });
+  (await workspace.refreshDocuments())._unsafeUnwrap();
+  const services = await createAppServices({
+    workspace,
+    keyValue,
+    layerSource: createLayerSource(),
+    environment: {
+      role: "writer",
+      persistence: "granted",
+      storage: "indexeddb",
+      worldName: null,
+    },
+  });
+  const router = createAppRouter(
+    workspace,
+    createMemoryHistory({ initialEntries: ["/world?at=timeline"] }),
+  );
+  const view = document.createElement("div");
+  container = view;
+  document.body.append(view);
+  const target = createRoot(view);
+  root = target;
+  await act(async () => {
+    target.render(
+      <AppProviders services={services}>
+        <RouterProvider router={router} />
+      </AppProviders>,
+    );
+  });
+  await until(() => view.querySelector(".page-title") !== null);
+  return { view, kept, router };
+}
+
+const saved = async () => (await loadStory(storage))._unsafeUnwrap();
+const buttons = (within: ParentNode) => [
+  ...within.querySelectorAll<HTMLButtonElement>("button"),
+];
+const button = (within: ParentNode, name: string) => {
+  const found = buttons(within).find(
+    (b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name,
+  );
+  if (!found) throw new Error(`no button ${name}`);
+  return found;
+};
+const click = (element: HTMLElement) => act(async () => element.click());
+/** A field by its label, in the form open on the page. */
+function field(within: ParentNode, label: string) {
+  const found = [...within.querySelectorAll("label")].find(
+    (l) => l.firstChild?.textContent === label,
+  );
+  const control = found?.querySelector<HTMLInputElement | HTMLSelectElement>(
+    "input, select",
+  );
+  if (!control) throw new Error(`no field ${label}`);
+  return control;
+}
+async function fill(
+  control: HTMLInputElement | HTMLSelectElement,
+  value: string,
+) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(control),
+      "value",
+    )?.set?.call(control, value);
+    control.dispatchEvent(
+      new Event(control instanceof HTMLSelectElement ? "change" : "input", {
+        bubbles: true,
+      }),
+    );
+  });
+}
+/** Every event showing, under its era, stepped in by its depth. */
+const outline = (view: HTMLElement) =>
+  [...view.querySelectorAll(".era-title, .spine-item")].map((e) => {
+    if (e.matches(".era-title")) return e.textContent;
+    const depth = e
+      .closest<HTMLElement>(".spine")
+      ?.style.getPropertyValue("--depth");
+    return `${"  ".repeat(Number(depth) + 1)}${e.querySelector(".row-link")?.textContent}`;
+  });
+const undated = (view: HTMLElement) => {
+  const all = outline(view);
+  return all.slice(all.indexOf("Unplaced") + 1).map((each) => each?.trim());
+};
+const item = (view: HTMLElement, name: string) => {
+  const link = [...view.querySelectorAll(".spine-item .row-link")].find(
+    (a) => a.textContent === name,
+  );
+  const row = link?.closest<HTMLElement>(".spine-item");
+  if (!row) throw new Error(`no row ${name}`);
+  return row;
+};
+
+describe("the spine", () => {
+  test("groups events by era with their dates, and opens to what is inside one", async () => {
+    const { view, kept } = await show();
+    expect(outline(view)).toEqual([
+      "Before Tide 14 to 11 BT",
+      "  The war",
+      "After Tide 3 AT",
+      "  The lamps are lit",
+      "Unplaced",
+      "  The flood",
+      "  The letter",
+      "  The plate",
+    ]);
+    expect(item(view, "The war").querySelector(".when")?.textContent).toBe(
+      "14 to 11 BT",
+    );
+    const fold = button(view, "2 nested in The war");
+    expect(fold.textContent).toBe("2 nested");
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    await click(fold);
+    await click(button(view, "1 nested in The long day"));
+    expect(outline(view).slice(0, 5)).toEqual([
+      "Before Tide 14 to 11 BT",
+      "  The war",
+      "    The long day",
+      "      The gate falls",
+      "    The truce",
+    ]);
+    // What is open is still open the next time.
+    expect(kept.get("worldcrafter:w1:timeline")).toContain('"war"');
+    await click(button(view, "2 nested in The war"));
+    expect(outline(view)).toHaveLength(8);
+  });
+
+  test("events two devices put inside each other are all shown, with a way out", async () => {
+    const looped: Story = {
+      ...base,
+      timeline: {
+        ...base.timeline,
+        events: base.timeline.events.map((e) =>
+          e.id === "letter"
+            ? { ...e, parentEventId: "plate" }
+            : e.id === "plate"
+              ? { ...e, parentEventId: "letter" }
+              : e,
+        ),
+      },
+    };
+    const { view } = await show(looped);
+    const notice = view.querySelector(".timeline-loop");
+    expect(notice?.textContent).toStartWith(
+      "The plate and The letter are recorded as part of each other, so “The plate” stands on its own here.",
+    );
+    expect(undated(view)).toEqual(["The flood", "The plate"]);
+    await click(button(view, "Keep it on its own"));
+    await until(() => !view.querySelector(".timeline-loop"));
+    const { events } = (await saved()).timeline;
+    expect(events.find((e) => e.id === "plate")).not.toHaveProperty(
+      "parentEventId",
+    );
+    expect(events.find((e) => e.id === "letter")?.parentEventId).toBe("plate");
+  });
+
+  test("a read-only tab reads it, and changes nothing", async () => {
+    const { view } = await show(base, true);
+    expect(outline(view)).toHaveLength(8);
+    expect(view.querySelector(".when, .spine [draggable=true]")).toBeNull();
+    expect(buttons(view).some((b) => b.textContent === "Eras…")).toBe(false);
+    await click(button(view, "2 nested in The war"));
+    expect(outline(view)).toContain("    The truce");
+  });
+});
+
+describe("the table", () => {
+  const resize = (width: number) =>
+    act(async () => {
+      pageWidth = width;
+      for (const tell of [...resized]) tell();
+    });
+
+  test("is offered from 1080px, and a narrower page has the spine", async () => {
+    pageWidth = 1079;
+    const { view } = await show();
+    const views = () => view.querySelector(".timeline-tools .segmented");
+    expect(views()).toBeNull();
+    await resize(1080);
+    expect(views()).not.toBeNull();
+    const table = view.querySelector<HTMLInputElement>("input[value=table]");
+    await click(table as HTMLInputElement);
+    expect(view.querySelector(".spine")).toBeNull();
+    expect(
+      [...view.querySelectorAll(".table-event .row-link")].map(
+        (a) => a.textContent,
+      ),
+    ).toEqual([
+      "The war",
+      "The long day",
+      "The truce",
+      "The lamps are lit",
+      "The gate falls",
+      "The flood",
+      "The letter",
+      "The plate",
+    ]);
+    // Only the columns that say something.
+    expect(
+      [...view.querySelectorAll("thead th")].map((th) => th.textContent),
+    ).toEqual(["When", "Event", "Part of", "Actions"]);
+
+    await resize(875);
+    expect(view.querySelector(".timeline-table")).toBeNull();
+    expect(views()).toBeNull();
+    expect(view.querySelector(".spine")).not.toBeNull();
+    // The one asked for comes back with the room for it.
+    await resize(1600);
+    expect(view.querySelector(".timeline-table")).not.toBeNull();
+  });
+
+  test("dates an event on its row", async () => {
+    pageWidth = 1600;
+    const { view } = await show();
+    await click(
+      view.querySelector<HTMLInputElement>(
+        "input[value=table]",
+      ) as HTMLInputElement,
+    );
+    await click(button(view, "Set date of “The flood”"));
+    const form = view.querySelector(".when-form") as HTMLElement;
+    await fill(field(form, "Year or date"), "9");
+    await fill(field(form, "Era"), "a");
+    await click(button(form, "Set date"));
+    await until(() => !view.querySelector(".when-form"));
+    expect(
+      (await saved()).timeline.positions.find((p) => p.event === "flood"),
+    ).toMatchObject({ start: 9, end: 10 });
+  });
+});
+
+describe("when it happens", () => {
+  const form = (view: HTMLElement) =>
+    view.querySelector(".when-form") as HTMLElement;
+
+  test("a year and an era put an event in its place", async () => {
+    const { view } = await show();
+    await click(button(view, "Set date of “The flood”"));
+    expect(document.activeElement).toBe(field(form(view), "Year or date"));
+    await fill(field(form(view), "Year or date"), "never");
+    await fill(field(form(view), "Era"), "b");
+    await click(button(form(view), "Set date"));
+    expect(form(view).querySelector(".field-problem")).not.toBeNull();
+    await fill(field(form(view), "Year or date"), "300");
+    await click(button(form(view), "Set date"));
+    await until(() => !form(view));
+    expect(outline(view).slice(0, 3)).toEqual([
+      "Before Tide 300 to 11 BT",
+      "  The flood",
+      "  The war",
+    ]);
+    expect(
+      (await saved()).timeline.positions.find((p) => p.event === "flood"),
+    ).toMatchObject({ start: -300, end: -299 });
+  });
+
+  test("a date can be taken away", async () => {
+    const { view } = await show();
+    await click(button(view, "3 AT, when “The lamps are lit” happens"));
+    await click(button(form(view), "Remove date"));
+    await until(() => undated(view).includes("The lamps are lit"));
+  });
+
+  test("Escape puts the form away and goes back to the date", async () => {
+    const { view } = await show();
+    const opener = button(view, "Set date of “The flood”");
+    await click(opener);
+    await act(async () => {
+      field(form(view), "Year or date").dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(form(view)).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  test("it can be set by another event, and that taken back", async () => {
+    const { view } = await show();
+    const place = () => item(view, "The flood").querySelector(".row-line");
+    await click(button(view, "Set date of “The flood”"));
+    const byEvent = () =>
+      form(view).querySelector("input[value=event]") as HTMLInputElement;
+    await click(byEvent());
+    await fill(field(form(view), "Event"), "lamps");
+    await click(button(form(view), "Add"));
+    await until(() => !form(view));
+    expect(place()?.textContent).toBe("after The lamps are lit");
+    expect((await saved()).timeline.constraints).toMatchObject([
+      { a: "flood", relation: "after", b: "lamps" },
+    ]);
+    // "Set date" still opens on the date, however it is placed.
+    await click(button(view, "Set date of “The flood”"));
+    expect(document.activeElement).toBe(field(form(view), "Year or date"));
+    await click(byEvent());
+    await click(button(form(view), "Remove “after The lamps are lit”"));
+    await until(() => place() === null);
+    expect((await saved()).timeline.constraints).toEqual([]);
+  });
+});
+
+describe("the order", () => {
+  const links = async () =>
+    (await saved()).timeline.constraints.map(
+      ({ a, relation, b }) => `${a} ${relation} ${b}`,
+    );
+
+  test("Alt and an arrow key move a row, and focus goes with it", async () => {
+    const { view } = await show();
+    const at = item(view, "The plate").querySelector<HTMLElement>(".row-link");
+    act(() => at?.focus());
+    await act(async () => {
+      at?.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowUp",
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await until(() => undated(view)[1] === "The plate");
+    expect(undated(view)).toEqual(["The flood", "The plate", "The letter"]);
+    expect(document.activeElement?.textContent).toBe("The plate");
+    expect((await links()).sort()).toEqual([
+      "flood before plate",
+      "plate before letter",
+    ]);
+  });
+
+  async function drag(source: HTMLElement, target: HTMLElement) {
+    const dataTransfer = new DataTransfer();
+    let offered = false;
+    for (const kind of ["dragstart", "dragover", "drop", "dragend"]) {
+      const own = kind === "dragstart" || kind === "dragend";
+      const e = new MouseEvent(kind, { bubbles: true, cancelable: true });
+      Object.defineProperty(e, "dataTransfer", { value: dataTransfer });
+      await act(async () => {
+        (own ? source : target).dispatchEvent(e);
+      });
+      if (kind === "dragover") offered = e.defaultPrevented;
+    }
+    return offered;
+  }
+  const handle = (view: HTMLElement, name: string) =>
+    item(view, name).querySelector<HTMLElement>(".spine-row") as HTMLElement;
+
+  test("a row is dragged among those it stands with, as one change", async () => {
+    const { view } = await show();
+    expect(await drag(handle(view, "The plate"), item(view, "The flood"))).toBe(
+      true,
+    );
+    await until(() => undated(view)[0] === "The plate");
+    expect(await links()).toEqual(["plate before flood"]);
+  });
+
+  test("a row of another era takes no drop", async () => {
+    const { view } = await show();
+    expect(
+      await drag(handle(view, "The plate"), item(view, "The lamps are lit")),
+    ).toBe(false);
+    expect(await links()).toEqual([]);
+  });
+
+  test("a place its date rules out is refused, with why", async () => {
+    const { view } = await show();
+    await click(button(view, "2 nested in The war"));
+    await drag(handle(view, "The truce"), item(view, "The long day"));
+    await until(() => view.textContent?.includes("is dated after") ?? false);
+    expect(await links()).toEqual([]);
+  });
+});
+
+describe("the eras", () => {
+  const dialog = () => document.querySelector("dialog") as HTMLElement;
+
+  test("a world without any is given two, and its events fall into them", async () => {
+    const { eraConfig: _, ...plain } = base;
+    const { view } = await show(plain);
+    expect(outline(view)[0]).toBe("  The war");
+    await click(button(view, "Eras…"));
+    const fields = () => [...dialog().querySelectorAll("fieldset")];
+    const [first, second] = fields();
+    await fill(field(first as HTMLElement, "Short"), "BD");
+    await fill(field(first as HTMLElement, "Name"), "Before the Dam");
+    await fill(field(second as HTMLElement, "Short"), "BD");
+    await fill(field(second as HTMLElement, "Name"), "After the Dam");
+    await click(button(dialog(), "Save"));
+    expect(second?.querySelector(".field-problem")?.textContent).toContain(
+      "BD",
+    );
+    await fill(field(second as HTMLElement, "Short"), "AD");
+    await click(button(dialog(), "Save"));
+    await until(() => !dialog());
+    expect(outline(view).filter((each) => !each?.startsWith(" "))).toEqual([
+      "Before the Dam 14 to 11 BD",
+      "After the Dam 3 AD",
+      "Unplaced",
+    ]);
+  });
+
+  test("changing one keeps every date, and removing all leaves years", async () => {
+    const { view } = await show();
+    const before = (await saved()).timeline.positions;
+    await click(button(view, "Eras…"));
+    await fill(
+      field(dialog().querySelector("fieldset") as HTMLElement, "Year"),
+      "10",
+    );
+    await click(button(dialog(), "Save"));
+    await until(() => !dialog());
+    expect((await saved()).eraConfig?.eras[0]).toMatchObject({
+      id: "b",
+      epoch: 10,
+    });
+    expect((await saved()).timeline.positions).toEqual(before);
+
+    await click(button(view, "Eras…"));
+    await click(button(dialog(), "Remove Before Tide"));
+    await click(button(dialog(), "Remove After Tide"));
+    await click(button(dialog(), "Save"));
+    await until(() => !dialog());
+    expect(item(view, "The war").querySelector(".when")?.textContent).toBe(
+      "-14 to -11",
+    );
+  });
+});

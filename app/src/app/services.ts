@@ -47,6 +47,7 @@ import { createAppTrees } from "./story-trees";
 import { createAppSync } from "./sync";
 import { describeBodyError } from "./sync-words";
 import { createAppTalk } from "./talk";
+import { createTimelineViewStore } from "./timeline-view";
 import { createTitleDrafts } from "./title-drafts";
 import { createTrash } from "./trash";
 import { createAppUndo, refreshViews } from "./undo";
@@ -420,6 +421,7 @@ export async function createAppServices(
     manuscript,
     layers: createLayerStore(keyValue, workspace.worldId),
     pageView: createPageViewStore(keyValue, workspace.worldId),
+    timelineView: createTimelineViewStore(keyValue, workspace.worldId),
     storageNotice: createStorageNoticeStore(keyValue),
     sidebar,
     layerSource: input.layerSource,

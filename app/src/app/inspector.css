@@ -165,18 +165,13 @@
   }
 }
 
-/* Hung in the page's margin, as a year is on the Timeline. */
-.row-number,
-.timeline-year {
+/* Hung in the page's margin. */
+.row-number {
   position: absolute;
   right: calc(100% + 16px);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   line-height: 21px;
   white-space: nowrap;
-}
-
-.row-number {
-  font-size: var(--text-xs);
   color: var(--ink-3);
 }
 
@@ -486,65 +481,6 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   color: var(--ink-2);
 }
 
-/* Timeline: a line down the margin's edge, a point for each event. */
-.timeline {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.timeline-event {
-  min-height: 56px;
-}
-
-.timeline-year {
-  right: calc(100% + 36px);
-  font-weight: 500;
-}
-
-.timeline-event .row-body::before,
-.timeline-event .row-body::after,
-.timeline-gap::before {
-  content: "";
-  position: absolute;
-}
-
-.timeline-event .row-body::before {
-  inset: 0 auto 0 -20px;
-  width: 1px;
-  background: var(--rule-strong);
-}
-
-.timeline-event:first-child .row-body::before {
-  top: 18px;
-}
-
-.timeline-event:last-child .row-body::before {
-  bottom: calc(100% - 18px);
-}
-
-.timeline-event .row-body::after {
-  top: 14px;
-  left: -24px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--time);
-  box-shadow: 0 0 0 4px var(--ground);
-}
-
-.timeline-gap {
-  position: relative;
-  padding: 12px 0;
-  font-size: var(--text-xs);
-  color: var(--ink-3);
-}
-
-.timeline-gap::before {
-  inset: 0 auto 0 -20px;
-  border-left: 1px dashed var(--rule-strong);
-}
-
 /* Scene order: rows and the graph share one grid of row heights. */
 .scene-order {
   --graph: 0px;
@@ -598,7 +534,7 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   cursor: grab;
 }
 
-.scene-order-row[data-drop]::after {
+:is(.scene-order-row, .spine-item)[data-drop]::after {
   content: "";
   position: absolute;
   inset-inline: 0;
@@ -607,11 +543,11 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   background: var(--accent);
 }
 
-.scene-order-row[data-drop="before"]::after {
+:is(.scene-order-row, .spine-item)[data-drop="before"]::after {
   top: -1px;
 }
 
-.scene-order-row[data-drop="after"]::after {
+:is(.scene-order-row, .spine-item)[data-drop="after"]::after {
   bottom: -1px;
 }
 
@@ -1068,10 +1004,6 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
     position: static;
     flex: none;
     width: 32px;
-  }
-
-  .timeline {
-    padding-left: 72px;
   }
 }
 

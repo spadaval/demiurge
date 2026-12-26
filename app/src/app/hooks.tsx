@@ -44,6 +44,7 @@ import type { StoryReviews } from "./story-reviews";
 import type { AppTrees } from "./story-trees";
 import type { AppSync } from "./sync";
 import type { AppTalk } from "./talk";
+import type { TimelineViewStore } from "./timeline-view";
 import type { TitleDrafts } from "./title-drafts";
 import type { Trash } from "./trash";
 import type { AppUndo } from "./undo";
@@ -79,6 +80,7 @@ export interface AppServices {
   readonly manuscript: Manuscript;
   readonly layers: LayerStore;
   readonly pageView: PageViewStore;
+  readonly timelineView: TimelineViewStore;
   readonly storageNotice: StorageNoticeStore;
   /** The sidebar's folds and collapse, per world. */
   readonly sidebar: SidebarStore;

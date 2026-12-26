@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { ok } from "neverthrow";
 import { ninefoldStory } from "~/demo/ninefold-story";
 import { createMemoryStorage } from "~/storage/memory";
 import { saveStory } from "~/story/store";
@@ -117,4 +118,36 @@ test("a command is a change of the writer's, named for what it did", async () =>
     ["writer", "addActor"],
     ["writer", "addActor"],
   ]);
+});
+
+test("several commands are one change, and one refused saves none", async () => {
+  const bible = createBible(createMemoryStorage());
+  await saveStory(bible.storage, ninefoldStory(), 1);
+  await bible.refresh();
+  const event = (id: string) =>
+    ({ type: "addEvent", id, label: id, summary: "" }) as const;
+  const events = () => {
+    const state = bible.state.get();
+    return state.kind === "ready"
+      ? state.story.timeline.events.map(({ id }) => id)
+      : [];
+  };
+  const before = events();
+  const refused = await bible.editTogether("addEvent", () =>
+    ok([event("one"), event("one")]),
+  );
+  expect(refused.isErr()).toBe(true);
+  await bible.refresh();
+  expect(events()).toEqual(before);
+
+  const changes = (await changesOf(bible.storage)).length;
+  const saved = await bible.editTogether("addEvent", (story) => {
+    // It plans on what is stored then.
+    expect(story.timeline.events).toHaveLength(before.length);
+    return ok([event("one"), event("two")]);
+  });
+  expect(saved.isOk()).toBe(true);
+  await bible.refresh();
+  expect(events()).toEqual([...before, "one", "two"].sort());
+  expect(await changesOf(bible.storage)).toHaveLength(changes + 1);
 });

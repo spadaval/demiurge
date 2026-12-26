@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type Chrome, openChrome, serveApp, sleep } from "./chrome";
 import { seedTree } from "./story-tree-seed";
+import { ERAS_WORLD, LOOPED_WORLD } from "./timeline-seed";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -132,6 +133,15 @@ const TREE = seedTree(
 );
 /** The story tree with this piece open. */
 const PIECES = { at: "/tree/t", empty: true, seed: TREE } as const;
+/** The Timeline of a world with eras, with everything in its war shown. */
+const UNFOLD = `${press("3 nested in The Kiln War")} ${press("2 nested in The nine days")} ${press("2 nested in The ninth day")}`;
+const timeline = (name: string, act: string, seed = ERAS_WORLD): Shot => ({
+  name: `timeline-${name}`,
+  at: "/world?at=timeline",
+  empty: true,
+  seed,
+  act,
+});
 const inOutline = (id: string) =>
   `document.querySelector('.story-tree [data-id="${id}"]')`;
 /** Shows the outline, where it takes turns with the piece. */
@@ -594,6 +604,21 @@ const SHOTS: readonly Shot[] = [
     act: press("Add motivation for Kesh"),
   },
   { name: "event-add", at: "/world?at=timeline", act: press("Add event") },
+  timeline("eras", UNFOLD),
+  timeline(
+    "table",
+    // Too narrow a page has no switch to it.
+    `const wide = document.querySelector(".page").clientWidth >= 1080; const offered = !!document.querySelector(".timeline-tools .segmented"); if (wide !== offered) throw new Error("the table is offered on the wrong pages"); if (wide) ${press("Table")}`,
+  ),
+  timeline("date", `${UNFOLD} ${press("41 to 38 BL")}`),
+  timeline(
+    "relation",
+    `${press("Set date of “The unfired plate")} ${press("Another event")}`,
+  ),
+  timeline("eras-edit", press("Eras…")),
+  timeline("loop", "", LOOPED_WORLD),
+  // The narrowest a page gets on the Fold.
+  timeline("beside", `${UNFOLD} ${BESIDE}`),
   {
     name: "question-add",
     at: "/world?at=questions",

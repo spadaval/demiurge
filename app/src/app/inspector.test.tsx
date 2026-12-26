@@ -367,11 +367,11 @@ describe("the World inspector", () => {
   test("Timeline lists events in story order and quantities", async () => {
     const { view } = await render(await setup(), "/world?at=timeline");
     expect(title(view)).toBe("Timeline");
-    expect(view.querySelector(".timeline-year")?.textContent).toBe("3");
+    expect(view.querySelector(".when")?.textContent).toBe("day 3 to 6");
     expect(rows(view, "Events in order")[0]).toContain("1.1 Arrival");
-    expect(rows(view, "No date yet")).toEqual([
-      "The wreck1.2 The night the light failed · because of The storm",
-      "The spring tide",
+    expect(rows(view, "Unplaced")).toEqual([
+      "Set dateThe wreckduring The storm · 1.2 The night the light failed · because of The storm",
+      "Set dateThe spring tideafter The storm",
     ]);
     expect(rows(view, "Quantities")).toEqual([
       "Berths3 at The storm3",

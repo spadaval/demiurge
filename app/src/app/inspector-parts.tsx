@@ -323,19 +323,22 @@ export function ActionRow({
   actions,
   children,
   className = "record-row",
+  as: Row = "li",
   ...rest
 }: {
+  /** A `div` where the list's item holds more than the row. */
+  as?: "li" | "div";
   /** What the row is about, for the menu's name. */
   name: string;
   items: () => readonly MenuItem[];
   actions?: ReactNode;
   children: ReactNode;
-} & HTMLAttributes<HTMLLIElement>) {
+} & HTMLAttributes<HTMLElement>) {
   const menu = useMenu();
   const label = `More actions for ${name}`;
   const context = menu.context(label, items);
   return (
-    <li
+    <Row
       {...rest}
       className={className}
       onContextMenu={context.onContextMenu}
@@ -350,6 +353,6 @@ export function ActionRow({
         <MenuButton label={label} items={items} />
       </span>
       {menu.node}
-    </li>
+    </Row>
   );
 }

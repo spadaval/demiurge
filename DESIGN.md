@@ -358,7 +358,7 @@ The app is made for two screens: a full 4K window (3840 by 2160 at 100%), and th
 
 - **The World Timeline may dock a `.side-panel`** at the right for the event being edited, from 1080px. Below that, on the Fold too, the event opens as a page of its own.
 - **An article has no sidebar inside it.** Its story runs down one column under a slim sticky Horizon Bar, which has the name, the era being read, a way to jump to another era and how far down the page is. The Fold beside the co-author leaves about 499px, and a second column there would cut both.
-- Neither is built yet (`worldcrafter-syza`, `worldcrafter-31xw`). Until then an event opens as a page, and an article keeps its facts at the right.
+- The docked panel (`worldcrafter-syza`) and the article's story (`worldcrafter-31xw`) aren't built yet. Until then an event opens as a page, and an article keeps its facts at the right.
 
 The window's width changes two things. At 1180px and below the sidebar is a drawer. The co-author is a column beside the page down to 700px, and covers the page below that.
 
@@ -549,6 +549,18 @@ The Planning pages and the page of each record use `PlanningPage` and the shared
 - **The result** appears in a card at the foot of the page, so the rows being worked on don't move. It says what was done and which records or scenes may still say the old thing. It leaves by itself only when there is nothing to follow up.
 - **Gaps and contradictions are story material, not errors.** They have no warning colour. A gap can be left on purpose, with a reason.
 - Use the writer's words from `story-words.ts`, not the story model's terms.
+
+### The World Timeline
+
+`planning-timeline.tsx` and `timeline.css`, over the pure `timeline-model.ts`. It lists what happened by era, each era with its name in the prose face and the years its events cover.
+
+- **An event is in the era of its own date.** One with no date is under Unplaced, even with dated events inside it. A world with no eras has one list and no heading, and dates that no era counts are under Outside the eras.
+- **The spine** is the view on every screen. Dates stand in one column at the left, in `.tabular.time`, however deep the event. An event with others inside it says “3 nested”, and opens in place along a 1px `--rule-strong` line. What is open is kept for each world.
+- **The table** lists every event on a line of its own, nested ones too, with what it is part of. It leaves out a column nobody has filled in. The switch to it exists only from 1080px (`usePageAtLeast`), so a narrower page has nothing to scroll sideways.
+- **The date is the control.** Pressing it opens a form under the row, for a year in an era or for what it comes before or after. When a new date takes the row to another era, focus stays where it was, so the next undated event is at hand.
+- **Order is dragged**, moved with Alt and the arrow keys, or chosen in the row's menu. A row moves only among those it stands with. A move says what the row is now between and changes no other link and no date, and a place its date rules out is refused with the reason.
+- **Eras…** edits the eras together in one dialog. It changes how years are written and grouped, and never a date.
+- **Two devices can put two events inside each other.** The list cuts the loop, shows each event once, and says so above the first era with one action that settles it.
 
 ### The co-author
 

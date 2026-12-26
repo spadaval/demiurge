@@ -1,0 +1,361 @@
+/**
+ * When an event happens, changed on its row of the Timeline: a date in one of
+ * the world's eras, or what it comes before or after. What is typed is kept
+ * as any other form's is.
+ */
+import { X } from "lucide-react";
+import { nanoid } from "platejs";
+import {
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { erasOf } from "~/story/eras";
+import { refLabel } from "~/story/touches";
+import type { Position, TimeRelation } from "~/time/timeline";
+import { WORLD_FRAME } from "~/time/timeline";
+import { useBibleEdits } from "./bible-edit";
+import { FieldProblem, refused } from "./field-problem";
+import { type OpenForm, useFormDraft } from "./form-drafts";
+import { event, quoted, RecordRef, useInspector } from "./inspector-parts";
+import { Segmented } from "./segmented";
+import {
+  coordinate,
+  eventRelations,
+  RELATION_WORDS,
+  readWhen,
+  relatable,
+  type TypedWhen,
+  typedWhen,
+  type WhenProblem,
+} from "./timeline-model";
+
+const RELATIONS = Object.keys(RELATION_WORDS) as TimeRelation[];
+
+interface Draft extends TypedWhen {
+  readonly by: "date" | "event";
+  readonly relation: TimeRelation;
+  readonly other: string;
+}
+
+export function WhenForm({
+  id,
+  position,
+  era = "",
+  form,
+  focus,
+}: {
+  id: string;
+  position: Position | undefined;
+  /** The era a first date starts in. */
+  era?: string | undefined;
+  form: OpenForm;
+  /** Whether it was just asked for, and takes the caret. One that comes with
+   * the page, or moves with its row to another era, leaves focus alone. */
+  focus: () => boolean;
+}) {
+  const { story } = useInspector();
+  const { pending, edit } = useBibleEdits();
+  const name = quoted(story, event(id));
+  // Kept, so that a form nothing was typed in is still the same one.
+  const [stored] = useState<Draft>(() => ({
+    ...typedWhen(story, position, era),
+    by: "date",
+    relation: "after",
+    other: "",
+  }));
+  const [typed, setTyped] = useFormDraft(form, stored, {
+    name: `When ${name} happens`,
+    text: ({ start, end, precision }) =>
+      [start, end, precision].filter(Boolean).join(", "),
+    dirty: (now) =>
+      now.start !== stored.start ||
+      now.end !== stored.end ||
+      now.precision !== stored.precision ||
+      now.era !== stored.era ||
+      now.other !== "",
+  });
+  const [problem, setProblem] = useState<WhenProblem | null>(null);
+  const element = useRef<HTMLFormElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as it opens
+  useLayoutEffect(() => {
+    if (focus())
+      element.current
+        ?.querySelector<HTMLElement>("input:not([type=radio]), select")
+        ?.focus();
+  }, []);
+  const change = (next: Partial<Draft>) => {
+    setProblem(null);
+    setTyped({ ...typed, ...next });
+  };
+  const run = (command: Parameters<typeof edit>[0], done: string) => {
+    if (pending) return;
+    void edit(command, done).then((saved) => {
+      if (saved) form.close();
+    });
+  };
+  const save = () => {
+    if (typed.by === "event") {
+      if (typed.other === "") return;
+      return run(
+        {
+          type: "constrain",
+          id: nanoid(10),
+          a: id,
+          relation: typed.relation,
+          b: typed.other,
+        },
+        `${name} is now ${RELATION_WORDS[typed.relation]} ${quoted(story, event(typed.other))}.`,
+      );
+    }
+    const read = readWhen(story, typed);
+    if (read.isErr()) return setProblem(read.error);
+    const next = read.value;
+    if (
+      position?.start === next.start &&
+      position.end === next.end &&
+      position.precision === (next.precision ?? null)
+    )
+      return form.close();
+    run(
+      { type: "setPosition", event: id, frame: WORLD_FRAME, position: next },
+      `${name} is now dated ${coordinate(story, { ...next, event: id, frame: WORLD_FRAME, precision: null, authority: { level: "asserted" } })}.`,
+    );
+  };
+  return (
+    <form
+      ref={element}
+      className="when-form"
+      aria-label={`When ${name} happens`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        e.stopPropagation();
+        form.close();
+      }}
+    >
+      <Segmented
+        label="Place it by"
+        options={[
+          { value: "date", label: "Date" },
+          { value: "event", label: "Another event" },
+        ]}
+        value={typed.by}
+        onChange={(by) => change({ by })}
+      />
+      {typed.by === "date" ? (
+        <DateFields typed={typed} change={change} problem={problem} />
+      ) : (
+        <EventFields id={id} typed={typed} change={change} />
+      )}
+      <div className="actions">
+        <button
+          type="submit"
+          className="button"
+          disabled={
+            pending ||
+            (typed.by === "date"
+              ? typed.start.trim() === ""
+              : typed.other === "")
+          }
+        >
+          {typed.by === "date" ? "Set date" : "Add"}
+        </button>
+        {typed.by === "date" && position && (
+          <button
+            type="button"
+            className="button button-ghost"
+            disabled={pending}
+            onClick={() =>
+              run(
+                {
+                  type: "setPosition",
+                  event: id,
+                  frame: WORLD_FRAME,
+                  position: null,
+                },
+                `${name} has no date now.`,
+              )
+            }
+          >
+            Remove date
+          </button>
+        )}
+        <button
+          type="button"
+          className="button button-ghost"
+          onClick={form.close}
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function DateFields({
+  typed,
+  change,
+  problem,
+}: {
+  typed: Draft;
+  change: (next: Partial<Draft>) => void;
+  problem: WhenProblem | null;
+}) {
+  const { story } = useInspector();
+  const eras = erasOf(story);
+  const inYears = story.timeline.worldUnit === "year";
+  const id = useId();
+  const field = (
+    name: "start" | "end",
+    label: string,
+    placeholder: string,
+  ): ReactNode => (
+    <label className="field">
+      {label}
+      <input
+        type="text"
+        className="tabular"
+        value={typed[name]}
+        placeholder={placeholder}
+        onChange={(e) => change({ [name]: e.target.value })}
+        {...refused(
+          `${id}-${name}`,
+          problem?.field === name ? problem.message : undefined,
+        )}
+      />
+    </label>
+  );
+  return (
+    <div className="when-fields">
+      {field(
+        "start",
+        inYears ? "Year or date" : `Which ${story.timeline.worldUnit}`,
+        inYears ? "312 or 312-10-04" : "12",
+      )}
+      {eras.length > 0 && (
+        <label className="field">
+          Era
+          <select
+            value={typed.era}
+            onChange={(e) => change({ era: e.target.value })}
+          >
+            {eras.map((era) => (
+              <option key={era.id} value={era.id}>
+                {era.label}, {era.name}
+              </option>
+            ))}
+            <option value="">None</option>
+          </select>
+        </label>
+      )}
+      {field("end", "Until", "Optional")}
+      <label className="field">
+        How exact
+        <input
+          type="text"
+          value={typed.precision}
+          placeholder="Optional"
+          onChange={(e) => change({ precision: e.target.value })}
+        />
+      </label>
+      {problem && (
+        <FieldProblem id={`${id}-${problem.field}`}>
+          {`${problem.message}.`}
+        </FieldProblem>
+      )}
+    </div>
+  );
+}
+
+function EventFields({
+  id,
+  typed,
+  change,
+}: {
+  id: string;
+  typed: Draft;
+  change: (next: Partial<Draft>) => void;
+}) {
+  const { story } = useInspector();
+  const { pending, edit } = useBibleEdits();
+  const relations = eventRelations(story, id);
+  const first = useRef<HTMLSelectElement>(null);
+  return (
+    <>
+      {relations.length > 0 && (
+        <ul className="when-relations" aria-label="Set already">
+          {relations.map(({ id: constraint, relation, other }) => {
+            const said = `${RELATION_WORDS[relation]} ${refLabel(story, event(other))}`;
+            return (
+              <li key={constraint}>
+                <span>
+                  {RELATION_WORDS[relation]}{" "}
+                  <RecordRef subject={event(other)} />
+                </span>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={`Remove “${said}”`}
+                  title="Remove"
+                  disabled={pending}
+                  onClick={() => {
+                    // The row it was pressed in goes with it.
+                    first.current?.focus();
+                    void edit(
+                      { type: "removeConstraint", id: constraint },
+                      `${quoted(story, event(id))} is no longer ${said}.`,
+                    );
+                  }}
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="when-fields">
+        <label className="field">
+          It happens
+          <select
+            ref={first}
+            value={typed.relation}
+            onChange={(e) =>
+              change({
+                relation:
+                  RELATIONS.find((each) => each === e.target.value) ?? "after",
+              })
+            }
+          >
+            {RELATIONS.map((relation) => (
+              <option key={relation} value={relation}>
+                {RELATION_WORDS[relation]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field when-other">
+          Event
+          <select
+            value={typed.other}
+            onChange={(e) => change({ other: e.target.value })}
+          >
+            <option value="">Choose one</option>
+            {relatable(story, id).map((other) => (
+              <option key={other} value={other}>
+                {refLabel(story, event(other))}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+    </>
+  );
+}

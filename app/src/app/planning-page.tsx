@@ -53,6 +53,7 @@ export function PlanningPage({
   view,
   empty,
   meta,
+  tools,
   children,
   after,
 }: {
@@ -60,6 +61,8 @@ export function PlanningPage({
   empty: boolean;
   /** The counts, under the title. */
   meta: ReactNode;
+  /** How the list is shown, at the right of the title. */
+  tools?: ReactNode;
   /** The list a new one joins, which ends with the way to add it. */
   children: ReactNode;
   /** What follows that list. */
@@ -129,6 +132,7 @@ export function PlanningPage({
     <>
       <header className="page-head report-head">
         {title}
+        {tools}
         <p className="page-meta report-summary">{meta}</p>
       </header>
       {view === "cast" && <ArticleCreationProblem />}
