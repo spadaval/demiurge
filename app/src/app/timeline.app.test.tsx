@@ -1,70 +1,22 @@
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { errAsync } from "neverthrow";
+import { describe, expect, test } from "bun:test";
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { createMemoryStorage } from "~/storage/memory";
-import type { StorageAdapter } from "~/storage/types";
 import { applyStoryCommands, type StoryCommand } from "~/story/commands";
-import { loadStory, saveStory } from "~/story/store";
 import { newStory, type Story } from "~/story/story";
+import {
+  button,
+  buttons,
+  click,
+  field,
+  fill,
+  resize,
+  saved,
+  showWorld,
+  until,
+  worldPages,
+} from "~/test/world-page";
 import { WORLD_FRAME } from "~/time/timeline";
-import { createStorageConnection } from "~/workspace/connection";
-import type { KeyValueStore } from "~/workspace/tabs";
-import { createWorkspace } from "~/workspace/workspace";
-import { AppProviders } from "./hooks";
-import { createLayerSource } from "./layers";
-import { createAppRouter } from "./router";
-import { createAppServices } from "./services";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean;
-}
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-let root: Root | undefined;
-let container: HTMLElement | undefined;
-let storage: StorageAdapter;
-
-/** How wide the page is, which happy-dom doesn't lay out. */
-let pageWidth = 800;
-const resized = new Set<() => void>();
-const { ResizeObserver: realObserver } = globalThis;
-globalThis.ResizeObserver = class implements ResizeObserver {
-  private readonly tell: () => void;
-  constructor(callback: ResizeObserverCallback) {
-    this.tell = () => callback([], this);
-  }
-  observe() {
-    resized.add(this.tell);
-  }
-  unobserve() {}
-  disconnect() {
-    resized.delete(this.tell);
-  }
-};
-const measured = Object.getOwnPropertyDescriptor(
-  HTMLElement.prototype,
-  "clientWidth",
-);
-Object.defineProperty(HTMLElement.prototype, "clientWidth", {
-  configurable: true,
-  get() {
-    return pageWidth;
-  },
-});
-
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  pageWidth = 800;
-});
-afterAll(() => {
-  globalThis.ResizeObserver = realObserver;
-  if (measured)
-    Object.defineProperty(HTMLElement.prototype, "clientWidth", measured);
-  else Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
-});
+worldPages();
 
 const event = (id: string, label: string): StoryCommand => ({
   type: "addEvent",
@@ -121,105 +73,9 @@ const base: Story = applyStoryCommands(newStory("", 1), [
   date("lamps", 3),
 ])._unsafeUnwrap().story;
 
-const settle = () => act(() => new Promise((r) => setTimeout(r, 5)));
-async function until(done: () => boolean) {
-  for (let i = 0; i < 60 && !done(); i++) await settle();
-  if (!done()) throw new Error("timed out waiting for the page");
-}
+const show = (story: Story = base, readOnly = false) =>
+  showWorld(story, { readOnly });
 
-async function show(story: Story = base, readOnly = false) {
-  storage = createMemoryStorage();
-  (await saveStory(storage, story, 1))._unsafeUnwrap();
-  const kept = new Map<string, string>();
-  const keyValue: KeyValueStore = {
-    getItem: (key) => kept.get(key) ?? null,
-    setItem: (key, value) => void kept.set(key, value),
-  };
-  const workspace = createWorkspace({
-    worldId: "w1",
-    connection: createStorageConnection(storage, () =>
-      errAsync({
-        kind: "failure",
-        operation: "open",
-        message: "no reopen",
-        cause: null,
-      }),
-    ),
-    tabStore: keyValue,
-    readOnly,
-    saveDelayMs: 60_000,
-  });
-  (await workspace.refreshDocuments())._unsafeUnwrap();
-  const services = await createAppServices({
-    workspace,
-    keyValue,
-    layerSource: createLayerSource(),
-    environment: {
-      role: "writer",
-      persistence: "granted",
-      storage: "indexeddb",
-      worldName: null,
-    },
-  });
-  const router = createAppRouter(
-    workspace,
-    createMemoryHistory({ initialEntries: ["/world?at=timeline"] }),
-  );
-  const view = document.createElement("div");
-  container = view;
-  document.body.append(view);
-  const target = createRoot(view);
-  root = target;
-  await act(async () => {
-    target.render(
-      <AppProviders services={services}>
-        <RouterProvider router={router} />
-      </AppProviders>,
-    );
-  });
-  await until(() => view.querySelector(".page-title") !== null);
-  return { view, kept, router };
-}
-
-const saved = async () => (await loadStory(storage))._unsafeUnwrap();
-const buttons = (within: ParentNode) => [
-  ...within.querySelectorAll<HTMLButtonElement>("button"),
-];
-const button = (within: ParentNode, name: string) => {
-  const found = buttons(within).find(
-    (b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name,
-  );
-  if (!found) throw new Error(`no button ${name}`);
-  return found;
-};
-const click = (element: HTMLElement) => act(async () => element.click());
-/** A field by its label, in the form open on the page. */
-function field(within: ParentNode, label: string) {
-  const found = [...within.querySelectorAll("label")].find(
-    (l) => l.firstChild?.textContent === label,
-  );
-  const control = found?.querySelector<HTMLInputElement | HTMLSelectElement>(
-    "input, select",
-  );
-  if (!control) throw new Error(`no field ${label}`);
-  return control;
-}
-async function fill(
-  control: HTMLInputElement | HTMLSelectElement,
-  value: string,
-) {
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      Object.getPrototypeOf(control),
-      "value",
-    )?.set?.call(control, value);
-    control.dispatchEvent(
-      new Event(control instanceof HTMLSelectElement ? "change" : "input", {
-        bubbles: true,
-      }),
-    );
-  });
-}
 /** Every event showing, under its era, stepped in by its depth. */
 const outline = (view: HTMLElement) =>
   [...view.querySelectorAll(".era-title, .spine-item")].map((e) => {
@@ -395,14 +251,8 @@ describe("the spine", () => {
 });
 
 describe("the table", () => {
-  const resize = (width: number) =>
-    act(async () => {
-      pageWidth = width;
-      for (const tell of [...resized]) tell();
-    });
-
   test("is offered from 1080px, and a narrower page has the spine", async () => {
-    pageWidth = 1079;
+    await resize(1079);
     const { view } = await show();
     const views = () => view.querySelector(".timeline-tools .segmented");
     expect(views()).toBeNull();
@@ -440,7 +290,7 @@ describe("the table", () => {
   });
 
   test("dates an event on its row", async () => {
-    pageWidth = 1600;
+    await resize(1600);
     const { view } = await show();
     await click(
       view.querySelector<HTMLInputElement>(

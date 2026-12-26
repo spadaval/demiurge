@@ -1,6 +1,7 @@
 /**
- * When an event happens, changed on its row of the Timeline: a date in one of
- * the world's eras, or what it comes before or after. What is typed is kept
+ * When an event happens, changed on its row of the Timeline or with the rest
+ * of it (`./event-editor.tsx`): a date in one of the world's eras, or what it
+ * comes before or after. What is typed is kept
  * as any other form's is.
  */
 import { X } from "lucide-react";
@@ -41,6 +42,49 @@ interface Draft extends WhenDraft {
   readonly by: "date" | "event";
   readonly relation: TimeRelation;
   readonly other: string;
+}
+
+/** When an event happens, which opens the form that sets it. */
+export function WhenButton({
+  id,
+  position,
+  open,
+  toggle,
+}: {
+  id: string;
+  position: Position | undefined;
+  /** Whether its form is. */
+  open: boolean;
+  toggle: () => void;
+}) {
+  const { story } = useInspector();
+  const { writable } = useBibleEdits();
+  const button = useRef<HTMLButtonElement>(null);
+  const was = useRef(open);
+  // Back from the form to where it was opened, unless focus has gone on.
+  useLayoutEffect(() => {
+    if (was.current && !open && document.activeElement === document.body)
+      button.current?.focus();
+    was.current = open;
+  }, [open]);
+  const text = position && coordinate(story, position);
+  const name = quoted(story, event(id));
+  if (!writable)
+    return text ? <span className="tabular time">{text}</span> : null;
+  return (
+    <button
+      ref={button}
+      type="button"
+      className={text ? "when tabular time" : "when when-unset"}
+      aria-expanded={open}
+      aria-label={
+        text ? `${text}, when ${name} happens` : `Set date of ${name}`
+      }
+      onClick={toggle}
+    >
+      {text ?? "Set date"}
+    </button>
+  );
 }
 
 export function WhenForm({

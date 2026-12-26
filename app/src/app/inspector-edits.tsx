@@ -12,9 +12,10 @@ import type { StoryCommand } from "~/story/commands";
 import { deliberateGaps, type Gap, storyGaps } from "~/story/gaps";
 import { formatRef, parseRef } from "~/story/refs";
 import type { ProseNotRead } from "~/story/stored-prose";
-import type { Count, Ref } from "~/story/story";
+import type { Count, Ref, Story } from "~/story/story";
 import type { EditWarnings, SuspectData } from "~/story/tools";
 import { refLabel } from "~/story/touches";
+import { activeStory } from "~/story/trash";
 import { useBibleEdits } from "./bible-edit";
 import { focusOnOpen } from "./focus-keeper";
 import { type OpenForm, useFormDraft, useForms } from "./form-drafts";
@@ -334,6 +335,9 @@ export function RecordText({
   value,
   command,
   className = "",
+  needed = false,
+  title = false,
+  there,
 }: {
   subject: Ref;
   field: string;
@@ -342,6 +346,13 @@ export function RecordText({
   value: string;
   command: (text: string) => StoryCommand;
   className?: string;
+  /** It is never empty: clearing it keeps what it was. */
+  needed?: boolean;
+  /** It is the page's title: one line, and needed. */
+  title?: boolean;
+  /** Whether what it is written on is still there, where `command` would
+   * bring it back. */
+  there?: (story: Story) => boolean;
 }) {
   const { bible, records } = useServices();
   const { writable, write } = useBibleEdits();
@@ -353,7 +364,11 @@ export function RecordText({
     const now = draft.state.get();
     // While one saves, the stored value is about to change under this one.
     if (!now.saving && now.text === value) return draft.discard();
+    if ((needed || title) && now.text?.trim() === "") return draft.discard();
     void records.save(subject, field, async (text) => {
+      const world = bible.state.get();
+      if (there && world.kind === "ready" && !there(activeStory(world.story)))
+        return err("What it was about is gone.");
       const problem = await write(command(text), () =>
         draft.state.get().text?.trim() === text
           ? `Saved ${label.toLowerCase()} of ${quoted(story, subject)}.`
@@ -376,27 +391,38 @@ export function RecordText({
     };
   }, []);
   if (!writable)
-    return value.trim() === "" ? null : (
+    return title ? (
+      <h1 className="page-title sheet-title">{refLabel(story, subject)}</h1>
+    ) : value.trim() === "" ? null : (
       <p className={`record-text ${className}`}>{value}</p>
     );
   return (
     <>
       <textarea
-        className={`bare-field record-text ${className}`}
+        className={
+          title
+            ? "page-title sheet-title article-title"
+            : `bare-field record-text ${className}`
+        }
         rows={1}
         aria-label={label}
         aria-describedby={state.problem ? id : undefined}
         placeholder={placeholder}
         value={state.text ?? value}
-        onChange={(e) => draft.type(e.target.value)}
+        onChange={(e) =>
+          draft.type(
+            title ? e.target.value.replace(/\s*\n\s*/g, " ") : e.target.value,
+          )
+        }
         onBlur={save}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
-          if (e.key === "Enter" && !e.shiftKey) {
+          if (e.key === "Enter" && (title || !e.shiftKey)) {
             e.preventDefault();
             e.currentTarget.blur();
           }
-          if (e.key === "Escape") {
+          // With nothing to put back, Escape is for what is around the field.
+          if (e.key === "Escape" && state.text !== null) {
             e.preventDefault();
             draft.discard();
           }
@@ -411,6 +437,45 @@ export function RecordText({
         </p>
       )}
     </>
+  );
+}
+
+/**
+ * Words written in a record's own fields that no field shows any more, until
+ * they are settled: the record has gone, or what in it they were about.
+ */
+export function UnfinishedTexts({
+  subject,
+  shown,
+}: {
+  subject: Ref;
+  /** The fields that are on the page, and keep their own words. */
+  shown?: ReadonlySet<string>;
+}) {
+  const { records } = useServices();
+  useStore(records.pending);
+  const left = records
+    .unfinished(subject)
+    .filter(({ field }) => !shown?.has(field));
+  if (left.length === 0) return null;
+  return (
+    <div className="page-sheet unfinished-summary">
+      {left.map(({ field, label, draft }) => (
+        <div key={field}>
+          <p className="page-meta">
+            {label}, not saved. Copy what you want to keep.
+          </p>
+          <p className="record-text">{draft.state.get().text}</p>
+          <button
+            type="button"
+            className="button button-ghost button-small"
+            onClick={draft.discard}
+          >
+            Discard
+          </button>
+        </div>
+      ))}
+    </div>
   );
 }
 

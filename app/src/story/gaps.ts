@@ -6,9 +6,10 @@ import { activeStory, gapSuspended } from "./trash";
  * reason to delete: each one asks for something to be added or linked, and a
  * kind whose only honest fix is cutting true story doesn't belong here. A
  * person with no drive was one (sessions deleted minor characters to clear
- * it), so it is gone, and so is a fact linked to nothing (a world fact
- * standing alone is normal, and listing each one pushed a writer to link
- * every fact to clear the list); see `RETIRED_GAP_KINDS` in `./story.ts`.
+ * it), so it is gone, and so are a fact and an event linked to nothing (a
+ * world fact or a piece of backstory standing alone is normal, and listing
+ * each one pushed a writer to link them all to clear the list); see
+ * `RETIRED_GAP_KINDS` in `./story.ts`.
  *
  * The list is a first guess (docs/strategies/structure-first.md, Risks): each
  * kind of gap is one entry in `GAP_RULES`, so adding, dropping or rewording
@@ -35,20 +36,6 @@ type GapRule = { kind: GapKind; find: (story: Story) => Found[] };
 
 const has = (items: readonly { id: string }[], id: string) =>
   items.some((item) => item.id === id);
-
-/** Every Ref held by a fact, open question or candidate. */
-function heldRefs(story: Story): Ref[] {
-  return [
-    ...story.facts.flatMap((fact) => fact.about),
-    ...story.openQuestions.flatMap((q) => [
-      ...q.about,
-      ...q.candidates.flatMap((candidate) => candidate.touches),
-    ]),
-  ];
-}
-
-const refersToEvent = (refs: readonly Ref[], id: string) =>
-  refs.some((ref) => ref.kind === "event" && ref.id === id);
 
 const GAP_RULES: readonly GapRule[] = [
   {
@@ -120,30 +107,6 @@ const GAP_RULES: readonly GapRule[] = [
           ref: { kind: "drive", id: drive.id },
           message: `No scene puts the drive “${refLabel(story, { kind: "drive", id: drive.id })}” under pressure yet.`,
         })),
-  },
-  {
-    kind: "event_unreferenced",
-    find: (story) => {
-      const held = heldRefs(story);
-      return story.timeline.events
-        .filter(
-          ({ id }) =>
-            !story.drives.some((drive) => drive.origins.includes(id)) &&
-            !story.scenes.some((scene) => scene.depicts.includes(id)) &&
-            !story.timeline.constraints.some(
-              (c) => (c.a === id || c.b === id) && c.a !== c.b,
-            ) &&
-            !story.causes.some(
-              (c) =>
-                (c.cause === id || c.effect === id) && c.cause !== c.effect,
-            ) &&
-            !refersToEvent(held, id),
-        )
-        .map(({ id }) => ({
-          ref: { kind: "event", id },
-          message: `The event “${refLabel(story, { kind: "event", id })}” isn't linked to anything yet: no drive, scene, other event, fact or question refers to it. Link it to what it bears on, if anything; it can also stand on its own.`,
-        }));
-    },
   },
   {
     kind: "no_reader_question",

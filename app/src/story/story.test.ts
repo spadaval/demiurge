@@ -987,6 +987,11 @@ describe("answer history and deliberate gaps in the file", () => {
         ref: { kind: "fact", id: "salt" },
         reason: "Stands alone",
       },
+      {
+        gap: "event_unreferenced",
+        ref: { kind: "event", id: "founding" },
+        reason: "Long before the book",
+      },
     );
     const story = parseStory(JSON.stringify(value))._unsafeUnwrap();
     expect(serializeStory(story)).toBe(serializeStory(withHistory));

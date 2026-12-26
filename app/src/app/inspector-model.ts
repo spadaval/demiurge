@@ -180,6 +180,23 @@ export type EventRow = {
   readonly contradictions: number;
 };
 
+export type EventLinks = Omit<EventRow, "contradictions">;
+
+const linksOf = (story: Story, event: TimeEvent): EventLinks => ({
+  event,
+  position: worldPosition(story, event.id),
+  depictedBy: story.scenes.filter((s) => s.depicts.includes(event.id)),
+  causes: story.causes
+    .filter((c) => c.effect === event.id && c.cause !== event.id)
+    .map((c) => c.cause),
+});
+
+/** One event, as its row has it. */
+export function eventRow(story: Story, id: string): EventLinks | undefined {
+  const found = story.timeline.events.find((e) => e.id === id);
+  return found && linksOf(story, found);
+}
+
 /**
  * Events in story order, placed ones first: an event with no place on the
  * world clock still has a place in story order, but the ledger groups it
@@ -191,12 +208,7 @@ export function eventRows(
 ): { placed: EventRow[]; unplaced: EventRow[] } {
   const rows = eventsInStoryOrder(story).map(
     (event): EventRow => ({
-      event,
-      position: worldPosition(story, event.id),
-      depictedBy: story.scenes.filter((s) => s.depicts.includes(event.id)),
-      causes: story.causes
-        .filter((c) => c.effect === event.id && c.cause !== event.id)
-        .map((c) => c.cause),
+      ...linksOf(story, event),
       contradictions: contradictions.filter((c) =>
         contradictionRefs(story, c).some(
           (ref) => ref.kind === "event" && ref.id === event.id,

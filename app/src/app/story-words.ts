@@ -75,8 +75,6 @@ export function gapWords(gap: Gap): string {
       return "No motivation is tested in this scene yet.";
     case "drive_without_scene":
       return "No scene tests it yet.";
-    case "event_unreferenced":
-      return "Nothing in the story is linked to it yet.";
     case "no_reader_question":
       return "The reader has no question to wait on yet.";
     case "reader_question_never_opens":

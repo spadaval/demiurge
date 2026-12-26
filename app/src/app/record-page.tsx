@@ -1,7 +1,7 @@
 /**
- * A record's page: a scene, an event, a motivation, a fact, a question. Its
- * name, what the writer says about it, its settings as names and values, then
- * every other record it touches.
+ * A record's page: a scene, a motivation, a fact, a question. Its name, what
+ * the writer says about it, its settings as names and values, then every other
+ * record linked with it. An event's is `./event-editor.tsx`.
  */
 
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -17,15 +17,21 @@ import { RecordTalk } from "./anchored-talk";
 import { ArticleSummary, isArticleSubject } from "./article";
 import { useBibleEdits } from "./bible-edit";
 import { describeCommandError } from "./environment";
+import { EventPage } from "./event-editor";
 import { useForms } from "./form-drafts";
 import { useServices, useStore } from "./hooks";
-import { CountValueForm, Gaps, RecordText, TextForm } from "./inspector-edits";
+import {
+  CountValueForm,
+  Gaps,
+  RecordText,
+  TextForm,
+  UnfinishedTexts,
+} from "./inspector-edits";
 import {
   questionStatus,
   recordTouches,
   scenePosition,
   type TouchList,
-  worldPosition,
 } from "./inspector-model";
 import {
   actor,
@@ -34,11 +40,11 @@ import {
   Dotted,
   drive,
   event,
-  KIND_GROUPS,
   quoted,
   RecordRef,
   sameRef,
   TimeValue,
+  Touches,
   useInspector,
   useRecordMenu,
 } from "./inspector-parts";
@@ -47,7 +53,6 @@ import { RELATION_WORDS, TURN_WORDS } from "./motivations";
 import { Candidates, Superseded, useCandidate } from "./planning-questions";
 import { SceneCheck } from "./scene-check";
 import { summaryOf, Viewpoint } from "./scene-details";
-import { linkWords } from "./story-words";
 import { WritingCount } from "./writing-count";
 
 /** A page with nothing to show but where its record went. */
@@ -112,13 +117,11 @@ export function RecordPage({ subject }: { subject: Ref }) {
       </>
     );
   }
+  if (subject.kind === "event") return <EventPage id={subject.id} />;
   const name = refLabel(story, subject);
   const kind = articleKindLabel(story, subject);
   const number =
     subject.kind === "scene" ? sceneNumbers.get(subject.id)?.position : null;
-  const inferred =
-    subject.kind === "event" &&
-    worldPosition(story, subject.id)?.authority.level === "inferred";
   const rewrite = writable ? nameCommand(subject) : null;
   const scene =
     subject.kind === "scene"
@@ -197,7 +200,6 @@ export function RecordPage({ subject }: { subject: Ref }) {
             <span className="inspector-kind">{kind}</span>
             {number ? ` ${number}` : ""}
           </span>
-          {inferred && <span>inferred</span>}
           {lost && <span>its prose document was removed</span>}
           {scene && (
             <WritingCount
@@ -252,8 +254,8 @@ export function RecordPage({ subject }: { subject: Ref }) {
       </div>
       {touches && (
         <>
-          <Touches title="Touches" list={rest(touches.touches)} />
-          <Touches title="Touched by" list={rest(touches.touchedBy)} />
+          <Touches title="Linked to" list={rest(touches.touches)} />
+          <Touches title="Linked from" list={rest(touches.touchedBy)} />
         </>
       )}
       {/* Keyed, so a reason half written doesn't carry to the next record. */}
@@ -281,33 +283,6 @@ function UnfinishedSummary({
   );
 }
 
-/** The same for what was written in a record's own fields. */
-function UnfinishedTexts({ subject }: { subject: Ref }) {
-  const { records } = useServices();
-  useStore(records.pending);
-  const left = records.unfinished(subject);
-  if (left.length === 0) return null;
-  return (
-    <div className="page-sheet unfinished-summary">
-      {left.map(({ field, label, draft }) => (
-        <div key={field}>
-          <p className="page-meta">
-            {label}, not saved. Copy what you want to keep.
-          </p>
-          <p className="record-text">{draft.state.get().text}</p>
-          <button
-            type="button"
-            className="button button-ghost button-small"
-            onClick={draft.discard}
-          >
-            Discard
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 /** Kinds whose name is a sentence, set smaller than a name. */
 const SENTENCES: ReadonlySet<Ref["kind"]> = new Set([
   "fact",
@@ -324,8 +299,6 @@ function nameCommand(ref: Ref): ((text: string) => StoryCommand) | null {
   switch (ref.kind) {
     case "scene":
       return (title) => ({ type: "updateScene", id, title });
-    case "event":
-      return (label) => ({ type: "describeEvent", id, label });
     case "drive":
       return (want) => ({ type: "updateDrive", id, want });
     case "fact":
@@ -393,38 +366,6 @@ function OpenProse({ sceneId }: { sceneId: string }) {
         </p>
       )}
     </>
-  );
-}
-
-/** The records it touches, one direction, by kind: a name, and how. */
-function Touches({ title, list }: { title: string; list: TouchList }) {
-  if (list.length === 0) return null;
-  const id = `touches-${title.toLowerCase().replaceAll(" ", "-")}`;
-  return (
-    <section className="touch-section" aria-labelledby={id}>
-      <h2 id={id} className="section-title">
-        {title}
-      </h2>
-      <dl className="properties">
-        {list.map(({ kind, touches }) => (
-          <div key={kind} className="touch-group">
-            <dt>{KIND_GROUPS[kind]}</dt>
-            <dd>
-              <ul className="touch-list">
-                {touches.map((t) => (
-                  <li key={formatRef(t.ref)}>
-                    <RecordRef subject={t.ref} />
-                    <span className="row-note">
-                      {t.how.map(linkWords).join("; ")}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </section>
   );
 }
 
@@ -515,6 +456,8 @@ function recordParts(story: Story, ref: Ref): Parts {
     case "actor":
     case "object":
     case "entity":
+    // An event has its own too (`./event-editor.tsx`).
+    case "event":
       return { fields: [] };
     case "drive": {
       const d = story.drives.find((x) => x.id === id);
@@ -581,50 +524,6 @@ function recordParts(story: Story, ref: Ref): Parts {
           ...(t.into === undefined ? [] : [drive(t.into)]),
           ...(t.at === undefined ? [] : [event(t.at)]),
         ]),
-      };
-    }
-    case "event": {
-      const e = story.timeline.events.find((x) => x.id === id);
-      if (!e) return { fields: [] };
-      const position = worldPosition(story, e.id);
-      return {
-        lede: {
-          field: "summary",
-          label: "Summary",
-          placeholder: "Add a summary",
-          value: e.summary,
-          command: (summary) => ({ type: "describeEvent", id, summary }),
-        },
-        fields: [
-          {
-            label: "Story time",
-            value: position ? <TimeValue position={position} /> : undated,
-          },
-          {
-            label: "Depicted in",
-            refs: story.scenes
-              .filter((s) => s.depicts.includes(e.id))
-              .map((s) => ({ kind: "scene", id: s.id })),
-          },
-          {
-            label: "Because of",
-            refs: story.causes
-              .filter((c) => c.effect === e.id)
-              .map((c) => event(c.cause)),
-          },
-          {
-            label: "Leads to",
-            refs: story.causes
-              .filter((c) => c.cause === e.id)
-              .map((c) => event(c.effect)),
-          },
-          {
-            label: "Told as",
-            refs: story.versions
-              .filter((v) => v.event === e.id)
-              .map((v) => ({ kind: "version", id: v.id })),
-          },
-        ],
       };
     }
     case "scene": {
