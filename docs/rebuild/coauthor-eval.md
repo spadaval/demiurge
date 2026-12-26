@@ -106,3 +106,26 @@ Measured on `https://api.nano-gpt.com/api/v1` (`N = 5`, `temperature: 0`, cumula
 - **`deepseek/deepseek-v4.1-flash-1214-uncensored` (primary):** Mean **90.00%** (Min `90.00%`, Max `90.00%`, `$0.05723` full + `$0.00470` `atomic` rerun). Passes: `dating` 5/5 (40/40 dates × 5), `atomic` 0/5 (5/5 single-`write` payloads omitted `memberOf[].since`, setting only `memberOf: [{ group: "actor:bench" }]`), `knowledge` 5/5, `counts` 5/5, `versions` 5/5, `candidates` 5/5, `readerQuestions` 5/5, `deliberateGaps` 5/5, `containers` 5/5, `prose` 5/5.
 - **`openai/gpt-5.4-mini` (secondary):** Mean **84.00%** with rerun (`86.00%` initial; Min `80.00%`, Max `90.00%`, `$0.23222` full + `$0.01119` `atomic` rerun). Passes: `dating` 5/5 (40/40 dates × 5), `atomic` 0/5 on rerun / 1/5 initial (5/5 rerun single-`write` payloads omitted `memberOf` and put `actor:bench` into `event.who`), `knowledge` 5/5, `counts` 4/5, `versions` 5/5, `candidates` 5/5, `readerQuestions` 3/5, `deliberateGaps` 5/5, `containers` 5/5, `prose` 5/5.
 - **Note for `worldcrafter-kv1y`:** Because `atomic` is at `0/5` on the primary baseline due to omitted `memberOf.since`, use `knowledge` (`5/5` on both models, also creating 4 forward-referenced records in one `write`) alongside `atomic` to guard against atomic-write regressions while tracking whether schema compaction improves `memberOf.since`.
+
+## Compact planning request (`worldcrafter-kv1y`)
+
+The planning request costs 11,176 fewer characters per call (48.5%).
+Both measurements use `--measure-only`. The comparison starts at
+`8d82b715`, after `worldcrafter-1tm3` added eras and parent events.
+
+| Characters | Before | After |
+| --- | ---: | ---: |
+| Default system prompt | 9,731 | 1,941 |
+| Seven tool definitions | 13,308 | 9,922 |
+| Of which `write` | 9,228 | 5,842 |
+| Prompt plus definitions | 23,039 | 11,863 |
+| Serialized tool array shown in What is sent | 13,316 | 9,930 |
+| Prompt plus serialized array | 23,047 | 11,871 |
+
+The default omits the craft essay. Choose Story Sketch / Brainstorm in
+Settings to include it. The single atomic `write` still accepts every kind.
+Its compact field descriptions come from the same schemas as the parser.
+The membership hint names the joining and leaving events explicitly so
+`atomic` tests whether the model links the joining event with `since`.
+These size measurements alone say nothing about model accuracy or local
+grammar support.

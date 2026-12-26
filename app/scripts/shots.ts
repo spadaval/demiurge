@@ -208,8 +208,10 @@ const ASK_FOR = `${typeIn(
 )} await wait(100); document.querySelector(".composer-send").click();`;
 const until = (test: string, what: string) =>
   `for (let i = 0; i < 160 && !(${test}); i++) await wait(50); if (!(${test})) throw new Error(${JSON.stringify(`never saw ${what}`)}); await wait(400);`;
+// With the keyboard up, the thread's Back arrow replaces the header toggle.
+const ALL_CONVERSATIONS = `await press(document.querySelector(".thread-head") ? "Back to all conversations" : "All conversations", "click");`;
 const conversation = (title: string) =>
-  `{ const row = [...document.querySelectorAll(".conversation-open")].find((b) => b.textContent.startsWith(${JSON.stringify(title)})); if (!row) throw new Error("not listed: " + ${JSON.stringify(title)}); row.click(); } await wait(400);`;
+  `if (!document.querySelector(".conversations")) { ${ALL_CONVERSATIONS} } { const row = [...document.querySelectorAll(".conversation-open")].find((b) => b.textContent.startsWith(${JSON.stringify(title)})); if (!row) throw new Error("not listed: " + ${JSON.stringify(title)}); row.click(); } await wait(400);`;
 const DONE = until(
   `document.querySelector(".changed-things") && !document.querySelector(".doing")`,
   "what the turn changed",
@@ -247,6 +249,18 @@ const CHANGES_SHOW = `
 const CO_AUTHOR: readonly Shot[] = [
   { name: "co-author-closed", at: BEATS, everywhere: true },
   { ...beside("following", BEATS, ""), keepsLine: true },
+  beside(
+    "model",
+    BEATS,
+    `{
+    const box = document.querySelector(".co-author-foot");
+    const width = box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft) - parseFloat(getComputedStyle(box).paddingRight);
+    const button = box.querySelector(width >= 480 ? ".composer-model" : ".composer-actions");
+    if (!visible(button)) throw new Error("Missing model picker at " + width);
+    button.click();
+    ${until('document.querySelector("[role=menuitemradio]")', "model choices")}
+  }`,
+  ),
   beside("pinned", "/world?at=actor:ardelia", open("Discuss")),
   beside(
     "working",
@@ -342,14 +356,14 @@ const CO_AUTHOR: readonly Shot[] = [
   beside(
     "resolved",
     BEATS,
-    `document.querySelector(".closed-conversations summary").click(); ${conversation("Names for the ferryman")}`,
+    `${ALL_CONVERSATIONS} document.querySelector(".closed-conversations summary").click(); ${conversation("Names for the ferryman")}`,
   ),
   beside("sent", BEATS, `${press("What is sent")} ${press("From your world")}`),
   beside("taken-off", BEATS, press("Take ")),
   beside(
     "menu",
     BEATS,
-    `document.querySelector(".conversation-row [aria-haspopup=menu]").click(); await wait(200);`,
+    `${ALL_CONVERSATIONS} document.querySelector(".conversation-row [aria-haspopup=menu]").click(); await wait(200);`,
   ),
   beside("home", "/overview", ""),
   beside("scratchpad", "/scratchpad", `${WRITE_IDEAS} await wait(300);`),

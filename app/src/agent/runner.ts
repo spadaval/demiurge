@@ -291,7 +291,7 @@ export interface AgentRunner {
 }
 
 /** The tools a session with `access` offers, by name. */
-function offeredTools(
+export function offeredTools(
   access: ToolAccess,
   scripts: boolean,
 ): {
