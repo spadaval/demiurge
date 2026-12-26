@@ -83,6 +83,7 @@ I took over after the first review and merged master at `837d067c` before making
 - 1-zppa.5: fixed in 06c3589ae83e36b0f6dbf3e2c0ba2db2bb609efa
 - 2-d57d.6: fixed in 627be97eeb4860dce0689d7f54094398c8c11117
 - 2-d57d.7: fixed in 627be97eeb4860dce0689d7f54094398c8c11117
+- 3-2913.3: fixed in cac70c6986661a5781d008d22f3cf0217c364b8b
 
 ## Rulings
 
