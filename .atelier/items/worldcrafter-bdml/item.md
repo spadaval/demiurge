@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-bdml
 title: Keep the first typed character when replacing a selection across a placeholder
-status: building
+status: in_review
 mission: null
 labels: []
 priority: high
