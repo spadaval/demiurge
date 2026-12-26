@@ -35,7 +35,15 @@ Owes mission criteria 7 and 8:
 
 ## Ready for review
 
-The lead refines the checkable list once `worldcrafter-1tm3` and `worldcrafter-kv1y` land. It must verify all 9 registration points (including `undo/describe.ts`), the `"baseline"` event ID collision test, orphan `EtudeLink` tolerance, `combine-trial.ts`, extended `sync-builds-trial.ts`, `cd app && bun run check`, and `bun run build`.
+- [ ] Sync-safe, identity-keyed Schema v2 records are defined, parsed, and exposed via story commands while keeping `Membership` stored untouched:
+  - `Relationship` (`StoryRecordKind`: `"relationship"`, key `relationship/<id>`, `{ id, from, to, kind, inverseKind?, note, since?, until? }` with normalized `kind`/`inverseKind`);
+  - `EntityState` (`StoryRecordKind`: `"entityState"`, tagged keys `entityState/<subjectKind>/<subjectId>/<normalizedAttribute>/baseline` vs `.../event/<encodedEventId>`, `{ id, subject, attribute, event?, value, note? }` with `normalizeStateAttribute` canonicalizing reserved `heldBy`/`location`/`status`);
+  - `Etude` (`StoryRecordKind`: `"etude"`, key `etude/<id>`, `{ id, title, summary, scope: "world" | "story", since?, until?, outcome?: "resolved" | "abandoned" }`, derived status only) and individual identity-keyed `EtudeLink` (`StoryRecordKind`: `"etudeLink"`, key `etudeLink/<etudeId>/<targetKind>/<targetId>`, `{ etudeId, target }`, tolerating orphan links when an Etude is concurrently deleted);
+  - `Count.about?: Ref[]` (small whole-value array).
+- [ ] All 4 new kinds and `Count.about` are registered across every point of the mandatory 9-point checklist: `story.ts`, `store.ts` (`STORY_RECORD_KINDS`, `storyToRecords`, `recordsToStory`), `undo/references.ts`, `undo/describe.ts` (`KINDS`, explicitly tested), `sync/combine/merge.ts` (`TOGETHER`), `trash.ts` (`activeStory`), `commands.ts` (`removeEvent` cascade + Undo round-trip), `wiki.ts` (article folding rewriting `Ref` fields with target-wins deterministic collision rule appending dropped source value to `note`), and read/query helpers (`render.ts`, `queries.ts`, `edit-report.ts`). Untouched worlds write no new kinds or `Count.about`.
+- [ ] Unit tests cover round-trips and article folding when BOTH a baseline `EntityState` (`.../baseline`) AND an event literally named `"baseline"` (`.../event/baseline`) exist on the same `(subject, attribute)`, plus orphan `EtudeLink` load tolerance and concurrent sync merges.
+- [ ] `bun scripts/combine-trial.ts` (with deletions too) and extended `bun scripts/sync-builds-trial.ts` against `405ec020` verify: (a) pre-feature two-way interop when untouched, and (b) clean fail-closed reload boundary on `405ec020` once Schema v2 records or `Count.about` are written, with lossless reopening on the updated build.
+- [ ] `cd app && bun run check`, `bun run build`, and `bun scripts/check-private-terms.ts --range master..HEAD` pass.
 
 ## Scope
 
