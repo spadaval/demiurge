@@ -75,6 +75,14 @@ import {
  * loop is cut as it is read (`time/hierarchy.ts`).
  */
 const TOGETHER: Readonly<Record<string, readonly (readonly string[])[]>> = {
+  // A tie's predicates describe its ordered endpoints. A note describes
+  // the particular state value, and an outcome belongs to one ending.
+  // Etude links are entirely identity, and count.about is one array field.
+  "storyRecords/relationship": [
+    ["data:from", "data:to", "data:kind", "data:inverseKind"],
+  ],
+  "storyRecords/entityState": [["data:value", "data:note"]],
+  "storyRecords/etude": [["data:until", "data:outcome"]],
   "storyRecords/count": [["data:total", "data:of"]],
   "storyRecords/position": [["data:start", "data:end", "data:precision"]],
   "storyRecords/scene": [["data:bookId", "data:chapterId"]],

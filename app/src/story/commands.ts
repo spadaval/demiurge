@@ -65,23 +65,44 @@ import {
   type DriveRelationType,
   type DriveTurnHow,
   describeRef,
+  ENTITY_STATE_KEY,
+  type EntityState,
+  ETUDE_LINK_KEY,
+  type Etude,
+  type EtudeLink,
+  etudeTarget,
   GAP_MARK_KEY,
   GAP_SUBJECTS,
   type GapKind,
   isAnswered,
   type KnowledgeHow,
+  normalizedRelationship,
+  normalizeStateAttribute,
   type OpenQuestion,
   PARTICIPANT_KEY,
   type Ref,
+  type Relationship,
   refExists,
   type SceneLinkKind,
   type Story,
   type StoryError,
   type WorldEntityKind,
 } from "./story";
-import { type ArticleKind, defaultFolder } from "./wiki";
+import { type ArticleKind, defaultFolder, foldEntityStates } from "./wiki";
 
 export type StoryCommand =
+  /** Sets replace a whole entry. State and link identities are their composite keys. */
+  | ({ type: "setRelationship" } & Relationship)
+  | { type: "removeRelationship"; id: string }
+  | ({ type: "setEntityState" } & EntityState)
+  | ({ type: "removeEntityState" } & Pick<
+      EntityState,
+      "subject" | "attribute" | "event"
+    >)
+  | ({ type: "setEtude" } & Etude)
+  | { type: "removeEtude"; id: string }
+  | ({ type: "setEtudeLink" } & EtudeLink)
+  | ({ type: "removeEtudeLink" } & EtudeLink)
   | { type: "restoreScene"; id: string }
   | { type: "restoreActor"; id: string }
   | { type: "restoreObject"; id: string }
@@ -401,6 +422,7 @@ export type StoryCommand =
    */
   | {
       type: "addCount";
+      about?: Ref[];
       id: string;
       label: string;
       notes: string;
@@ -412,6 +434,7 @@ export type StoryCommand =
   /** null clears an optional field. */
   | {
       type: "updateCount";
+      about?: Ref[] | null;
       id: string;
       label?: string;
       notes?: string;
@@ -643,6 +666,8 @@ function applyCanonicalCommand(
         case "version":
         case "knowledge":
           return !available({ kind: what, id });
+        case "relationship":
+          return !has(active.relationships, id);
         case "membership":
           return !has(active.memberships, id);
         default:
@@ -848,6 +873,140 @@ function applyCanonicalCommand(
       );
     }
 
+    case "setRelationship": {
+      const { type: _, ...fields } = command;
+      const tie = normalizedRelationship(fields);
+      if (!tie.id.trim() || !tie.kind || tie.inverseKind === "")
+        return refuse(
+          "invalid_command",
+          "A relationship needs an ID and nonempty predicates.",
+        );
+      const found = has(story.relationships, tie.id);
+      if (found && !has(active.relationships, tie.id))
+        return refuse("unknown_id", `relationship ${tie.id} is suspended`);
+      return resolveRefs([tie.from, tie.to])
+        .andThen(() =>
+          resolve(
+            "event",
+            [tie.since, tie.until].filter((e) => e !== undefined),
+            isEvent,
+          ),
+        )
+        .andThen(() =>
+          kept({
+            ...story,
+            relationships: found
+              ? replace(story.relationships, tie.id, () => tie)
+              : [...story.relationships, tie],
+          }),
+        );
+    }
+    case "removeRelationship":
+      return existing("relationship", story.relationships, command.id).andThen(
+        () =>
+          kept({
+            ...story,
+            relationships: story.relationships.filter(
+              (r) => r.id !== command.id,
+            ),
+          }),
+      );
+    case "setEntityState":
+    case "removeEntityState": {
+      const attribute = normalizeStateAttribute(command.attribute);
+      if (!attribute)
+        return refuse("invalid_command", "A state needs an attribute.");
+      const key = JSON.stringify(ENTITY_STATE_KEY(command));
+      const matches = (s: EntityState) =>
+        JSON.stringify(ENTITY_STATE_KEY(s)) === key;
+      const found = story.entityStates.find(matches);
+      if (found && !active.entityStates.some(matches))
+        return refuse("unknown_id", "This state is suspended.");
+      if (command.type === "removeEntityState")
+        return found
+          ? kept({
+              ...story,
+              entityStates: story.entityStates.filter((s) => s !== found),
+            })
+          : refuse("unknown_id", "This state does not exist.");
+      const { type: _, ...fields } = command;
+      if (!fields.id.trim())
+        return refuse("invalid_command", "State ID is empty.");
+      const next = { ...fields, attribute };
+      return resolveRefs([
+        next.subject,
+        ...(typeof next.value === "string" ? [] : [next.value]),
+      ])
+        .andThen(() =>
+          resolve(
+            "event",
+            next.event === undefined ? [] : [next.event],
+            isEvent,
+          ),
+        )
+        .andThen(() =>
+          kept({
+            ...story,
+            entityStates: found
+              ? story.entityStates.map((s) => (s === found ? next : s))
+              : [...story.entityStates, next],
+          }),
+        );
+    }
+    case "setEtude": {
+      const { type: _, ...etude } = command;
+      if (!etude.id.trim())
+        return refuse("invalid_command", "Etude ID is empty.");
+      return resolve(
+        "event",
+        [etude.since, etude.until].filter((e) => e !== undefined),
+        isEvent,
+      ).andThen(() =>
+        kept({
+          ...story,
+          etudes: has(story.etudes, etude.id)
+            ? replace(story.etudes, etude.id, () => etude)
+            : [...story.etudes, etude],
+        }),
+      );
+    }
+    case "removeEtude":
+      return existing("etude", story.etudes, command.id).andThen(() =>
+        kept({
+          ...story,
+          etudes: story.etudes.filter((e) => e.id !== command.id),
+          etudeLinks: story.etudeLinks.filter((l) => l.etudeId !== command.id),
+        }),
+      );
+    case "setEtudeLink":
+    case "removeEtudeLink": {
+      const { etudeId, target } = command;
+      if (!etudeTarget(target))
+        return refuse("invalid_command", "Invalid Etude target.");
+      const key = JSON.stringify(ETUDE_LINK_KEY(command));
+      const found = story.etudeLinks.find(
+        (l) => JSON.stringify(ETUDE_LINK_KEY(l)) === key,
+      );
+      return existing("etude", story.etudes, etudeId)
+        .andThen(() => resolveRefs([target]))
+        .andThen(() => {
+          if (command.type === "removeEtudeLink")
+            return found
+              ? kept({
+                  ...story,
+                  etudeLinks: story.etudeLinks.filter((l) => l !== found),
+                })
+              : refuse("unknown_id", "This Etude link does not exist.");
+          return kept(
+            found
+              ? story
+              : {
+                  ...story,
+                  etudeLinks: [...story.etudeLinks, { etudeId, target }],
+                },
+          );
+        });
+    }
     case "addMembership": {
       const { id, member, group, since, until } = command;
       return fresh("membership", story.memberships, id)
@@ -2040,7 +2199,12 @@ function applyCanonicalCommand(
       const of = keep(command.of, base.of);
       const threshold = keep(command.threshold, base.threshold);
       const direction = keep(command.direction, base.direction);
+      const about =
+        command.about === undefined
+          ? base.about
+          : editLinks(base.about ?? [], command.about ?? [], available);
       const next: Count = {
+        ...(about?.length ? { about } : {}),
         id,
         label: command.label ?? base.label,
         notes: command.notes ?? base.notes,
@@ -2051,6 +2215,7 @@ function applyCanonicalCommand(
         values: base.values,
       };
       return checked
+        .andThen(() => resolveRefs(command.about ?? []))
         .andThen(() =>
           total !== undefined && of !== undefined
             ? refuse(
@@ -2589,6 +2754,37 @@ function withoutRefs(story: Story, removed: (ref: Ref) => boolean): Story {
           ...(to === undefined ? {} : { until: to }),
         };
       }),
+    relationships: story.relationships
+      .filter((r) => !gone(r.from) && !gone(r.to))
+      .map(({ since, until, ...r }) => ({
+        ...r,
+        ...(since === undefined || gone({ kind: "event", id: since })
+          ? {}
+          : { since }),
+        ...(until === undefined || gone({ kind: "event", id: until })
+          ? {}
+          : { until }),
+      })),
+    entityStates: story.entityStates.filter(
+      (s) =>
+        !gone(s.subject) &&
+        (typeof s.value === "string" || !gone(s.value)) &&
+        (s.event === undefined || event(s.event) !== undefined),
+    ),
+    etudes: story.etudes.map(({ since, until, outcome, ...e }) => ({
+      ...e,
+      ...(since === undefined || gone({ kind: "event", id: since })
+        ? {}
+        : { since }),
+      ...(until === undefined || gone({ kind: "event", id: until })
+        ? {}
+        : { until }),
+      ...(outcome === undefined ||
+      (until !== undefined && event(until) === undefined)
+        ? {}
+        : { outcome }),
+    })),
+    etudeLinks: story.etudeLinks.filter((l) => !gone(l.target)),
     // A membership goes with its member or group, and loses a removed event.
     memberships: story.memberships
       .filter(
@@ -2610,6 +2806,7 @@ function withoutRefs(story: Story, removed: (ref: Ref) => boolean): Story {
       .filter((c) => !gone({ kind: "count", id: c.id }))
       .map(({ of, ...c }) => ({
         ...c,
+        ...(c.about ? { about: kept(c.about) } : {}),
         ...(of === undefined || gone({ kind: "count", id: of }) ? {} : { of }),
         values: c.values.filter((v) => !gone({ kind: "event", id: v.at })),
       })),
@@ -2643,9 +2840,24 @@ export function redirectArticle(
   const id = (x: string) => (kind === "actor" && x === from ? to : x);
   const ids = (list: readonly string[]) => unique(list.map(id));
   const participants = new Set<string>();
+  const links = new Map<string, EtudeLink>();
+  for (const link of story.etudeLinks) {
+    const next = { ...link, target: ref(link.target) };
+    links.set(JSON.stringify(ETUDE_LINK_KEY(next)), next);
+  }
   return {
     ...story,
     facts: story.facts.map((f) => ({ ...f, about: refs(f.about) })),
+    relationships: story.relationships.map((r) => ({
+      ...r,
+      from: ref(r.from),
+      to: ref(r.to),
+    })),
+    counts: story.counts.map((c) =>
+      c.about ? { ...c, about: refs(c.about) } : c,
+    ),
+    etudeLinks: [...links.values()],
+    entityStates: foldEntityStates(story.entityStates, { kind, id: from }, ref),
     deliberateGaps: story.deliberateGaps
       .map((g) => ({ ...g, ref: g.ref === null ? null : ref(g.ref) }))
       .filter((g, i, all) => all.findIndex((h) => sameMark(g, h)) === i),

@@ -78,8 +78,13 @@ import {
   validScratchpadOwnerKey,
 } from "./scratchpad-id";
 import {
+  ENTITY_STATE_KEY,
+  ETUDE_LINK_KEY,
   newStory,
+  normalizedRelationship,
+  normalizeStateAttribute,
   type Ref,
+  refParts,
   type Scene,
   STORY_VERSION,
   type Story,
@@ -113,6 +118,10 @@ export const STORY_RECORD_KINDS = [
   "object",
   "participant",
   "count",
+  "relationship",
+  "entityState",
+  "etude",
+  "etudeLink",
   "membership",
   "entity",
   "folder",
@@ -148,11 +157,6 @@ export function storyRecordId(
 }
 
 const worldFields = { ...CRAFT_FIELDS, ...TIME_FIELDS };
-
-const refParts = (ref: Ref): string[] =>
-  ref.kind === "candidate"
-    ? [ref.kind, ref.questionId, ref.id]
-    : [ref.kind, ref.id];
 
 /** A copy that is plain JSON: absent optional fields are dropped. */
 const json = (value: unknown): JsonValue => JSON.parse(JSON.stringify(value));
@@ -242,6 +246,17 @@ export function storyToRecords(
     ...refParts(who),
   ]);
   each("count", story.counts, byId);
+  each("relationship", story.relationships.map(normalizedRelationship), byId);
+  each(
+    "entityState",
+    story.entityStates.map((state) => ({
+      ...state,
+      attribute: normalizeStateAttribute(state.attribute),
+    })),
+    ENTITY_STATE_KEY,
+  );
+  each("etude", story.etudes, byId);
+  each("etudeLink", story.etudeLinks, ETUDE_LINK_KEY);
   each("membership", story.memberships, byId);
   each("entity", story.entities, byId);
   each("folder", story.folders, byId);
@@ -392,6 +407,10 @@ export function storyFromRecords(
           objects: all("object"),
           participants: all("participant"),
           counts: all("count"),
+          relationships: all("relationship"),
+          entityStates: all("entityState"),
+          etudes: all("etude"),
+          etudeLinks: all("etudeLink"),
           memberships: all("membership"),
           entities: all("entity"),
           folders: all("folder"),

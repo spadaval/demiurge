@@ -349,9 +349,28 @@ function directLinks(story: Story, ref: Ref): Link[] {
     }
   }
 
+  for (const r of story.relationships) {
+    if (sameRef(r.from, ref)) add(r.kind, r.to);
+    if (sameRef(r.to, ref)) add(r.inverseKind ?? r.kind, r.from);
+  }
+  for (const s of story.entityStates) {
+    if (sameRef(s.subject, ref)) {
+      if (typeof s.value !== "string") add(s.attribute, s.value);
+      if (s.event !== undefined)
+        add(`changes ${s.attribute}`, eventRef(s.event));
+    }
+    if (typeof s.value !== "string" && sameRef(s.value, ref))
+      add(`${s.attribute} of`, s.subject);
+    if (ref.kind === "event" && ref.id === s.event)
+      add(`${s.attribute} changes then`, s.subject);
+  }
+
   // Counts: the events their values are set at, and the count they are of.
   for (const count of story.counts) {
     const countRef: Ref = { kind: "count", id: count.id };
+    if (sameRef(ref, countRef)) add("what it counts", ...(count.about ?? []));
+    if (count.about?.some((target) => sameRef(target, ref)))
+      add("a count about it", countRef);
     for (const { at, value } of count.values) {
       if (ref.kind === "count" && count.id === ref.id) {
         add(`set to ${value} then`, eventRef(at));

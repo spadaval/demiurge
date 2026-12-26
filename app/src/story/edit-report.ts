@@ -17,8 +17,10 @@ import { storyContradictions, timelineProblemMessage } from "./contradictions";
 import { noteCountingAcross } from "./counts";
 import { storyTexts } from "./mentions";
 import { type ProseSource, storyRecord, suspectLines } from "./queries";
-import { describe, excerpt, formatRef } from "./refs";
+import { describe, excerpt, formatRef, refKey } from "./refs";
 import {
+  ENTITY_STATE_KEY,
+  ETUDE_LINK_KEY,
   PARTICIPANT_KEY,
   type Participant,
   type Ref,
@@ -258,7 +260,48 @@ function alsoRemoved(
           (m) =>
             `the membership ${m.id} of ${formatRef({ kind: "actor", id: m.member })} in ${formatRef({ kind: "actor", id: m.group })}`,
         );
+  const states = new Set(
+    after.entityStates.map((s) => JSON.stringify(ENTITY_STATE_KEY(s))),
+  );
+  const links = new Set(
+    after.etudeLinks.map((l) => JSON.stringify(ETUDE_LINK_KEY(l))),
+  );
+  for (const command of commands) {
+    if (command.type === "removeEntityState")
+      states.add(JSON.stringify(ENTITY_STATE_KEY(command)));
+    if (command.type === "removeEtudeLink")
+      links.add(JSON.stringify(ETUDE_LINK_KEY(command)));
+  }
   return [
+    ...before.relationships
+      .filter(
+        (r) =>
+          !after.relationships.some((t) => t.id === r.id) &&
+          !commands.some(
+            (c) => c.type === "removeRelationship" && c.id === r.id,
+          ),
+      )
+      .map(
+        (r) =>
+          `the relationship ${r.id} between ${formatRef(r.from)} and ${formatRef(r.to)}`,
+      ),
+    ...before.entityStates
+      .filter((s) => !states.has(JSON.stringify(ENTITY_STATE_KEY(s))))
+      .map(
+        (s) =>
+          `the ${s.attribute} of ${formatRef(s.subject)}${s.event === undefined ? "" : ` at event:${s.event}`}`,
+      ),
+    ...before.etudeLinks
+      .filter((l) => !links.has(JSON.stringify(ETUDE_LINK_KEY(l))))
+      .map((l) => `the link from Etude ${l.etudeId} to ${formatRef(l.target)}`),
+    ...before.counts.flatMap((c) => {
+      const kept = after.counts.find((n) => n.id === c.id);
+      if (!kept || !c.about) return [];
+      const remaining = new Set(kept.about?.map(refKey));
+      return c.about
+        .filter((r) => !remaining.has(refKey(r)))
+        .map((r) => `the link from count:${c.id} to ${formatRef(r)}`);
+    }),
     ...gone("version", before.versions, after.versions),
     ...gone("knowledge", before.knowledge, after.knowledge),
     ...participants.map((p) => `the part of ${p}`),

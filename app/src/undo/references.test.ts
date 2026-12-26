@@ -92,3 +92,29 @@ test("gives each field's kind, for showing names", () => {
   expect(idKinds("scene", "actors")).toEqual({ actors: "actor" });
   expect(idKinds("cause")).toEqual({ cause: "event", effect: "event" });
 });
+
+test("state text is not a reference, while subjects, values, spans and links are", () => {
+  const from = { kind: "actor", id: "a" },
+    to = { kind: "object", id: "b" };
+  expect(
+    named("relationship", { from, to, since: "s", until: "u" }).sort(),
+  ).toEqual(["actor/a", "event/s", "event/u", "object/b"]);
+  expect(
+    named("entityState", { subject: to, value: from, event: "e" }).sort(),
+  ).toEqual(["actor/a", "event/e", "object/b"]);
+  expect(named("entityState", { subject: to, value: "actor:a" })).toEqual([
+    "object/b",
+  ]);
+  expect(named("etude", { since: "s", until: "u" })).toEqual([
+    "event/s",
+    "event/u",
+  ]);
+  expect(named("etudeLink", { etudeId: "t", target: from })).toEqual([
+    "etude/t",
+    "actor/a",
+  ]);
+  expect(named("count", { about: [from, to] })).toEqual([
+    "actor/a",
+    "object/b",
+  ]);
+});

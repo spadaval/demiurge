@@ -90,6 +90,10 @@ const GROUPS = {
   openQuestion: ["open question", "open questions"],
   readerQuestion: ["reader question", "reader questions"],
   version: ["account of an event", "accounts of events"],
+  relationship: ["relationship", "relationships"],
+  entityState: ["state", "states"],
+  etude: ["Etude", "Etudes"],
+  etudeLink: ["Etude link", "Etude links"],
   membership: ["place in a group", "places in groups"],
   count: ["quantity", "quantities"],
   folder: ["folder", "folders"],
@@ -134,6 +138,10 @@ const KINDS: Readonly<Record<string, string>> = {
   openQuestion: "Open question",
   readerQuestion: "Reader question",
   version: "Account of an event",
+  relationship: "Relationship",
+  entityState: "State",
+  etude: "Etude",
+  etudeLink: "Etude link",
   membership: "Place in a group",
   count: "Quantity",
   folder: "Folder",
@@ -260,6 +268,12 @@ function createNaming({ rows, documents }: Names) {
         return `${row("event", data.a)} and ${row("event", data.b)}`;
       case "cause":
         return `${row("event", data.cause)} led to ${row("event", data.effect)}`;
+      case "relationship":
+        return `${ref(data.from)} ${textOf(data.kind)} ${ref(data.to)}`;
+      case "entityState":
+        return `${ref(data.subject)}: ${textOf(data.attribute)}`;
+      case "etudeLink":
+        return `${row("etude", data.etudeId)}: ${ref(data.target)}`;
       case "membership":
         return `${row("actor", data.member)} in ${row("actor", data.group)}`;
       case "knowledge":
@@ -401,6 +415,9 @@ function describePart(
             : say(value, names, idKinds(kind)),
       };
     const field = part.slice("data:".length);
+    // On a relationship, kind is the verb the writer chose.
+    if (kind === "relationship" && field === "kind")
+      return { label: "Relationship", say: String };
     if (!part.startsWith("data:") || HIDDEN.has(field)) return null;
     if (kind === "eraConfig" && field === "eras")
       return { label: "Eras", say: sayEras };

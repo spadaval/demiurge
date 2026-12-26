@@ -50,7 +50,14 @@ import {
 } from "./learning";
 import { type Mention, whatMentions } from "./mentions";
 import { membershipsInStoryOrder } from "./order";
-import { describe, excerpt, formatRef, gapName, shortDescribe } from "./refs";
+import {
+  describe,
+  excerpt,
+  formatRef,
+  gapName,
+  refKey,
+  shortDescribe,
+} from "./refs";
 import {
   countTime,
   eventTime,
@@ -133,6 +140,10 @@ export const LIST_KINDS = [
   "knowledge",
   "object",
   "entity",
+  "relationship",
+  "entity-state",
+  "etude",
+  "etude-link",
   "count",
 ] as const;
 
@@ -402,6 +413,7 @@ function showRecord(
       return [
         ...head,
         `label: ${count.label}`,
+        ...refs("about", count.about ?? []),
         ...field("notes", count.notes),
         ...(count.total === undefined ? [] : [`total: ${count.total}`]),
         ...ids("of", "count", count.of === undefined ? [] : [count.of]),
@@ -673,6 +685,21 @@ function listLines(story: Story, kind: (typeof LIST_KINDS)[number]): string[] {
     case "entity":
       return story.entities.map(
         (e) => `${line({ kind: "entity", id: e.id })} ${e.kind}`,
+      );
+    case "relationship":
+      return story.relationships.map(
+        (r) => `relationship ${r.id}: ${line(r.from)} ${r.kind} ${line(r.to)}`,
+      );
+    case "entity-state":
+      return story.entityStates.map(
+        (s) =>
+          `state ${s.id}: ${line(s.subject)} ${s.attribute} ${s.event === undefined ? "initially" : `at ${line({ kind: "event", id: s.event })}`}: ${typeof s.value === "string" ? s.value : line(s.value)}`,
+      );
+    case "etude":
+      return story.etudes.map((e) => `Etude ${e.id}: ${e.title} (${e.scope})`);
+    case "etude-link":
+      return story.etudeLinks.map(
+        (l) => `Etude ${l.etudeId}: ${line(l.target)}`,
       );
     case "count":
       return story.counts.map(
@@ -1069,6 +1096,59 @@ export function storyRecord(story: Story, ref: Ref): unknown {
 
 const missing = (ref: Ref) => refused(`${formatRef(ref)} does not exist`);
 
+/** Recorded changes, without guessing what holds at a particular time. */
+function worldLinks(story: Story, ref: Ref): string[] {
+  const key = refKey(ref);
+  const matches = (r: Ref) => refKey(r) === key;
+  const name = (r: Ref) => describe(story, r);
+  const at = (id: string) => name({ kind: "event", id });
+  const anchored = (id?: string) => ref.kind === "event" && id === ref.id;
+  const span = ({ since, until }: { since?: string; until?: string }) =>
+    (since === undefined ? "" : ` since ${at(since)}`) +
+    (until === undefined ? "" : ` until ${at(until)}`);
+  const linked = new Set(
+    story.etudeLinks.filter((l) => matches(l.target)).map((l) => l.etudeId),
+  );
+  return [
+    ...story.relationships.flatMap((r) => {
+      const reverse = matches(r.to) && !matches(r.from);
+      if (
+        !reverse &&
+        !matches(r.from) &&
+        !anchored(r.since) &&
+        !anchored(r.until)
+      )
+        return [];
+      const tie = reverse
+        ? `${name(r.to)} ${r.inverseKind ?? r.kind} ${name(r.from)}`
+        : `${name(r.from)} ${r.kind} ${name(r.to)}`;
+      return [
+        `relationship ${r.id}: ${tie}${span(r)}${r.note ? `. ${r.note}` : ""}`,
+      ];
+    }),
+    ...story.entityStates.flatMap((s) => {
+      if (
+        !matches(s.subject) &&
+        !anchored(s.event) &&
+        !(typeof s.value !== "string" && matches(s.value))
+      )
+        return [];
+      return [
+        `state ${s.id}: ${name(s.subject)} ${s.attribute} ${s.event === undefined ? "initially" : `at ${at(s.event)}`}: ${typeof s.value === "string" ? s.value : name(s.value)}${s.note ? `. ${s.note}` : ""}`,
+      ];
+    }),
+    ...story.etudes
+      .filter((e) => linked.has(e.id) || anchored(e.since) || anchored(e.until))
+      .map(
+        (e) =>
+          `Etude ${e.id}: ${e.title} (${e.scope})${span(e)}${e.outcome ? ` ${e.outcome}` : ""}. ${e.summary}`,
+      ),
+    ...story.counts
+      .filter((c) => c.about?.some(matches))
+      .map((c) => `count: ${name({ kind: "count", id: c.id })}`),
+  ];
+}
+
 /** `show <ref>`: one record with its IDs and links. */
 export function showQuery(
   story: Story,
@@ -1082,6 +1162,7 @@ export function showQuery(
   return ok({
     lines: [
       ...showRecord(story, ref, source, drives ?? story.drives),
+      ...worldLinks(story, ref),
       ...markLines(story, ref),
     ],
     data: { ref: formatRef(ref), record: storyRecord(story, ref) },

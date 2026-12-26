@@ -44,7 +44,11 @@ import {
   type ActorKind,
   type Article,
   type ArticleAlias,
+  describeRef,
+  ENTITY_STATE_KEY,
+  type EntityState,
   newStory,
+  type Ref,
   refExists,
   resolveRef,
   type Story,
@@ -510,6 +514,45 @@ function folded<T extends Identity>(into: T, from: T): T {
       ? { status: from.status }
       : {}),
   };
+}
+
+/**
+ * Re-key states after an article fold, including links arriving after the
+ * fold via sync. Index the destination first so it wins in either input
+ * order. Keep the other value and its explanation alongside the winner.
+ */
+export function foldEntityStates(
+  rows: readonly EntityState[],
+  from: Ref,
+  redirect: (ref: Ref) => Ref,
+): EntityState[] {
+  const states = new Map<string, EntityState>();
+  const moving: EntityState[] = [];
+  for (const row of rows) {
+    const value =
+      typeof row.value === "string" ? row.value : redirect(row.value);
+    const state = { ...row, value };
+    if (row.subject.kind === from.kind && row.subject.id === from.id)
+      moving.push({ ...state, subject: redirect(row.subject) });
+    else states.set(JSON.stringify(ENTITY_STATE_KEY(state)), state);
+  }
+  for (const state of moving) {
+    const key = JSON.stringify(ENTITY_STATE_KEY(state));
+    const target = states.get(key);
+    if (!target) {
+      states.set(key, state);
+      continue;
+    }
+    const value =
+      typeof state.value === "string" ? state.value : describeRef(state.value);
+    states.set(key, {
+      ...target,
+      note: [target.note, `From ${describeRef(from)}: ${value}`, state.note]
+        .filter(Boolean)
+        .join("\n"),
+    });
+  }
+  return [...states.values()];
 }
 
 /** Folds `from` into `into` in the collection `kind` names. */

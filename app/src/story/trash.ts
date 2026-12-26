@@ -80,7 +80,15 @@ function withoutHidden(story: Story, shown: ReadonlySet<string>): Story {
 }
 
 export function activeStory(story: Story): Story {
-  if (!story.trash?.length || sources.has(story)) return story;
+  if (sources.has(story)) return story;
+  const etudes = new Set(story.etudes.map((e) => e.id));
+  const links = story.etudeLinks.filter((l) => etudes.has(l.etudeId));
+  if (!story.trash?.length) {
+    if (links.length === story.etudeLinks.length) return story;
+    const next = { ...story, etudeLinks: links };
+    sources.set(next, story);
+    return next;
+  }
   const hidden = new Set(story.trash.map((t) => `${t.kind}:${t.id}`));
   const docs = trashedDocuments(story);
   for (const [kind, records] of [
@@ -164,6 +172,17 @@ export function activeStory(story: Story): Story {
     facts,
     versions,
     knowledge,
+    relationships: story.relationships.filter(
+      (r) => visible(r.from) && visible(r.to),
+    ),
+    entityStates: story.entityStates.filter(
+      (s) =>
+        visible(s.subject) && (typeof s.value === "string" || visible(s.value)),
+    ),
+    etudeLinks: links.filter((l) => visible(l.target)),
+    counts: story.counts.map((c) =>
+      c.about ? { ...c, about: c.about.filter(visible) } : c,
+    ),
     memberships: story.memberships.filter((m) =>
       [m.member, m.group].every((id) => visible({ kind: "actor", id })),
     ),

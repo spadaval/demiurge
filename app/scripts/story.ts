@@ -378,6 +378,7 @@ const sceneList = (
 ): string[] => story.scenes.find((scene) => scene.id === id)?.[list] ?? [];
 
 const COUNT_FLAGS = {
+  about: refList("what the count measures"),
   notes: text,
   total: { value: "<number>", help: "a fixed total it is out of" },
   of: {
@@ -395,6 +396,7 @@ const COUNT_FLAGS = {
 } as const;
 
 type CountOptions = {
+  about?: Ref[];
   total?: number | null;
   of?: string | null;
   threshold?: number | "more_than_half" | null;
@@ -412,6 +414,8 @@ function countOptions(a: Reader): CountOptions {
         : parse(value);
   };
   const options: CountOptions = {};
+  const about = a.refs("about");
+  if (about) options.about = about;
   const total = read("total", (v) => a.number(v, "--total"));
   const of = read("of", (v) => v);
   const threshold = read("threshold", (v): number | "more_than_half" =>
@@ -429,8 +433,9 @@ function countOptions(a: Reader): CountOptions {
 
 /** As `countOptions`, for a new count, where "none" means leave it out. */
 function newCountOptions(a: Reader) {
-  const { total, of, threshold, direction } = countOptions(a);
+  const { total, of, threshold, direction, about } = countOptions(a);
   return {
+    ...(about ? { about } : {}),
     ...(total == null ? {} : { total }),
     ...(of == null ? {} : { of }),
     ...(threshold == null ? {} : { threshold }),
@@ -490,6 +495,27 @@ const metadataList = (a: Reader, flag: string) =>
       ? null
       : a.list(flag);
 
+const spanFlags = {
+  since: { value: "<event-id>" },
+  until: { value: "<event-id>" },
+};
+const spanFields = (a: Reader) => {
+  const since = a.text("since"),
+    until = a.text("until");
+  return {
+    ...(since === undefined ? {} : { since }),
+    ...(until === undefined ? {} : { until }),
+  };
+};
+const stateFlags = { event: { value: "<event-id>" } };
+const stateFields = (a: Reader) => {
+  const event = a.text("event");
+  return {
+    subject: a.ref(a.arg("subject")),
+    attribute: a.arg("attribute"),
+    ...(event === undefined ? {} : { event }),
+  };
+};
 export const EDITS: EditSpecs = {
   restoreScene: {
     group: "Trash",
@@ -1378,6 +1404,145 @@ export const EDITS: EditSpecs = {
     build: (a) => ({ type: "removeObject", id: a.arg("id") }),
   },
 
+  setRelationship: {
+    group: "World state",
+    args: ["id", "from", "kind", "to"],
+    flags: { ...spanFlags, inverse: text, note: text },
+    summary:
+      "Set a relationship in full. Give --inverse for the other direction.",
+    example: [
+      "set-relationship",
+      "tie",
+      "actor:mara",
+      "mentors",
+      "actor:ivo",
+      "--inverse",
+      "mentored by",
+    ],
+    build: (a) => {
+      const inverseKind = a.text("inverse");
+      return {
+        type: "setRelationship",
+        id: a.arg("id"),
+        from: a.ref(a.arg("from")),
+        kind: a.arg("kind"),
+        to: a.ref(a.arg("to")),
+        note: a.text("note") ?? "",
+        ...(inverseKind === undefined ? {} : { inverseKind }),
+        ...spanFields(a),
+      };
+    },
+  },
+  removeRelationship: {
+    group: "World state",
+    args: ["id"],
+    summary: "Remove a relationship.",
+    example: ["remove-relationship", "tie"],
+    build: (a) => ({ type: "removeRelationship", id: a.arg("id") }),
+  },
+  setEntityState: {
+    group: "World state",
+    args: ["id", "subject", "attribute", "value"],
+    flags: {
+      ...stateFlags,
+      ref: { bool: true, help: "read the value as a reference" },
+      note: text,
+    },
+    summary: "Set the starting value or the resulting value at --event.",
+    example: [
+      "set-entity-state",
+      "aboard",
+      "actor:ivo",
+      "status",
+      "aboard",
+      "--event",
+      "signs-on",
+    ],
+    build: (a) => {
+      const note = a.text("note");
+      return {
+        type: "setEntityState",
+        id: a.arg("id"),
+        ...stateFields(a),
+        value: a.bool("ref") ? a.ref(a.arg("value")) : a.arg("value"),
+        ...(note === undefined ? {} : { note }),
+      };
+    },
+  },
+  removeEntityState: {
+    group: "World state",
+    args: ["subject", "attribute"],
+    flags: stateFlags,
+    summary: "Remove the starting value or one change.",
+    example: [
+      "remove-entity-state",
+      "actor:ivo",
+      "status",
+      "--event",
+      "signs-on",
+    ],
+    build: (a) => ({ type: "removeEntityState", ...stateFields(a) }),
+  },
+  setEtude: {
+    group: "Etudes",
+    args: ["id", "scope", "title"],
+    flags: {
+      ...spanFlags,
+      summary: text,
+      outcome: { value: "<resolved|abandoned>" },
+    },
+    summary: "Set a world situation or story arc in full, keeping its links.",
+    example: ["set-etude", "watch", "world", "The night watch"],
+    build: (a) => {
+      const outcome = a.text("outcome");
+      return {
+        type: "setEtude",
+        id: a.arg("id"),
+        title: a.arg("title"),
+        summary: a.text("summary") ?? "",
+        scope: a.choice(a.arg("scope"), ["world", "story"], "scope"),
+        ...spanFields(a),
+        ...(outcome === undefined
+          ? {}
+          : {
+              outcome: a.choice(
+                outcome,
+                ["resolved", "abandoned"],
+                "--outcome",
+              ),
+            }),
+      };
+    },
+  },
+  setEtudeLink: {
+    group: "Etudes",
+    args: ["id", "ref"],
+    summary: "Link an Etude to a record.",
+    example: ["set-etude-link", "watch", "actor:ivo"],
+    build: (a) => ({
+      type: "setEtudeLink",
+      etudeId: a.arg("id"),
+      target: a.ref(a.arg("ref")),
+    }),
+  },
+  removeEtudeLink: {
+    group: "Etudes",
+    args: ["id", "ref"],
+    summary: "Remove one Etude link.",
+    example: ["remove-etude-link", "watch", "actor:ivo"],
+    build: (a) => ({
+      type: "removeEtudeLink",
+      etudeId: a.arg("id"),
+      target: a.ref(a.arg("ref")),
+    }),
+  },
+  removeEtude: {
+    group: "Etudes",
+    args: ["id"],
+    summary: "Remove an Etude and its links.",
+    example: ["remove-etude", "watch"],
+    build: (a) => ({ type: "removeEtude", id: a.arg("id") }),
+  },
   addCount: {
     group: "Counts: numbers that change at events",
     args: ["id", "label"],
