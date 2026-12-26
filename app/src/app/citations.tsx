@@ -135,9 +135,13 @@ const citationSlot = (work: DocumentWork, documentId: string) =>
 export function Citations({
   session,
   frame: Frame,
+  whenAny = false,
 }: {
   session: DocumentSession;
   frame: ComponentType<PartFrame>;
+  /** Shown only once there is one, or one being written: what is selected in
+   * the text has its own Cite. */
+  whenAny?: boolean;
 }) {
   const { bible, documentWork, legacyAliases, workspace } = useServices();
   const bibleState = useStore(bible.state);
@@ -390,7 +394,14 @@ export function Citations({
   };
 
   const menu = useMenu();
-  if (!writable && citations.length === 0 && problem === null) return null;
+  if (
+    (whenAny || !writable) &&
+    citations.length === 0 &&
+    draft === null &&
+    removed === null &&
+    problem === null
+  )
+    return null;
   return (
     <Frame
       title="Citations"

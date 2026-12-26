@@ -37,8 +37,10 @@ test("each kind of tab has a route, and each route path names its tab", () => {
   expect(tabOfPath("/world", { at: "event:wreck" })).toBe(
     worldTab("event:wreck"),
   );
-  // The World lens with no `at` shows Cast & Drives.
-  expect(tabOfPath("/world")).toBe(worldTab("cast"));
+  // The World lens with no `at` shows the timeline.
+  expect(tabOfPath("/world")).toBe(worldTab("timeline"));
+  // The old Cast page is still a tab, which its page turns into another.
+  expect(tabOfPath("/world", { at: "cast" })).toBe(worldTab("cast"));
 });
 
 test("addresses and tabs from before the co-author's sidebar name their conversation, and no tab", () => {
@@ -63,7 +65,7 @@ test("addresses and tabs from before the co-author's sidebar name their conversa
     expect(fromTab?.topic ?? null).toBe(expected.topic);
     if (expected.about) expect(fromTab?.about).toEqual(expected.about);
   }
-  for (const tab of ["doc1", TRASH_TAB, worldTab("cast")])
+  for (const tab of ["doc1", TRASH_TAB, worldTab("timeline")])
     expect(conversationOfTab(tab)).toBeNull();
   expect(conversationOfPath("/doc/doc1")).toBeNull();
 });

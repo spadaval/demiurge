@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { ninefoldStory } from "~/demo/ninefold-story";
+import { newStory } from "~/story/story";
 import { chronology, momentInYear, sceneRows } from "./inspector-model";
 
 test("the time axis keeps story order, and a long gap doesn't flatten the rest", () => {
@@ -48,4 +49,23 @@ test("a moment leaves out its year, and says nothing when that is all it has", (
   expect(at(1204, 1205)).toBeNull();
   // A span over several years keeps them.
   expect(at(1201, 1204)).toContain("1201");
+});
+
+test("a part of a year that no calendar names is only what its precision says", () => {
+  const story = newStory("");
+  const inYears = {
+    ...story,
+    timeline: { ...story.timeline, worldUnit: "year" as const },
+  };
+  const at = (precision: string | null) =>
+    momentInYear(inYears, {
+      event: "siege",
+      frame: "world",
+      start: 12.002,
+      end: 12.003,
+      precision,
+      authority: { level: "asserted" },
+    });
+  expect(at("day 2, night")).toBe("day 2, night");
+  expect(at(null)).toBeNull();
 });

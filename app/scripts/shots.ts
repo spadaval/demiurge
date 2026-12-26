@@ -20,6 +20,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type Chrome, openChrome, serveApp, sleep } from "./chrome";
+import { seedDossier } from "./dossier-seed";
 import { seedTree } from "./story-tree-seed";
 
 const { values, positionals } = parseArgs({
@@ -130,6 +131,23 @@ const TREE = seedTree(
   })),
   "The Bells of Hallow",
 );
+/** A world of two eras, for the article of someone who lived through both. */
+const LIVED = { empty: true, seed: seedDossier() } as const;
+const MARA = { at: "/world?at=actor:mara", ...LIVED } as const;
+/** Scrolls an article to a part of it, from the bar over it. */
+const toEra = (name: string) =>
+  `[...document.querySelectorAll(".horizon-stops button")].find((b) => b.textContent === ${JSON.stringify(name)}).click(); await wait(1200);`;
+/** The bar is there wherever the article is scrolled to, and says when. */
+const BAR_SAYS = (era: string, date: string) => `{
+  const bar = document.querySelector(".horizon-bar");
+  const off = bar.getBoundingClientRect().top - document.querySelector(".page").getBoundingClientRect().top;
+  if (Math.abs(off) > 1) throw new Error("the bar is " + off + "px from the page's top");
+  const now = bar.querySelector("[aria-current]")?.textContent;
+  if (now !== ${JSON.stringify(era)}) throw new Error("the bar is at " + now);
+  const date = bar.querySelector(".time")?.textContent;
+  if (date !== ${JSON.stringify(date)}) throw new Error("the bar says " + date);
+}`;
+
 /** The story tree with this piece open. */
 const PIECES = { at: "/tree/t", empty: true, seed: TREE } as const;
 const inOutline = (id: string) =>
@@ -366,6 +384,15 @@ const CO_AUTHOR: readonly Shot[] = [
     `${ALL_CONVERSATIONS} document.querySelector(".conversation-row [aria-haspopup=menu]").click(); await wait(200);`,
   ),
   beside("home", "/overview", ""),
+  { ...beside("dossier", MARA.at, ""), ...LIVED },
+  {
+    ...beside(
+      "dossier-era",
+      MARA.at,
+      toEra("After Tide") + BAR_SAYS("After Tide", "12 AT"),
+    ),
+    ...LIVED,
+  },
   beside("scratchpad", "/scratchpad", `${WRITE_IDEAS} await wait(300);`),
   beside("settings", "/settings", ""),
   { ...beside("empty", "/overview", ""), empty: true },
@@ -585,7 +612,6 @@ const SHOTS: readonly Shot[] = [
     act: `${PROCESS("ready")} location.hash = "#/overview"; await wait(600); document.querySelector("[aria-label='Ideas to look over']").scrollIntoView({ block: "center" }); await wait(200);`,
   },
   { name: "settings", at: "/settings" },
-  { name: "cast", at: "/world?at=cast" },
   { name: "timeline", at: "/world?at=timeline" },
   { name: "questions", at: "/world?at=questions" },
   { name: "contradictions", at: "/world?at=contradictions" },
@@ -602,10 +628,43 @@ const SHOTS: readonly Shot[] = [
     at: "/world?at=reader-order",
     act: press("The Winter Seal", "contextmenu"),
   },
+  { name: "dossier", ...MARA },
   {
-    name: "cast-add",
+    name: "dossier-era",
+    ...MARA,
+    act: toEra("After Tide") + BAR_SAYS("After Tide", "12 AT"),
+  },
+  {
+    // The events inside an event unfold where they are.
+    name: "dossier-nested",
+    ...MARA,
+    act: `${toEra("After Tide")} const inner = document.querySelector('[data-event="mirror"] details'); if (inner.open) throw new Error("it is open already"); inner.querySelector("summary").click(); await wait(500); if (inner.querySelector(".era-event").getBoundingClientRect().height < 20) throw new Error("it did not unfold");`,
+  },
+  {
+    name: "dossier-end",
+    ...MARA,
+    act: `const page = document.querySelector(".page"); page.scrollTop = page.scrollHeight; await wait(900);`,
+  },
+  {
+    name: "dossier-add",
+    at: "/world?at=actor:ilse",
+    ...LIVED,
+    act: press("Add to the story"),
+  },
+  // Notes stand in for a text that isn't written.
+  { name: "dossier-notes", at: "/world?at=actor:corin", ...LIVED },
+  { name: "people", at: "/folder?id=starter-people", ...LIVED },
+  {
+    // The old Cast page's address, which a saved tab may still hold.
+    name: "people-from-cast",
     at: "/world?at=cast",
-    act: press("Add motivation for Kesh"),
+    ...LIVED,
+    act: `if (!location.hash.startsWith("#/folder")) throw new Error("the old Cast page went to " + location.hash);`,
+  },
+  {
+    name: "motivation-add",
+    at: "/world?at=actor:kesh",
+    act: press("Add motivation"),
   },
   { name: "event-add", at: "/world?at=timeline", act: press("Add event") },
   {
@@ -630,7 +689,7 @@ const SHOTS: readonly Shot[] = [
   { name: "quantity", at: "/world?at=count:lamps" },
   { name: "question", at: "/world?at=open-question:who-lit-lamps" },
   { name: "record-gone", at: "/world?at=drive:gone" },
-  ...["cast", "timeline", "questions", "contradictions", "reader-order"].map(
+  ...["timeline", "questions", "contradictions", "reader-order"].map(
     (view): Shot => ({
       name: `empty-${view}`,
       at: `/world?at=${view}`,

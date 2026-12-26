@@ -357,8 +357,8 @@ The app is made for two screens: a full 4K window (3840 by 2160 at 100%), and th
 **Structured pages** are the ones that aren't prose.
 
 - **The World Timeline may dock a `.side-panel`** at the right for the event being edited, from 1080px. Below that, on the Fold too, the event opens as a page of its own.
-- **An article has no sidebar inside it.** Its story runs down one column under a slim sticky Horizon Bar, which has the name, the era being read, a way to jump to another era and how far down the page is. The Fold beside the co-author leaves about 499px, and a second column there would cut both.
-- Neither is built yet (`worldcrafter-syza`, `worldcrafter-31xw`). Until then an event opens as a page, and an article keeps its facts at the right.
+- **An article has no sidebar inside it.** Its story runs down one column under a slim sticky Horizon Bar, which has the name, the era being read, a way to jump to another era and how far down the page is. The Fold beside the co-author leaves about 499px, and a second column there would cut both. The column is 780px wide, or 960px from 2800px, so that an event has its date beside it. The article's prose keeps the width prose has everywhere.
+- The timeline's panel isn't built yet (`worldcrafter-syza`). Until then an event opens as a page.
 
 The window's width changes two things. At 1180px and below the sidebar is a drawer. The co-author is a column beside the page down to 700px, and covers the page below that.
 
@@ -498,7 +498,7 @@ Under its text and its beats, a scene says where the story goes from there (`nex
 - One thing is open on the right at a time, and it covers the notes. A dot means work is waiting in it, and closing it keeps that work. See [document work](docs/rebuild/document-work.md).
 - An article opened from its name in the text shows its kind, its summary or first paragraph, its facts and its scenes. It is changed on its own page.
 - **Details** (`scene-details.tsx`) is all the story holds about a scene: its summary and viewpoint, the articles it is linked to and those its text mentions, its events, facts and other records, what it cites, its gaps, and "The story so far". A tab that can only read has it too. A written scene has no page besides its text: an address of its record opens the text with Details beside it. Only a planned scene, or one whose text is gone, has these on a page of its own, and every link to the scene leads there. The title of Details stays while the rest scrolls.
-- An article's page shows all it is linked to. In the manuscript, under its text, lists its scenes; "+" links one, and a row's menu unlinks it. Beside the text, after its notes, are the articles its text mentions and what it cites. Citing selected words opens the form there, scrolled into reach.
+- An article's page shows all it is linked to. In the manuscript lists its scenes; "+" links one, and a row's menu unlinks it. After it are the articles its text mentions and what it cites. Citations shows once there is one. Citing selected words opens the form there, scrolled into reach.
 
 ### Inline Generate, Write and Prompt
 
@@ -518,7 +518,7 @@ The sidebar shows one half of the world at a time, so a name has the width and t
 - **World** has each top folder as a heading, then articles in no folder. The starter folders that nobody has used wait under one folded heading, Empty folders. A folder the writer made, renamed or described always shows.
 - **Rows** are 32px high and 44px with a coarse pointer. What a heading holds stands flush under it: nothing indents except a folder inside a folder, so names aren't cut off. A row that comes after a chapter but isn't in it has a gap before it. A scene shows its number, an article its kind's icon in the kind's hue, and a folded heading its count. A scene not written yet is quieter.
 - **The last row** of each half adds to it. In World, dropping a row there takes it out of its folder.
-- **Lenses** are the half's planning pages, in sight under the scroll: Scene order, Open questions and Scratchpad, or Timeline, Cast and Contradictions. Only what waits for an answer is counted: open questions and contradictions.
+- **Lenses** are the half's planning pages, in sight under the scroll: Scene order, Open questions and Scratchpad, or Timeline and Contradictions. Only what waits for an answer is counted: open questions and contradictions.
 - **Foot:** one row of icons for Home, Worldlines, Trash and Settings, and how sync is going for a world that syncs. Sync counts only what waits to be settled. A line above them says that a demo isn't saved, or which worldline is being written when it isn't Prime.
 - **Creating** a book, chapter or folder starts with its name open for typing. No forms open in the sidebar.
 - **Moving** works by dragging, by the menu, and with Alt+↑ or Alt+↓, which crosses into the next chapter at an edge.
@@ -535,7 +535,11 @@ Home shows the world's name and summary, and one primary button that continues t
 ### Books, chapters, folders and articles
 
 - A book or chapter shows its synopsis and contents, and a folder its description and contents. Settings that most writers leave alone are folded or in the "⋯" menu.
-- An article has its prose in the middle and its facts at the right. A "+" on a heading adds to that part.
+- **A folder's page is an index.** Each row has the kind's icon, the name, and what the thing is about: an article's summary, or what a person wants while they have none, and a folder's description, or who is in it. At the end is how many scenes or things there are. From 900px the names are one column and what they are about is another, so either can be run through with the eye.
+- **The People folder also has the motivations no single article has room for:** two that are at odds, side by side, and those that are nobody's yet. A world without that folder has them on Home. There is no page that lists everyone a second time.
+- **An article reads down one column** (`article-page.tsx`, `dossier.css`): its name, kind and other names, its summary, its text, its events era by era, then what else the story holds about it. Notes stand in the text's place until there is a text. Parts are headings and hairline rows, never boxes. A "+" on a heading adds to that part. A part with nothing in it isn't shown, and one row at the end, Add to the story, offers those.
+- **The Horizon Bar** (`horizon-bar.tsx`) says in `time` the date of the event being read, or the article's first and last dates at the top. Where the eras don't fit beside it they scroll sideways inside the bar, and fade at the edge where they run on. An article with no events has only its name there.
+- **An event in an article** has its date at the left and, under it, the events nested in it, which open in place on `raised`. They are open at once when one of them names the article. A nested event with its parent's date says only what is finer, such as the day. Events with no date come last, under Unplaced.
 - A new scene or article is saved first, then opens with its title selected. If the writer has gone elsewhere meanwhile, offer the new page and don't take them to it.
 - Opening a planned scene or an article writes nothing. The document is created by Start writing, or by the first words of an article.
 - The scene count and word count are in the page's one meta line. Say so when a count is approximate or some writing can't be read, and don't show a number that may be wrong.
@@ -675,6 +679,8 @@ An article's story and the World Timeline are read by moving through time, so fo
 - The hairline over it draws from left to right.
 - Jumping to an era scrolls there smoothly.
 - The events nested in one open in place. What is under them moves down, and what is above them stays.
+
+The line along the Horizon Bar's foot isn't one of them. It says how far down the page is, as a scrollbar does, and moves only as the writer scrolls, so it stays with reduced motion too.
 
 What the writer reads is never held back by motion: a chapter is in the page, found by Find and by a screen reader, before it has been scrolled to.
 

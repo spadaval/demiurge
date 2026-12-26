@@ -17,7 +17,7 @@ import {
 import { openTopicsOn, scopeName, topicScopeProblem } from "../talk/scope";
 import { createExchange } from "../test/exchange";
 import { applyStoryCommand, type StoryCommand } from "./commands";
-import { entityBacklinks } from "./queries";
+import { articleSceneCounts, entityBacklinks } from "./queries";
 import { formatRef, parseRef } from "./refs";
 import {
   executeStoryCommand,
@@ -31,6 +31,7 @@ import {
   newStory,
   parseStory,
   type Ref,
+  type SceneLinkKind,
   type Story,
   type StoryError,
   serializeStory,
@@ -921,6 +922,51 @@ describe("entityBacklinks", () => {
       { id: "s", title: "S", index: 0, links: ["actor", "viewpoint"] },
     ]);
     expect(links.drives).toEqual([{ id: "keep", how: ["actor"] }]);
+  });
+
+  test("the scene counts of all articles agree with it, whatever the role and Trash", () => {
+    const refs: Ref[] = [
+      { kind: "actor", id: "mara" },
+      // The same ID in another kind is another article.
+      { kind: "object", id: "mara" },
+      { kind: "object", id: "lamp" },
+      saltcombe,
+      { kind: "actor", id: "nobody" },
+    ];
+    const links = (id: string, how: SceneLinkKind, ...refs: Ref[]) =>
+      ({ type: "setSceneLinks", id, how, refs }) as const;
+    const mara: Ref = { kind: "actor", id: "mara" };
+    const lamp: Ref = { kind: "object", id: "lamp" };
+    const scene = (id: string) =>
+      ({ type: "addScene", id, title: id, summary: "" }) as const;
+    const story = run(
+      base,
+      { type: "addObject", id: "mara", name: "The Mara", notes: "" },
+      { type: "addFact", id: "f", text: "Lit", about: [lamp] },
+      scene("all"),
+      scene("seen"),
+      scene("gone"),
+      { type: "setSceneActors", id: "all", actors: ["mara"] },
+      { type: "setSceneViewpoint", id: "all", actor: "mara" },
+      links("all", "reveals", mara, lamp, { kind: "fact", id: "f" }),
+      links("all", "plants", lamp, saltcombe),
+      { type: "setSceneViewpoint", id: "seen", actor: "mara" },
+      links("seen", "paysOff", { kind: "object", id: "mara" }),
+      { type: "setSceneActors", id: "gone", actors: ["mara"] },
+      links("gone", "withholds", lamp, saltcombe),
+      { type: "removeScene", id: "gone" },
+    );
+    const counts = articleSceneCounts(story);
+    const counted = refs.map((ref) => counts.get(formatRef(ref)) ?? 0);
+    expect(counted).toEqual([2, 1, 1, 1, 0]);
+    expect(counted).toEqual(
+      refs.map((ref) => entityBacklinks(story, ref).scenes.length),
+    );
+    expect([...counts.keys()].sort()).toEqual(
+      [mara, { kind: "object", id: "mara" } as const, lamp, saltcombe]
+        .map(formatRef)
+        .sort(),
+    );
   });
 });
 

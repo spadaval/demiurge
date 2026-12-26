@@ -17,7 +17,7 @@ import { worldFolds } from "./wiki-tree";
 /** The planning pages at the foot of each half. */
 export const LENSES = {
   manuscript: ["reader-order", "questions"],
-  world: ["timeline", "cast", "contradictions"],
+  world: ["timeline", "contradictions"],
 } as const satisfies Record<string, readonly InspectorView[]>;
 
 const page = (mode: "manuscript" | "world"): SidebarPlace => ({
@@ -94,6 +94,7 @@ export function placeOfTab(
   if (at !== null) {
     const shown = parseAt(at);
     if (shown.kind === "view") return viewPlace(shown.view);
+    if (shown.kind === "people") return page("world");
     if (shown.kind === "unknown") return null;
     return story ? recordPlace(story, shown.ref) : undefined;
   }

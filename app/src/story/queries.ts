@@ -1533,6 +1533,30 @@ export function entityBacklinks(story: Story, ref: Ref): EntityBacklinks {
   };
 }
 
+/**
+ * How many scenes name each article, by its ref (`actor:mara`), where any
+ * does: the length of `entityBacklinks`' scenes, for a page that lists many
+ * articles, in one pass over the scenes. A scene that names an article in
+ * several ways is one scene.
+ */
+export function articleSceneCounts(story: Story): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const scene of activeStory(story).scenes) {
+    const named: Ref[] = [
+      ...[...scene.actors, scene.viewpoint].flatMap((id): Ref[] =>
+        id == null ? [] : [{ kind: "actor", id }],
+      ),
+      ...SCENE_LINK_KINDS.flatMap((how) => scene[how]),
+    ];
+    const articles = named.filter(
+      ({ kind }) => kind === "actor" || kind === "object" || kind === "entity",
+    );
+    for (const key of new Set(articles.map(formatRef)))
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
 /** `backlinks <ref>`: everything in the bible that names a record, and how. */
 export function backlinksQuery(
   story: Story,
