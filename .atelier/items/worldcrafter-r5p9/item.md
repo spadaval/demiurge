@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-r5p9
 title: A writer can say which articles a scene involves, so backlinks work without the agent
-status: open
+status: done
 mission: null
 labels: []
 priority: medium
@@ -31,3 +31,7 @@ Automatic recognition of names in prose is `worldcrafter-eh1z` and is larger. Th
 ## Scope
 
 The scene sheet in `app/src/app/` and the existing commands in `app/src/story/commands.ts`. No new record kinds, and no scanning of prose for names (`worldcrafter-eh1z`).
+
+## Report
+
+Done by the World section of a scene's Details (WorldLinks in app/src/app/sources.tsx) and by 6674c434 on the article's page. Tests: sources.app.test.tsx links and unlinks articles from the scene through setSceneActors and setSceneLinks, with no model; article.app.test.tsx, 'a scene is linked and unlinked where the article lists its scenes', shows the article's list follow without a reload. DESIGN.md ('The bar and the right column') describes both.
