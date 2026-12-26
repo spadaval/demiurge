@@ -67,3 +67,4 @@ A scene can now revisit an event without giving away a later revelation. Both th
 - 1-zppa.2: fixed in 2490a436b94b5c8999af5a0c193dbcc6dcdec1ae
 - 1-zppa.3: fixed in 2490a436b94b5c8999af5a0c193dbcc6dcdec1ae
 - 1-zppa.4: fixed in 2490a436b94b5c8999af5a0c193dbcc6dcdec1ae
+- 1-zppa.5: fixed in 06c3589ae83e36b0f6dbf3e2c0ba2db2bb609efa
