@@ -140,6 +140,8 @@ how the page looks was changed.
   for what changes at an event. The Timeline's page setup moved to
   `src/test/world-page.tsx` so both files share it.
 
+*Lead takeover note:* Mission lead took over after conditional approval (`2-8vtl`) solely to apply the two small conditional fixes (`currentVersion` guard for account text/removal and non-stale date confirmation message) with tests, record responses `2-8vtl.3` and `2-8vtl.4`, and merge.
+
 ### Responses
 
 - 1-xluu.1: fixed in b0bada5056446f6d7c2731668ece5be6f723c221

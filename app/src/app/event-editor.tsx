@@ -860,24 +860,27 @@ function Account({
   const name = quoted(story, self);
   const adding = `teller:${id}`;
   const form = writable ? forms.open(adding) : null;
+  /** The account as it stands right before a queued edit, if still on this event. */
+  const currentVersion = (now: Story) => {
+    const found = now.versions.find((v) => v.id === id);
+    return found?.event === of
+      ? ok(found)
+      : err(`The account is ${found ? "about another event" : "gone"} now.`);
+  };
   /** An account keeps its own list of tellers, read again as it is changed. */
   const tell = (who: string, tells: boolean, done: string) =>
     edit(
       {
         type: "updateVersion",
-        plan: (now) => {
-          const found = now.versions.find((v) => v.id === id);
-          if (found?.event !== of)
-            return err(
-              `The account is ${found ? "about another event" : "gone"} now.`,
-            );
-          const others = found.by.filter((other) => other !== who);
-          return ok({
-            type: "updateVersion",
-            id,
-            by: tells ? [...others, who] : others,
-          });
-        },
+        plan: (now) =>
+          currentVersion(now).map((found) => {
+            const others = found.by.filter((other) => other !== who);
+            return {
+              type: "updateVersion" as const,
+              id,
+              by: tells ? [...others, who] : others,
+            };
+          }),
       },
       done,
     );
@@ -913,7 +916,14 @@ function Account({
             danger: true,
             run: () =>
               void edit(
-                { type: "removeVersion", id },
+                {
+                  type: "removeVersion",
+                  plan: (now) =>
+                    currentVersion(now).map(() => ({
+                      type: "removeVersion" as const,
+                      id,
+                    })),
+                },
                 `Removed the account ${name}.`,
               ),
           },
@@ -927,7 +937,15 @@ function Account({
           label="Account"
           placeholder="What someone says happened"
           value={version.text}
-          command={(text) => ({ type: "updateVersion", id, text })}
+          command={(text) => ({
+            type: "updateVersion",
+            plan: (now) =>
+              currentVersion(now).map(() => ({
+                type: "updateVersion" as const,
+                id,
+                text,
+              })),
+          })}
           needed
         />
         {by.length > 0 && (

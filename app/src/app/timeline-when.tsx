@@ -197,7 +197,7 @@ export function WhenForm({
             .mapErr(({ message }) => message);
         },
       },
-      `${name} is now dated ${coordinate(story, { ...next, event: id, frame: WORLD_FRAME, precision: null, authority: { level: "asserted" } })}.`,
+      `Saved the date of ${name}.`,
     );
   };
   return (

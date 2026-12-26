@@ -556,6 +556,9 @@ describe("the event editor", () => {
       start: 400,
       end: 401,
     });
+    const report = view.querySelector(".edit-report")?.textContent ?? "";
+    expect(report).toContain("Saved the date of “The flood”.");
+    expect(report).not.toContain("312 AT");
   });
 
   describe("who tells an account", () => {
@@ -633,6 +636,63 @@ describe("the event editor", () => {
       });
       await refused(view, `The account is ${why} now.`);
       expect(await tellers()).toEqual(left);
+    });
+
+    test("unmounting a focused account draft after the account moved refuses and keeps the new event intact", async () => {
+      const { view, services } = await show("event:flood", told);
+      const input = editor(view).querySelector<
+        HTMLInputElement | HTMLTextAreaElement
+      >('[aria-label="Account"]');
+      if (!input) throw new Error("no Account field");
+      await act(async () => {
+        input.focus();
+      });
+      await fill(input, "Water spilled.");
+      await act(async () => {
+        await services.bible.edit({
+          type: "updateVersion",
+          id: "cut",
+          event: "war",
+          text: "Soldiers arrived.",
+        });
+      });
+      await until(
+        () =>
+          view
+            .querySelector(".edit-report")
+            ?.textContent?.includes(
+              "The account is about another event now.",
+            ) ?? false,
+      );
+      const savedNow = await saved();
+      expect(savedNow.versions).toHaveLength(1);
+      expect(savedNow.versions[0]).toMatchObject({
+        id: "cut",
+        event: "war",
+        text: "Soldiers arrived.",
+      });
+      expect(editor(view).textContent).toContain("Water spilled.");
+    });
+
+    test("removing an account queued behind moving it to another event refuses and leaves the moved account intact", async () => {
+      const { view, services } = await show("event:flood", told);
+      await pickMenu(view, menu, "Remove account", async () => {
+        // Queue the move right before the click runs inside pickMenu.
+        void services.bible.edit({
+          type: "updateVersion",
+          id: "cut",
+          event: "war",
+          text: "Soldiers arrived.",
+        });
+      });
+      await refused(view, "The account is about another event now.");
+      const savedNow = await saved();
+      expect(savedNow.versions).toHaveLength(1);
+      expect(savedNow.versions[0]).toMatchObject({
+        id: "cut",
+        event: "war",
+        text: "Soldiers arrived.",
+      });
     });
   });
 
