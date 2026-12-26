@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-nxmx
 title: Unify worldStateAt and scene context projection on holds.ts with write, read, search and Check scene
-status: in_review
+status: changes_requested
 mission: worldcrafter-4jvf
 labels: []
 priority: high
