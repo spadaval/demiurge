@@ -34,7 +34,12 @@ Owes mission criteria 7 and 8:
 
 ## Ready for review
 
-The lead refines the checkable list once `worldcrafter-nxmx` and `worldcrafter-gdym` land. It must verify the `N = 5` final assembled eval report, the end-to-end before/after braindump→`Check scene` continuity report with control cases and false-alarm counts, privacy denylist check (`check-private-terms.ts`), `worldcrafter-khao` closure, `cd app && bun run check`, and `bun run build`.
+- [ ] `app/scripts/eval-coauthor.ts` keeps all 10 baseline cases (`dating`, `atomic`, `knowledge`, `counts`, `versions`, `candidates`, `readerQuestions`, `deliberateGaps`, `containers`, `prose`) untouched and scored separately from new Schema v2 cases, and adds Schema v2 home classification cases covering `Relationship` (directional `kind`/`inverseKind`), `EntityState` (`heldBy`/`location`/`status`), `Etude` + `EtudeLink`, `Count.about`, `Drive`, and narrowed plot-tracked `Fact` (with offline unit tests and `--measure-only` confirming combined prompt + tool definitions `<= 14,000` characters).
+- [ ] Live `N = 5` assembled Co-author eval runs across both hosted profiles (`deepseek/deepseek-v4.1-flash-1214-uncensored` and `openai/gpt-5.4-mini`) under the mission `$5.00` SQLite spend cap, with exact prompt + tool counts, comparable 10-case baseline mean/min/max, and Schema v2 home classification accuracy recorded in `docs/rebuild/coauthor-eval.md` and `## Report`.
+- [ ] `app/scripts/eval-continuity.ts` implements an original from-scratch end-to-end before (`405ec020`) vs after (assembled) continuity eval (with `--dry-run` / offline unit tests): on both builds, the Co-author ingests the exact same braindump into an empty world (zero hand-entered `EntityState` or Schema v2 records), then `Check scene` runs on drafted scenes containing 6–8 seeded structural contradictions plus 1–2 premature-secret `Knowledge` control cases, sharing the `$5.00` mission spend ledger.
+- [ ] Live before (`405ec020`) vs after (assembled) continuity eval runs under the `$5.00` mission cap and records caught/seeded structural contradictions, caught/seeded premature-secret control cases, and false alarms for both builds in `docs/rebuild/coauthor-eval.md` and `## Report`.
+- [ ] `worldcrafter-khao` is ready to close (and closed on merge/backlog) recording Sumeet's 2026-12-25 decision and the empirical resolution from `worldcrafter-4jvf` (explicitly noting why no private fact table is published in this public repo).
+- [ ] `cd app && bun run check`, `bun run build`, and `bun scripts/check-private-terms.ts --range master..HEAD` pass with zero private terms and zero `any` types.
 
 ## Scope
 
