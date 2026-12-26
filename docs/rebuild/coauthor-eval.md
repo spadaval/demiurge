@@ -97,3 +97,11 @@ The default checks staged and unstaged additions and untracked files
 that Git does not ignore. The range checks each commit, including text
 removed by a later commit. Matching is case insensitive. It reports file
 and line numbers without printing the lines. A match exits nonzero.
+
+## Recorded pre-change baseline (`worldcrafter-4c92`, 2026-12-25)
+
+Measured at commit `7269fc90` on `https://api.nano-gpt.com/api/v1` (`N = 5`, `temperature: 0`, total spend `$0.28945` of `$5.00`; no local `llama.cpp` endpoint reachable):
+
+- **Prompt + tool overhead:** `9,731` system prompt + `12,833` tool definitions = **`22,564` chars** (`22,572` including JSON array punctuation; `write` alone is `8,753`).
+- **`deepseek/deepseek-v4.1-flash-1214-uncensored` (primary):** Mean **90.00%** (Min `90.00%`, Max `90.00%`, `$0.05723`). Passes: `dating` 5/5 (40/40 dates × 5), `atomic` 0/5, `knowledge` 5/5, `counts` 5/5, `versions` 5/5, `candidates` 5/5, `readerQuestions` 5/5, `deliberateGaps` 5/5, `containers` 5/5, `prose` 5/5.
+- **`openai/gpt-5.4-mini` (secondary):** Mean **86.00%** (Min `80.00%`, Max `90.00%`, `$0.23222`). Passes: `dating` 5/5 (40/40 dates × 5), `atomic` 1/5, `knowledge` 5/5, `counts` 4/5, `versions` 5/5, `candidates` 5/5, `readerQuestions` 3/5, `deliberateGaps` 5/5, `containers` 5/5, `prose` 5/5.

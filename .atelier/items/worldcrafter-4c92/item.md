@@ -26,8 +26,8 @@ Build a **from-scratch** multi-era stress-test fixture (original setting, origin
 - [x] A completely original, scratch-built multi-era world fixture lives in `app/src/test/` (or `app/scripts/fixtures/`) with 40+ events across backward and forward custom eras (e.g. `Before Tide` / `After Tide`), 20+ actors/entities, 15+ drives, memberships, objects, and a ~10k-char braindump source text—containing **zero** names, places, eras, or plot elements from any private world.
 - [x] A runnable privacy-check script (`app/scripts/check-private-terms.ts`) reads an optional local denylist outside the repo (`~/.config/demiurge/private-terms.txt`, skipping cleanly when absent) and fails if staged/committed diffs match any listed term.
 - [x] A runnable eval script (`app/scripts/eval-coauthor.ts`) exercises the real Co-author tools (`write`, `read`, `search`, `editProse`) with **no mocked passes**, reading credentials strictly from env vars (`DEMIURGE_EVAL_API_KEY`, `DEMIURGE_EVAL_BASE_URL`, `DEMIURGE_EVAL_MODEL`; optional `DEMIURGE_EVAL_LOCAL_URL` for `llama.cpp`; **never** reading from a D1/server export) under a `$5` mission spend cap.
-- [ ] The harness runs `N = 5` trials per case at `temperature: 0` (where supported) on named profiles (primary: Sumeet's co-author model `deepseek/deepseek-v4.1-flash-1214-uncensored`, plus a second fast hosted model; local `llama.cpp` if reachable), reporting mean pass rate, min/max spread, and exact prompt + tool schema character counts for: (a) dating 40 braindump events via `write` scored against the years in the text, (b) atomic multi-record creation with forward `kind:id` refs, (c) **every kind `worldcrafter-kv1y` will tier on demand** (`counts`, `versions`, `candidates`, `readerQuestions`, `deliberateGaps`, containers), and (d) prose edits.
-- [ ] Baseline `N = 5` numbers are recorded in the item report (or `docs/rebuild/`), and `cd app && bun run check` passes without requiring live API keys during unit tests.
+- [x] The harness runs `N = 5` trials per case at `temperature: 0` (where supported) on named profiles (primary: Sumeet's co-author model `deepseek/deepseek-v4.1-flash-1214-uncensored`, plus a second fast hosted model; local `llama.cpp` if reachable), reporting mean pass rate, min/max spread, and exact prompt + tool schema character counts for: (a) dating 40 braindump events via `write` scored against the years in the text, (b) atomic multi-record creation with forward `kind:id` refs, (c) **every kind `worldcrafter-kv1y` will tier on demand** (`counts`, `versions`, `candidates`, `readerQuestions`, `deliberateGaps`, containers), and (d) prose edits.
+- [x] Baseline `N = 5` numbers are recorded in the item report (or `docs/rebuild/`), and `cd app && bun run check` passes without requiring live API keys during unit tests.
 
 ## Scope
 
@@ -53,8 +53,23 @@ The local denylist was absent. Temporary lists exercised both clean and
 matching paths, including a leak removed in a later commit. A budget below
 the first reservation stopped the CLI with zero requests and zero spend.
 
-Pending live credentials, run from `app/` with `DEMIURGE_EVAL_API_KEY`
-and `DEMIURGE_EVAL_SECONDARY_MODEL` set. Use
-`bun scripts/eval-coauthor.ts --trials 5 --cap 5 --out /tmp/coauthor-baseline`
-and record the results here before submission. See
-`docs/rebuild/coauthor-eval.md` for the shared spend ledger and profile settings.
+### Live N = 5 Pre-Change Baseline (2026-12-25)
+
+*Lead takeover note:* Mission lead took over `worldcrafter-4c92` solely to run the live `N = 5` baseline via environment variables (keeping credentials out of delegated child prompts, using the synced NanoGPT provider explicitly authorized by Sumeet on 2026-12-25), record the baseline results, and submit.
+
+Command run from `app/` at commit `7269fc90` (`DEMIURGE_EVAL_BASE_URL=https://api.nano-gpt.com/api/v1`, `temperature: 0`, no local `llama.cpp` server configured):
+
+`bun scripts/eval-coauthor.ts --trials 5 --cap 5 --input-price 1.5 --output-price 5 --out /tmp/coauthor-baseline-4c92`
+
+Total mission spend: **`$0.28945` of `$5.00`** (`$0.05723` primary + `$0.23222` secondary).
+
+- **Primary (`deepseek/deepseek-v4.1-flash-1214-uncensored`):** Mean **90.00%** (Min 90.00%, Max 90.00%).
+  - `dating`: 5/5 (40/40 dates on all 5 trials)
+  - `atomic`: 0/5
+  - `knowledge`: 5/5, `counts`: 5/5, `versions`: 5/5, `candidates`: 5/5, `readerQuestions`: 5/5, `deliberateGaps`: 5/5, `containers`: 5/5, `prose`: 5/5
+- **Secondary (`openai/gpt-5.4-mini`):** Mean **86.00%** (Min 80.00%, Max 90.00%).
+  - `dating`: 5/5 (40/40 dates on all 5 trials)
+  - `atomic`: 1/5
+  - `knowledge`: 5/5, `counts`: 4/5, `versions`: 5/5, `candidates`: 5/5, `readerQuestions`: 3/5, `deliberateGaps`: 5/5, `containers`: 5/5, `prose`: 5/5
+
+Full baseline table is also recorded in `docs/rebuild/coauthor-eval.md`.
