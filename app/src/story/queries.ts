@@ -1,5 +1,6 @@
 import { resolveEventHierarchy } from "../time/hierarchy";
 import { activeStory } from "./trash";
+import type { SceneWorldContext } from "./world-state";
 /**
  * The story's read queries (`show`, `list`, `touches`, `scenes`,
  * `reader-order`, `span`, `trace`, `mentions`, `gaps`, `contradictions`,
@@ -897,12 +898,22 @@ function tellingsText(tellings: readonly Telling[]): string {
 }
 
 /** `reader-order --before`: what the scenes before it have told, briefly. */
-function toldBeforeLines(story: Story, index: number): string[] {
+export function toldBeforeLines(
+  story: Story,
+  index: number,
+  prose?: SceneWorldContext,
+): string[] {
   const scene = story.scenes[index];
   if (scene === undefined) return [];
   const anchor = sceneNow(story, scene);
   const now = anchor === undefined ? undefined : startOf(story, anchor);
-  const { told, withheld } = toldBefore(story, index);
+  // Only planning gets the withheld text and count history. Prose gets
+  // resolved counts separately, and no backlinks to future disclosures.
+  const reader = prose?.reader ?? toldBefore(story, index);
+  const told = prose
+    ? reader.told.filter(({ ref }) => !prose.hidden.has(formatRef(ref)))
+    : reader.told;
+  const withheld = prose ? [] : reader.withheld;
   const line = ({ ref, tellings }: ToldSoFar) => {
     const event = eventOf(story, ref);
     const when = event === undefined ? undefined : eventTime(story, event);
@@ -949,14 +960,34 @@ function toldBeforeLines(story: Story, index: number): string[] {
           : gap.ended === undefined
             ? "doesn't know"
             : `no longer ${gap.ended}`;
+    const versions =
+      gap?.believes.filter((version) => {
+        if (!prose) return true;
+        const key = formatRef(version);
+        if (prose.hidden.has(key)) return false;
+        return prose.knowledge.some(
+          ({ record, state }) =>
+            record.actor === viewpoint.id &&
+            formatRef(record.what) === key &&
+            !prose.concealed.has(`knowledge:${record.id}`) &&
+            (state.status === "holds" ||
+              // Without an opening, reader-order can still contrast an
+              // already told version with the event the reader saw.
+              (opens === undefined &&
+                state.status === "uncertain" &&
+                prose.known.has(key))),
+        );
+      }) ?? [];
     const believes =
-      gap === undefined || gap.believes.length === 0
+      versions.length === 0
         ? ""
-        : `, believes ${gap.believes.map((r) => shortDescribe(story, r)).join(" and ")}`;
-    const turns = viewpointTurns(story, viewpoint.id, ref, scene).map(
-      (t) =>
-        `; ${name} ${t.how === "knows" ? "knows" : "believes"}${formatRef(t.what) === formatRef(ref) ? "" : ` ${formatRef(t.what)}`} ${t.turn === "starts" ? "from" : "until"} ${formatRef({ kind: "event", id: t.event })}, in this scene`,
-    );
+        : `, believes ${versions.map((r) => shortDescribe(story, r)).join(" and ")}`;
+    const turns = prose
+      ? []
+      : viewpointTurns(story, viewpoint.id, ref, scene).map(
+          (t) =>
+            `; ${name} ${t.how === "knows" ? "knows" : "believes"}${formatRef(t.what) === formatRef(ref) ? "" : ` ${formatRef(t.what)}`} ${t.turn === "starts" ? "from" : "until"} ${formatRef({ kind: "event", id: t.event })}, in this scene`,
+        );
     return `${how === undefined ? "" : `; ${name} ${how}${believes}`}${turns.join("")}`;
   };
   const opening =
@@ -972,7 +1003,7 @@ function toldBeforeLines(story: Story, index: number): string[] {
           "Held back and not told yet:",
           ...withheld.map((ref) => `- ${shortDescribe(story, ref)}`),
         ]),
-    ...countsBefore(story, scene),
+    ...(prose ? [] : countsBefore(story, scene)),
   ];
 }
 

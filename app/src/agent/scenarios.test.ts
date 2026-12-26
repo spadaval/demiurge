@@ -20,8 +20,10 @@ import type {
   WorldRecords,
 } from "../storage/types";
 import documentsFile from "../story/fixtures/lighthouse.documents.json";
+import { readerOrderQuery } from "../story/queries";
 import { loadStory, saveStory } from "../story/store";
 import { parseStory, type Story } from "../story/story";
+import { emptyTimeline } from "../time/timeline";
 import { buildContextPacket, packetText } from "./context";
 import type { ProfileBindings } from "./profiles";
 import { defaultSystemPrompt } from "./prompt";
@@ -435,6 +437,12 @@ describe("a prose turn on one scene", () => {
     // the count that will change during the storm.
     const text = userText(request);
     expect(text).toContain("## What the reader has been told before it");
+    const [opening] = readerOrderQuery(fixture, "arrival")._unsafeUnwrap()
+      .lines;
+    expect(text).toContain(
+      `## What the reader has been told before it\n\n${opening}`,
+    );
+    expect(text).toContain("through the eyes of Mara");
     expect(text).toContain('Viewpoint: actor:mara ("Mara")');
     expect(text).not.toContain("9 of 12");
     expect(text).not.toContain("He owes the guild a ship.");
@@ -470,4 +478,184 @@ describe("a prose turn on one scene", () => {
     });
     expect(session.next).toBe("user");
   });
+});
+
+/** Exercise the actual message sent to the prose model, not just the snapshot. */
+async function slip(story: Story, scene: string) {
+  await value(saveStory(storage, story, now()));
+  stub.script(streamed(["Draft."]));
+  const runner = createAgentRunner({ storage, bindings, now });
+  const id = `draft-${scene}`;
+  await value(
+    runner.start({ id, role: "prose", scope: { kind: "scene", scene } }),
+  );
+  const outcome = await value(runner.send(id, "Draft this scene."));
+  expect(outcome.status).toBe("done");
+  const request = stub.received.at(-1);
+  if (!request) throw Error("No prose request");
+  return userText(request);
+}
+
+test("an unrevealed question hides the chosen answer even through Mara's knowledge", async () => {
+  const story = structuredClone(fixture);
+  const confession = story.scenes.find((s) => s.id === "confession");
+  if (!confession) throw Error("Missing confession");
+  confession.reveals = [{ kind: "openQuestion", id: "why-leave" }];
+  const early = await slip(story, "arrival");
+  expect(early).not.toMatch(/why-leave|He owes the guild a ship/);
+  expect(await slip(story, "confession")).toContain("open-question:why-leave");
+});
+
+test("a later event hides its versions, including knowledge of knowledge", async () => {
+  const story = structuredClone(fixture);
+  const night = story.scenes.find((s) => s.id === "storm-night");
+  if (!night) throw Error("Missing storm-night");
+  night.reveals = [{ kind: "event", id: "wreck" }];
+  story.knowledge = [
+    {
+      id: "account",
+      actor: "ivo",
+      how: "believes",
+      what: { kind: "version", id: "guild-account" },
+    },
+    {
+      id: "overheard",
+      actor: "mara",
+      how: "knows",
+      what: { kind: "knowledge", id: "account" },
+    },
+  ];
+  expect(await slip(story, "arrival")).not.toMatch(
+    /guild-account|guild says|knowledge:account/,
+  );
+  expect(await slip(story, "confession")).toContain("The guild says");
+});
+
+test("a count about even one hidden subject stays out of the slip", async () => {
+  const story = structuredClone(fixture);
+  const confession = story.scenes.find((s) => s.id === "confession");
+  if (!confession) throw Error("Missing confession");
+  confession.reveals.push({ kind: "entity", id: "skerry-point" });
+  story.counts.push({
+    id: "bodies",
+    label: "Bodies on the reef",
+    notes: "",
+    about: [
+      { kind: "actor", id: "mara" },
+      { kind: "entity", id: "skerry-point" },
+    ],
+    values: [{ at: "wreck", value: 397, note: "" }],
+  });
+  story.scenes = story.scenes.map((s) =>
+    s.id === "storm-night" || s.id === "confession"
+      ? { ...s, depicts: ["tide"] }
+      : s,
+  );
+  expect(await slip(story, "storm-night")).not.toMatch(
+    /Bodies on the reef|397/,
+  );
+  expect(await slip(story, "confession")).toContain("Bodies on the reef: 397");
+});
+
+test("later revelations keep the earlier cast, event, clues and payoff in their own telling", async () => {
+  const story = structuredClone(fixture);
+  const [first, second, third] = story.scenes;
+  if (!first || !second || !third) throw Error("Missing scenes");
+  first.implies = [{ kind: "fact", id: "oil-runs-out" }];
+  first.paysOff = [{ kind: "entity", id: "skerry-point" }];
+  second.actors = ["ivo"];
+  second.implies = [];
+  third.reveals.push(
+    { kind: "event", id: "storm" },
+    { kind: "actor", id: "ivo" },
+    ...first.implies,
+    ...first.plants,
+    ...first.paysOff,
+  );
+  const early = await slip(story, first.id);
+  for (const marker of [
+    "label: The storm",
+    'actor:ivo ("Ivo")',
+    "implies: fact:oil-runs-out",
+    "plants: object:lamp",
+    "paysOff: entity:skerry-point",
+  ])
+    expect(early).toContain(marker);
+  const middle = await slip(story, second.id);
+  expect(middle).toContain('## People in it\n\nactor:ivo ("Ivo")');
+  for (const marker of [
+    "shown in 1",
+    "implied in 1",
+    "planted in 1",
+    "paid off in 1",
+  ])
+    expect(middle).toContain(marker);
+  for (const sent of [early, middle])
+    expect(sent).not.toMatch(
+      /revealed in 3|reveals: event:storm|He owes the guild a ship|Ivo tells her about the debt/,
+    );
+});
+
+test("a want resolved in the scene is both a pressure and a live want at the opening", async () => {
+  const story = structuredClone(fixture);
+  story.timeline = {
+    ...emptyTimeline,
+    events: story.timeline.events,
+    constraints: [
+      {
+        id: "order",
+        a: "storm",
+        relation: "before",
+        b: "wreck",
+        duration: null,
+        authority: { level: "asserted" },
+      },
+    ],
+  };
+  const text = await slip(story, "storm-night");
+  expect(text).toContain('drive:keep-light ("Keep the lamp lit")');
+  expect(text.split("## People in it")[1]).toContain("Keep the lamp lit");
+  expect(text).not.toContain("The wreck breaks her faith");
+});
+
+test("prose gets Ivo's viewpoint gap but no withheld text, count history or future belief", async () => {
+  const story = structuredClone(fixture);
+  story.knowledge.push({
+    id: "secret-account",
+    actor: "ivo",
+    how: "believes",
+    what: { kind: "version", id: "secret" },
+  });
+  story.versions.push({
+    id: "secret",
+    event: "wreck",
+    text: "Secret account",
+    by: [],
+  });
+  const last = story.scenes.at(-1);
+  if (!last) throw Error("Missing confession");
+  last.withholds.push({ kind: "version", id: "secret" });
+  const text = await slip(story, "confession");
+  expect(text).toContain("through the eyes of Ivo");
+  expect(text).toContain("Ivo doesn't know, believes version:guild-account");
+  expect(text).not.toMatch(
+    /Held back and not told yet|Counts as the scene opens|Secret account|version:secret/,
+  );
+});
+
+test("changing the confession to Mara's viewpoint changes whose ignorance the slip marks", async () => {
+  const story = structuredClone(fixture);
+  const confession = story.scenes.find((s) => s.id === "confession");
+  if (!confession) throw Error("Missing confession");
+  confession.viewpoint = "mara";
+  story.knowledge.push({
+    id: "ivo-knows",
+    actor: "ivo",
+    how: "knows",
+    what: { kind: "fact", id: "oil-runs-out" },
+  });
+  const text = await slip(story, "confession");
+  expect(text).toContain("through the eyes of Mara");
+  expect(text).toContain("implied in 2; Mara doesn't know");
+  expect(text).not.toContain("Ivo doesn't know");
 });

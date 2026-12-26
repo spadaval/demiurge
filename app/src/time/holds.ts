@@ -285,7 +285,7 @@ function stateAt<T extends FactValueAt>(
   event: EventId,
   at: number | undefined,
 ): FactState {
-  const state = valueAt(
+  const state = sourcesAt(
     chronology,
     event,
     fact.base?.value ?? null,
@@ -334,6 +334,27 @@ export function valueAt<T>(
   base: T | null,
   changes: readonly ValueChange<T>[],
   through: readonly EventId[] = [],
+): ValueState<T> {
+  const state = sourcesAt(chronology, event, base, changes, through);
+  // Independent sources can agree even when their order is unknown. There
+  // is no unique starting event in that case. Legacy reveals and authority
+  // depend on the exact source, so stateAt keeps the candidates instead.
+  if (state.status === "uncertain") {
+    const first = state.candidates[0];
+    if (first && state.candidates.every((c) => c.value === first.value))
+      return first.value === null
+        ? { status: "absent", since: null }
+        : { status: "holds", value: first.value, since: null };
+  }
+  return state;
+}
+
+function sourcesAt<T>(
+  chronology: Chronology,
+  event: EventId,
+  base: T | null,
+  changes: readonly ValueChange<T>[],
+  through: readonly EventId[],
   at = chronology.point(event, "start"),
 ): ValueState<T> {
   const unknownEvents = new Set<EventId>();

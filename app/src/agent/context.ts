@@ -31,6 +31,7 @@ import {
   readerOrderQuery,
   scenesQuery,
   showQuery,
+  toldBeforeLines,
   touchesQuery,
 } from "../story/queries";
 import { describe, formatRef, parseRef } from "../story/refs";
@@ -42,13 +43,7 @@ import {
   type StoryStoreError,
 } from "../story/store";
 import { type StoredProse, storedProse } from "../story/stored-prose";
-import {
-  type Ref,
-  refExists,
-  resolveRef,
-  SCENE_LINK_KINDS,
-  type Story,
-} from "../story/story";
+import { type Ref, refExists, resolveRef, type Story } from "../story/story";
 
 import { type AgentScope, agentScopeProblem } from "./scope";
 
@@ -292,24 +287,12 @@ function sceneSections(
   // showQuery's backlinks, which include later changes and disclosures.
   if (forProse) {
     const context = projectScene(story, id);
-    const { lines, peopleLines, visible } = sceneEvidence(
+    const { lines, peopleLines, depicted, visible } = sceneEvidence(
       story,
       scene,
       context,
     );
     const name = (r: Ref) => describe(story, r);
-    const depicted = scene.depicts.flatMap((event) => {
-      const found = story.timeline.events.find((e) => e.id === event);
-      if (!found || !visible({ kind: "event", id: event })) return [];
-      return [
-        `event:${event}`,
-        `label: ${found.label}`,
-        found.summary,
-        ...story.participants
-          .filter((p) => p.event === event && visible(p.who))
-          .map((p) => `${name(p.who)} ${p.role}`),
-      ].filter(Boolean);
-    });
     return [
       {
         title: "The scene",
@@ -319,25 +302,12 @@ function sceneSections(
           ...(scene.viewpoint && visible({ kind: "actor", id: scene.viewpoint })
             ? [`Viewpoint: ${name({ kind: "actor", id: scene.viewpoint })}`]
             : []),
-          ...SCENE_LINK_KINDS.flatMap((how) =>
-            scene[how].filter(visible).map((r) => `${how}: ${name(r)}`),
-          ),
-          ...scene.pressures
-            .filter((id) => visible({ kind: "drive", id }))
-            .map((id) => name({ kind: "drive", id })),
           ...lines,
         ].filter(Boolean),
       },
       {
         title: "What the reader has been told before it",
-        lines: orNone(
-          context.reader.told
-            .filter((t) => visible(t.ref))
-            .map(
-              (t) =>
-                `${name(t.ref)} (${t.tellings.map((h) => h.how).join(", ")})`,
-            ),
-        ),
+        lines: toldBeforeLines(story, story.scenes.indexOf(scene), context),
       },
       { title: "Events it depicts", lines: orNone(depicted) },
       { title: "People in it", lines: orNone(peopleLines) },

@@ -68,7 +68,7 @@ function snapshot(
   eventId: EventId,
   through: readonly EventId[],
 ): WorldStateSnapshot {
-  const life = (starts: string[], ends: string[]) =>
+  const life = (starts: string[], ends: string[], span = through) =>
     valueAt<true>(
       chronology,
       eventId,
@@ -77,7 +77,7 @@ function snapshot(
         ...starts.map((event) => ({ event, value: true as const })),
         ...ends.map((event) => ({ event, value: null })),
       ],
-      through,
+      span,
     );
   const span = ({ since, until }: { since?: string; until?: string }) =>
     life(
@@ -159,6 +159,9 @@ function snapshot(
         : life(
             drive.origins,
             drive.turns.flatMap((t) => (t.at === undefined ? [] : [t.at])),
+            // A scene needs the want that motivates it, even when the
+            // scene itself resolves it. Read drives at the opening.
+            [],
           ),
     })),
     worldEtudes: story.etudes
@@ -303,49 +306,14 @@ export function sceneWorldContext(
       };
     });
   const reader = toldBefore(story, index);
-  // Revealing what a character knows can disclose a fact indirectly too.
-  const disclosure = (ref: Ref) => {
-    const keys = [formatRef(ref)];
-    if (ref.kind === "knowledge") {
-      const what = story.knowledge.find((k) => k.id === ref.id)?.what;
-      if (what?.kind === "fact") keys.push(formatRef(what));
-    }
-    return keys;
-  };
-  const known = new Set(
-    reader.told
-      .filter((t) => t.tellings.some((h) => h.how === "reveals"))
-      .flatMap((t) => disclosure(t.ref)),
-  );
-  const hidden = new Set(
-    story.scenes.flatMap((s) =>
-      [...s.reveals, ...s.withholds].flatMap(disclosure),
-    ),
-  );
-  for (const ref of known) hidden.delete(ref);
-  // A planned revelation belongs in the scene that actually tells it.
-  for (const key of scene.reveals.flatMap(disclosure)) hidden.delete(key);
   const world = snapshot(story, chronology, eventId, scene.depicts);
-  for (const { drive, state } of world.drives)
-    if (state.status !== "holds") hidden.add(`drive:${drive.id}`);
-  for (const { count, state } of world.counts)
-    if (state.status !== "holds") hidden.add(`count:${count.id}`);
-  // A link to someone's knowledge can itself disclose the secret it names.
-  let size: number;
-  do {
-    size = hidden.size;
-    for (const { record, state } of world.knowledge) {
-      if (state.status !== "holds" || hidden.has(formatRef(record.what)))
-        hidden.add(`knowledge:${record.id}`);
-    }
-  } while (size !== hidden.size);
+  const visibility = sceneVisibility(story, scene, reader, world);
   return {
     ...world,
     placementHint,
     storyEtudes,
     reader,
-    known,
-    hidden,
+    ...visibility,
     revealedBefore: revealedBy(
       {
         ...chronology,
@@ -357,3 +325,90 @@ export function sceneWorldContext(
 }
 
 export type SceneWorldContext = ReturnType<typeof sceneWorldContext>;
+
+/** A later reveal may name a clue already on the page. Keep that clue
+ * without importing the later telling or the answer it discloses. */
+function sceneVisibility(
+  story: Story,
+  scene: Scene,
+  reader: ReturnType<typeof toldBefore>,
+  world: WorldStateSnapshot,
+) {
+  const answers = new Map<string, string>();
+  for (const q of story.openQuestions) {
+    if (q.answer === undefined) continue;
+    const question = formatRef({ kind: "openQuestion", id: q.id });
+    const answer = formatRef({
+      kind: "candidate",
+      questionId: q.id,
+      id: q.answer,
+    });
+    answers.set(question, answer);
+    answers.set(answer, question);
+  }
+  const disclosure = (ref: Ref) => {
+    const key = formatRef(ref);
+    const paired = answers.get(key);
+    if (paired) return [key, paired];
+    if (ref.kind === "knowledge") {
+      const what = story.knowledge.find((k) => k.id === ref.id)?.what;
+      if (what?.kind === "fact") return [key, formatRef(what)];
+    }
+    return [key];
+  };
+  const known = new Set(
+    reader.told.flatMap(({ ref, tellings }) =>
+      tellings.some((h) => h.how === "reveals")
+        ? disclosure(ref)
+        : [formatRef(ref)],
+    ),
+  );
+  const hidden = new Set(
+    story.scenes.flatMap((s) =>
+      [...s.reveals, ...s.withholds].flatMap(disclosure),
+    ),
+  );
+  const shown = new Set([
+    ...known,
+    ...scene.reveals.flatMap(disclosure),
+    ...[...scene.implies, ...scene.plants, ...scene.paysOff].map(formatRef),
+    ...scene.depicts.map((id) => `event:${id}`),
+    ...scene.actors.map((id) => `actor:${id}`),
+  ]);
+  if (scene.viewpoint) shown.add(`actor:${scene.viewpoint}`);
+  for (const version of story.versions)
+    if (
+      hidden.has(`event:${version.event}`) &&
+      !shown.has(`event:${version.event}`)
+    )
+      hidden.add(`version:${version.id}`);
+  for (const key of shown) hidden.delete(key);
+
+  // Propagate omissions through labels and dependencies, including chains
+  // and cycles of knowledge and counts, before any consumer renders them.
+  const concealed = new Set(hidden);
+  const dependents = new Map<string, string[]>();
+  const dependsOn = (key: string, ref: Ref) => {
+    const source = formatRef(ref);
+    const list = dependents.get(source) ?? [];
+    list.push(key);
+    dependents.set(source, list);
+  };
+  for (const { drive, state } of world.drives)
+    if (state.status !== "holds") hidden.add(`drive:${drive.id}`);
+  for (const { count, state } of world.counts) {
+    const key = `count:${count.id}`;
+    if (state.status !== "holds") hidden.add(key);
+    for (const ref of count.about ?? []) dependsOn(key, ref);
+  }
+  for (const { record, state } of world.knowledge) {
+    const key = `knowledge:${record.id}`;
+    if (state.status !== "holds") hidden.add(key);
+    dependsOn(key, record.what);
+    dependsOn(key, { kind: "actor", id: record.actor });
+  }
+  // Set iteration visits newly added keys once as well.
+  for (const key of hidden)
+    for (const dependent of dependents.get(key) ?? []) hidden.add(dependent);
+  return { known, hidden, concealed };
+}

@@ -2,7 +2,7 @@
  * and eventual outcomes, so never serialize a whole record into a prose slip. */
 import { compileChronology } from "../time/chronology";
 import { describe, formatRef } from "./refs";
-import type { Ref, Scene, Story } from "./story";
+import { type Ref, SCENE_LINK_KINDS, type Scene, type Story } from "./story";
 import { type SceneWorldContext, sceneWorldContext } from "./world-state";
 
 export const projectScene = (story: Story, id: string) =>
@@ -56,7 +56,26 @@ export function sceneEvidence(
     add(formatRef(r.from), `${r.kind} ${name(r.to)}`);
     add(formatRef(r.to), `${r.inverseKind ?? r.kind} ${name(r.from)}`);
   }
-  const lines: string[] = [];
+  const depicted = scene.depicts.flatMap((event) => {
+    const found = story.timeline.events.find((e) => e.id === event);
+    if (!found || !visible({ kind: "event", id: event })) return [];
+    return [
+      `event:${event}`,
+      `label: ${found.label}`,
+      found.summary,
+      ...story.participants
+        .filter((p) => p.event === event && visible(p.who))
+        .map((p) => `${name(p.who)} ${p.role}`),
+    ].filter(Boolean);
+  });
+  const lines: string[] = [
+    ...SCENE_LINK_KINDS.flatMap((how) =>
+      scene[how].filter(visible).map((r) => `${how}: ${name(r)}`),
+    ),
+    ...scene.pressures
+      .filter((id) => visible({ kind: "drive", id }))
+      .map((id) => name({ kind: "drive", id })),
+  ];
   if (context.placementHint) lines.push(context.placementHint.message);
   for (const { count, state } of context.counts) {
     if (state.status !== "holds" || context.hidden.has(`count:${count.id}`))
@@ -101,5 +120,5 @@ export function sceneEvidence(
       ...drives.filter((d) => d.actorId === a.id).map((d) => d.want),
     ])
     .filter(Boolean);
-  return { cards, lines, peopleLines, drives, visible };
+  return { cards, lines, peopleLines, drives, visible, depicted };
 }

@@ -478,6 +478,7 @@ function buildUserPrompt(
       headerLines.push(
         "Resolved scene state",
         ...evidence.lines,
+        ...evidence.depicted,
         ...evidence.peopleLines,
         ...[...evidence.cards]
           .filter(([ref]) => !ref.startsWith("actor:"))

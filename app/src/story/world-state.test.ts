@@ -160,3 +160,36 @@ test("a scene placement supersedes the depicted event, while an unplaced scene n
     "uncertain",
   );
 });
+
+test("unordered origins agree on a live drive, including an origin in this scene", () => {
+  const chronology = order(["a", "before", "q"], ["b", "before", "q"]);
+  const story = structuredClone(lighthouse);
+  const drive = story.drives[0];
+  if (!drive) throw Error("Missing drive");
+  drive.origins = ["a", "b"];
+  drive.turns = [];
+  expect(worldStateAt(story, chronology, "q").drives[0]?.state).toEqual({
+    status: "holds",
+    value: true,
+    since: null,
+  });
+  expect(
+    valueAt(
+      chronology,
+      "q",
+      null,
+      [
+        { event: "a", value: true },
+        { event: "q", value: true },
+      ],
+      ["q"],
+    ),
+  ).toMatchObject({ status: "holds", value: true });
+  drive.origins = ["a", "q"];
+  const scene = story.scenes[0];
+  if (!scene) throw Error("Missing scene");
+  scene.depicts = ["q"];
+  expect(
+    sceneWorldContext(story, chronology, scene.id).drives[0]?.state.status,
+  ).toBe("holds");
+});
