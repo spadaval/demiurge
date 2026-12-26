@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-xoxn
 title: 'Sidebar: move through the Story and Wiki trees with the arrow keys'
-status: open
+status: done
 mission: null
 labels: []
 priority: medium
@@ -30,3 +30,7 @@ created_at: 2026-12-06T20:22:52.336943568Z
 ## Scope
 
 `app/src/app/rail.tsx`, `app/src/app/wiki-tree.tsx`, `app/src/app/styles.css` and their tests. Not the Layers popover, which has its own arrow keys.
+
+## Report
+
+Done by 62a251ab (merged with worldcrafter-2gyr). app/src/app/rail-tree.tsx is the one tree behind the Manuscript, World and Story trees: one tab stop (tabIndex 0 on one row), Up/Down/Left/Right/Home/End, role tree and treeitem with aria-level and aria-expanded. Row actions are on the keyboard through F2, Delete, Alt+Up/Down and the Menu key. The test 'the arrow keys walk and fold the tree from one tab stop, and typing finds a name' in wiki-tree.app.test.tsx drives it; the Manuscript uses the same component.
