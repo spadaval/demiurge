@@ -70,6 +70,57 @@ const outline = (events: readonly DossierEvent[]): string =>
     )
     .join(" ");
 
+test("an event that changes something about the article is told, named in it or not", () => {
+  const base = story({ siege: {}, night: { in: "siege" }, chart: {} }, [
+    at("siege", 12),
+    at("night", 12),
+    at("chart", 15),
+  ]);
+  const { chapters } = dossierOf(
+    {
+      ...base,
+      entityStates: [
+        {
+          id: "hurt",
+          subject: MARA,
+          attribute: "status",
+          event: "night",
+          value: "wounded",
+        },
+      ],
+    },
+    MARA,
+  );
+  expect(chapters.map(({ events }) => outline(events))).toEqual(["night"]);
+  const [night] = chapters[0]?.events ?? [];
+  expect(night?.role).toBeNull();
+  expect(night?.within).toBe("siege");
+  expect(night?.predicates.map(({ parts }) => parts)).toEqual([
+    [{ kind: "verb", text: "wounded", tone: "danger" }],
+  ]);
+
+  // Inside an event the article is named in, it opens that one.
+  const named = dossierOf(
+    {
+      ...base,
+      participants: [{ event: "siege", who: MARA, role: "" }],
+      entityStates: [
+        {
+          id: "hurt",
+          subject: MARA,
+          attribute: "status",
+          event: "night",
+          value: "wounded",
+        },
+      ],
+    },
+    MARA,
+  );
+  const [siege] = named.chapters[0]?.events ?? [];
+  expect(outline(siege ? [siege] : [])).toBe("siege(night)");
+  expect(siege?.opens).toBe(true);
+});
+
 test("events are told era by era, in the order of time, and the undated last", () => {
   const { chapters, span } = dossierOf(
     story(

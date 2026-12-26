@@ -20,6 +20,7 @@ import {
   NotebookText,
   PawPrint,
   Sparkles,
+  Spline,
   Split,
   StickyNote,
   Tag,
@@ -48,6 +49,7 @@ export const viewIcons = {
   questions: CircleHelp,
   contradictions: Split,
   timeline: Timer,
+  etudes: Spline,
 } satisfies Record<InspectorView, LucideIcon>;
 
 /** The one icon each kind of thing has, wherever it shows. */

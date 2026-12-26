@@ -84,12 +84,15 @@ const byName = (a: { name: string }, b: { name: string }) =>
   a.name.localeCompare(b.name);
 
 /** Every article that isn't in the event yet, by kind. */
-export function participantChoices(story: Story, id: string): Choices[] {
-  const there = new Set(
-    story.participants
-      .filter((p) => p.event === id)
-      .map(({ who }) => formatRef(who)),
+export const participantChoices = (story: Story, id: string): Choices[] =>
+  articleChoices(
+    story,
+    story.participants.filter((p) => p.event === id).map(({ who }) => who),
   );
+
+/** Every article but those `taken`, by kind. */
+export function articleChoices(story: Story, taken: readonly Ref[]): Choices[] {
+  const there = new Set(taken.map(formatRef));
   const of = (
     title: string,
     kind: "actor" | "object" | "entity",

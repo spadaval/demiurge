@@ -20,17 +20,10 @@ import {
 } from "lucide-react";
 import { err, ok } from "neverthrow";
 import { nanoid } from "platejs";
+import { Fragment, useEffect, useMemo, useRef } from "react";
 import {
-  Fragment,
-  type ReactNode,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import {
-  type ChangePart,
   type EventChange,
+  etudeTitle,
   eventChanges,
 } from "~/story/event-changes";
 import { formatRef, parseRef } from "~/story/refs";
@@ -39,8 +32,8 @@ import { refLabel } from "~/story/touches";
 import { worldTab } from "~/workspace/tabs";
 import { RecordTalk } from "./anchored-talk";
 import { type StoryEdit, useBibleEdits } from "./bible-edit";
+import { etudesOfEvent } from "./etudes-model";
 import {
-  type Choices,
   causeChoices,
   eventMentions,
   firstEra,
@@ -51,14 +44,7 @@ import {
   sceneChoices,
   tellerChoices,
 } from "./event-model";
-import { focusOnOpen } from "./focus-keeper";
-import {
-  type Forms,
-  type OpenForm,
-  SheetTab,
-  useFormDraft,
-  useForms,
-} from "./form-drafts";
+import { type Forms, SheetTab, useForms } from "./form-drafts";
 import { RecordText, UnfinishedTexts } from "./inspector-edits";
 import { type EventLinks, eventRow } from "./inspector-model";
 import {
@@ -72,14 +58,17 @@ import {
   Touches,
   useInspector,
   useRecordMenu,
+  ViewLink,
 } from "./inspector-parts";
+import { Field, LinkList, Links, PickForm } from "./link-fields";
 import { MenuButton, type MenuItem, menuItems, SEPARATOR } from "./menu";
 import { AddRow } from "./object-row";
 import { OnPageFrame } from "./page-frame";
+import { ChangeParts } from "./predicates";
 import { eventRelations, moment, RELATION_WORDS } from "./timeline-model";
 import { WhenButton, WhenForm } from "./timeline-when";
-import { AddButton, Part } from "./tool-panel";
-import { thingIcons } from "./view-icons";
+import { Part } from "./tool-panel";
+import { thingIcons, viewIcons } from "./view-icons";
 import "./event-editor.css";
 
 const scene = (id: string): Ref => ({ kind: "scene", id });
@@ -278,6 +267,12 @@ function EventFields({ id, label }: { id: string; label: string }) {
         icon: thingIcons.scene,
         run: () => forms.show("scene"),
       },
+    etudesOfEvent(story, id).length === 0 &&
+      story.etudes.length > 0 && {
+        label: "Etude",
+        icon: viewIcons.etudes,
+        run: () => forms.show("etude"),
+      },
   );
   return (
     <>
@@ -296,6 +291,7 @@ function EventFields({ id, label }: { id: string; label: string }) {
         <Causes id={id} end="cause" events={row.causes} forms={forms} />
         <Causes id={id} end="effect" events={effects} forms={forms} />
         <Scenes id={id} scenes={row.depictedBy} forms={forms} />
+        <Etudes id={id} forms={forms} />
       </dl>
       <Participants id={id} list={participants} forms={forms} />
       <Accounts id={id} list={accounts} forms={forms} />
@@ -317,33 +313,6 @@ function EventFields({ id, label }: { id: string; label: string }) {
       />
       <RecordTalk subject={event(id)} />
     </>
-  );
-}
-
-/** One field: its name, what it holds, and the form that adds to it. */
-function Field({
-  label,
-  add,
-  form,
-  children,
-}: {
-  label: string;
-  /** The `+` that adds to it. */
-  add?: { readonly label: string; readonly run: () => void } | undefined;
-  form?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className="record-field">
-      <dt>{label}</dt>
-      <dd>
-        <div className="event-field">
-          <div>{children}</div>
-          {add && <AddButton add={add} />}
-        </div>
-      </dd>
-      {form && <dd className="event-form">{form}</dd>}
-    </div>
   );
 }
 
@@ -477,42 +446,6 @@ function PartOf({ id }: { id: string }) {
 }
 
 // ── Causes, effects and scenes ───────────────────────────────────────────
-
-/** Links by name, each with the `×` that takes it out. */
-function Links({
-  refs,
-  remove,
-}: {
-  refs: readonly Ref[];
-  remove: (ref: Ref) => { readonly label: string; readonly run: () => void };
-}) {
-  const { writable } = useBibleEdits();
-  return (
-    <ul className="event-links">
-      {refs.map((ref) => {
-        const { label, run } = remove(ref);
-        return (
-          <li key={formatRef(ref)}>
-            <span>
-              <RecordRef subject={ref} />
-            </span>
-            {writable && (
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={label}
-                title="Remove"
-                onClick={run}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
 
 const CAUSAL = {
   cause: { label: "Because of", add: "Add a cause", pick: "Cause" },
@@ -663,6 +596,62 @@ function Scenes({
               `${name} no longer happens in ${quoted(story, ref)}.`,
             ),
         })}
+      />
+    </Field>
+  );
+}
+
+/** The arcs it is a part of. */
+function Etudes({ id, forms }: { id: string; forms: Forms }) {
+  const { story } = useInspector();
+  const { writable, edit } = useBibleEdits();
+  const form = writable ? forms.open("etude") : null;
+  const linked = etudesOfEvent(story, id);
+  if (linked.length === 0 && !form) return null;
+  const name = quoted(story, event(id));
+  const titles = new Map(story.etudes.map((e) => [e.id, etudeTitle(e)]));
+  const link = (etudeId: string) => ({ etudeId, target: event(id) });
+  const choices = [...titles]
+    .filter(([id]) => !linked.some((e) => e.id === id))
+    .map(([value, name]) => ({ value, name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <Field
+      label="Etudes"
+      add={
+        writable && !form && choices.length > 0
+          ? { label: "Add an Etude", run: () => forms.show("etude") }
+          : undefined
+      }
+      form={
+        form && (
+          <PickForm
+            form={form}
+            name={`Add an Etude to ${name}`}
+            pick={{ label: "Etude", groups: [{ title: "Etudes", choices }] }}
+            add={({ choice }) =>
+              edit(
+                { type: "setEtudeLink", ...link(choice) },
+                `${name} is now in “${titles.get(choice)}”.`,
+              )
+            }
+          />
+        )
+      }
+    >
+      <LinkList
+        links={linked.map((etude) => ({
+          key: etude.id,
+          name: <ViewLink view="etudes">{etudeTitle(etude)}</ViewLink>,
+          remove: {
+            label: `Remove Etude “${etudeTitle(etude)}”`,
+            run: () =>
+              void edit(
+                { type: "removeEtudeLink", ...link(etude.id) },
+                `${name} is no longer in “${etudeTitle(etude)}”.`,
+              ),
+          },
+        }))}
       />
     </Field>
   );
@@ -994,176 +983,12 @@ function WhatChanges({ changes }: { changes: readonly EventChange[] }) {
             data-source={change.source}
           >
             <div className="row-body">
-              <Change change={change} />
+              <ChangeParts parts={change.parts} record={change.record} />
               {change.note !== "" && <p className="row-line">{change.note}</p>}
             </div>
           </li>
         ))}
       </ul>
     </Part>
-  );
-}
-
-/** Its parts in a row. A record none of them names is behind the verb. */
-function Change({ change: { parts, record } }: { change: EventChange }) {
-  const named = parts.some(
-    (part) =>
-      part.kind === "ref" &&
-      record !== null &&
-      formatRef(part.ref) === formatRef(record),
-  );
-  const say = (part: ChangePart) => {
-    if (part.kind === "ref") return <RecordRef subject={part.ref} />;
-    if (part.kind === "text") return part.text;
-    return record && !named ? (
-      <RecordRef subject={record} className="ref change-verb">
-        {part.text}
-      </RecordRef>
-    ) : (
-      <span className="change-verb">{part.text}</span>
-    );
-  };
-  return parts.map((part, i) => (
-    // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one sentence
-    <Fragment key={i}>
-      {i > 0 && " "}
-      {say(part)}
-    </Fragment>
-  ));
-}
-
-// ── Adding ───────────────────────────────────────────────────────────────
-
-interface Picked {
-  readonly choice: string;
-  readonly text: string;
-}
-
-/**
- * One thing to add: chosen from a list, with words of its own where it has
- * any. What must be there comes first.
- */
-function PickForm({
-  form,
-  name,
-  pick,
-  text,
-  add,
-}: {
-  form: OpenForm;
-  /** What it does, read out, and what Home calls it while unfinished. */
-  name: string;
-  pick: {
-    readonly label: string;
-    readonly groups: readonly Choices[];
-    /** What choosing nobody is called, where that is a choice. */
-    readonly optional?: string;
-  };
-  text?: {
-    readonly label: string;
-    readonly placeholder: string;
-    readonly needed?: boolean;
-  };
-  /** Resolves true once it is saved. */
-  add: (picked: Picked) => Promise<boolean>;
-}) {
-  const [draft, setDraft] = useFormDraft<Picked>(
-    form,
-    { choice: "", text: "" },
-    {
-      name,
-      text: ({ text }) => text,
-      dirty: ({ choice, text }) => choice !== "" || text !== "",
-    },
-  );
-  const [saving, setSaving] = useState(false);
-  const { groups } = pick;
-  // What was chosen can have gone, or been added elsewhere, since.
-  const choice = groups.some(({ choices }) =>
-    choices.some(({ value }) => value === draft.choice),
-  )
-    ? draft.choice
-    : "";
-  const written = draft.text.trim();
-  const ready =
-    (choice !== "" || pick.optional !== undefined) &&
-    (written !== "" || !text?.needed);
-  const words = text && (
-    <label className="field pick-text">
-      {text.label}
-      <textarea
-        rows={1}
-        placeholder={text.placeholder}
-        value={draft.text}
-        ref={text.needed ? focusOnOpen : null}
-        readOnly={saving}
-        onChange={(e) => setDraft({ ...draft, text: e.target.value })}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
-            return;
-          e.preventDefault();
-          e.currentTarget.form?.requestSubmit();
-        }}
-      />
-    </label>
-  );
-  const options = (list: Choices["choices"]) =>
-    list.map(({ value, name }) => (
-      <option key={value} value={value}>
-        {name}
-      </option>
-    ));
-  return (
-    <form
-      className="pick-form"
-      aria-label={name}
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!ready || saving) return;
-        setSaving(true);
-        void add({ choice, text: written }).then((saved) => {
-          setSaving(false);
-          if (saved) form.close();
-        });
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
-        e.preventDefault();
-        e.stopPropagation();
-        form.close();
-      }}
-    >
-      {text?.needed && words}
-      <label className="field">
-        {pick.label}
-        <select
-          value={choice}
-          ref={text?.needed ? null : focusOnOpen}
-          onChange={(e) => setDraft({ ...draft, choice: e.target.value })}
-        >
-          <option value="">{pick.optional ?? "Choose one"}</option>
-          {groups.length > 1
-            ? groups.map(({ title, choices }) => (
-                <optgroup key={title} label={title}>
-                  {options(choices)}
-                </optgroup>
-              ))
-            : groups.flatMap(({ choices }) => options(choices))}
-        </select>
-      </label>
-      {!text?.needed && words}
-      <div className="actions">
-        <button type="submit" className="button" disabled={!ready || saving}>
-          Add
-        </button>
-        <button
-          type="button"
-          className="button button-ghost"
-          onClick={form.close}
-        >
-          Cancel
-        </button>
-      </div>
-    </form>
   );
 }

@@ -250,6 +250,97 @@ describe("the spine", () => {
   });
 });
 
+describe("narrowed to an Etude", () => {
+  const story = applyStoryCommands(base, [
+    {
+      type: "setEtude",
+      id: "fog",
+      title: "The long fog",
+      summary: "",
+      scope: "world",
+      until: "lamps",
+    },
+    {
+      type: "setEtude",
+      id: "rot",
+      title: "Rot",
+      summary: "",
+      scope: "story",
+    },
+    ...["gate", "truce"].map(
+      (id): StoryCommand => ({
+        type: "setEtudeLink",
+        etudeId: "fog",
+        target: { kind: "event", id },
+      }),
+    ),
+  ])._unsafeUnwrap().story;
+  const filter = (view: HTMLElement) => {
+    const found = view.querySelector<HTMLSelectElement>(
+      'select[aria-label="Etude"]',
+    );
+    if (!found) throw new Error("no filter");
+    return found;
+  };
+
+  test("lists its events alone, each by its own era, and all of them again", async () => {
+    const { view, kept } = await show(story);
+    const all = outline(view);
+    await fill(filter(view), "fog");
+    expect(outline(view)).toEqual([
+      "Before Tide 11 BT",
+      "  The truce",
+      "After Tide 3 AT",
+      "  The lamps are lit",
+      "Unplaced",
+      "  The gate falls",
+    ]);
+    expect(view.querySelector(".page-meta")?.textContent).toBe("3 of 8 events");
+    expect(item(view, "The truce").textContent).toContain("part of The war");
+    // Beside rows it can't see, a row isn't moved and none is added.
+    expect(
+      item(view, "The truce").querySelector('[draggable="true"]'),
+    ).toBeNull();
+    expect(buttons(view).map((b) => b.textContent)).not.toContain("Add event");
+    expect(kept.get("worldcrafter:w1:timeline")).toContain('"fog"');
+
+    await fill(filter(view), "rot");
+    expect(outline(view)).toEqual([]);
+    expect(view.textContent).toContain("No events in this Etude yet.");
+    await fill(filter(view), "");
+    expect(outline(view)).toEqual(all);
+  });
+
+  test("narrows the table too, and one that is gone narrows nothing", async () => {
+    const { view, services } = await show(story);
+    await resize(1400);
+    const table = [...view.querySelectorAll("label")].find(
+      (l) => l.textContent === "Table",
+    );
+    if (!table) throw new Error("no table");
+    await click(table.querySelector("input") ?? table);
+    await fill(filter(view), "fog");
+    const listed = () =>
+      [...view.querySelectorAll(".table-event .row-link")].map(
+        (a) => a.textContent,
+      );
+    expect(listed()).toEqual([
+      "The truce",
+      "The lamps are lit",
+      "The gate falls",
+    ]);
+    await act(async () => {
+      await services.bible.edit({ type: "removeEtude", id: "fog" });
+    });
+    await until(() => listed().length === 8);
+  });
+
+  test("a world without any has no filter", async () => {
+    const { view } = await show();
+    expect(view.querySelector('select[aria-label="Etude"]')).toBeNull();
+  });
+});
+
 describe("the table", () => {
   test("is offered from 1080px, and a narrower page has the spine", async () => {
     await resize(1079);

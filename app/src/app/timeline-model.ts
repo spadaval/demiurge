@@ -86,6 +86,8 @@ export interface WorldTimeline {
 export function worldTimeline(
   story: Story,
   contradictions: readonly Contradiction[],
+  /** The only events to list, where not every one is. */
+  only: ReadonlySet<EventId> | null = null,
 ): WorldTimeline {
   const { placed, unplaced } = eventRows(story, contradictions);
   const rows = new Map(
@@ -131,12 +133,23 @@ export function worldTimeline(
         )
         .sort((a, b) => start(a) - start(b)),
     );
-    return groupIds(story, [...rows.keys()]).map((group) => ({
+    const listed = [...rows.keys()].filter((id) => only?.has(id) ?? true);
+    return groupIds(story, listed).map((group) => ({
       ...group,
       items: flat(group.items).flatMap((id) => rows.get(id) ?? []),
     }));
   };
-  return { spine, table, hierarchy };
+  if (!only) return { spine, table, hierarchy };
+  // What an event is inside of may not be listed, so each stands by its own
+  // date and says what it is part of.
+  return {
+    spine: table().map((group) => ({
+      ...group,
+      items: group.items.map((row) => ({ row, nested: [] })),
+    })),
+    table,
+    hierarchy,
+  };
 }
 
 const rootsOf = (story: Story, hierarchy: EventHierarchy) =>

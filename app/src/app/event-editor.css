@@ -90,33 +90,9 @@
   gap: 8px 16px;
 }
 
-.event-field {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.event-field > :first-child {
-  flex: 1;
-  min-width: 0;
-}
-
-.event-field > .icon-button {
-  align-self: flex-start;
-  margin-block: -6px;
-}
-
 .event-moment.time {
   margin-left: 12px;
   color: var(--time);
-}
-
-.record .properties > div > .event-form {
-  grid-column: 1 / -1;
-}
-
-.event-form > form {
-  margin: 4px 0 8px;
 }
 
 .event-parent {
@@ -127,50 +103,6 @@
 
 .event-parent > .icon-button {
   margin-block: -6px;
-}
-
-.event-links {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.event-links > li {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-}
-
-.event-links > li + li {
-  margin-top: 8px;
-}
-
-.event-links .icon-button {
-  height: 21px;
-  opacity: 0;
-}
-
-.event-links > li:is(:hover, :focus-within) .icon-button {
-  opacity: 1;
-}
-
-.pick-form {
-  display: grid;
-  gap: 12px;
-  max-width: var(--prose-width);
-  margin: 4px 0 16px;
-  padding: 16px;
-  border-radius: var(--radius);
-  background: var(--raised);
-}
-
-.pick-form :is(select, textarea) {
-  width: 100%;
-  min-width: 0;
-}
-
-.pick-form textarea {
-  min-height: 0;
 }
 
 /* ── Its lists ────────────────────────────────────────────────────────── */
@@ -215,23 +147,6 @@
   color: var(--ink);
 }
 
-.event-changes .ref {
-  text-decoration-color: transparent;
-}
-
-.event-changes .ref:hover {
-  text-decoration-color: currentColor;
-}
-
-.change-verb,
-.event-changes .change-verb {
-  color: var(--ink-3);
-}
-
-.event-changes .change-verb:hover:is(a) {
-  color: var(--ink);
-}
-
 .event-editor > .add-row {
   margin-top: 24px;
 }
@@ -254,29 +169,5 @@
   .participant > .record-text {
     flex-basis: 100%;
     order: 1;
-  }
-}
-
-@media (pointer: coarse) {
-  .event-links .icon-button {
-    opacity: 1;
-  }
-
-  .event-field > .icon-button {
-    margin-block: 0;
-  }
-
-  .event-links > li {
-    min-height: 44px;
-    align-items: center;
-  }
-
-  .event-links .icon-button {
-    width: 44px;
-    height: 44px;
-  }
-
-  .event-links > li + li {
-    margin-top: 0;
   }
 }

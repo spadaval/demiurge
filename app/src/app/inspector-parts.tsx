@@ -18,7 +18,6 @@ import { formatRef } from "~/story/refs";
 import { describePosition } from "~/story/render";
 import { numberedScene } from "~/story/scene-numbers";
 import {
-  type Membership,
   type Ref,
   refExists,
   resolveRef,
@@ -290,21 +289,27 @@ export function Dotted({ items }: { items: readonly ReactNode[] }) {
   );
 }
 
-/** When a membership began and ended: "joined at The storm". */
-export function MembershipSpan({ membership: m }: { membership: Membership }) {
-  if (m.since === undefined && m.until === undefined) return null;
+/** At which events something began and ended: "joined at The storm". */
+export function TurnSpan({
+  of: { since, until },
+  words: [began, ended],
+}: {
+  of: { readonly since?: string; readonly until?: string };
+  words: readonly [began: string, ended: string];
+}) {
+  if (since === undefined && until === undefined) return null;
   return (
     <span className="row-note">
       <Dotted
         items={[
-          m.since !== undefined && (
+          since !== undefined && (
             <>
-              joined at <RecordRef subject={event(m.since)} />
+              {began} at <RecordRef subject={event(since)} />
             </>
           ),
-          m.until !== undefined && (
+          until !== undefined && (
             <>
-              left at <RecordRef subject={event(m.until)} />
+              {ended} at <RecordRef subject={event(until)} />
             </>
           ),
         ]}

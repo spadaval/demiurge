@@ -1,11 +1,12 @@
 /**
- * An article's story in time: the events that name it, by the era they fall
- * in, each with the events nested in it. And where in all that the page is
+ * An article's story in time: the events that name it or change something
+ * about it, by the era they fall in, each with the events nested in it. And where in all that the page is
  * being read, from how far down it is scrolled. Pure functions;
  * `./article-page.tsx` and `./horizon-bar.tsx` set them.
  */
 
 import { type Era, eraAt, erasOf, eraYearName } from "~/story/eras";
+import { changesOf, type Predicate } from "~/story/event-changes";
 import { eventsInStoryOrder } from "~/story/order";
 import { formatRef } from "~/story/refs";
 import { describePosition } from "~/story/render";
@@ -18,6 +19,8 @@ export interface DossierEvent {
   readonly event: TimeEvent;
   /** The article's part in it: null when the event doesn't name it. */
   readonly role: string | null;
+  /** What it changed about the article, each with its verb first. */
+  readonly predicates: readonly Predicate[];
   /** Its year, or years: `14 BT`, `14 BT – 12 BT`. Null without a date. */
   readonly date: string | null;
   /** What else its date says, the year left out: `4 October, dawn`. */
@@ -26,7 +29,8 @@ export interface DossierEvent {
   readonly within: EventId | null;
   /** The events directly inside it, in story order. */
   readonly nested: readonly DossierEvent[];
-  /** Whether something inside it names the article, and so is shown at once. */
+  /** Whether something inside it is about the article, and so is shown at
+   * once. */
   readonly opens: boolean;
 }
 
@@ -101,6 +105,10 @@ export function dossierOf(story: Story, subject: Ref): Dossier {
         [roles.get(event), role.trim()].filter(Boolean).join(", "),
       );
 
+  const changes = changesOf(story, subject);
+  /** Whether an event is part of the article's story. */
+  const isOwn = (id: EventId) => roles.has(id) || changes.has(id);
+
   /** An event's own date, or else the dates of what is inside it. */
   const datesOf = (id: EventId): readonly Position[] => {
     const own = worldPosition(story, id);
@@ -123,6 +131,7 @@ export function dossierOf(story: Story, subject: Ref): Dossier {
     return {
       event,
       role: roles.get(event.id) ?? null,
+      predicates: changes.get(event.id) ?? [],
       date: !position
         ? null
         : inYears
@@ -135,14 +144,14 @@ export function dossierOf(story: Story, subject: Ref): Dossier {
           : position.precision,
       within,
       nested,
-      opens: nested.some((child) => child.role !== null || child.opens),
+      opens: nested.some((child) => isOwn(child.event.id) || child.opens),
     };
   };
 
   /** Whether an event it is part of is shown, and so shows it. */
   const isInside = (id: EventId): boolean => {
     for (let up = parents.get(id); up !== undefined; up = parents.get(up))
-      if (roles.has(up)) return true;
+      if (isOwn(up)) return true;
     return false;
   };
 
@@ -174,7 +183,7 @@ export function dossierOf(story: Story, subject: Ref): Dossier {
     }
   >();
   for (const event of ordered) {
-    if (!roles.has(event.id) || isInside(event.id)) continue;
+    if (!isOwn(event.id) || isInside(event.id)) continue;
     const places = placesOf(event.id);
     const start = startOf(places);
     const era: Era | undefined =

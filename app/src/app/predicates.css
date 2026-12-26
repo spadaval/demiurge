@@ -1,0 +1,50 @@
+/*
+ * The verbs of what changes in the story (predicates.tsx), in the event editor
+ * and in an article's eras. The hue repeats what the verb says.
+ */
+
+.change-verb {
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.change-verb:is([data-tone="good"], :has([data-tone="good"])) {
+  color: var(--good);
+}
+
+.change-verb:is([data-tone="danger"], :has([data-tone="danger"])) {
+  color: var(--danger);
+}
+
+.change-verb:is([data-tone="time"], :has([data-tone="time"])) {
+  color: var(--time);
+}
+
+.change-verb:is([data-tone="arc"], :has([data-tone="arc"])) {
+  color: var(--arc);
+}
+
+.predicates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-xs);
+  color: var(--ink-2);
+}
+
+.predicates > li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.predicates .ref,
+.event-changes .ref {
+  text-decoration-color: transparent;
+}
+
+:is(.predicates, .event-changes) .ref:hover {
+  text-decoration-color: currentColor;
+}

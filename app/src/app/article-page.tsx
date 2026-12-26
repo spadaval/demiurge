@@ -19,11 +19,12 @@ import {
 } from "react";
 import type { StoryCommand } from "~/story/commands";
 import { countSeries, seriesTexts } from "~/story/counts";
+import { startingStates, tieSides } from "~/story/event-changes";
 import { membershipsInStoryOrder } from "~/story/order";
 import { entityBacklinks } from "~/story/queries";
 import { formatRef } from "~/story/refs";
 import { numberedScene } from "~/story/scene-numbers";
-import type { Count, Ref } from "~/story/story";
+import { type Count, type Ref, refExists } from "~/story/story";
 import { refLabel } from "~/story/touches";
 import type { DocumentSession } from "~/workspace/document-session";
 import { RecordTalk } from "./anchored-talk";
@@ -54,12 +55,12 @@ import {
   capital,
   Dotted,
   event,
-  MembershipSpan,
   plural,
   quoted,
   RecordRef,
   SceneYear,
   sameRef,
+  TurnSpan,
   useInspector,
   useRecordMenu,
 } from "./inspector-parts";
@@ -72,6 +73,7 @@ import {
 } from "./menu";
 import { AddMotivation, Motivation } from "./motivations";
 import { AddRow } from "./object-row";
+import { ChangeParts, Predicates } from "./predicates";
 import { useMentions } from "./sources";
 import {
   type ArticleLinkKind,
@@ -323,6 +325,7 @@ function EventRow({
       <div className="row-body">
         <RecordRef subject={event(id)} className="row-link" />
         {summary.trim() !== "" && <p className="era-note">{summary}</p>}
+        <Predicates list={item.predicates} />
         {(moment !== null || item.role || item.within !== null) && (
           <p className="row-line">
             <Dotted
@@ -384,6 +387,14 @@ function Connections({
   const memberships = person ? membershipsInStoryOrder(story) : [];
   const memberOf = memberships.filter((m) => m.member === subject.id);
   const members = memberships.filter((m) => m.group === subject.id);
+  const ties = story.relationships.flatMap((tie) =>
+    tieSides(tie).flatMap(({ subject: end, kind, other }, i) =>
+      same(end) && refExists(story, other)
+        ? [{ key: `${tie.id}/${i}`, tie, kind, other }]
+        : [],
+    ),
+  );
+  const start = startingStates(story, subject);
   const holds = person
     ? story.knowledge.filter((k) => k.actor === subject.id)
     : [];
@@ -431,6 +442,33 @@ function Connections({
   );
   return (
     <>
+      {start.length > 0 && (
+        <Part title="At the start">
+          <Predicates list={start} />
+        </Part>
+      )}
+      {ties.length > 0 && (
+        <Part title="Relationships">
+          {list(
+            ties.map(({ key, tie, kind, other }) => (
+              <li key={key} className="record-row">
+                <div className="row-body">
+                  <ChangeParts
+                    parts={[
+                      { kind: "verb", text: kind, tone: "neutral" },
+                      { kind: "ref", ref: other },
+                    ]}
+                  />
+                  <TurnSpan of={tie} words={["began", "ended"]} />
+                  {tie.note.trim() !== "" && (
+                    <p className="row-line">{tie.note}</p>
+                  )}
+                </div>
+              </li>
+            )),
+          )}
+        </Part>
+      )}
       {person && (drives.length > 0 || newDrive) && (
         <Part title="Motivations" add={plus("drive", "Add motivation")}>
           {list(drives.map((d) => <Motivation key={d.id} drive={d} />))}
@@ -442,7 +480,7 @@ function Connections({
           {list(
             memberOf.map((m) => (
               <Row key={m.id} subject={actor(m.group)}>
-                <MembershipSpan membership={m} />
+                <TurnSpan of={m} words={["joined", "left"]} />
               </Row>
             )),
           )}
@@ -453,7 +491,7 @@ function Connections({
           {list(
             members.map((m) => (
               <Row key={m.id} subject={actor(m.member)}>
-                <MembershipSpan membership={m} />
+                <TurnSpan of={m} words={["joined", "left"]} />
               </Row>
             )),
           )}

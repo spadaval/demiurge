@@ -219,6 +219,7 @@ describe("the World inspector", () => {
     // The timeline is the World's, so the sidebar shows that half.
     expect(planning()).toEqual([
       ["Timeline", undefined],
+      ["Etudes", undefined],
       ["Contradictions", "1"],
     ]);
     expect(
@@ -264,7 +265,7 @@ describe("the World inspector", () => {
   test("a person's article has what they want", async () => {
     const { view } = await render(await setup(), "/world?at=actor:mara");
     expect(part(view, "Motivations")).toEqual([
-      "Keep the lamp litShips founder on the reef · Rations the oilfrom The storm · opposes Sell the light to the crown · flips into Leave the island at The wreck",
+      "Keep the lamp litShips founder on the reef · Rations the oilbegan at The storm · opposes Sell the light to the crown · flips into Leave the island at The wreck",
     ]);
   });
 

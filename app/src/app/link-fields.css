@@ -1,0 +1,96 @@
+/*
+ * The fields that hold links, and the form that adds one (link-fields.tsx). They
+ * stand on a record's page (inspector.css).
+ */
+
+.link-field {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.link-field > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.link-field > .icon-button {
+  align-self: flex-start;
+  margin-block: -6px;
+}
+
+.record .properties > div > .link-form {
+  grid-column: 1 / -1;
+}
+
+.link-form > form {
+  margin: 4px 0 8px;
+}
+
+.link-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link-list > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.link-list > li + li {
+  margin-top: 8px;
+}
+
+.link-list .icon-button {
+  height: 21px;
+  opacity: 0;
+}
+
+.link-list > li:is(:hover, :focus-within) .icon-button {
+  opacity: 1;
+}
+
+.pick-form {
+  display: grid;
+  gap: 12px;
+  max-width: var(--prose-width);
+  margin: 4px 0 16px;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.pick-form :is(select, textarea) {
+  width: 100%;
+  min-width: 0;
+}
+
+.pick-form textarea {
+  min-height: 0;
+}
+
+@media (pointer: coarse) {
+  .link-list .icon-button {
+    opacity: 1;
+  }
+
+  .link-field > .icon-button {
+    margin-block: 0;
+  }
+
+  .link-list > li {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .link-list .icon-button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .link-list > li + li {
+    margin-top: 0;
+  }
+}

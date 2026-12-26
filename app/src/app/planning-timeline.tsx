@@ -3,7 +3,8 @@
  * place to the events inside one, or on a wide page in a table. A date is set
  * on the event's own row, and rows are dragged, or moved with Alt and the
  * arrow keys, into the order they happened. Then the quantities that change.
- * On a wide page an event opens in a panel beside the list
+ * It can be narrowed to the events of one Etude. On a wide page an event opens
+ * in a panel beside the list
  * (`./event-editor.tsx`); on any other it opens as a page.
  */
 import { ArrowDown, ArrowUp, CalendarClock, ChevronRight } from "lucide-react";
@@ -22,10 +23,12 @@ import {
 } from "react";
 import { countSeries, seriesTexts } from "~/story/counts";
 import { eraAt, erasOf } from "~/story/eras";
+import { etudeTitle } from "~/story/event-changes";
 import type { Count, Story } from "~/story/story";
 import { refLabel } from "~/story/touches";
 import { useBibleEdits } from "./bible-edit";
 import { useRowDrag } from "./drag";
+import { eventsOfEtude } from "./etudes-model";
 import { EventPanel } from "./event-editor";
 import { type Forms, useForms } from "./form-drafts";
 import { useServices, useStore } from "./hooks";
@@ -102,6 +105,9 @@ interface Rows {
   readonly beside: string | null;
   readonly dnd: ReturnType<typeof useRowDrag<string>>;
   move(event: string, beside: string, after: boolean): void;
+  /** What each event is part of, while only an Etude's are listed: the list
+   * doesn't show it then, and nothing in it can be moved. */
+  readonly parents: ReadonlyMap<string, string> | null;
 }
 const RowsContext = createContext<Rows | null>(null);
 
@@ -115,7 +121,7 @@ export function TimelinePage() {
   const { story, contradictions } = useInspector();
   const { timelineView } = useServices();
   const { writable, pending, arrange } = useBibleEdits();
-  const { view, open, beside: kept } = useStore(timelineView);
+  const { view, open, beside: kept, etude } = useStore(timelineView);
   const wide = usePageAtLeast(WIDE);
   const forms = useForms("timeline:when");
   const eras = useForms("timeline:eras");
@@ -124,9 +130,19 @@ export function TimelinePage() {
   const [unfolded, setUnfolded] = useState<string | null>(null);
   const asked = useRef<string | null>(null);
   const timeline = useMemo(
-    () => worldTimeline(story, contradictions),
-    [story, contradictions],
+    () =>
+      worldTimeline(
+        story,
+        contradictions,
+        etude === null ? null : eventsOfEtude(story, etude),
+      ),
+    [story, contradictions, etude],
   );
+  const narrowed = story.etudes.find(({ id }) => id === etude);
+  const events = story.timeline.events.length;
+  const listed = narrowed
+    ? timeline.spine.reduce((n, { items }) => n + items.length, 0)
+    : events;
 
   // A row that moves is taken out of the page and put back, and the browser
   // drops its focus.
@@ -162,6 +178,13 @@ export function TimelinePage() {
       }
     : null;
 
+  const etudes = useMemo(
+    () =>
+      [...story.etudes].sort((a, b) =>
+        etudeTitle(a).localeCompare(etudeTitle(b)),
+      ),
+    [story],
+  );
   const rows: Rows = {
     forms,
     date(id) {
@@ -186,6 +209,7 @@ export function TimelinePage() {
     open,
     beside,
     dnd,
+    parents: narrowed ? timeline.hierarchy.parents : null,
     move(id, beside, after) {
       if (pending) return;
       const to = { beside, after };
@@ -212,15 +236,38 @@ export function TimelinePage() {
       view="timeline"
       empty={story.timeline.events.length === 0 && story.counts.length === 0}
       meta={[
-        plural(story.timeline.events.length, "event"),
-        story.counts.length > 0
+        narrowed
+          ? `${listed} of ${plural(events, "event")}`
+          : plural(events, "event"),
+        story.counts.length > 0 && !narrowed
           ? plural(story.counts.length, "quantity", "quantities")
           : null,
       ]
         .filter(Boolean)
         .join(" · ")}
+      adds={!narrowed}
       tools={
         <div className="timeline-tools">
+          {story.etudes.length > 0 && events > 0 && (
+            <select
+              className="property-select timeline-etude"
+              aria-label="Etude"
+              data-narrowed={narrowed !== undefined || undefined}
+              value={narrowed?.id ?? ""}
+              onChange={(e) =>
+                timelineView.narrow(
+                  e.target.value === "" ? null : e.target.value,
+                )
+              }
+            >
+              <option value="">All Etudes</option>
+              {etudes.map((each) => (
+                <option key={each.id} value={each.id}>
+                  {etudeTitle(each)}
+                </option>
+              ))}
+            </select>
+          )}
           {writable && story.timeline.worldUnit === "year" && (
             <button
               type="button"
@@ -241,7 +288,8 @@ export function TimelinePage() {
         </div>
       }
       after={
-        story.counts.length > 0 && (
+        story.counts.length > 0 &&
+        !narrowed && (
           <section aria-labelledby="timeline-quantities">
             <h2 id="timeline-quantities" className="section-title">
               Quantities
@@ -257,7 +305,10 @@ export function TimelinePage() {
     >
       <RowsContext value={rows}>
         <Loops timeline={timeline} />
-        {table ? (
+        {narrowed && listed === 0 && (
+          <p className="empty">No events in this Etude yet.</p>
+        )}
+        {table && listed > 0 ? (
           <EventTable timeline={timeline} />
         ) : (
           timeline.spine.map((group) => (
@@ -469,6 +520,8 @@ function SpineItem({
   const { id } = row.event;
   const name = refLabel(story, event(id));
   const open = nested.length > 0 && rows.open.has(id);
+  /** Among an Etude's events alone, a move would go past others unseen. */
+  const movable = writable && rows.parents === null;
   const at = siblings.indexOf(id);
   const step = (by: -1 | 1) => {
     const beside = siblings[at + by];
@@ -476,7 +529,7 @@ function SpineItem({
       ? undefined
       : () => rows.move(id, beside, by === 1);
   };
-  const items = useEventItems(row, [
+  const moves: MenuItem[] = [
     {
       label: "Move earlier",
       icon: ArrowUp,
@@ -491,8 +544,9 @@ function SpineItem({
       disabled: !step(1),
       run: () => step(1)?.(),
     },
-  ]);
-  const moving = writable && {
+  ];
+  const items = useEventItems(row, movable ? moves : []);
+  const moving = movable && {
     ...rows.dnd.drag(id),
     onKeyDown(e: KeyboardEvent) {
       const by = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : null;
@@ -504,7 +558,7 @@ function SpineItem({
   // An event moves among those it stands with. Over any other row nothing is
   // offered, and the row that holds it answers instead.
   const landing =
-    writable &&
+    movable &&
     rows.dnd.dropOn((source, part) =>
       source === id || !siblings.includes(source)
         ? null
@@ -660,9 +714,16 @@ function EventLine({
   among: readonly string[];
 }) {
   const { story } = useInspector();
+  const { parents } = useRows();
+  const parent = parents?.get(row.event.id);
   const at = row.position && moment(story, row.position);
   const facts = [
     at && <span className="time">{at}</span>,
+    parent !== undefined && (
+      <>
+        part of <RecordRef subject={event(parent)} />
+      </>
+    ),
     ...placedBy(story, row, among),
     row.depictedBy.length > 0 && <InScenes row={row} />,
     row.causes.length > 0 && (

@@ -1,5 +1,5 @@
 /**
- * The frame of the World's planning pages (Scene order, Timeline, Open
+ * The frame of the World's planning pages (Scene order, Timeline, Etudes, Open
  * questions, Contradictions): a title, one line of counts, the list with the
  * way to add to it at its end, and a drawing with a prompt while there is
  * nothing to list.
@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import type { StoryCommand } from "~/story/commands";
 import { useBibleEdits } from "./bible-edit";
 import { EmptySky } from "./empty-sky";
-import { useForms } from "./form-drafts";
+import { type OpenForm, useForms } from "./form-drafts";
 import { useServices, useStore } from "./hooks";
 import { TextForm } from "./inspector-edits";
 import { type InspectorView, viewTitle } from "./inspector-model";
@@ -28,6 +28,10 @@ const pages = {
   questions: {
     empty: "What you haven’t decided yet, kept until you have.",
     action: "Add question",
+  },
+  etudes: {
+    empty: "The arcs your world and your story go through.",
+    action: "Add Etude",
   },
   contradictions: {
     empty: "Nothing in your world disagrees with itself.",
@@ -49,6 +53,8 @@ export function PlanningPage({
   empty,
   meta,
   tools,
+  adds = true,
+  addForm,
   children,
   after,
 }: {
@@ -58,6 +64,10 @@ export function PlanningPage({
   meta: ReactNode;
   /** How the list is shown, at the right of the title. */
   tools?: ReactNode;
+  /** Whether a new one would show in the list as it is. */
+  adds?: boolean;
+  /** The form that adds one, where a line of text isn't enough. */
+  addForm?: (form: OpenForm) => ReactNode;
   /** The list a new one joins, which ends with the way to add it. */
   children: ReactNode;
   /** What follows that list. */
@@ -72,7 +82,8 @@ export function PlanningPage({
   const waiting = view === "reader-order" && creatingScene.pending;
   // A scene is made beside the scene it follows; only an empty manuscript
   // has nowhere else to start one.
-  const action = writable && !adding && (empty || view !== "reader-order") && (
+  const canAdd = writable && adds && (empty || view !== "reader-order");
+  const action = canAdd && !adding && (
     <button
       type="button"
       className={empty ? "button button-primary" : "add-row"}
@@ -88,7 +99,7 @@ export function PlanningPage({
       <span>{page.action}</span>
     </button>
   );
-  const form = adding && view !== "reader-order" && (
+  const line = view !== "reader-order" && view !== "etudes" && adding && (
     <TextForm
       {...fields[view]}
       name={page.action}
@@ -108,6 +119,7 @@ export function PlanningPage({
       form={adding}
     />
   );
+  const form = adding && addForm ? addForm(adding) : line;
   const title = <h1 className="page-title sheet-title">{viewTitle(view)}</h1>;
   if (empty)
     return (

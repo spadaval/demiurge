@@ -21,6 +21,7 @@ import {
 } from "./inspector-model";
 import { recordName } from "./inspector-parts";
 import { peopleTab } from "./motivations";
+import { EtudesPage } from "./planning-etudes";
 import { ContradictionsPage, QuestionsPage } from "./planning-questions";
 import { SceneOrderPage } from "./planning-scene-order";
 import { TimelinePage } from "./planning-timeline";
@@ -92,6 +93,7 @@ const planning = {
   "reader-order": SceneOrderPage,
   questions: QuestionsPage,
   contradictions: ContradictionsPage,
+  etudes: EtudesPage,
 } satisfies Record<InspectorView, () => ReactNode>;
 
 function Inspector({ story, at }: { story: Story; at: InspectorAt }) {
