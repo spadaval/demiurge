@@ -41,7 +41,7 @@ import {
 import type { Issue } from "./tool-schema";
 import { activeStory, inTrash } from "./trash";
 import { positionFrom } from "./when";
-import { isWorldKind, linkId, stateId } from "./world-refs";
+import { isWorldKind, linkId, stateId, type WorldTarget } from "./world-refs";
 import {
   type ContainerKind,
   idLike,
@@ -2010,12 +2010,12 @@ export function planWrite(
 // -------------------------------------------------------------- Taking away
 
 /** A ref `remove` takes: any record's, or a book's, chapter's or folder's. */
-export type Removable = Ref | { kind: ContainerKind; id: string };
+export type Removable = Ref | WorldTarget | { kind: ContainerKind; id: string };
 
 export const removableText = (target: Removable): string =>
-  isContainer(target.kind)
-    ? nameOf(target.kind, target.id)
-    : formatRef(target as Ref);
+  target.kind === "candidate"
+    ? formatRef(target)
+    : nameOf(target.kind, target.id);
 
 const REMOVES = {
   actor: "removeActor",
@@ -2033,7 +2033,12 @@ const REMOVES = {
   book: "removeBook",
   chapter: "removeChapter",
   folder: "removeFolder",
-} as const satisfies Record<RefKind | ContainerKind, StoryCommand["type"]>;
+  relationship: "removeRelationship",
+  etude: "removeEtude",
+} as const satisfies Record<
+  RefKind | ContainerKind | "relationship" | "etude",
+  StoryCommand["type"]
+>;
 
 const RESTORES: Partial<
   Record<Removable["kind"], Extract<StoryCommand, { id: string }>["type"]>
@@ -2044,21 +2049,48 @@ const RESTORES: Partial<
   entity: "restoreEntity",
 };
 
-/**
- * The commands `remove` makes, known from its refs alone, since the editors
- * of what goes to Trash are closed before the story is read.
- */
-export const removeCommand = (target: Removable): StoryCommand =>
-  target.kind === "candidate"
-    ? {
+/** Compound keys come from search and read. Match their canonical encoding
+ * against active records inside the edit, without parsing user-supplied IDs.
+ * Neither kind owns an editor that needs closing before the story is read. */
+function removeCommand(
+  target: Removable,
+  story?: Story,
+): StoryCommand | undefined {
+  switch (target.kind) {
+    case "entity-state": {
+      const state = story?.entityStates.find((s) => stateId(s) === target.id);
+      if (!state) return undefined;
+      const { subject, attribute, event } = state;
+      return {
+        type: "removeEntityState",
+        subject,
+        attribute,
+        ...(event === undefined ? {} : { event }),
+      };
+    }
+    case "etude-link": {
+      const link = story?.etudeLinks.find((l) => linkId(l) === target.id);
+      return link && { type: "removeEtudeLink", ...link };
+    }
+    case "candidate":
+      return {
         type: "removeCandidate",
         questionId: target.questionId,
         id: target.id,
-      }
-    : { type: REMOVES[target.kind], id: target.id };
+      };
+    default:
+      return { type: REMOVES[target.kind], id: target.id };
+  }
+}
 
-/** The ref a `removeCommand` was made from, as text. */
+export const beforeRemove = (refs: readonly Removable[]) =>
+  refs.flatMap((target) => removeCommand(target) ?? []);
+
 export const removedBy = (command: StoryCommand): string | undefined => {
+  if (command.type === "removeEntityState")
+    return nameOf("entity-state", stateId(command));
+  if (command.type === "removeEtudeLink")
+    return nameOf("etude-link", linkId(command));
   if (command.type === "removeCandidate")
     return formatRef({
       kind: "candidate",
@@ -2144,9 +2176,9 @@ export function planRemove(
 ): Result<StoryPlan, Issue[]> {
   const draft = new Draft(story);
   const known = (target: Removable) =>
-    isContainer(target.kind)
-      ? draft.has(target.kind, target.id)
-      : refExists(draft.active, target as Ref);
+    target.kind === "candidate"
+      ? refExists(draft.active, target)
+      : draft.has(target.kind, target.id);
   const there = new Set(refs.filter(known).map(removableText));
   const restored: string[] = [];
   for (const [i, target] of restore.entries()) {
@@ -2184,7 +2216,11 @@ export function planRemove(
     // One that went with another in the list is gone as asked.
     const parts =
       target.kind === "event" ? partsOf(draft.story, target.id) : [];
-    if (known(target) && !draft.run(path, removeCommand(target))) continue;
+    if (known(target)) {
+      const command = removeCommand(target, draft.active);
+      if (!command) throw new Error(`Missing removal command for ${text}`);
+      if (!draft.run(path, command)) continue;
+    }
     for (const part of parts) moved.add(part);
     if (!removed.includes(text)) removed.push(text);
   }

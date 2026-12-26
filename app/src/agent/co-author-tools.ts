@@ -59,10 +59,10 @@ import {
 import { activeStory } from "../story/trash";
 import { isWorldKind } from "../story/world-refs";
 import {
+  beforeRemove,
   planRemove,
   planWrite,
   type Removable,
-  removeCommand,
 } from "../story/write";
 import {
   compactWriteSchema,
@@ -93,13 +93,7 @@ const readable: Schema<Readable> = convert(
   },
 );
 const removable: Schema<Removable> = convert(readable, (target) =>
-  target.kind === "world"
-    ? err("can't be the world")
-    : isRecord(target)
-      ? ok(target)
-      : isContainer(target.kind)
-        ? ok({ kind: target.kind, id: target.id })
-        : err("Use write to change world links"),
+  target.kind === "world" ? err("can't be the world") : ok(target),
 );
 const record: Schema<Ref> = convert(readable, (target) =>
   isRecord(target) ? ok(target) : err(`must be a record, not ${target.kind}`),
@@ -194,10 +188,10 @@ Give each detail one home. Use actors.memberOf for group ties, relationships for
   tool(
     "remove",
     "edit",
-    "Take records out of the world. People, things, places and scenes go to Trash with their text, and restore brings those back. A book, chapter or folder goes alone: what is in it stays. The answer says what named them.",
+    "Take records out of the world by ref, including relationships, Etudes and entity states. To move a state to another event, remove its old ref from search and write it at the new event. People, things, places and scenes go to Trash with their text, and restore brings those back. A book, chapter or folder goes alone: what is in it stays. The answer says what named them.",
     REMOVE,
     (input, { refs = [], restore = [] }) =>
-      edit(input, refs.map(removeCommand), (story) =>
+      edit(input, beforeRemove(refs), (story) =>
         planRemove(story, { refs, restore }),
       ),
   ),
