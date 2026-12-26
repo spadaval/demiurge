@@ -7,6 +7,7 @@
 
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import type { ResultAsync } from "neverthrow";
+import { gatherWorldContext } from "../context/gather";
 import type {
   BackendProfile,
   ChatMessage,
@@ -23,7 +24,9 @@ import documentsFile from "../story/fixtures/lighthouse.documents.json";
 import { readerOrderQuery } from "../story/queries";
 import { loadStory, saveStory } from "../story/store";
 import { parseStory, type Story } from "../story/story";
+import { createTimelineStore } from "../time/store";
 import { emptyTimeline } from "../time/timeline";
+import { createWorldStore, directRenameDocument } from "../world/store";
 import { buildContextPacket, packetText } from "./context";
 import type { ProfileBindings } from "./profiles";
 import { defaultSystemPrompt } from "./prompt";
@@ -495,6 +498,243 @@ async function slip(story: Story, scene: string) {
   if (!request) throw Error("No prose request");
   return userText(request);
 }
+
+/** Inspect the World card for the same saved scene the prose agent just saw. */
+async function actorCard(actor: string, scene = "arrival") {
+  const world = createWorldStore(storage, {
+    now,
+    renameDocument: directRenameDocument(storage, now),
+  });
+  const timeline = createTimelineStore(storage, world, { now });
+  const { entries } = await value(
+    gatherWorldContext(world, timeline, `doc-${scene}`, storage),
+  );
+  const card = entries.find((e) => e.wiki?.ref === `actor:${actor}`);
+  if (!card) throw Error(`No World card for ${actor}`);
+  return JSON.stringify(card);
+}
+
+for (const [what, secret] of [
+  [
+    { kind: "candidate", questionId: "why-leave", id: "debt" },
+    "He owes the guild a ship.",
+  ],
+  [{ kind: "version", id: "guild-account" }, "The guild says"],
+  [{ kind: "event", id: "wreck" }, "The wreck"],
+] as const) {
+  test(`revealing Mara's knowledge hides the same ${what.kind} on Ivo's card and in prose`, async () => {
+    const story = structuredClone(fixture);
+    const [arrival, night, confession] = story.scenes;
+    if (!arrival || !night || !confession) throw Error("Missing scenes");
+    arrival.withholds = [];
+    night.reveals = [];
+    confession.reveals = [{ kind: "knowledge", id: "mara-knows" }];
+    story.knowledge = ["mara", "ivo"].map((actor) => ({
+      id: `${actor}-knows`,
+      actor,
+      how: "knows",
+      what,
+    }));
+    expect(await slip(story, "arrival")).not.toContain(secret);
+    expect(await actorCard("ivo")).not.toContain(secret);
+    expect(await slip(story, "confession")).toContain(secret);
+    expect(await actorCard("ivo", "confession")).toContain(secret);
+  });
+}
+
+test("withholding nested knowledge hides the event's versions and their dependents", async () => {
+  const story = structuredClone(fixture);
+  const [arrival, night] = story.scenes;
+  if (!arrival || !night) throw Error("Missing scenes");
+  night.reveals = [];
+  arrival.withholds = [{ kind: "knowledge", id: "heard" }];
+  story.knowledge = [
+    {
+      id: "heard",
+      actor: "mara",
+      how: "knows",
+      what: { kind: "knowledge", id: "report" },
+    },
+    {
+      id: "report",
+      actor: "ivo",
+      how: "knows",
+      what: { kind: "event", id: "wreck" },
+    },
+    {
+      id: "account",
+      actor: "ivo",
+      how: "believes",
+      what: { kind: "version", id: "guild-account" },
+    },
+  ];
+  for (const text of [await slip(story, "arrival"), await actorCard("ivo")])
+    expect(text).not.toMatch(/The guild says|The wreck|guild-account/);
+});
+
+test("a fact about Ann and a hidden cellar stays out of Ann's card and the slip", async () => {
+  const story = structuredClone(fixture);
+  const [arrival, night] = story.scenes;
+  if (!arrival || !night) throw Error("Missing scenes");
+  const cellar = { kind: "entity", id: "cellar" } as const;
+  story.entities.push({
+    id: cellar.id,
+    kind: "place",
+    name: "Cellar",
+    notes: "",
+  });
+  story.actors.push({ id: "ann", kind: "person", name: "Ann", notes: "" });
+  arrival.actors.push("ann");
+  night.reveals = [cellar];
+  const text = "Ann keeps a body in the cellar";
+  story.facts.push({
+    id: "body",
+    text,
+    about: [{ kind: "actor", id: "ann" }, cellar],
+  });
+  story.knowledge.push({
+    id: "witness",
+    actor: "ivo",
+    how: "knows",
+    what: { kind: "fact", id: "body" },
+  });
+  expect(await slip(story, "arrival")).not.toContain(text);
+  expect(await actorCard("ann")).not.toContain(text);
+  expect(await actorCard("ann", night.id)).toContain(text);
+});
+
+test("arrival puts keep-light under pressure before it is a live want", async () => {
+  const text = await slip(fixture, "arrival");
+  expect(text).toContain('drive:keep-light ("Keep the lamp lit")');
+  expect(text.split("## People in it")[1]).not.toContain("Keep the lamp lit");
+  expect(await actorCard("mara")).not.toContain("Keep the lamp lit");
+});
+
+for (const depicts of [["wreck"], []]) {
+  test(`a pressure survives ${depicts.length ? "unordered events" : "an unanchored scene"}`, async () => {
+    const story = structuredClone(fixture);
+    const [arrival] = story.scenes;
+    const [drive] = story.drives;
+    if (!arrival || !drive) throw Error("Missing scene or drive");
+    drive.turns = [];
+    arrival.depicts = depicts;
+    story.timeline = { ...emptyTimeline, events: story.timeline.events };
+    const text = await slip(story, arrival.id);
+    expect(text).toContain('drive:keep-light ("Keep the lamp lit")');
+    expect(await actorCard("mara")).not.toContain("Keep the lamp lit");
+  });
+}
+
+test("a reveal names knowledge and a count gained here without asserting either at the opening", async () => {
+  const story = structuredClone(fixture);
+  const [arrival] = story.scenes;
+  if (!arrival) throw Error("Missing arrival");
+  arrival.reveals = [
+    { kind: "knowledge", id: "k" },
+    { kind: "count", id: "coins" },
+  ];
+  story.knowledge = [
+    {
+      id: "k",
+      actor: "ivo",
+      how: "knows",
+      what: { kind: "fact", id: "oil-runs-out" },
+      since: "storm",
+    },
+    {
+      id: "overheard",
+      actor: "mara",
+      how: "believes",
+      what: { kind: "knowledge", id: "k" },
+    },
+  ];
+  story.counts.push({
+    id: "coins",
+    label: "Coins",
+    notes: "",
+    values: [{ at: "storm", value: 9876, note: "" }],
+  });
+  const text = await slip(story, arrival.id);
+  expect(text).toContain("reveals: knowledge:k");
+  expect(text).toContain("reveals: count:coins");
+  expect(text).not.toContain("9876");
+  expect(text.split("## People in it")[1]).not.toContain("burns a barrel");
+  expect(await actorCard("mara")).not.toContain("burns a barrel");
+  expect(await actorCard("ivo")).not.toContain("burns a barrel");
+});
+
+test("an implied knowledge link survives without its hidden label, even in reader history", async () => {
+  const story = structuredClone(fixture);
+  const [arrival, night, confession] = story.scenes;
+  if (!arrival || !night || !confession) throw Error("Missing scenes");
+  const what = { kind: "fact", id: "oil-runs-out" } as const;
+  story.knowledge = [{ id: "k", actor: "ivo", how: "knows", what }];
+  arrival.implies = [{ kind: "knowledge", id: "k" }];
+  night.implies = [];
+  confession.reveals.push(what);
+  const early = await slip(story, arrival.id);
+  const card = await actorCard("ivo");
+  const middle = await slip(story, night.id);
+  expect(early).toContain("implies: knowledge:k");
+  expect(middle).toContain("knowledge:k: implied in 1");
+  for (const text of [early, card, middle])
+    expect(text).not.toMatch(/burns a barrel|oil-runs-out/);
+});
+
+test("planting a count before revealing it names the link without its label or value", async () => {
+  const story = structuredClone(fixture);
+  const [arrival, night] = story.scenes;
+  if (!arrival || !night) throw Error("Missing scenes");
+  const count = { kind: "count", id: "cache" } as const;
+  story.counts.push({
+    id: count.id,
+    label: "Stolen jewels",
+    notes: "",
+    about: [{ kind: "actor", id: "ivo" }],
+    values: [{ at: "wreck", value: 8123, note: "" }],
+  });
+  arrival.depicts = ["tide"];
+  arrival.plants.push(count);
+  night.reveals.push(count);
+  const text = await slip(story, arrival.id);
+  expect(text).toContain("plants: count:cache");
+  for (const sent of [text, await actorCard("ivo")])
+    expect(sent).not.toMatch(/Stolen jewels|8123/);
+});
+
+test("the reader remembers a belief after the character stops believing it", async () => {
+  const story = structuredClone(fixture);
+  const [arrival, night, confession] = story.scenes;
+  if (!arrival || !night || !confession) throw Error("Missing scenes");
+  arrival.reveals = [{ kind: "knowledge", id: "k" }];
+  story.knowledge = [
+    {
+      id: "k",
+      actor: "ivo",
+      how: "believes",
+      what: { kind: "fact", id: "oil-runs-out" },
+      until: "wreck",
+    },
+  ];
+  story.timeline = {
+    ...emptyTimeline,
+    events: story.timeline.events,
+    constraints: [
+      {
+        id: "before",
+        a: "wreck",
+        relation: "before",
+        b: "tide",
+        duration: null,
+        authority: { level: "asserted" },
+      },
+    ],
+  };
+  confession.depicts = ["tide"];
+  const text = await slip(story, confession.id);
+  expect(text).toMatch(/knowledge:k .*revealed in 1/);
+  expect(await actorCard("ivo", confession.id)).not.toContain("burns a barrel");
+});
 
 test("an unrevealed question hides the chosen answer even through Mara's knowledge", async () => {
   const story = structuredClone(fixture);

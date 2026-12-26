@@ -23,6 +23,7 @@ import {
   normalizeStateAttribute,
   type Ref,
   type Relationship,
+  resolveRef,
   type Scene,
   type Story,
 } from "./story";
@@ -307,7 +308,7 @@ export function sceneWorldContext(
     });
   const reader = toldBefore(story, index);
   const world = snapshot(story, chronology, eventId, scene.depicts);
-  const visibility = sceneVisibility(story, scene, reader, world);
+  const visibility = sceneVisibility(story, scene, reader);
   return {
     ...world,
     placementHint,
@@ -326,15 +327,23 @@ export function sceneWorldContext(
 
 export type SceneWorldContext = ReturnType<typeof sceneWorldContext>;
 
-/** A later reveal may name a clue already on the page. Keep that clue
- * without importing the later telling or the answer it discloses. */
+/** Telling order decides what may be named. Only the evidence renderer
+ * needs to know which of those records hold at the scene's opening. */
 function sceneVisibility(
   story: Story,
   scene: Scene,
   reader: ReturnType<typeof toldBefore>,
-  world: WorldStateSnapshot,
 ) {
-  const answers = new Map<string, string>();
+  const keyOf = (ref: Ref) =>
+    formatRef(
+      story.aliases.length &&
+        (ref.kind === "actor" || ref.kind === "entity" || ref.kind === "object")
+        ? resolveRef(story, ref)
+        : ref,
+    );
+  // A revelation discloses the content of knowledge, including nested
+  // knowledge, and either half of a settled question discloses the other.
+  const discloses = new Map<string, string>();
   for (const q of story.openQuestions) {
     if (q.answer === undefined) continue;
     const question = formatRef({ kind: "openQuestion", id: q.id });
@@ -343,72 +352,90 @@ function sceneVisibility(
       questionId: q.id,
       id: q.answer,
     });
-    answers.set(question, answer);
-    answers.set(answer, question);
+    discloses.set(question, answer);
+    discloses.set(answer, question);
   }
-  const disclosure = (ref: Ref) => {
-    const key = formatRef(ref);
-    const paired = answers.get(key);
-    if (paired) return [key, paired];
-    if (ref.kind === "knowledge") {
-      const what = story.knowledge.find((k) => k.id === ref.id)?.what;
-      if (what?.kind === "fact") return [key, formatRef(what)];
+  for (const k of story.knowledge)
+    discloses.set(`knowledge:${k.id}`, keyOf(k.what));
+
+  // Set iteration visits each newly added key once, even in a cycle.
+  const disclosure = (refs: Ref[]) => {
+    const keys = new Set(refs.map(keyOf));
+    for (const key of keys) {
+      const next = discloses.get(key);
+      if (next !== undefined) keys.add(next);
     }
-    return [key];
+    return keys;
   };
-  const known = new Set(
-    reader.told.flatMap(({ ref, tellings }) =>
-      tellings.some((h) => h.how === "reveals")
-        ? disclosure(ref)
-        : [formatRef(ref)],
-    ),
+  const earlier = disclosure(
+    reader.told
+      .filter(({ tellings }) =>
+        tellings.some((t) => t.how === "reveals" || t.how === "shows"),
+      )
+      .map(({ ref }) => ref),
   );
-  const hidden = new Set(
-    story.scenes.flatMap((s) =>
-      [...s.reveals, ...s.withholds].flatMap(disclosure),
-    ),
-  );
-  const shown = new Set([
-    ...known,
-    ...scene.reveals.flatMap(disclosure),
-    ...[...scene.implies, ...scene.plants, ...scene.paysOff].map(formatRef),
+  const known = new Set([
+    ...earlier,
+    ...reader.told.map(({ ref }) => keyOf(ref)),
+  ]);
+  const disclosed = new Set([
+    ...earlier,
+    ...disclosure(scene.reveals),
     ...scene.depicts.map((id) => `event:${id}`),
     ...scene.actors.map((id) => `actor:${id}`),
   ]);
-  if (scene.viewpoint) shown.add(`actor:${scene.viewpoint}`);
-  for (const version of story.versions)
-    if (
-      hidden.has(`event:${version.event}`) &&
-      !shown.has(`event:${version.event}`)
-    )
-      hidden.add(`version:${version.id}`);
-  for (const key of shown) hidden.delete(key);
+  if (scene.viewpoint) disclosed.add(`actor:${scene.viewpoint}`);
+  const shown = new Set([
+    ...disclosed,
+    ...known,
+    ...[...scene.implies, ...scene.plants, ...scene.paysOff].map(keyOf),
+    ...scene.pressures.map((id) => `drive:${id}`),
+  ]);
 
-  // Propagate omissions through labels and dependencies, including chains
-  // and cycles of knowledge and counts, before any consumer renders them.
-  const concealed = new Set(hidden);
+  // A link can be shown while its label would give away a secret. Follow
+  // dependencies through those links as well, so another label or World
+  // card cannot repeat the concealed text.
+  const concealed = disclosure(
+    story.scenes.flatMap((s) => [...s.reveals, ...s.withholds]),
+  );
+  for (const key of disclosed) concealed.delete(key);
   const dependents = new Map<string, string[]>();
   const dependsOn = (key: string, ref: Ref) => {
-    const source = formatRef(ref);
+    const source = keyOf(ref);
     const list = dependents.get(source) ?? [];
     list.push(key);
     dependents.set(source, list);
   };
-  for (const { drive, state } of world.drives)
-    if (state.status !== "holds") hidden.add(`drive:${drive.id}`);
-  for (const { count, state } of world.counts) {
-    const key = `count:${count.id}`;
-    if (state.status !== "holds") hidden.add(key);
-    for (const ref of count.about ?? []) dependsOn(key, ref);
+  for (const version of story.versions) {
+    const key = `version:${version.id}`;
+    dependsOn(key, { kind: "event", id: version.event });
+    for (const id of version.by) dependsOn(key, { kind: "actor", id });
   }
-  for (const { record, state } of world.knowledge) {
+  for (const drive of story.drives)
+    if (drive.actorId !== null)
+      dependsOn(`drive:${drive.id}`, { kind: "actor", id: drive.actorId });
+  for (const question of story.openQuestions) {
+    const ref = { kind: "openQuestion", id: question.id } as const;
+    const key = formatRef(ref);
+    for (const subject of question.about) dependsOn(key, subject);
+    const answer = discloses.get(key);
+    if (answer) dependsOn(answer, ref);
+  }
+  for (const fact of story.facts)
+    for (const ref of fact.about) dependsOn(`fact:${fact.id}`, ref);
+  for (const count of story.counts) {
+    const key = `count:${count.id}`;
+    for (const ref of count.about ?? []) dependsOn(key, ref);
+    if (count.of) dependsOn(key, { kind: "count", id: count.of });
+  }
+  for (const record of story.knowledge) {
     const key = `knowledge:${record.id}`;
-    if (state.status !== "holds") hidden.add(key);
     dependsOn(key, record.what);
     dependsOn(key, { kind: "actor", id: record.actor });
   }
-  // Set iteration visits newly added keys once as well.
-  for (const key of hidden)
-    for (const dependent of dependents.get(key) ?? []) hidden.add(dependent);
+  for (const key of concealed)
+    for (const dependent of dependents.get(key) ?? []) concealed.add(dependent);
+  const hidden = new Set(concealed);
+  for (const key of shown) hidden.delete(key);
   return { known, hidden, concealed };
 }

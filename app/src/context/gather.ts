@@ -334,7 +334,7 @@ function enrichWithStory(
         scene === undefined ? new Set<string>() : sceneLinkedRefs(story, scene);
 
       const unified: ContextEntry[] = articles
-        .filter((a) => !projected?.hidden.has(formatRef(a.ref)))
+        .filter((a) => !projected?.concealed.has(formatRef(a.ref)))
         .map((article) => {
           const legacy =
             article.documentId === undefined
@@ -345,7 +345,7 @@ function enrichWithStory(
           const refText = formatRef(article.ref);
           const aboutFacts = story.facts.filter(
             (fact) =>
-              !projected?.hidden.has(`fact:${fact.id}`) &&
+              !projected?.concealed.has(`fact:${fact.id}`) &&
               fact.about.some((target) => {
                 const resolved = resolveRef(story, target);
                 return (
@@ -434,7 +434,7 @@ function enrichWithStory(
       const remainingLegacy = base.entries.filter(
         (entry) =>
           !coveredLegacy.has(entry.documentId) &&
-          !projected?.hidden.has(byDocument.get(entry.documentId) ?? "") &&
+          !projected?.concealed.has(byDocument.get(entry.documentId) ?? "") &&
           entry.documentId !== documentId &&
           entry.kind !== "scene",
       );

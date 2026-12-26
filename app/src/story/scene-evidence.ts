@@ -8,17 +8,42 @@ import { type SceneWorldContext, sceneWorldContext } from "./world-state";
 export const projectScene = (story: Story, id: string) =>
   sceneWorldContext(story, compileChronology(story.timeline, []), id);
 
+/** A knowledge label expands its subject recursively. At the opening,
+ * "Mara knows that Ivo knows" must not assert a belief Ivo gains later.
+ * Scene links and reader history are independent of this check. */
+function openingKnowledge(context: SceneWorldContext) {
+  const inactive = new Set<string>();
+  for (const { drive, state } of context.drives)
+    if (state.status !== "holds") inactive.add(`drive:${drive.id}`);
+  for (const { count, state } of context.counts)
+    if (state.status !== "holds") inactive.add(`count:${count.id}`);
+  const mentions = new Map<string, string[]>();
+  for (const { record, state } of context.knowledge) {
+    const key = `knowledge:${record.id}`;
+    if (state.status !== "holds") inactive.add(key);
+    const subject = formatRef(record.what);
+    const refs = mentions.get(subject) ?? [];
+    refs.push(key);
+    mentions.set(subject, refs);
+  }
+  for (const key of inactive)
+    for (const ref of mentions.get(key) ?? []) inactive.add(ref);
+  return context.knowledge.filter(
+    ({ record }) => !inactive.has(`knowledge:${record.id}`),
+  );
+}
+
 export function sceneEvidence(
   story: Story,
   scene: Scene,
   context: SceneWorldContext,
 ) {
-  const visible = (r: Ref) => !context.hidden.has(formatRef(r));
-  const name = (r: Ref) => describe(story, r);
+  const visible = (r: Ref) => !context.concealed.has(formatRef(r));
+  const name = (r: Ref) => (visible(r) ? describe(story, r) : formatRef(r));
   const actor = (id: string): Ref => ({ kind: "actor", id });
   const cards = new Map<string, string[]>();
   const add = (key: string, line: string) => {
-    if (context.hidden.has(key)) return;
+    if (context.concealed.has(key)) return;
     const lines = cards.get(key) ?? [];
     lines.push(line);
     cards.set(key, lines);
@@ -70,15 +95,15 @@ export function sceneEvidence(
   });
   const lines: string[] = [
     ...SCENE_LINK_KINDS.flatMap((how) =>
-      scene[how].filter(visible).map((r) => `${how}: ${name(r)}`),
+      scene[how]
+        .filter((r) => !context.hidden.has(formatRef(r)))
+        .map((r) => `${how}: ${name(r)}`),
     ),
-    ...scene.pressures
-      .filter((id) => visible({ kind: "drive", id }))
-      .map((id) => name({ kind: "drive", id })),
+    ...scene.pressures.map((id) => name({ kind: "drive", id })),
   ];
   if (context.placementHint) lines.push(context.placementHint.message);
   for (const { count, state } of context.counts) {
-    if (state.status !== "holds" || context.hidden.has(`count:${count.id}`))
+    if (state.status !== "holds" || context.concealed.has(`count:${count.id}`))
       continue;
     const line = `${count.label}: ${state.value}`;
     lines.push(line);
@@ -94,16 +119,15 @@ export function sceneEvidence(
     for (const link of story.etudeLinks)
       if (link.etudeId === etude.id) add(formatRef(link.target), line);
   }
-  for (const { record, state } of context.knowledge) {
+  for (const { record } of openingKnowledge(context)) {
     if (
-      state.status === "holds" &&
       visible(actor(record.actor)) &&
-      !context.hidden.has(`knowledge:${record.id}`)
+      !context.concealed.has(`knowledge:${record.id}`)
     )
       add(`actor:${record.actor}`, `${record.how} ${name(record.what)}`);
   }
   const drives = context.drives.flatMap(({ drive, state }) =>
-    state.status === "holds" && !context.hidden.has(`drive:${drive.id}`)
+    state.status === "holds" && !context.concealed.has(`drive:${drive.id}`)
       ? [drive]
       : [],
   );
@@ -120,5 +144,5 @@ export function sceneEvidence(
       ...drives.filter((d) => d.actorId === a.id).map((d) => d.want),
     ])
     .filter(Boolean);
-  return { cards, lines, peopleLines, drives, visible, depicted };
+  return { cards, lines, peopleLines, drives, visible, depicted, name };
 }

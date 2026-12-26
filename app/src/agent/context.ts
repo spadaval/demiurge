@@ -34,7 +34,7 @@ import {
   toldBeforeLines,
   touchesQuery,
 } from "../story/queries";
-import { describe, formatRef, parseRef } from "../story/refs";
+import { formatRef, parseRef } from "../story/refs";
 import { projectScene, sceneEvidence } from "../story/scene-evidence";
 import { linkedSources } from "../story/sources";
 import {
@@ -287,12 +287,11 @@ function sceneSections(
   // showQuery's backlinks, which include later changes and disclosures.
   if (forProse) {
     const context = projectScene(story, id);
-    const { lines, peopleLines, depicted, visible } = sceneEvidence(
+    const { lines, peopleLines, depicted, visible, name } = sceneEvidence(
       story,
       scene,
       context,
     );
-    const name = (r: Ref) => describe(story, r);
     return [
       {
         title: "The scene",

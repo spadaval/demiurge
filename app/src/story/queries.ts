@@ -915,7 +915,10 @@ export function toldBeforeLines(
     : reader.told;
   const withheld = prose ? [] : reader.withheld;
   const line = ({ ref, tellings }: ToldSoFar) => {
-    const event = eventOf(story, ref);
+    const key = formatRef(ref);
+    if (prose?.concealed.has(key)) return `- ${key}: ${tellingsText(tellings)}`;
+    const at = eventOf(story, ref);
+    const event = at && prose?.concealed.has(`event:${at}`) ? undefined : at;
     const when = event === undefined ? undefined : eventTime(story, event);
     const then = event === undefined ? undefined : startOf(story, event);
     const years =
@@ -964,7 +967,7 @@ export function toldBeforeLines(
       gap?.believes.filter((version) => {
         if (!prose) return true;
         const key = formatRef(version);
-        if (prose.hidden.has(key)) return false;
+        if (prose.concealed.has(key)) return false;
         return prose.knowledge.some(
           ({ record, state }) =>
             record.actor === viewpoint.id &&
