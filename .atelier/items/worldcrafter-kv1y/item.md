@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-kv1y
 title: Trim co-author prompt and write schema, anchor composer at foot, add inline model picker
-status: in_review
+status: approved
 mission: worldcrafter-4jvf
 labels: []
 priority: high
