@@ -249,21 +249,24 @@ function EventFields({ id, label }: { id: string; label: string }) {
     .map((c) => c.effect);
   /** What it has none of yet, which the page only offers. */
   const missing = menuItems(
-    participants.length === 0 && {
-      label: "Participant",
-      icon: UserPlus,
-      run: () => forms.show("participant"),
-    },
-    row.causes.length === 0 && {
-      label: "Cause",
-      icon: CornerLeftUp,
-      run: () => forms.show("cause"),
-    },
-    effects.length === 0 && {
-      label: "Effect",
-      icon: CornerDownRight,
-      run: () => forms.show("effect"),
-    },
+    participants.length === 0 &&
+      participantChoices(story, id).length > 0 && {
+        label: "Participant",
+        icon: UserPlus,
+        run: () => forms.show("participant"),
+      },
+    row.causes.length === 0 &&
+      causeChoices(story, id, "cause").length > 0 && {
+        label: "Cause",
+        icon: CornerLeftUp,
+        run: () => forms.show("cause"),
+      },
+    effects.length === 0 &&
+      causeChoices(story, id, "effect").length > 0 && {
+        label: "Effect",
+        icon: CornerDownRight,
+        run: () => forms.show("effect"),
+      },
     accounts.length === 0 && {
       label: "Account",
       icon: Users,

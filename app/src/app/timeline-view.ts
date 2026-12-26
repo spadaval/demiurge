@@ -1,8 +1,8 @@
 /**
  * How the World Timeline is shown: as a spine or a table, which events are
- * open to what is inside them, and which one is being edited beside it. Kept for each world as workspace UI state,
- * like the sidebar's folds, so coming back from an event finds the page as it
- * was left.
+ * open to what is inside them, and which one is being edited beside it. Kept
+ * for each world as workspace UI state, like the sidebar's folds, so coming
+ * back from an event finds the page as it was left.
  */
 import { createStore, type Store } from "~/workspace/store";
 import type { KeyValueStore } from "~/workspace/tabs";
