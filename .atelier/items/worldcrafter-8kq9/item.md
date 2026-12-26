@@ -32,7 +32,11 @@ Owes mission criteria 4 and 8:
 
 ## Ready for review
 
-The lead refines the checkable list once `worldcrafter-o645` and `worldcrafter-1tm3` land. It must verify Era grouping, fractal expand/collapse, inline dating, drag-to-order constraint rewriting, wide-screen Table hidden on Fold (zero horizontal scroll), `cd app && bun run check`, `bun run build`, and `bun run shots <dir>` on 4K and Z Fold.
+- [ ] `planning-timeline.tsx` groups events strictly by Era (from `EraConfig` via `app/src/story/eras.ts`, plus `"Unplaced"` for undated events), displaying era coordinates in tabular monospace (`.tabular` / `--time`) using Obsidian & Bone tokens (`worldcrafter-o645`).
+- [ ] Events with nested children (`parentEventId` via `resolveEventHierarchy` in `app/src/time/hierarchy.ts`) show a quiet disclosure toggle with nested count (`3 nested`) and expand/collapse children inline along a `1px` `--rule-strong` vertical rail; any sync-broken `event_cycle` warning surfaces cleanly without crashing recursion.
+- [ ] Provides a **Spine** view (default on all screens, touch-friendly on Z Fold) and a **Table** view (wide screens `>= 1080px` page container only; hidden below `1080px` / Z Fold so zero horizontal scroll occurs).
+- [ ] Supports inline dating (Era + Year or relative constraint) directly in the list, drag-to-order rewriting only the affected adjacent `before` constraints, and an Era configuration editor UI (`setEraConfig`) directly from the Timeline.
+- [ ] `cd app && bun run check`, `bun run build`, `bun run shots /tmp/shots-8kq9` (on 4K and Z Fold with visual screenshot inspection confirming zero overflow and clean alignment), and `bun scripts/check-private-terms.ts --range master..HEAD` pass.
 
 ## Scope
 

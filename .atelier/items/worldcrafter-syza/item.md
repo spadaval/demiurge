@@ -31,7 +31,11 @@ Owes mission criteria 4 and 8:
 
 ## Ready for review
 
-The lead refines the checkable list once `worldcrafter-o645` and `worldcrafter-1tm3` land. It must verify inline editing of all event fields, docked `.side-panel` on 4K vs full page on Fold, `"What changes here"` rendering, removal of `"Touched by"` and backstory `event_unreferenced` nags, `cd app && bun run check`, `bun run build`, and `bun run shots <dir>`.
+- [ ] A single shared Event Editor component renders docked in `.side-panel` beside the World Timeline on wide screens (`>= 1080px` page container) and as a full page on Z Fold (`< 1080px`) or direct Event route navigation.
+- [ ] Supports inline editing of Title, Summary, When (Era + Year via `parseEraWhen`/`writeEraWhen`, precision, or relative constraint), Parent Event (`parentEventId` picker rejecting invalid/cyclic parents), Participants, Causality (causes/effects), Accounts (`Version`), and Linked Scenes.
+- [ ] Replaces `"Touched by"` with a computed **`"What changes here"`** section listing every transition anchored to the event (existing Membership, Knowledge, and Drive turns; cleanly structured for Schema v2 expansion in `worldcrafter-gdym`).
+- [ ] Gap detection no longer flags backstory events without linked scenes as `event_unreferenced` gaps (covered by unit tests).
+- [ ] `cd app && bun run check`, `bun run build`, `bun run shots /tmp/shots-syza` (on 4K and Z Fold with visual inspection), and `bun scripts/check-private-terms.ts --range master..HEAD` pass.
 
 ## Scope
 
