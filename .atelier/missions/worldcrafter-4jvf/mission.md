@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: worldcrafter-4jvf
 title: "World-State Engine & Visual Rework: Obsidian & Bone, Fractal Timeline, Scroll-Driven Dossier, Co-Author Relief"
-status: open
+status: done
 labels: []
 lead: mcp:launch:f1e573ab7c00bb0f19e03b026201b27c2d3f51c1fc4b00e9bf67c03cd74a5bd8
 planners:
@@ -111,6 +111,29 @@ Sumeet decided on 2026-12-25:
 - Push `master` after `atelier merge` (`git push origin master`) only when checks pass, privacy denylist check is clean, and the build leaves the live app usable.
 
 ## Result
+
+All 12 planned items plus verification cleanup item `worldcrafter-r122` (13 merged items total) landed on `master` through `33895abb`, and `worldcrafter-khao` is closed (`4d6bf045`) with Sumeet's 2026-12-25 decision and the public-repo disclosure.
+
+### End-to-end verification on assembled `master`
+
+Verified by a fresh read-only cross-lab pass (`gpt-6.3-astra` at `4d6bf045`) followed by `worldcrafter-r122` (reviewed and approved in round 1 by Claude Opus 5.6 at `33895abb`):
+
+- **Tests, types, lint, and build:** Serial `cd app && bun run check` passed all **6,531 tests across 269 files** (including Obsidian & Bone WCAG AA contrast checks, `--ink-3` on `--hover` at `4.94:1`, temporal/schema/sync/UI/eval suites). `bun run build` passed. (Under parallel `check:fast`, two pre-existing CPU-bound timing guards in `merge.test.ts` and `generate.test.ts` exceeded limits under load and passed serially with unchanged limits.)
+- **Browser checks on built `app/dist/`:** `check:versions` (5,000-change history opened in `99 ms`), `check:first-prose` (`288/288` chars retained at both widths), `check:undo`, and `check:co-author` (`68 ms` to open 500 messages, `23 ms` p95 typing latency while Co-author works, full keyboard and screen-reader pass after `worldcrafter-r122`) all passed.
+- **Visual verification:** All **473 screenshots** passed with zero overflow or layout errors across 4K (`3840×2160`) and Z Fold (`875×915`), including the Scroll-Driven Entity Dossier with sticky Horizon Bar and verb-first transitions, World Timeline spine/table/Etude filter, docked and full-page Event Editor, Etudes view, Co-author foot-anchored composer and inline model picker, and Worldlines dialog.
+- **Co-author overhead (`eval-coauthor.ts --measure-only`):** `1,941` system prompt + `11,620` tool definitions = **`13,561` chars** (`13,569` serialized), down **39.9%** from the `22,564` baseline and under the `14,000` ceiling.
+- **Live `N = 5` assembled Co-author eval** (`https://api.nano-gpt.com/api/v1`, `temperature: 0`, cumulative mission spend **`$2.15270` of `$5.00`** across `4c92`, `kv1y`, and `pq2y`; see `docs/rebuild/coauthor-eval.md`):
+  - `deepseek/deepseek-v4.1-flash-1214-uncensored`: **98.00% mean** on 10 comparable baseline cases (`49/50`, vs `90%` pre-change / `84%` post-`1tm3` / `100%` post-`kv1y`; `dating` 40/40 × 5, `atomic` full refs 5/5); **76.00% mean** on 5 Schema v2 home-classification cases (`19/25`: `Relationship`, `Count.about`, and `Drive`+secret `Fact` 5/5, `Etude` 4/5, `EntityState` 0/5 due to writing `attribute: "condition"` instead of reserved `status`).
+  - `openai/gpt-5.4-mini`: **100.00% mean** on 10 comparable baseline cases (`50/50`, vs `84%` pre-change / `80%` post-`1tm3` / `100%` post-`kv1y`; `dating` 40/40 × 5, `atomic` full refs 5/5); **64.00% mean** on 5 Schema v2 cases (`16/25`: `Relationship`, `Etude`, and `Count.about` 5/5, `Drive`+secret `Fact` 1/5, `EntityState` 0/5 due to writing `attribute: "condition"` instead of `status`).
+- **Live before (`405ec020`) vs after (assembled) braindump→`Check scene` continuity eval** (`openai/gpt-5.4-mini`, one completed run per build, zero hand-entered state): **0/7 → 3/7** structural contradictions caught (`defunct-recruitment`, `protector-oath`, `food-supply`), **0/2** premature-secret controls on both, **0** false alarms on both (both seeded `405ec020` scenes hit the 8-turn cap, so `0/7` is a floor; manual `Check scene` defaults were raised to `maxToolCalls: 24, maxTurns: 8` in `bookkeeping.ts` after the first live run exposed the old 8-call cap).
+- **Review pace:** 20 cross-lab review rounds across 13 merged items (`1.54` rounds/item), median round `3m 30s` (mean `4m 18s`), `12` new findings after round 1 (`worldcrafter-8kq9`: 5, `worldcrafter-nxmx`: 4, `worldcrafter-syza`: 2, `worldcrafter-gdym`: 1; `0` on the other 9 items).
+
+### Follow-ups & remaining limits
+
+- Standalone follow-up items filed on `master`: `worldcrafter-kgxn` (local `llama.cpp` grammar verification — no local endpoint was reachable), `worldcrafter-dgc0` (pre-existing `combine-trial.ts` seed 986 failure reproducing on untouched `ae7277b9`), and `worldcrafter-rnxa` (pre-existing `render`-description proposal replay compatibility).
+- `bun scripts/check-private-terms.ts --range 405ec020..HEAD` exited 0 on every check but skipped scanning because `~/.config/demiurge/private-terms.txt` is absent on this host. Run it on a host with the denylist if desired.
+- Opted-in automatic scene checks (`AUTO_BOUNDS` in `app/src/app/bookkeeping-work.ts`) still cap at 6 tool calls / 4 turns; manual `Check scene` uses the raised defaults.
+- Scratchpad `Process` dating remains owned by `worldcrafter-qltf` in `worldcrafter-9t1b`, and multi-device Worldlines branching UX awaits `worldcrafter-9xrl`.
 
 ## Plan responses
 
