@@ -12,6 +12,7 @@
 import { fold } from "../find/text";
 import { containersInOrder } from "./containers";
 import { storyContradictions } from "./contradictions";
+import { describeEra } from "./eras";
 import { storyGaps } from "./gaps";
 import { storyTexts } from "./mentions";
 import { CRAFT_FIELDS } from "./metadata";
@@ -168,6 +169,7 @@ const AS_WRITTEN: Partial<Record<Ref["kind"], readonly [RegExp, string][]>> = {
   ],
   event: [
     [/^position: /, "when: "],
+    [/^part of: /, "parent: "],
     [/^participant: /, "who: "],
     [/^because of: /, "causes: "],
   ],
@@ -206,7 +208,12 @@ function asWritten(story: Story, ref: Ref, line: string): string {
 export function readLines(whole: Story, target: Readable): string[] {
   const story = activeStory(whole);
   if (target.kind === "world")
-    return ["world", ...field("premise", story.premise), ...craftLines(story)];
+    return [
+      "world",
+      ...field("premise", story.premise),
+      ...craftLines(story),
+      ...(story.eraConfig?.eras ?? []).map((era) => `era: ${describeEra(era)}`),
+    ];
   if (!isRecord(target)) return containerLines(story, target.kind, target.id);
   const shown = showQuery(story, target, UNDER_THE_RECORD).match(
     ({ lines }) =>

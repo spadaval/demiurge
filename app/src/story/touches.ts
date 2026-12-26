@@ -1,3 +1,4 @@
+import { resolveEventHierarchy } from "../time/hierarchy";
 import { activeStory } from "./trash";
 /**
  * What a record in a story is connected to, and what a candidate answer would
@@ -222,6 +223,16 @@ function directLinks(story: Story, ref: Ref): Link[] {
         if (scene.depicts.includes(id)) {
           add("a scene that depicts it", sceneRef(scene));
         }
+      }
+      {
+        const { parents, children } = resolveEventHierarchy(
+          story.timeline.events,
+        );
+        const parent = parents.get(id);
+        if (parent !== undefined)
+          add("the event it is part of", eventRef(parent));
+        for (const part of children.get(id) ?? [])
+          add("a part of it", eventRef(part));
       }
       for (const { cause, effect } of story.causes) {
         if (cause === id) add("an event it caused", eventRef(effect));

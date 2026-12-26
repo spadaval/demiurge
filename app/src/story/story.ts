@@ -35,6 +35,7 @@ import {
   type LegacyScene,
   migrateContainers,
 } from "./containers";
+import { ERA_DIRECTIONS, type Era, type EraConfig } from "./eras";
 
 import {
   ARTICLE_FIELDS,
@@ -519,6 +520,8 @@ export type Story = {
   premise: string;
   /** Separate owner record; absent until the first edit. */
   scratchpad?: { documentId: "demiurge:world-scratchpad" };
+  /** The world's named eras (`./eras.ts`); absent until it has one. */
+  eraConfig?: EraConfig;
   actors: Actor[];
   drives: Drive[];
   facts: Fact[];
@@ -1517,10 +1520,55 @@ function checkEventKeys(timeline: JsonValue | undefined): Check<null> {
       "id",
       "label",
       "summary",
+      "parentEventId",
     ]);
     if (known.isErr()) return err(known.error);
   }
   return ok(null);
+}
+
+/**
+ * The shape only. What makes sense as eras (`eraProblem`) is checked when
+ * they are set, so a world whose eras a later build allows still opens.
+ */
+function checkEraConfig(value: unknown): Check<EraConfig> {
+  if (!isRecord(value)) return err("eraConfig must be an object");
+  return checkKeys(value, "eraConfig", ["eras"])
+    .andThen(() => checkIdentified(value.eras, "eraConfig.eras", checkEra))
+    .map((eras) => ({ eras }));
+}
+
+function checkEra(v: JsonRecord, at: string): Check<Era> {
+  const { epoch, present } = v;
+  return checkKeys(v, at, [
+    "id",
+    "label",
+    "name",
+    "direction",
+    "epoch",
+    "present",
+  ]).andThen(() =>
+    Result.combine([
+      checkString(v.id, `${at}.id`),
+      checkString(v.label, `${at}.label`),
+      checkString(v.name, `${at}.name`),
+      checkOneOf(v.direction, ERA_DIRECTIONS, `${at}.direction`),
+      typeof epoch === "number" && Number.isFinite(epoch)
+        ? ok(epoch)
+        : err(`${at}.epoch must be a number`),
+      present === undefined ||
+      (typeof present === "number" && Number.isFinite(present))
+        ? ok(present)
+        : err(`${at}.present must be a number`),
+    ]).map(([id, label, name, direction, epoch, present]) => ({
+      id,
+      label,
+      name,
+      direction,
+      epoch,
+      ...(present === undefined ? {} : { present }),
+    })),
+  );
 }
 
 function checkTimelineKeys(timeline: Timeline): Check<Timeline> {
@@ -1598,6 +1646,7 @@ function checkStory(value: JsonValue): Check<Story> {
     "folders",
     "trash",
     "scratchpad",
+    "eraConfig",
     "wikiSeeded",
     "migratedEntries",
     "aliases",
@@ -1636,6 +1685,11 @@ function checkStory(value: JsonValue): Check<Story> {
         ? ok({ documentId: "demiurge:world-scratchpad" as const })
         : err("scratchpad must name the reserved document");
   if (scratchpad.isErr()) return err(scratchpad.error);
+  const eraConfig =
+    value.eraConfig === undefined
+      ? ok(undefined)
+      : checkEraConfig(value.eraConfig);
+  if (eraConfig.isErr()) return err(eraConfig.error);
   const parsedTrash =
     value.trash === undefined ? ok([]) : parseTrash(value.trash);
   if (parsedTrash.isErr()) return err(parsedTrash.error);
@@ -1733,6 +1787,9 @@ function checkStory(value: JsonValue): Check<Story> {
         ...(scratchpad.value === undefined
           ? {}
           : { scratchpad: scratchpad.value }),
+        ...(eraConfig.value === undefined
+          ? {}
+          : { eraConfig: eraConfig.value }),
         actors,
         drives,
         facts,
@@ -1908,6 +1965,7 @@ const KEY_ORDER = [
   "entities",
   "folders",
   "scratchpad",
+  "eraConfig",
   "wikiSeeded",
   "migratedEntries",
   "aliases",
@@ -1926,6 +1984,7 @@ const KEY_ORDER = [
   "documentId",
   "folderId",
   "parentId",
+  "parentEventId",
   "order",
   "book",
   "chapter",

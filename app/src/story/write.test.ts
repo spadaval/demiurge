@@ -513,6 +513,156 @@ describe("write", () => {
     ]);
   });
 
+  const TIDE = [
+    {
+      label: "BT",
+      name: "Before Tide",
+      direction: "backward",
+      epoch: 0,
+    },
+    { label: "AT", name: "After Tide", direction: "forward", epoch: 0 },
+  ];
+
+  test("takes eras, and dates in them in the same call", () => {
+    const { plan, after } = write(newStory(""), {
+      world: { eras: TIDE },
+      events: [
+        { ref: "event:flood", label: "The flood", when: { start: "312 BT" } },
+        {
+          ref: "event:peace",
+          label: "The peace",
+          when: { start: "3-10-04 BT", end: "5 After Tide" },
+        },
+        { ref: "event:plain", label: "Plain", when: { start: "-40" } },
+      ],
+    });
+    expect(after.eraConfig?.eras.map(({ id, label }) => [id, label])).toEqual([
+      ["bt", "BT"],
+      ["at", "AT"],
+    ]);
+    const start = (id: string) =>
+      after.timeline.positions.find((p) => p.event === id);
+    expect(start("flood")).toMatchObject({ start: -312, end: -311 });
+    expect(start("peace")).toMatchObject({ end: 6 });
+    expect(Math.floor(start("peace")?.start ?? 0)).toBe(-3);
+    expect(start("plain")).toMatchObject({ start: -40, end: -39 });
+    expect(plan.changed).toEqual([{ ref: "world", fields: ["eras"] }]);
+    // Said again, it is all there already.
+    expect(write(after, { world: { eras: TIDE } }).plan.commands).toEqual([]);
+  });
+
+  test("an era keeps its ID by its label or its name", () => {
+    const { after } = write(newStory(""), { world: { eras: TIDE } });
+    const { plan, after: renamed } = write(after, {
+      world: {
+        eras: [
+          { ...TIDE[0], label: "BtT" },
+          { ...TIDE[0], label: "BT", name: "Before all", epoch: -900 },
+        ],
+      },
+    });
+    // "BT" is the era it was, whatever else is new about it.
+    expect(renamed.eraConfig?.eras.map(({ id }) => id)).toEqual(["btt", "bt"]);
+    expect(plan.dropped).toEqual([
+      { ref: "world", field: "eras", items: ["AT"] },
+    ]);
+    const { after: only } = write(after, {
+      world: { eras: [{ ...TIDE[1], label: "CE" }] },
+    });
+    expect(only.eraConfig?.eras.map(({ id }) => id)).toEqual(["at"]);
+    expect("eraConfig" in write(after, { world: { eras: [] } }).after).toBe(
+      false,
+    );
+  });
+
+  test("says which era is wrong, and that a date is in none", () => {
+    expect(
+      refused(newStory(""), {
+        world: { eras: [TIDE[0], { ...TIDE[1], name: "before tide" }] },
+      }),
+    ).toEqual(['world.eras[1]: two eras are called "before tide"']);
+    const dated = (start: string, eras: unknown = TIDE) =>
+      refused(newStory(""), {
+        world: { eras },
+        events: [{ ref: "event:e", label: "E", when: { start } }],
+      });
+    expect(dated("12 BC")).toEqual([
+      'events[0].when.start: "12 BC" is in none of the world\'s eras (BT, AT). Write it in one of those, add its era to world.eras, or write the year alone',
+    ]);
+    expect(dated("0 BT")).toEqual([
+      'events[0].when.start: "0 BT" is no year: BT counts back from 1',
+    ]);
+    expect(dated("12 BC", [])[0]).toContain("-1000 for 1000 BC");
+  });
+
+  test("puts events inside others, whatever order they are given in", () => {
+    const event = (id: string, parent?: string) => ({
+      ref: `event:${id}`,
+      label: id,
+      ...(parent === undefined ? {} : { parent }),
+    });
+    const parents = (story: Story) =>
+      Object.fromEntries(
+        story.timeline.events.flatMap(({ id, parentEventId }) =>
+          parentEventId ? [[id, parentEventId]] : [],
+        ),
+      );
+    const made = write(newStory(""), {
+      events: [
+        event("breach", "event:siege"),
+        event("siege", "war"),
+        event("war"),
+      ],
+    });
+    expect(parents(made.after)).toEqual({ breach: "siege", siege: "war" });
+    // Turned around in one call: each has to come out before it goes in.
+    const turned = write(made.after, {
+      events: [
+        { ref: "event:war", parent: "event:siege" },
+        { ref: "event:siege", parent: "event:breach" },
+        { ref: "event:breach", parent: "" },
+      ],
+    });
+    expect(parents(turned.after)).toEqual({ war: "siege", siege: "breach" });
+    expect(turned.plan.changed).toEqual([
+      { ref: "event:breach", fields: ["parent"] },
+      { ref: "event:siege", fields: ["parent"] },
+      { ref: "event:war", fields: ["parent"] },
+    ]);
+    expect(
+      refused(made.after, {
+        events: [{ ref: "event:war", parent: "event:breach" }],
+      }),
+    ).toEqual([
+      "events[0].parent: event war can't be part of event breach, which is part of it",
+    ]);
+    expect(
+      refused(made.after, {
+        events: [{ ref: "event:war", parent: "event:peace" }],
+      })[0],
+    ).toContain("event:peace does not exist");
+  });
+
+  test("a removed event's parts move up, and remove says where to", () => {
+    const { after } = write(newStory(""), {
+      events: [
+        { ref: "event:war", label: "War" },
+        { ref: "event:siege", label: "Siege", parent: "event:war" },
+        { ref: "event:breach", label: "Breach", parent: "event:siege" },
+      ],
+    });
+    const notes = (...ids: string[]) =>
+      planRemove(after, {
+        refs: ids.map((id) => ({ kind: "event", id })),
+        restore: [],
+      })._unsafeUnwrap().notes;
+    expect(notes("siege")).toEqual(["event:breach is now part of event:war."]);
+    expect(notes("war", "siege")).toEqual([
+      "event:breach is now part of no other event.",
+    ]);
+    expect(notes("war", "siege", "breach")).toEqual([]);
+  });
+
   test("a mistake inside a field says whose it is, and words aren't refs", () => {
     expect(
       refused(lighthouse, {

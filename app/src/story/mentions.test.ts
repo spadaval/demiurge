@@ -96,6 +96,30 @@ describe("whatMentions", () => {
     ]);
   });
 
+  test("an event is found by its year as the world's eras say it", () => {
+    const inEras = run(
+      story,
+      {
+        type: "setEraConfig",
+        eras: [
+          {
+            id: "at",
+            label: "AT",
+            name: "After Tide",
+            direction: "forward",
+            epoch: 1200,
+          },
+        ],
+      },
+      { type: "updateFact", id: "charted", text: "Charted in 3 AT" },
+    );
+    expect(
+      lines(
+        whatMentions(inEras, { kind: "event", id: "wreck" })._unsafeUnwrap(),
+      ),
+    ).toContain('fact:charted text: "3 AT" (states its year 3 AT)');
+  });
+
   test("a moved event is found by its old year and the text near it", () => {
     const moved = run(story, at("wreck", 1213));
     const found = lines(

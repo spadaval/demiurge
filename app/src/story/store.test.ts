@@ -58,7 +58,11 @@ describe("the lighthouse fixture", () => {
         ._unsafeUnwrap()
         .map((record) => record.kind),
     );
-    expect([...kinds].sort()).toEqual([...STORY_RECORD_KINDS].sort());
+    // The trials open its world in older builds, which stop at eras. They
+    // have their own tests below.
+    expect([...kinds, "eraConfig"].sort()).toEqual(
+      [...STORY_RECORD_KINDS].sort(),
+    );
   });
 
   test("links every scene to a valid Plate document", () => {

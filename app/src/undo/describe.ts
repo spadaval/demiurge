@@ -5,8 +5,10 @@
  * Names come from the records as they are now, and from the log for those
  * that are gone.
  */
+
 import type { HistoryEntry, LoggedCollectionName } from "../storage/change-log";
 import type { JsonValue, StoredDocument } from "../storage/types";
+import { describeEra } from "../story/eras";
 import { isScratchpadId } from "../story/scratchpad-id";
 import { WORLD_ENTITY_KIND_WORDS, type WorldEntityKind } from "../story/story";
 import { sceneOfEvent, WORLD_FRAME } from "../time/timeline";
@@ -116,6 +118,7 @@ const GROUP_OF: Readonly<Record<string, Group>> = {
   frame: "time",
   correspondence: "time",
   follow: "time",
+  eraConfig: "time",
   deliberateGap: "gap",
 };
 
@@ -138,6 +141,7 @@ const KINDS: Readonly<Record<string, string>> = {
   worldMetadata: "Story",
   sceneOrder: "Scene order",
   timeline: "Story time",
+  eraConfig: "Eras",
   frame: "Time frame",
   correspondence: "Time frame",
   follow: "Time frame",
@@ -165,6 +169,7 @@ const LABELS: Readonly<Record<string, string>> = {
   bookId: "Book",
   actorId: "Whose",
   parentId: "Inside",
+  parentEventId: "Part of",
   actors: "Who is in it",
   aliases: "Other names",
   label: "Name",
@@ -268,6 +273,8 @@ function createNaming({ rows, documents }: Names) {
         return "The story";
       case "timeline":
         return "The timeline";
+      case "eraConfig":
+        return "The world's eras";
     }
     for (const field of [
       "name",
@@ -339,6 +346,22 @@ function say(
     .join(", ");
 }
 
+/** The world's eras, a line for each. */
+const sayEras = (value: JsonValue): string =>
+  (Array.isArray(value) ? value : [])
+    .filter(isFields)
+    .map((era) =>
+      describeEra({
+        id: textOf(era.id),
+        label: textOf(era.label),
+        name: textOf(era.name),
+        direction: era.direction === "backward" ? "backward" : "forward",
+        epoch: Number(era.epoch),
+        ...(typeof era.present === "number" ? { present: era.present } : {}),
+      }),
+    )
+    .join("\n") || "None";
+
 /** Lists of what a record holds. Only a new order of the same is news. */
 const LISTS: Readonly<Record<string, string>> = {
   order: "Order of paragraphs",
@@ -379,6 +402,8 @@ function describePart(
       };
     const field = part.slice("data:".length);
     if (!part.startsWith("data:") || HIDDEN.has(field)) return null;
+    if (kind === "eraConfig" && field === "eras")
+      return { label: "Eras", say: sayEras };
     return {
       label: fieldLabel(field),
       say: (value) => say(value, names, idKinds(kind, field), field),

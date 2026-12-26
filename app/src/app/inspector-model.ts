@@ -18,6 +18,7 @@ import {
   type Story,
 } from "~/story/story";
 import { TOUCH_KINDS, type Touch, whatThisTouches } from "~/story/touches";
+import { resolveEventHierarchy } from "~/time/hierarchy";
 import type { Position, TimeEvent } from "~/time/timeline";
 import { WORLD_FRAME } from "~/time/timeline";
 
@@ -93,7 +94,9 @@ export const positionYear = (position: Position): number =>
  */
 export function momentInYear(story: Story, position: Position): string | null {
   const { precision } = position;
-  const when = describePosition(story, { ...position, precision: null });
+  // By the calendar's own year, as the margin has it, not by its era.
+  const { eraConfig: _, ...plain } = story;
+  const when = describePosition(plain, { ...position, precision: null });
   const year = positionYear(position);
   // A span that ends as the next year begins lies in one year.
   const oneYear =
@@ -337,6 +340,8 @@ export function contradictionKind(c: Contradiction): string {
           return "Clocks disagree";
         case "inconsistent_duration":
           return "Duration disagrees";
+        case "event_cycle":
+          return "Events inside each other";
       }
       return "Timeline";
     case "cause":
@@ -365,6 +370,7 @@ export function contradictionRefs(story: Story, c: Contradiction): Ref[] {
           case "contradiction":
           case "inconsistent_frame":
           case "inconsistent_duration":
+          case "event_cycle":
             return events(c.problem.events);
           case "unknown_event":
             return events([c.problem.event]);
@@ -444,6 +450,9 @@ export function outgoingRefs(story: Story, ref: Ref): Ref[] {
         ...story.timeline.constraints
           .filter((c) => c.a === id)
           .map((c) => event(c.b)),
+        ...[resolveEventHierarchy(story.timeline.events).parents.get(id) ?? []]
+          .flat()
+          .map(event),
       ];
     case "scene": {
       const s = story.scenes.find((x) => x.id === id);

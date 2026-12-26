@@ -1,3 +1,4 @@
+import { erasOf, eraYearName } from "./eras";
 import { activeStory } from "./trash";
 /**
  * Where a story's free text mentions a record, so that after a change a team
@@ -459,7 +460,15 @@ export function terms(story: Story, ref: Ref, approximate = false): Term[] {
                   Math.ceil(position.end) - 1,
                 ]),
               ];
+    const inEra = eraYearName(erasOf(story));
     for (const year of years) {
+      const said = inEra(year);
+      if (said !== undefined)
+        found.push({
+          pattern: wordsPattern(said),
+          how: `states its year ${said}`,
+          match: "direct",
+        });
       found.push({
         pattern: numberPattern(year),
         how: `states its ${story.timeline.worldUnit} ${year}`,

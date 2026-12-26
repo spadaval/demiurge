@@ -79,7 +79,7 @@ A session keeps its prompt, so an old one still teaches the old tools. The runne
 
 ## The tools
 
-The agent has six tools (`agent/co-author-tools.ts`), and `run`, which calls them from a script ([Scripts](#scripts)). They replaced one tool for each story command and query, 111 in all, because one outline then took about 30 commands (`docs/rounds/`, rounds 3 to 5) and the definitions alone came to about 26,000 tokens in every request. The six come to about 5,950, and 6,400 with `run`. Both are by the app's own estimate, which counts high (`estimateTokens`, two bytes a token). A test keeps them under 6,500.
+The agent has six tools (`agent/co-author-tools.ts`), and `run`, which calls them from a script ([Scripts](#scripts)). They replaced one tool for each story command and query, 111 in all, because one outline then took about 30 commands (`docs/rounds/`, rounds 3 to 5) and the definitions alone came to about 26,000 tokens in every request. The six come to about 6,200, and 6,650 with `run`. Both are by the app's own estimate, which counts high (`estimateTokens`, two bytes a token). A test keeps them under 6,700.
 
 | Tool | What it does |
 |---|---|

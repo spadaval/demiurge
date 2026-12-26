@@ -9,6 +9,7 @@
  */
 import type { JsonValue } from "../storage/types";
 import type { Book, Chapter } from "../story/containers";
+import type { EraConfig } from "../story/eras";
 import type { AuthoredTimes, CraftMetadata } from "../story/metadata";
 import { type StoryRecordKind, storyRecordId } from "../story/store";
 import {
@@ -65,6 +66,7 @@ interface RecordData {
   worldMetadata: CraftMetadata & AuthoredTimes;
   trash: TrashTarget;
   scratchpad: NonNullable<Story["scratchpad"]>;
+  eraConfig: EraConfig;
   actor: Actor;
   drive: Drive;
   fact: Fact;
@@ -190,6 +192,8 @@ const TYPED_RULES: {
   trash: { id: "byKind", documentId: "prose" },
   // Its one document has a fixed ID, and is never unmade.
   scratchpad: {},
+  // Eras are named by nobody: a stored time is a number.
+  eraConfig: { eras: { id: "text", label: "text", name: "text" } },
   actor: ARTICLE,
   object: ARTICLE,
   entity: ARTICLE,
@@ -285,7 +289,12 @@ const TYPED_RULES: {
   // Goes to `to`. `from` no longer exists.
   alias: { from: "text", to: "byKind" },
   timeline: { worldUnit: "text" },
-  event: { id: "text", label: "text", summary: "text" },
+  event: {
+    id: "text",
+    label: "text",
+    summary: "text",
+    parentEventId: "event",
+  },
   position: {
     event: "event",
     frame: "frame",

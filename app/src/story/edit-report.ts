@@ -67,6 +67,7 @@ export function changedRef(
   const target = ((): Ref | undefined => {
     switch (command.type) {
       case "setPosition":
+      case "setEventParent":
         return { kind: "event", id: command.event };
       case "describeEvent":
         return { kind: "event", id: command.id };
@@ -406,7 +407,13 @@ export function staleText(
           };
     }
   }
-  if (ref === undefined || firstPlacement) return null;
+  // Nor what it was part of before it was part of anything.
+  const firstNesting =
+    command.type === "setEventParent" &&
+    !before.timeline.events.some(
+      (e) => e.id === command.event && e.parentEventId !== undefined,
+    );
+  if (ref === undefined || firstPlacement || firstNesting) return null;
   const was = countWas(before, after, command);
   if (was === undefined) return null;
   const all = traceDependents(after, ref, { was, prose }).unwrapOr([]);

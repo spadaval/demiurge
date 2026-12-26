@@ -8,6 +8,12 @@
  * turn left unfinished on one does the other no harm, and that messages which
  * say what they are about stop neither, answered or not.
  *
+ * It ends where the two builds have to part: once this build nests an event
+ * or names the world's eras, which builds up to 405ec020 can't read. The
+ * other build then has to ask for a reload and take nothing in, the server
+ * has to keep what it holds, and the reload that brings this build has to
+ * open the same world with everything in it. `--boundary` runs only that.
+ *
  * To build the other commit, copy its `app/` somewhere (`git archive <commit>
  * app | tar -x -C <folder>`), and run `bun install` and `bunx vite build`
  * there. Then run `bun run build` here, and
@@ -15,8 +21,10 @@
  */
 import { fileURLToPath } from "node:url";
 import { streamed, streamedToolCalls } from "../src/agent/stub-llm";
+import type { StoryCommand } from "../src/story/commands";
 import { openChrome, press, saveShot, setWidth, sleep } from "./chrome";
 import {
+  BODY,
   type Device,
   driver,
   held,
@@ -30,7 +38,9 @@ import {
 } from "./sync-devices";
 
 const quoted = JSON.stringify;
-const [folder, shots] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const boundaryOnly = args.includes("--boundary");
+const [folder, shots] = args.filter((arg) => arg !== "--boundary");
 if (!folder) throw new Error("name the folder with the other build's dist/");
 
 const built = await Bun.build({
@@ -44,9 +54,13 @@ const inPage = await built.outputs[0]?.text();
 
 const { answer } = syncServer();
 const model = stubModel();
+/** Whether the other build's address serves this build, as after a release. */
+let released = false;
+const release = async (request: Request): Promise<Response | null> =>
+  released ? fetch(`${ours}${new URL(request.url).pathname}`) : null;
 const servers = [
   serveDevice([answer, model.answer]),
-  serveDevice([answer], folder),
+  serveDevice([answer, release], folder),
 ];
 const [ours, theirs] = servers.map(({ port }) => `http://127.0.0.1:${port}`);
 const chromes: Awaited<ReturnType<typeof openChrome>>[] = [];
@@ -71,7 +85,8 @@ const told = (words: readonly string[], where: string) => {
 };
 const PAGE = `(document.querySelector(".co-author, .topic-page")?.innerText ?? "")`;
 
-try {
+/** Makes the world in this build and turns sync on. */
+async function begin() {
   const now = await device(`${ours}/?worlds`);
   await now.create(ours ?? "", "Lighthouse");
   await now.page.evaluate(`${inPage}; trial.seed()`);
@@ -91,13 +106,24 @@ try {
   await now.settings();
   await now.tap("Turn on sync");
   await now.page.until(status("Synced"), "the first upload");
+  return now;
+}
 
-  const other = await device(`${theirs}/?worlds`);
+/** Opens the server's world in a new browser at `url`. */
+async function join(url = "", what = "") {
+  const joined = await device(`${url}/?worlds`);
   const row = `document.querySelector(".world-open")`;
-  await other.page.until(`!!${row}`, "the world in the other build");
-  await press(other.page, row, false);
-  await other.app();
-  await other.page.until(status("Synced"), "the other build's sync");
+  await joined.page.until(`!!${row}`, `the world in ${what}`);
+  await press(joined.page, row, false);
+  await joined.app();
+  await joined.page.until(status("Synced"), `the sync of ${what}`);
+  return joined;
+}
+
+/** Everything both builds understand, both ways. */
+async function interop(now: Device) {
+  const other = await join(theirs, "the other build");
+  const theirChrome = chromes.at(-1);
   const names = new Map<Device, string>([
     [now, "this build"],
     [other, "the other build"],
@@ -221,7 +247,11 @@ try {
   await writes("Written after those.", "after messages about pages");
   for (const each of [other, now]) await each.openDiscussion(PAGES);
   await exchange(other, now, third, "Which idea?", "The lying lamp.");
-  kinds.push(null, null);
+  // From the co-author's sidebar on, a message names the page that is open.
+  const namesPage = await other.page.evaluate(
+    `!!document.querySelector(".co-author")`,
+  );
+  kinds.push(namesPage === true ? "scene" : null, null);
 
   // The same with the last turn stopped: the other build shows it, goes on
   // syncing, and gives the model that page when it tries again.
@@ -316,7 +346,7 @@ try {
   second.push("Does Mara know?");
   await now.reads(second, "the other build's unfinished turn");
   await shot(now, "theirs-unfinished");
-  await chromes[1]?.close();
+  await theirChrome?.close();
   lost.release();
   model.next("She guesses.");
   await now.tap("Try again");
@@ -328,6 +358,177 @@ try {
   );
   console.log(
     "Both builds kept one world the same: discussions begun on each were read and gone on with on the other, also while a turn was unfinished, and with messages about a chapter and the Scratchpad.",
+  );
+}
+
+/** The records and documents a device holds. This build's code reads both. */
+const stored = async ({ page }: Device) =>
+  String(await page.evaluate(`${inPage}; trial.stored()`));
+/** What the server holds, as a new browser with this build takes it in. */
+async function onServer() {
+  const fresh = await join(ours, "a new browser");
+  const held = await stored(fresh);
+  await chromes.pop()?.close();
+  return held;
+}
+/** Two devices, or a device and the server, hold the same. */
+function same(one: string, other: string, problem: string) {
+  if (one === other) return;
+  const at = [...one].findIndex((letter, index) => letter !== other[index]);
+  const near = (text: string) => text.slice(Math.max(at - 150, 0), at + 150);
+  throw new Error(`${problem}:\n…${near(one)}…\nand\n…${near(other)}…`);
+}
+const NEW_FIELDS = /"eraConfig"|"parentEventId"/;
+
+/** Nudges `devices` until `done`. */
+async function syncUntil(
+  devices: readonly Device[],
+  done: () => Promise<unknown>,
+  what: string,
+) {
+  for (let i = 0; (await done()) !== true; i++) {
+    expect(i < 30, `timed out waiting for ${what}`);
+    for (const each of devices) await each.nudge();
+    await sleep(500);
+  }
+}
+
+const NEST: StoryCommand = {
+  type: "setEventParent",
+  event: "wreck",
+  parentEventId: "storm",
+};
+const ERAS: StoryCommand = {
+  type: "setEraConfig",
+  eras: [
+    {
+      id: "before",
+      label: "BL",
+      name: "Before the light",
+      direction: "backward",
+      epoch: 0,
+    },
+    {
+      id: "after",
+      label: "AL",
+      name: "After the light",
+      direction: "forward",
+      epoch: 0,
+    },
+  ],
+};
+
+/**
+ * One of the two fields is written while the other build is open on the same
+ * world. `wrote` is how it shows in what is stored.
+ */
+async function boundary(
+  now: Device,
+  name: string,
+  command: StoryCommand,
+  wrote: string,
+) {
+  released = false;
+  const old = await join(theirs, `the other build, before ${name}`);
+  const before = await stored(old);
+  expect(!before.includes(wrote), `${wrote} was there before ${name}`);
+
+  const refused = await now.page.evaluate(
+    `${inPage}; trial.run(${quoted(command)})`,
+  );
+  expect(refused === null, `${name} was refused here: ${refused}`);
+  await now.reload();
+  const sent = await stored(now);
+  expect(sent.includes(wrote), `${name} isn't stored here`);
+  await syncUntil([now], () => now.page.evaluate(status("Synced")), name);
+  same(await onServer(), sent, `the server doesn't hold ${name}`);
+
+  // The other build is asked for it, says so, and takes nothing in.
+  await old.settings();
+  const asks = `/newer Demiurge|newer app/.test(${BODY})`;
+  await syncUntil(
+    [old],
+    () => old.page.evaluate(asks),
+    `the other build to ask for a reload after ${name}`,
+  );
+  const said = await old.page.evaluate(
+    `${BODY}.match(/Another device uses.*?changed\\.|This app can't read.*?read it\\./)?.[0] ?? ${BODY}`,
+  );
+  console.log(`After ${name} the other build says: “${said}”`);
+  await shot(old, `boundary-${name.replaceAll(" ", "-")}`);
+  same(await stored(old), before, `the other build changed at ${name}`);
+
+  // What is written there stays there, and the server keeps what it has.
+  const text = `Written after ${name}.`;
+  await old.scene();
+  await old.caret(0);
+  await old.type(` ${text}`);
+  await sleep(1500);
+  for (let i = 0; i < 4; i++) {
+    await old.nudge();
+    await sleep(500);
+  }
+  expect(
+    (await old.page.evaluate(status("Synced"))) === false,
+    `the other build says it is synced after ${name}`,
+  );
+  const kept = await stored(old);
+  expect(kept.includes(text), "the other build lost what was written in it");
+  expect(!kept.includes(wrote), `the other build took in ${name}`);
+  same(await onServer(), sent, `the server changed after ${name}`);
+
+  // A reload that brings no newer build leaves the world open and as it was.
+  await old.reload();
+  await old.scene();
+  expect(
+    (await old.page.evaluate(`${SHOWN}.includes(${quoted(text)})`)) === true,
+    "the other build doesn't open its own world again",
+  );
+
+  // The reload that brings this build takes it all in and sends its own.
+  released = true;
+  await old.reload();
+  await old.scene();
+  const arrived = `${SHOWN}.includes(${quoted(text)})`;
+  await now.scene();
+  await syncUntil(
+    [old, now],
+    async () =>
+      (await old.page.evaluate(status("Synced"))) === true &&
+      (await now.page.evaluate(arrived)) === true,
+    `the updated build to sync ${name}`,
+  );
+  const [there, here] = [await stored(old), await stored(now)];
+  same(there, here, `the two devices differ after ${name}`);
+  expect(
+    there.includes(wrote) && there.includes(text),
+    `the updated build lacks ${name} or what was written before it`,
+  );
+  same(await onServer(), here, `the server differs after ${name}`);
+  await chromes.pop()?.close();
+}
+
+try {
+  const now = await begin();
+  if (!boundaryOnly) {
+    await interop(now);
+    const held = await stored(now);
+    expect(
+      !NEW_FIELDS.test(held) && !NEW_FIELDS.test(await onServer()),
+      "a world without eras or nested events holds one of their fields",
+    );
+  }
+  await boundary(now, "nesting an event", NEST, '"parentEventId":"storm"');
+  // Taken back, so that the eras are all the other build can't read.
+  const undone = await now.page.evaluate(
+    `${inPage}; trial.run(${quoted({ ...NEST, parentEventId: null })})`,
+  );
+  expect(undone === null, `the event wasn't taken out again: ${undone}`);
+  await now.reload();
+  await syncUntil([now], () => now.page.evaluate(status("Synced")), "that");
+  await boundary(now, "naming the eras", ERAS, '"eraConfig"');
+  console.log(
+    "After a nested event, and after eras, the other build asked for a reload, kept its own writing and left the server alone. This build then opened the same world with all of it.",
   );
 } catch (cause) {
   for (const [index, { page }] of chromes.entries())

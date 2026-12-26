@@ -26,7 +26,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { err, ok, Result } from "neverthrow";
-import { parseSpan, parseWhen, type Span } from "../src/story/calendar";
+import { parseSpan, type Span } from "../src/story/calendar";
 import {
   applyStoryCommand,
   type CliCommandType,
@@ -39,6 +39,13 @@ import {
   editReportLines,
   recordText,
 } from "../src/story/edit-report";
+import {
+  ERA_DIRECTIONS,
+  ERA_EPOCH_HELP,
+  type Era,
+  erasOf,
+  parseEraWhen,
+} from "../src/story/eras";
 import {
   ARTICLE_KINDS,
   type CraftMetadata,
@@ -219,9 +226,9 @@ class Reader {
     return n;
   }
 
-  /** A year or a date as a span of fractional years (`./calendar.ts`). */
-  when(value: string, what: string): Span {
-    const span = parseWhen(value);
+  /** A year or a date, in an era or not, as a span of fractional years. */
+  when(value: string, what: string, eras: readonly Era[]): Span {
+    const span = parseEraWhen(value, eras);
     if (span.isOk()) return span.value;
     this.errors.push(`${what}: ${span.error}`);
     return { start: 0, end: 0 };
@@ -642,6 +649,33 @@ export const EDITS: EditSpecs = {
     ],
     build: (a) => ({ type: "setPremise", premise: a.arg("premise") }),
   },
+  setEraConfig: {
+    group: "Events: what happens in story time",
+    args: ["era..."],
+    summary: `Name the world's eras, all of them; "none" removes them. Each is "id, label, name, backward|forward, epoch", and optionally the year it is now in it. ${ERA_EPOCH_HELP} No event moves; only how its year is written changes.`,
+    example: [
+      "set-era-config",
+      "bt, BT, Before Tide, backward, 0",
+      "at, AT, After Tide, forward, 0, 212",
+    ],
+    build: (a) => ({
+      type: "setEraConfig",
+      eras: a.rest().map((given) => {
+        const [id = "", label = "", name = "", direction = "", epoch, now] =
+          given.split(",").map((part) => part.trim());
+        return {
+          id,
+          label,
+          name,
+          direction: a.choice(direction, ERA_DIRECTIONS, "an era's direction"),
+          epoch: a.number(epoch ?? "", "an era's epoch"),
+          ...(now === undefined
+            ? {}
+            : { present: a.number(now, "an era's present year") }),
+        };
+      }),
+    }),
+  },
 
   addActor: {
     group: "Actors: people and groups",
@@ -800,11 +834,23 @@ export const EDITS: EditSpecs = {
       };
     },
   },
+  setEventParent: {
+    group: "Events: what happens in story time",
+    args: ["event-id", "larger-event-id"],
+    summary:
+      'Make an event part of a larger one, such as a battle of a war, which it then happens during. "none" makes it part of nothing.',
+    example: ["set-event-parent", "wreck", "storm"],
+    build: (a) => ({
+      type: "setEventParent",
+      event: a.arg("event-id"),
+      parentEventId: orNone(a.arg("larger-event-id")),
+    }),
+  },
   removeEvent: {
     group: "Events: what happens in story time",
     args: ["id"],
     summary:
-      "Remove an event, its position and constraints, and links to it. Its versions and participants go, and any knowledge of it or of them, with links to those; knowledge and memberships held from or until it, and drive turns at it, lose that time. The edit lists what went.",
+      "Remove an event, its position and constraints, and links to it. Its versions and participants go, and any knowledge of it or of them, with links to those; knowledge and memberships held from or until it, and drive turns at it, lose that time. Events that were part of it become part of what it was part of. The edit lists what went.",
     example: ["remove-event", "wreck"],
     build: (a) => ({ type: "removeEvent", id: a.arg("id") }),
   },
@@ -822,9 +868,9 @@ export const EDITS: EditSpecs = {
       },
     },
     summary:
-      'Place an event in story time: a year (1954), month (1954-10), day (1954-10-12) or minute ("1954-10-12 21:00") is all of that span, so two events in one year or on one day can still be ordered with constrain; a fractional year (1954.8) is that moment. Start "none" unplaces it. A move that contradicts other events is kept and reported.',
+      'Place an event in story time: a year (1954), month (1954-10), day (1954-10-12) or minute ("1954-10-12 21:00") is all of that span, so two events in one year or on one day can still be ordered with constrain; a fractional year (1954.8) is that moment. A year or date can be in an era the world has (312 BT, 312-10-04 BT). Start "none" unplaces it. A move that contradicts other events is kept and reported.',
     example: ["set-position", "wreck", "17"],
-    build: (a) => {
+    build: (a, story) => {
       const start = a.arg("start");
       if (start === "none") {
         return {
@@ -836,14 +882,15 @@ export const EDITS: EditSpecs = {
       }
       const end = a.text("end");
       const precision = a.text("precision");
-      const from = a.when(start, "<start>");
+      const eras = erasOf(story);
+      const from = a.when(start, "<start>", eras);
       return {
         type: "setPosition",
         event: a.arg("event-id"),
         frame: WORLD_FRAME,
         position: {
           start: from.start,
-          end: end === undefined ? from.end : a.when(end, "--end").end,
+          end: end === undefined ? from.end : a.when(end, "--end", eras).end,
           ...(precision === undefined ? {} : { precision }),
         },
       };

@@ -51,8 +51,22 @@ export function sceneOfEvent(event: EventId): string | undefined {
     : undefined;
 }
 
-/** An event that isn't a scene: a battle, a birth, a founding. */
-export type TimeEvent = { id: EventId; label: string; summary: string };
+/**
+ * An event that isn't a scene: a battle, a birth, a founding.
+ *
+ * `parentEventId` is the larger event it is part of: a day of a battle, a
+ * battle of a war. It happens during that event, so an overlap that isn't
+ * nesting is a `during` constraint instead. What is stored can loop or name
+ * an event that is gone, once two devices sync; `resolveEventHierarchy`
+ * says what holds then. It is absent, never `undefined` or null, on an event
+ * that is part of nothing.
+ */
+export type TimeEvent = {
+  id: EventId;
+  label: string;
+  summary: string;
+  parentEventId?: EventId;
+};
 
 /**
  * Where an event lies on a frame's clock, in the frame's unit. With
@@ -307,10 +321,12 @@ function checkFactRef(value: unknown, at: string): Check<FactRef> {
 const checkEvent = (v: JsonRecord, at: string): Check<TimeEvent> =>
   strings(v, at, ["id", "label"]).andThen(({ id, label }) => {
     // Timelines saved before events had summaries have none.
-    const { summary = "" } = v;
-    return isString(summary)
-      ? ok({ id, label, summary })
-      : err(`${at}.summary must be a string`);
+    const { summary = "", parentEventId } = v;
+    if (!isString(summary)) return err(`${at}.summary must be a string`);
+    if (parentEventId === undefined) return ok({ id, label, summary });
+    return isString(parentEventId)
+      ? ok({ id, label, summary, parentEventId })
+      : err(`${at}.parentEventId must be an event ID`);
   });
 
 function checkPosition(v: JsonRecord, at: string): Check<Position> {

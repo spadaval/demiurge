@@ -12,7 +12,8 @@
 
 import type { JsonObject, JsonValue } from "../llm/types";
 import { type Duration, type Position, WORLD_FRAME } from "../time/timeline";
-import { inYears, writeSpan, writeWhen } from "./calendar";
+import { inYears, writeSpan } from "./calendar";
+import { type Era, erasOf, writeEraWhen } from "./eras";
 import { CRAFT_FIELDS } from "./metadata";
 import type { Readable } from "./reading";
 import { formatRef } from "./refs";
@@ -60,8 +61,11 @@ const article = (record: Article & { notes: string }) => ({
   folder: refOrNull("folder", record.folderId),
 });
 
-const whenOf = ({ start, end, precision }: Position): JsonObject => ({
-  ...writeWhen({ start, end }),
+const whenOf = (
+  { start, end, precision }: Position,
+  eras: readonly Era[],
+): JsonObject => ({
+  ...writeEraWhen({ start, end }, eras),
   ...(precision === undefined ? {} : { precision }),
 });
 
@@ -85,7 +89,13 @@ export function asWritten(
   if (target.kind === "world")
     return {
       list: "world",
-      record: { premise: story.premise, ...craft(story) },
+      record: {
+        premise: story.premise,
+        ...craft(story),
+        eras: (story.eraConfig?.eras ?? []).map(({ id: _, ...era }) => ({
+          ...era,
+        })),
+      },
     };
   const byId = <T extends { id: string }>(items: readonly T[]) =>
     items.find(({ id }) => id === target.id);
@@ -146,7 +156,13 @@ export function asWritten(
         return {
           label: event.label,
           summary: event.summary,
-          when: position === undefined ? null : whenOf(position),
+          when: position === undefined ? null : whenOf(position, erasOf(story)),
+          // As it is stored, so that giving it back changes nothing, even in
+          // a loop that sync made. A parent that is gone is none.
+          parent: refOrNull(
+            "event",
+            story.timeline.events.find((e) => e.id === event.parentEventId)?.id,
+          ),
           who: story.participants
             .filter((p) => p.event === event.id)
             .map((p) => ({ ref: formatRef(p.who), role: p.role })),

@@ -60,10 +60,33 @@ const timed: Story = applyStoryCommands(
   1,
 )._unsafeUnwrap().story;
 
+/** The same with eras its dates fall in, and events inside each other. */
+const years: Story = {
+  ...timed,
+  timeline: { ...timed.timeline, worldUnit: "year" },
+};
+const inEras: Story = applyStoryCommands(
+  years,
+  plan(years, {
+    world: {
+      eras: [
+        { label: "BL", name: "Before", direction: "backward", epoch: 1900 },
+        { label: "AL", name: "After", direction: "forward", epoch: 1899 },
+      ],
+    },
+    events: [
+      { ref: "event:e-day", parent: "event:e-month" },
+      { ref: "event:e-month", parent: "event:e-at" },
+    ],
+  }).commands,
+  1,
+)._unsafeUnwrap().story;
+
 describe("a record as write takes it", () => {
   for (const [name, story] of [
     ["the lighthouse", timed],
     ["the demo world", ninefoldStory()],
+    ["a world with eras", inEras],
   ] as const)
     test(`given back unchanged, all of ${name} changes nothing`, () => {
       const args = everything(story);
@@ -95,8 +118,11 @@ describe("a record as write takes it", () => {
     }
   });
 
-  test("written into an empty story, makes the same records", () => {
-    const args = everything(timed);
+  test.each([
+    ["the lighthouse", timed],
+    ["a world with eras", inEras],
+  ])("%s, written into an empty story, makes the same records", (_, whole) => {
+    const args = everything(whole);
     const made = applyStoryCommands(
       newStory(""),
       plan(newStory(""), args).commands,
@@ -114,6 +140,36 @@ describe("a record as write takes it", () => {
       scenes: byRef(all.scenes),
     });
     expect(sorted(everything(made))).toEqual(sorted(args));
+  });
+
+  test("gives dates in the world's eras, and what an event is part of", () => {
+    const { record } = read(inEras, { kind: "event", id: "e-day" });
+    expect(record).toMatchObject({
+      when: { start: "2900-02-03 BL" },
+      parent: "event:e-month",
+    });
+    expect(
+      read(inEras, { kind: "event", id: "e-month" }).record.when,
+    ).toMatchObject({
+      start: "55-10 AL",
+    });
+  });
+
+  test("giving back a loop, or a parent that is gone, changes nothing", () => {
+    const parent = { "e-day": "e-month", "e-month": "e-day", "e-at": "gone" };
+    const story: Story = {
+      ...timed,
+      timeline: {
+        ...timed.timeline,
+        events: timed.timeline.events.map((e) => ({
+          ...e,
+          ...(e.id in parent
+            ? { parentEventId: parent[e.id as keyof typeof parent] }
+            : {}),
+        })),
+      },
+    };
+    expect(plan(story, everything(story)).commands).toEqual([]);
   });
 
   test("lists every kind search does, and leaves out what is in Trash", () => {

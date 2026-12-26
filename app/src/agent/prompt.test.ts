@@ -85,5 +85,5 @@ test("every story command is reached by a tool, or listed with why not", async (
 
 test("the definitions stay small: they go with every request", () => {
   const sent = JSON.stringify(CO_AUTHOR_TOOLS.map(coAuthorToolDefinition));
-  expect(estimateTokens(sent)).toBeLessThan(6500);
+  expect(estimateTokens(sent)).toBeLessThan(6700);
 });

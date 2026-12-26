@@ -1,5 +1,8 @@
 /** The part of `sync-builds-trial.ts` that runs in the page. */
 import type { ScratchpadScope } from "../src/agent/scope";
+import { canonicalJson } from "../src/storage/canonical";
+import type { StoryCommand } from "../src/story/commands";
+import { executeStoryCommand } from "../src/story/store";
 import { loadTopic, type TopicScope } from "../src/talk/records";
 import { createTalk, describeTalkError } from "../src/talk/talk";
 import { seed, withStorage } from "./trial-world";
@@ -68,4 +71,23 @@ const abouts = (topic: string) =>
       .messages.map(({ about }) => about?.kind ?? null),
   );
 
-Object.assign(globalThis, { trial: { seed, say, abouts } });
+/** Runs a story command, as the app does. Says why not, or null. */
+const run = (command: StoryCommand) =>
+  withStorage(async (storage) =>
+    (await executeStoryCommand(storage, command)).match(
+      () => null,
+      (error) => JSON.stringify(error),
+    ),
+  );
+
+/** Every story record and document here as stored, in one order, as text. */
+const stored = () =>
+  withStorage(async (storage) => {
+    const byId = (a: { id: string }, b: { id: string }) =>
+      a.id < b.id ? -1 : 1;
+    const records = (await storage.storyRecords.list())._unsafeUnwrap();
+    const documents = (await storage.documents.list())._unsafeUnwrap();
+    return canonicalJson([[...records].sort(byId), [...documents].sort(byId)]);
+  });
+
+Object.assign(globalThis, { trial: { seed, say, abouts, run, stored } });

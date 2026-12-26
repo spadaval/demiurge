@@ -21,6 +21,7 @@ import {
   type TimelineProblem,
 } from "./chronology";
 import { durationProblems, frameProblems } from "./frames";
+import { eventWithin, inParent } from "./hierarchy";
 import {
   type Duration,
   type EventId,
@@ -37,6 +38,12 @@ type WithAuthority = { authority?: Authority };
 
 export type TimelineCommand =
   | { type: "addEvent"; id: EventId; label: string }
+  /**
+   * Makes `event` part of a larger one, or (with `null`) of nothing. Neither
+   * may be a scene's event, and an event can't go inside itself or anything
+   * that is already inside it.
+   */
+  | { type: "setEventParent"; event: EventId; parentEventId: EventId | null }
   /** Sets or (with `null`) clears the event's position in one frame. */
   | ({
       type: "setPosition";
@@ -229,6 +236,26 @@ function edit(
           ...timeline.events,
           { id: command.id, label: command.label, summary: "" },
         ],
+      });
+    }
+
+    case "setEventParent": {
+      const { event, parentEventId } = command;
+      const { events } = timeline;
+      const missing = [event, parentEventId].find(
+        (id) => id !== null && !events.some((e) => e.id === id),
+      );
+      if (missing !== undefined)
+        return invalid(`event ${missing} does not exist`);
+      if (parentEventId !== null && eventWithin(events, parentEventId, event))
+        return invalid(
+          `event ${event} can't be part of ${parentEventId === event ? "itself" : `event ${parentEventId}, which is part of it`}`,
+        );
+      return ok({
+        ...timeline,
+        events: events.map((e) =>
+          e.id === event ? inParent(e, parentEventId ?? undefined) : e,
+        ),
       });
     }
 

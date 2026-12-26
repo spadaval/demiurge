@@ -1,3 +1,4 @@
+import { resolveEventHierarchy } from "../time/hierarchy";
 import { activeStory } from "./trash";
 /**
  * The story's read queries (`show`, `list`, `touches`, `scenes`,
@@ -275,6 +276,9 @@ function showRecord(
     case "event": {
       const event = story.timeline.events.find((e) => e.id === ref.id);
       if (event === undefined) return head;
+      const { parents, children } = resolveEventHierarchy(
+        story.timeline.events,
+      );
       const position = story.timeline.positions.find(
         (p) => p.event === event.id && p.frame === WORLD_FRAME,
       );
@@ -285,6 +289,8 @@ function showRecord(
         ...(position === undefined
           ? ["position: none"]
           : [`position: ${eventTime(story, event.id) ?? ""}`]),
+        ...ids("part of", "event", [parents.get(event.id) ?? []].flat()),
+        ...ids("parts", "event", children.get(event.id) ?? []),
         ...story.participants
           .filter((p) => p.event === event.id)
           .map(

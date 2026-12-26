@@ -1,3 +1,10 @@
+import { eventCycleMessage, resolveEventHierarchy } from "../time/hierarchy";
+import {
+  describeEra,
+  describeEraMoment,
+  describeEraWhen,
+  erasOf,
+} from "./eras";
 import { activeStory } from "./trash";
 /**
  * A whole story as text a person can read, with no IDs: names, wants and
@@ -21,12 +28,7 @@ import {
   type PointOrder,
 } from "../time/chronology";
 import type { Constraint, Position, Timeline } from "../time/timeline";
-import {
-  daysBetween,
-  describeMoment,
-  describeWhen,
-  describeYears,
-} from "./calendar";
+import { daysBetween, describeYears } from "./calendar";
 import { storyContradictions } from "./contradictions";
 import { countSeries, seriesTexts } from "./counts";
 import { CRAFT_FIELDS, type CraftMetadata } from "./metadata";
@@ -80,6 +82,11 @@ const SECTIONS: readonly Section[] = [
         }),
       ];
     },
+  },
+  {
+    name: "eras",
+    title: "Eras",
+    lines: (story) => erasOf(story).map((era) => `- ${describeEra(era)}`),
   },
   { name: "people", title: "People and groups", lines: actorLines },
   {
@@ -458,7 +465,8 @@ function positionText(story: Story, position: Position | undefined): string {
 
 /**
  * Where a position is on the world clock, in the timeline's unit: dates for
- * a year clock (`year 1203`, `3 to 5 June 1131`), plain numbers for any
+ * a year clock (`year 1203`, `3 to 5 June 1131`), in the world's eras where
+ * it has them (`312 BT`, `3 June 12 AT`), plain numbers for any
  * other (`day 3 to 6`), with the writer's note on how exact it is quoted
  * after it so it doesn't read as part of the position.
  */
@@ -467,7 +475,8 @@ export function describePosition(story: Story, position: Position): string {
   const { worldUnit } = story.timeline;
   const precision =
     position.precision === null ? "" : `, noted "${position.precision}"`;
-  if (worldUnit === "year") return `${describeWhen(position)}${precision}`;
+  if (worldUnit === "year")
+    return `${describeEraWhen(position, erasOf(story))}${precision}`;
   const range =
     position.start === position.end
       ? `${position.start}`
@@ -525,7 +534,7 @@ export function countTime(story: Story, id: string): string | undefined {
   ) {
     return when;
   }
-  return `${when}, from ${describeMoment(position.start)}`;
+  return `${when}, from ${describeEraMoment(position.start, erasOf(story))}`;
 }
 
 /** Each count, then its values in story order, a line apiece. */
@@ -553,12 +562,16 @@ function eventLines(story: Story): string[] {
   const ordered = eventsInStoryOrder(story);
   const worldPosition = (id: string) => worldPositionOf(story, id);
   const placed = positionsOnly(story.timeline);
+  const { parents } = resolveEventHierarchy(story.timeline.events);
   return ordered.flatMap((event) => {
     const stated = constraints
       .filter(
         (c) => c.a === event.id && c.b !== event.id && !satisfiedBy(placed, c),
       )
       .map((c) => constraintText(story, c));
+    const parent = parents.get(event.id);
+    if (parent !== undefined)
+      stated.unshift(`part of ${eventLabel(story, parent)}`);
     const when = stated.length === 0 ? "" : ` [${stated.join("; ")}]`;
     const summary =
       event.summary.trim() === "" ? "" : `: ${sentence(event.summary)}`;
@@ -625,7 +638,10 @@ function becauseText(story: Story, id: string, afterSummary: boolean): string {
     : `, ${sentence(`b${because}`)}`;
 }
 
-/** The order the timeline's positions alone give, without its constraints. */
+/**
+ * The order the timeline's positions, and what is part of what, give without
+ * its constraints: a line says those already.
+ */
 function positionsOnly(timeline: Timeline): Chronology {
   return compileChronology(
     { ...timeline, constraints: [], placements: [] },
@@ -637,7 +653,7 @@ function positionsOnly(timeline: Timeline): Chronology {
 const DEFAULT_TOLERANCE = 0.5;
 
 /**
- * Whether positions alone already give what the constraint says, so printing
+ * Whether that alone already gives what the constraint says, so printing
  * it would say the same thing twice. One they don't settle, or that they
  * contradict, isn't satisfied.
  *
@@ -892,6 +908,10 @@ function contradictionLines(story: Story): string[] {
       case "inconsistent_duration":
         return [
           `- The time stated between ${problem.events.map((e) => eventLabel(story, e)).join(" and ")} doesn't match when they happen.`,
+        ];
+      case "event_cycle":
+        return [
+          `- ${eventCycleMessage(problem.events.map((e) => eventLabel(story, e)))}.`,
         ];
       case "inconsistent_frame":
         return [

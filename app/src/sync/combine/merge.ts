@@ -68,6 +68,11 @@ import {
  * The app refuses a count with both a total and an `of`, and a position that
  * ends before it starts; a chapter belongs to one book; a discussion is
  * closed at the time its status changed.
+ *
+ * A world's eras need no line here: they are one field, so one device's list
+ * is kept whole. Nor does what an event is part of, which goes with no other
+ * field of it. Two events made part of each other are two records, and that
+ * loop is cut as it is read (`time/hierarchy.ts`).
  */
 const TOGETHER: Readonly<Record<string, readonly (readonly string[])[]>> = {
   "storyRecords/count": [["data:total", "data:of"]],

@@ -25,10 +25,10 @@ import { activeStory } from "../story/trash";
 import {
   describeBetween,
   describeSpanRange,
-  describeWhen,
   spanRange,
 } from "~/story/calendar";
 import { countSeries, stepsAround, stepText } from "~/story/counts";
+import { describeEraWhen, erasOf } from "~/story/eras";
 import {
   sceneNow,
   sceneSpan,
@@ -318,7 +318,7 @@ function whenText(story: Story, position: Position): string {
   const { worldUnit } = story.timeline;
   const when =
     worldUnit === "year"
-      ? describeWhen(position)
+      ? describeEraWhen(position, erasOf(story))
       : position.start === position.end
         ? `${worldUnit} ${position.start}`
         : `${worldUnit} ${position.start} to ${position.end}`;

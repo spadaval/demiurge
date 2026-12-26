@@ -47,6 +47,7 @@ import type { StorageAdapter, StoredAgentRecord } from "../storage/types";
 import { WORLD_FRAME } from "../time/timeline";
 import type { StoryCommand, StoryCommandType } from "./commands";
 import { type EditReport, editReport, editReportLines } from "./edit-report";
+import { ERA_DIRECTIONS, ERA_EPOCH_HELP } from "./eras";
 import { ARTICLE_KINDS } from "./metadata";
 import {
   backlinksQuery,
@@ -600,6 +601,24 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
     "Replace the story's premise.",
     object({ premise: string() }),
   ),
+  setEraConfig: mutation(
+    "setEraConfig",
+    "Name the world's eras, such as 312 BT: the whole list, empty for none. No event moves; only how its year is written changes.",
+    object({
+      eras: array(
+        object(
+          {
+            id: string("A short ID."),
+            label: string("Written beside a year: BT."),
+            name: string("What it stands for: Before Tide."),
+            direction: oneOf(ERA_DIRECTIONS),
+            epoch: integer(ERA_EPOCH_HELP),
+          },
+          { present: number("The year it is now, counted in this era.") },
+        ),
+      ),
+    }),
+  ),
   addActor: mutation(
     "addActor",
     "Add a person or group (organization).",
@@ -902,6 +921,14 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
     "Change an event's label or summary; fields left out are kept.",
     object({ id: id("event") }, { label: string(), summary: string() }),
   ),
+  setEventParent: mutation(
+    "setEventParent",
+    "Make an event part of a larger one, such as a battle of a war, which it then happens during; null makes it part of nothing.",
+    object({
+      event: id("event"),
+      parentEventId: nullable(id("larger event")),
+    }),
+  ),
   addCause: mutation(
     "addCause",
     "Record that effect happened because of cause. An effect placed before its cause, or a circle of causes, is kept and reported.",
@@ -914,7 +941,7 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
   ),
   removeEvent: mutation(
     "removeEvent",
-    "Remove an event, its position, constraints, causes and links. Its versions and participants go too; the result lists what went.",
+    "Remove an event, its position, constraints, causes and links. Its versions and participants go too; the result lists what went. Events that were part of it become part of what it was part of.",
     object({ id: id("event") }),
   ),
   addVersion: mutation(
