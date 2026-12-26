@@ -106,6 +106,7 @@ Every other story command can be reached through `write` or `remove`; a test com
 - `moveBook`, `moveChapter`, `moveScene` and `setSceneChapter`: a book, chapter or scene is put in its place with `after`, `chapter` and `book`, which make one `arrangeManuscript`.
 - `setSceneDocument` and `setArticleDocument`: which document holds a record's text is the app's to say. `editProse` makes and links one when it starts a text.
 - `removeDocument` and `restoreDocument`: these are for loose text the bible has no record of, which the agent isn't shown.
+- `setRelationship`, `removeRelationship`, `setEntityState`, `removeEntityState`, `setEtude`, `removeEtude`, `setEtudeLink` and `removeEtudeLink` are available through the story CLI. Co-author access and count subjects await the shared story-time and scene projections in `worldcrafter-nxmx`, so the model can read what holds when it writes a change.
 
 Three queries have no counterpart. `span` is answered by the dates `read` prints, `render` was for the CLI's own output, and `check` on a record says what `touches` did, with the prose besides.
 

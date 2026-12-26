@@ -821,6 +821,14 @@ for (const adapter of ["memory", "indexeddb"]) {
       await f.reopen();
       const p = await value(loadProposal(f.storage, `v1-${state}`));
       expect(p.version).toBe(1);
+      const encoded = proposalRecord(p).data;
+      for (const key of [
+        "relationships",
+        "entityStates",
+        "etudes",
+        "etudeLinks",
+      ])
+        expect(encoded).not.toHaveProperty(`snapshot.${key}`);
       expect(p.state).toBe(state);
       if (state === "failed") return f.storage.close();
       // Its calls link to people its second step creates.

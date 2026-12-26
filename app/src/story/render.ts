@@ -100,6 +100,40 @@ const SECTIONS: readonly Section[] = [
     lines: unheldDriveLines,
   },
   { name: "events", title: "Events, in story order", lines: eventLines },
+  {
+    name: "relationships",
+    title: "Relationships",
+    lines: (story) =>
+      story.relationships.map(
+        (r) =>
+          `- ${refName(story, r.from)} ${r.kind} ${refName(story, r.to)}${spanText(story, r.since, r.until)}${r.note ? `. ${r.note}` : ""}`,
+      ),
+  },
+  {
+    name: "states",
+    title: "Starting states and changes",
+    lines: (story) =>
+      story.entityStates.map(
+        (s) =>
+          `- ${refName(story, s.subject)}, ${s.attribute} (${s.event === undefined ? "initially" : eventLabel(story, s.event)}): ${typeof s.value === "string" ? s.value : refName(story, s.value)}${s.note ? `. ${s.note}` : ""}`,
+      ),
+  },
+  {
+    name: "etudes",
+    title: "Etudes",
+    lines: (story) =>
+      story.etudes.map((e) => {
+        const targets = story.etudeLinks
+          .filter((l) => l.etudeId === e.id)
+          .map((l) => refName(story, l.target));
+        return joined([
+          `- **${named(e.title)}** (${e.scope})${spanText(story, e.since, e.until)}`,
+          e.outcome,
+          e.summary,
+          targets.length ? `Linked to ${targets.join(", ")}.` : undefined,
+        ]);
+      }),
+  },
   { name: "counts", title: "Counts, as they change", lines: countLines },
   {
     name: "world",
@@ -555,6 +589,9 @@ function countLines(story: Story): string[] {
     const of = story.counts.find((c) => c.id === count.of);
     const head = joined([
       `- **${named(count.label)}**${of === undefined ? "" : `, out of ${named(of.label)}`}${count.direction === undefined ? "" : `, only ${count.direction === "rises" ? "rising" : "falling"}`}.`,
+      count.about?.length
+        ? `About ${count.about.map((r) => refName(story, r)).join(", ")}.`
+        : undefined,
       count.notes.trim() === "" ? undefined : sentence(count.notes),
     ]);
     const series = countSeries(story, count);

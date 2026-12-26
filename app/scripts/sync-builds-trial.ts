@@ -8,8 +8,8 @@
  * turn left unfinished on one does the other no harm, and that messages which
  * say what they are about stop neither, answered or not.
  *
- * It ends where the two builds have to part: once this build nests an event
- * or names the world's eras, which builds up to 405ec020 can't read. The
+ * It ends where the two builds have to part. Builds up to 405ec020 cannot
+ * read nested events, eras, count subjects or world state records. The
  * other build then has to ask for a reload and take nothing in, the server
  * has to keep what it holds, and the reload that brings this build has to
  * open the same world with everything in it. `--boundary` runs only that.
@@ -378,7 +378,25 @@ function same(one: string, other: string, problem: string) {
   const near = (text: string) => text.slice(Math.max(at - 150, 0), at + 150);
   throw new Error(`${problem}:\n…${near(one)}…\nand\n…${near(other)}…`);
 }
-const NEW_FIELDS = /"eraConfig"|"parentEventId"/;
+// Other kinds already have an "about" field. Check it only on counts.
+function incompatibleRows(stored: string) {
+  const [rows]: [{ kind: string; data: unknown }[]] = JSON.parse(stored);
+  return rows.filter(
+    ({ kind, data }) =>
+      [
+        "eraConfig",
+        "relationship",
+        "entityState",
+        "etude",
+        "etudeLink",
+      ].includes(kind) ||
+      (typeof data === "object" &&
+        data !== null &&
+        ((kind === "count" && "about" in data) ||
+          (kind === "event" && "parentEventId" in data))),
+  );
+}
+const untouched = (stored: string) => incompatibleRows(stored).length === 0;
 
 /** Nudges `devices` until `done`. */
 async function syncUntil(
@@ -419,27 +437,29 @@ const ERAS: StoryCommand = {
 };
 
 /**
- * One of the two fields is written while the other build is open on the same
- * world. `wrote` is how it shows in what is stored.
+ * One feature is written while the other build is open on the same
+ * world. All its markers must survive the update.
  */
 async function boundary(
   now: Device,
   name: string,
-  command: StoryCommand,
-  wrote: string,
+  commands: readonly StoryCommand[],
+  markers: string[],
 ) {
   released = false;
   const old = await join(theirs, `the other build, before ${name}`);
   const before = await stored(old);
-  expect(!before.includes(wrote), `${wrote} was there before ${name}`);
+  expect(untouched(before), `another new feature was present before ${name}`);
+  const written = (text: string) =>
+    markers.every((marker) => text.includes(marker));
 
   const refused = await now.page.evaluate(
-    `${inPage}; trial.run(${quoted(command)})`,
+    `${inPage}; trial.run(${quoted(commands)})`,
   );
   expect(refused === null, `${name} was refused here: ${refused}`);
   await now.reload();
   const sent = await stored(now);
-  expect(sent.includes(wrote), `${name} isn't stored here`);
+  expect(written(sent), `${name} isn't stored here`);
   await syncUntil([now], () => now.page.evaluate(status("Synced")), name);
   same(await onServer(), sent, `the server doesn't hold ${name}`);
 
@@ -474,7 +494,7 @@ async function boundary(
   );
   const kept = await stored(old);
   expect(kept.includes(text), "the other build lost what was written in it");
-  expect(!kept.includes(wrote), `the other build took in ${name}`);
+  expect(untouched(kept), `the other build took in ${name}`);
   same(await onServer(), sent, `the server changed after ${name}`);
 
   // A reload that brings no newer build leaves the world open and as it was.
@@ -501,8 +521,13 @@ async function boundary(
   const [there, here] = [await stored(old), await stored(now)];
   same(there, here, `the two devices differ after ${name}`);
   expect(
-    there.includes(wrote) && there.includes(text),
+    written(there) && there.includes(text),
     `the updated build lacks ${name} or what was written before it`,
+  );
+  same(
+    quoted(incompatibleRows(there)),
+    quoted(incompatibleRows(sent)),
+    `the update changed the new records after ${name}`,
   );
   same(await onServer(), here, `the server differs after ${name}`);
   await chromes.pop()?.close();
@@ -514,21 +539,87 @@ try {
     await interop(now);
     const held = await stored(now);
     expect(
-      !NEW_FIELDS.test(held) && !NEW_FIELDS.test(await onServer()),
-      "a world without eras or nested events holds one of their fields",
+      untouched(held) && untouched(await onServer()),
+      "an untouched world has new fields or records",
     );
   }
-  await boundary(now, "nesting an event", NEST, '"parentEventId":"storm"');
-  // Taken back, so that the eras are all the other build can't read.
-  const undone = await now.page.evaluate(
-    `${inPage}; trial.run(${quoted({ ...NEST, parentEventId: null })})`,
+  // Leave just one incompatible feature on the server for each old reader.
+  const clear = async (...commands: StoryCommand[]) => {
+    const undone = await now.page.evaluate(
+      `${inPage}; trial.run(${quoted(commands)})`,
+    );
+    expect(undone === null, `could not clear the last edit: ${undone}`);
+    await now.reload();
+    await syncUntil(
+      [now],
+      () => now.page.evaluate(status("Synced")),
+      "clearing the edit",
+    );
+    expect(
+      untouched(await onServer()),
+      "the server still has new fields or records",
+    );
+  };
+  await boundary(now, "nesting an event", [NEST], ['"parentEventId":"storm"']);
+  await clear({ ...NEST, parentEventId: null });
+  await boundary(now, "naming the eras", [ERAS], ['"eraConfig"']);
+  await clear({ type: "setEraConfig", eras: [] });
+  const mara = { kind: "actor", id: "mara" } as const;
+  const guild = { kind: "actor", id: "guild" } as const;
+  await boundary(
+    now,
+    "linking a count",
+    [{ type: "updateCount", id: "berths", about: [guild, mara] }],
+    ['"about":[{"id":"guild","kind":"actor"},{"id":"mara","kind":"actor"}]'],
   );
-  expect(undone === null, `the event wasn't taken out again: ${undone}`);
-  await now.reload();
-  await syncUntil([now], () => now.page.evaluate(status("Synced")), "that");
-  await boundary(now, "naming the eras", ERAS, '"eraConfig"');
+  await clear({ type: "updateCount", id: "berths", about: null });
+  await boundary(
+    now,
+    "recording world state",
+    [
+      {
+        type: "setRelationship",
+        id: "tie",
+        from: mara,
+        to: guild,
+        kind: "owes",
+        note: "A debt",
+      },
+      {
+        type: "setEntityState",
+        id: "before",
+        subject: mara,
+        attribute: "status",
+        value: "free",
+      },
+      {
+        type: "setEntityState",
+        id: "after",
+        subject: mara,
+        attribute: "status",
+        event: "wreck",
+        value: "bound",
+      },
+      {
+        type: "setEtude",
+        id: "debt",
+        title: "Debt",
+        summary: "",
+        scope: "world",
+        since: "wreck",
+      },
+      { type: "setEtudeLink", etudeId: "debt", target: mara },
+    ],
+    [
+      "relationship/tie",
+      "entityState/actor/mara/status/baseline",
+      "entityState/actor/mara/status/event/wreck",
+      "etude/debt",
+      "etudeLink/debt/actor/mara",
+    ],
+  );
   console.log(
-    "After a nested event, and after eras, the other build asked for a reload, kept its own writing and left the server alone. This build then opened the same world with all of it.",
+    "Each older reader asked for an update, kept local writing and left the server intact. After updating, both devices and the server agreed.",
   );
 } catch (cause) {
   for (const [index, { page }] of chromes.entries())

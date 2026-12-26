@@ -2,7 +2,7 @@
 import type { ScratchpadScope } from "../src/agent/scope";
 import { canonicalJson } from "../src/storage/canonical";
 import type { StoryCommand } from "../src/story/commands";
-import { executeStoryCommand } from "../src/story/store";
+import { executeStoryCommands } from "../src/story/store";
 import { loadTopic, type TopicScope } from "../src/talk/records";
 import { createTalk, describeTalkError } from "../src/talk/talk";
 import { seed, withStorage } from "./trial-world";
@@ -71,10 +71,10 @@ const abouts = (topic: string) =>
       .messages.map(({ about }) => about?.kind ?? null),
   );
 
-/** Runs a story command, as the app does. Says why not, or null. */
-const run = (command: StoryCommand) =>
+/** Runs a batch of story commands, as the app does. Says why not, or null. */
+const run = (commands: readonly StoryCommand[]) =>
   withStorage(async (storage) =>
-    (await executeStoryCommand(storage, command)).match(
+    (await executeStoryCommands(storage, commands)).match(
       () => null,
       (error) => JSON.stringify(error),
     ),

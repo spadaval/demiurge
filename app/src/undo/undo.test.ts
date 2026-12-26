@@ -472,6 +472,64 @@ describe.each([
     expect(stays(undone)).toEqual(["storyRecords/event/war whole: needed"]);
   });
 
+  test("removing an event and undoing restores both kinds of state key, spans, links and subjects", async () => {
+    const { command, story, undo } = await world();
+    for (const id of ["baseline", "a", "b"])
+      await command({ type: "addEvent", id, label: id, summary: "" });
+    const from = { kind: "event", id: "a" } as const,
+      to = { kind: "event", id: "b" } as const,
+      anchor = { kind: "event", id: "baseline" } as const;
+    await command({
+      type: "setRelationship",
+      id: "r",
+      from,
+      to,
+      kind: "echoes",
+      note: "",
+      since: "baseline",
+      until: "b",
+    });
+    await command({
+      type: "setEtude",
+      id: "t",
+      title: "Tide",
+      summary: "",
+      scope: "world",
+      since: "a",
+      until: "baseline",
+      outcome: "resolved",
+    });
+    await command({ type: "setEtudeLink", etudeId: "t", target: anchor });
+    await command({
+      type: "addCount",
+      id: "c",
+      label: "Count",
+      notes: "",
+      about: [anchor, from],
+    });
+    const start = {
+      type: "setEntityState",
+      id: "s",
+      subject: from,
+      attribute: "status",
+      value: "ready",
+    } as const;
+    await command(start);
+    await command({ ...start, id: "later", event: "baseline", value: "over" });
+    const before = await story();
+    await command({ type: "removeEvent", id: "baseline" }, RUN);
+    const removed = await story();
+    expect(removed.relationships[0]).not.toHaveProperty("since");
+    expect(removed.relationships[0]?.until).toBe("b");
+    expect(removed.etudes[0]).not.toHaveProperty("until");
+    expect(removed.etudes[0]).not.toHaveProperty("outcome");
+    expect(removed.etudeLinks).toEqual([]);
+    expect(removed.counts[0]?.about).toEqual([from]);
+    expect(removed.entityStates.map((s) => s.value)).toEqual(["ready"]);
+    expect((await undo()).stayed).toEqual([]);
+    expect(await story()).toEqual(before);
+  });
+
   test("puts events back inside the one it removed, and takes eras back", async () => {
     const { command, story, undo } = await world();
     const eras = (label: string): StoryCommand => ({
