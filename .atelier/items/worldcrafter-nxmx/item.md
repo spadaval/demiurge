@@ -52,6 +52,16 @@ Out: Schema v2 storage/sync registrations (`worldcrafter-jpmc`), Dossier/Etudes 
 
 ## Report
 
+I took over after the second review. A prose request now keeps the scene's own links and the reader's earlier clues without giving away a later reveal.
+
+- For 2-d57d.6, revealing or withholding knowledge also hides what the character knows, including nested knowledge. The projection follows references through the chosen answer, versions of an event, other characters' knowledge, and facts and counts about hidden subjects. The same rule governs World card facts and aliases.
+- For 2-d57d.7, the opening state no longer decides which links the writer or reader sees. A link whose description would disclose a secret keeps just its reference. The opening also checks nested knowledge so that one character's belief cannot assert knowledge another gains during the scene.
+- Twelve new tests inspect outgoing prose requests and World cards. They cover Ivo knowing the same candidate, version or event as Mara, Ann's fact about the hidden cellar, the unchanged lighthouse arrival, unordered and absent placement, new and expired beliefs, implied knowledge and planted counts.
+- `bun run check` passed all 6,429 tests across 265 files. The full `bun run check:fast` and `bun run build` passed. The co-author measured 13,377 characters, or 13,385 with the serialized tools array. No live models ran.
+- `bun scripts/check-private-terms.ts --range master..HEAD` exited successfully but skipped the scan because this machine has no denylist.
+
+### Round 2
+
 I took over after the first review and merged master at `837d067c` before making the round 2 fixes. The scene keeps its own clues and the reader's earlier knowledge without importing a later scene's disclosure.
 
 - Prose requests and Check scene share the same evidence for depicted events, cast, clues and pressures. The projection follows a hidden question to its chosen answer, a hidden event to its versions, and hidden subjects through chains of knowledge and counts. Outgoing tests cover all three paths and the earlier scenes that show a clue or cast a character before the reveal.
