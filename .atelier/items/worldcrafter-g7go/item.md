@@ -3,9 +3,9 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-g7go
 title: Check the topic sheet's agent slip layout in a browser, wide and at 860px
-status: open
+status: dropped
 mission: null
-labels: [ui, night-edition, talk]
+labels: [ ui, night-edition, talk ]
 priority: medium
 blocked_by: []
 implementers: []
@@ -29,3 +29,7 @@ Look at the topic sheet's agent slip in a real browser. `worldcrafter-ywt3` plac
 
 In: looking, and CSS corrections to the topic sheet's slip placement.
 Out: a dev server or watch command (AGENTS.md), and redesign.
+
+## Report
+
+Dropped: The topic sheet whose layout this checks is gone: worldcrafter-f31n (9ae1aa07) replaced discussion pages with the co-author's sidebar, and docs/rebuild/talk-pages.md says those pages went with it. The agent slip now opens in the sidebar over the conversation, with no gloss column or 860px inline form.

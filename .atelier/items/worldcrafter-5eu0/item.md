@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-5eu0
 title: Context menus for tabs and references, and moving a tab between panes
-status: open
+status: dropped
 mission: null
 labels:
 - ui
@@ -34,3 +34,7 @@ Mission `worldcrafter-ejbb` does not need this to meet its Outcome, so it is fil
 ## Scope
 
 In: `app/src/workspace/tabs.ts`, `app/src/app/shell.tsx`, `app/src/app/styles.css`, and tests. Out: any change to what a pane can hold.
+
+## Report
+
+Dropped: Split panes were removed in 3b50159d (merged with worldcrafter-2gyr), so there is no other pane to move a tab to, and no Open to the side. DESIGN.md, Tabs: one page shows at a time. The rest exists: tabs move by dragging and with Alt+arrows, and tabs and references have context menus.

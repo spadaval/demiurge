@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-2ur3
 title: Delete the headless-Chrome profile when a check ends, so /tmp stops filling
-status: open
+status: done
 mission: null
 labels: []
 priority: medium
@@ -28,3 +28,7 @@ The headless-Chrome checks stop filling `/tmp`. `app/scripts/chrome.ts` makes a 
 ## Scope
 
 In: `app/scripts/chrome.ts` and the scripts that start Chrome through it. worldcrafter-x09s added a warning there when `/tmp` is nearly full; keep it or replace it.
+
+## Report
+
+Already there when this was filed: 664d6c73 (merged with worldcrafter-2gyr) deletes the profile however a run ends, and turns off the 170 MB component download. The folders seen came from builds before it. Checked on master at 4d6bf045 with runs that passed, threw, exited while opening, and got SIGINT, SIGTERM and SIGKILL: none left a folder, so there are no leftovers of killed runs to clear. The warning about a nearly full disk stays.

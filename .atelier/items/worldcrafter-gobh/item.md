@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-gobh
 title: 'Talk turns: show the model''s proposals with Record as fact'
-status: open
+status: dropped
 mission: null
 labels:
 - agent
@@ -33,3 +33,7 @@ Show a model turn's proposals on a topic sheet with a "Record as fact" action, a
 
 In: the proposal representation, its rendering on topic sheets, and the record action.
 Out: block-ID prose edit proposals (`worldcrafter-yx9v`).
+
+## Report
+
+Dropped: Superseded by the co-author's rule that nothing waits for approval (mission worldcrafter-9t1b, criterion 7 and Sumeet's decision of 2026-12-24 in its Authority). The co-author writes facts at once, the turn lists what it changed, and one Undo takes it back. The topic sheet that would have shown Record as fact went with worldcrafter-f31n (9ae1aa07).
