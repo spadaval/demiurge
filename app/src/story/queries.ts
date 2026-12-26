@@ -123,8 +123,8 @@ export type QueryResult<T> = { lines: string[]; data: T };
 
 const refused = (message: string): QueryError => ({ kind: "refused", message });
 
-/** Records of the kinds `list` lists: `list drive`. */
-export const LIST_KINDS = [
+/** The exact list stored with Scratchpad proposals. */
+export const PROPOSAL_LIST_KINDS = [
   "actor",
   "drive",
   "event",
@@ -140,11 +140,15 @@ export const LIST_KINDS = [
   "knowledge",
   "object",
   "entity",
+  "count",
+] as const;
+
+export const LIST_KINDS = [
+  ...PROPOSAL_LIST_KINDS,
   "relationship",
   "entity-state",
   "etude",
   "etude-link",
-  "count",
 ] as const;
 
 export type ListKind = (typeof LIST_KINDS)[number];

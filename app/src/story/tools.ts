@@ -53,9 +53,9 @@ import {
   backlinksQuery,
   contradictionsQuery,
   gapsQuery,
-  LIST_KINDS,
   listQuery,
   mentionsQuery,
+  PROPOSAL_LIST_KINDS,
   type QueryError,
   type QueryResult,
   readerOrderQuery,
@@ -1280,6 +1280,13 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
   ),
 };
 
+// Scratchpad proposals compare the offered tool definitions exactly when
+// loading or replaying a saved request. Keep their list and render schemas
+// stable as the CLI gains options. Changing them needs a proposal version.
+const proposalSections = RENDER_SECTION_NAMES.filter(
+  (name) => !["relationships", "states", "etudes"].includes(name),
+);
+
 const QUERIES: readonly StoryTool[] = [
   query(
     "show",
@@ -1290,8 +1297,8 @@ const QUERIES: readonly StoryTool[] = [
   ),
   query(
     "list",
-    `List records with their IDs or refs: one kind (${LIST_KINDS.join(", ")}), or everything.`,
-    object({}, { kind: oneOf(LIST_KINDS) }),
+    `List records with their IDs or refs: one kind (${PROPOSAL_LIST_KINDS.join(", ")}), or everything.`,
+    object({}, { kind: oneOf(PROPOSAL_LIST_KINDS) }),
     ({ story }, { kind }) => ok(listQuery(story, kind)),
   ),
   query(
@@ -1364,7 +1371,7 @@ const QUERIES: readonly StoryTool[] = [
   ),
   query(
     "render",
-    `The whole bible as readable text, or only some sections: ${RENDER_SECTION_NAMES.join(", ")}.`,
+    `The whole bible as readable text, or only some sections: ${proposalSections.join(", ")}.`,
     object({}, { sections: array(string()) }),
     ({ story }, { sections }) => renderQuery(story, sections),
   ),
