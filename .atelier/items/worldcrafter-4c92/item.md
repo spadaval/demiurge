@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-4c92
 title: Add anonymized multi-era stress fixture and real-model co-author eval harness
-status: in_review
+status: approved
 mission: worldcrafter-4jvf
 labels: []
 priority: high
