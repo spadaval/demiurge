@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { act } from "react";
 import { applyStoryCommands, type StoryCommand } from "~/story/commands";
 import { newStory, type Story } from "~/story/story";
+import { pickMenu } from "~/test/menu";
 import {
   button,
   buttons,
@@ -333,6 +334,108 @@ describe("narrowed to an Etude", () => {
       await services.bible.edit({ type: "removeEtude", id: "fog" });
     });
     await until(() => listed().length === 8);
+  });
+
+  describe("in a world with no events", () => {
+    const none = applyStoryCommands(newStory("", 1), [
+      {
+        type: "setEtude",
+        id: "fog",
+        title: "The long fog",
+        summary: "",
+        scope: "world",
+      },
+    ])._unsafeUnwrap().story;
+    const narrowedTo = (kept: Map<string, string>) =>
+      JSON.parse(kept.get("worldcrafter:w1:timeline") ?? "{}").etude ?? null;
+    /** The first event is asked for, and shows once it is made. */
+    const addsOne = async (view: HTMLElement) => {
+      await click(button(view, "Add event"));
+      const name = view.querySelector<HTMLInputElement>(
+        '[aria-label="Event name"]',
+      );
+      if (!name) throw new Error("no field for the event's name");
+      await fill(name, "The first bell");
+      await click(button(view, "Add"));
+      await until(() => outline(view).includes("  The first bell"));
+      expect(filter(view).value).toBe("");
+      expect(button(view, "Add event")).toBeDefined();
+    };
+
+    test("“Show on the Timeline” still offers the first", async () => {
+      const { view, kept } = await showWorld(none, { at: "etudes" });
+      await pickMenu(
+        view,
+        "More actions for The long fog",
+        "Show on the Timeline",
+      );
+      await until(
+        () => view.querySelector(".page-title")?.textContent === "Timeline",
+      );
+      expect(narrowedTo(kept)).toBeNull();
+      await addsOne(view);
+    });
+
+    test("an Etude chosen on an earlier visit doesn't hide the first", async () => {
+      const { view, kept } = await showWorld(none, {
+        kept: { "worldcrafter:w1:timeline": JSON.stringify({ etude: "fog" }) },
+      });
+      expect(narrowedTo(kept)).toBeNull();
+      await addsOne(view);
+    });
+
+    test("nor does one chosen before the last event was removed", async () => {
+      const { view, services, kept } = await showWorld(
+        applyStoryCommands(none, [event("bell", "The bell")])._unsafeUnwrap()
+          .story,
+      );
+      await fill(filter(view), "fog");
+      expect(buttons(view).map((b) => b.textContent)).not.toContain(
+        "Add event",
+      );
+      await act(async () => {
+        await services.bible.edit({ type: "removeEvent", id: "bell" });
+      });
+      await until(() => view.querySelector(".empty-sky") !== null);
+      expect(narrowedTo(kept)).toBeNull();
+      await addsOne(view);
+    });
+
+    test("nor in one that has only quantities, which still show", async () => {
+      const { view } = await showWorld(
+        applyStoryCommands(none, [
+          { type: "addCount", id: "ships", label: "Ships", notes: "" },
+        ])._unsafeUnwrap().story,
+        {
+          kept: {
+            "worldcrafter:w1:timeline": JSON.stringify({ etude: "fog" }),
+          },
+        },
+      );
+      expect(view.textContent).toContain("Quantities");
+      expect(view.textContent).toContain("Ships");
+      await addsOne(view);
+    });
+  });
+
+  test("leaves out the events a Story one named as a World one", async () => {
+    const { view } = await show(
+      applyStoryCommands(story, [
+        {
+          type: "setEtude",
+          id: "fog",
+          title: "The long fog",
+          summary: "",
+          scope: "story",
+          until: "lamps",
+        },
+      ])._unsafeUnwrap().story,
+    );
+    await fill(filter(view), "fog");
+    expect(outline(view).filter((each) => each?.startsWith("  "))).toEqual([
+      "  The truce",
+      "  The gate falls",
+    ]);
   });
 
   test("a world without any has no filter", async () => {

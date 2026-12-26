@@ -128,6 +128,16 @@ test("its events are those linked with it and its two ends", () => {
   expect(eventsOfEtude(world, "gone")).toBeNull();
 });
 
+test("a Story one has no ends, and only the events linked with it", () => {
+  const story = applyStoryCommands(world, [
+    etude("rot", { scope: "story", since: "sluice", until: "chart" }),
+  ])._unsafeUnwrap().story;
+  expect([...(eventsOfEtude(story, "rot") ?? [])]).toEqual(["siege"]);
+  const rot = etudeEntries(story, "two").find((e) => e.etude.id === "rot");
+  expect(rot).toMatchObject({ since: null, until: null, status: "dormant" });
+  expect(rot?.links.events).toEqual([{ kind: "event", id: "siege" }]);
+});
+
 test("the form changes only what was changed in it", () => {
   const was = etudeFields({
     id: "rot",

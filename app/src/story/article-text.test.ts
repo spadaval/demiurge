@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
-import { validateDocument } from "../content/schema";
-import { articleDocumentId, notesDocument } from "./article-text";
+import { BLOCK_ID_CHARS, validateDocument } from "../content/schema";
+import {
+  articleBlockId,
+  articleDocumentId,
+  notesDocument,
+} from "./article-text";
 
 test("each line of the notes that says something is a paragraph, as it was typed", () => {
   const id = articleDocumentId({ kind: "actor", id: "mara" });
@@ -10,12 +14,12 @@ test("each line of the notes that says something is a paragraph, as it was typed
   ).toEqual([
     {
       type: "p",
-      id: "blk:doc:article:actor:mara:0",
+      id: "blk-doc_3a_article_3a_actor_3a_mara-0",
       children: [{ text: "- Keeps *the* light" }],
     },
     {
       type: "p",
-      id: "blk:doc:article:actor:mara:1",
+      id: "blk-doc_3a_article_3a_actor_3a_mara-1",
       children: [{ text: "Counts boats." }],
     },
   ]);
@@ -26,4 +30,29 @@ test("a record ID a block's can't hold still names valid blocks", () => {
   const id = articleDocumentId({ kind: "entity", id: "fjörd / øst.1" });
   const made = notesDocument(id, "One.\nTwo.");
   expect(validateDocument(made)._unsafeUnwrap()).toEqual(made);
+});
+
+test("every block ID is one a build from before this could save", () => {
+  // As `BLOCK_ID_CHARS` was then. Allowing more here would let an older build
+  // open a text that it can't save.
+  expect(BLOCK_ID_CHARS).toBe("[A-Za-z0-9_-]+");
+  for (const id of ["mara", "V1St_GXR8-Z5", "fjörd / øst.1", "a:b", "🜂"])
+    expect(articleBlockId(articleDocumentId({ kind: "actor", id }), 3)).toMatch(
+      /^[A-Za-z0-9_-]+$/,
+    );
+});
+
+test("no two paragraphs of any articles share a block ID", () => {
+  const ids = ["a", "a:2", "a-2", "a_2", "a_3a_2", "a.2", "a-2-0", "a_5f_2"];
+  const blocks = ids.flatMap((id) => {
+    const base = articleDocumentId({ kind: "actor", id });
+    return [base, `${base}:2`].flatMap((document) =>
+      [0, 1, 20].map((index) => [document, articleBlockId(document, index)]),
+    );
+  });
+  // `a:2` is also what a second text of `a` is called.
+  const documents = new Set(blocks.map(([document]) => document));
+  expect(new Set(blocks.map(([, block]) => block)).size).toBe(
+    documents.size * 3,
+  );
 });

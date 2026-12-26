@@ -514,10 +514,10 @@ describe("an article's first text, written with its record", () => {
       notes: "",
     });
     expect(await blocksOf("doc:article:actor:nell")).toEqual([
-      paragraph("blk:doc:article:actor:nell:0", "Nell makes barrels."),
+      paragraph("blk-doc_3a_article_3a_actor_3a_nell-0", "Nell makes barrels."),
       {
         type: "p",
-        id: "blk:doc:article:actor:nell:1",
+        id: "blk-doc_3a_article_3a_actor_3a_nell-1",
         children: [
           { text: "She is " },
           { text: "never", italic: true },
@@ -539,8 +539,8 @@ describe("an article's first text, written with its record", () => {
     const bell = (await story()).objects.find(({ id }) => id === "bell");
     expect(bell?.notes).toBe("");
     expect(await blocksOf(bell?.documentId ?? "")).toEqual([
-      paragraph("blk:doc:article:object:bell:0", "It cracked."),
-      paragraph("blk:doc:article:object:bell:1", "It rings flat."),
+      paragraph("blk-doc_3a_article_3a_object_3a_bell-0", "It cracked."),
+      paragraph("blk-doc_3a_article_3a_object_3a_bell-1", "It rings flat."),
     ]);
   });
 

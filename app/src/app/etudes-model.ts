@@ -3,7 +3,7 @@
  * moment, when it runs, and what it is linked with. Pure functions of a
  * `Story`; `./planning-etudes.tsx` sets them.
  */
-import { etudeTitle } from "~/story/event-changes";
+import { etudeEnds, etudeTitle } from "~/story/event-changes";
 import { eventsInStoryOrder } from "~/story/order";
 import { formatRef } from "~/story/refs";
 import {
@@ -42,6 +42,7 @@ export interface EtudeEntry {
   readonly etude: Etude;
   readonly title: string;
   readonly status: EtudeStatus;
+  /** What a World Etude runs between; a Story one has neither. */
   readonly since: EtudeEnd | null;
   readonly until: EtudeEnd | null;
   /** The first and last scene linked with it, as the book has them. */
@@ -161,12 +162,13 @@ export function etudeEntries(story: Story, scene: string): EtudeEntry[] {
         ({ id }) => story.scenes.find((s) => s.id === id) ?? [],
       );
       const [first, last] = [told[0], told.at(-1)];
+      const ends = etudeEnds(etude);
       return {
         etude,
         title: etudeTitle(etude),
         status: statuses.get(etude.id) ?? "uncertain",
-        since: end(etude.since),
-        until: end(etude.until),
+        since: end(ends.since),
+        until: end(ends.until),
         scenes: first && last ? [first, last] : null,
         links: {
           events: of("events"),
@@ -196,18 +198,19 @@ export const etudesOfEvent = (story: Story, event: EventId): Etude[] =>
     )
     .sort((a, b) => etudeTitle(a).localeCompare(etudeTitle(b)));
 
-/** The events of an Etude: those linked with it, and its two ends. */
+/** The events of an Etude: those linked with it, and a World one's two ends. */
 export function eventsOfEtude(
   story: Story,
   id: string,
 ): ReadonlySet<EventId> | null {
   const etude = story.etudes.find((e) => e.id === id);
   if (!etude) return null;
+  const { since, until } = etudeEnds(etude);
   return new Set([
     ...story.etudeLinks.flatMap(({ etudeId, target }) =>
       etudeId === id && target.kind === "event" ? [target.id] : [],
     ),
-    ...[etude.since, etude.until].filter((e) => e !== undefined),
+    ...[since, until].filter((e) => e !== undefined),
   ]);
 }
 

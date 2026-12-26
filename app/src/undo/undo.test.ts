@@ -12,8 +12,10 @@ import type {
   StorageAdapter,
   StoredDocument,
 } from "~/storage/types";
+import { articleDocumentId, notesDocument } from "~/story/article-text";
 import type { StoryCommand } from "~/story/commands";
 import {
+  addArticleDocument,
   addSceneWithDocument,
   executeStoryCommand,
   loadStory,
@@ -610,6 +612,53 @@ describe.each([
       "documents/s whole: changed",
       "storyRecords/scene/s whole: needed",
     ]);
+  });
+
+  test("keeps the link to a text written in since, and the notes it was made of cleared", async () => {
+    const { command, story, storage, undo, write } = await world();
+    const mara = { kind: "actor", id: "mara" } as const;
+    const id = articleDocumentId(mara);
+    await command({
+      type: "addActor",
+      id: "mara",
+      name: "Mara",
+      kind: "person",
+      notes: "Hers.",
+    });
+    const made = {
+      ...doc(id),
+      content: notesDocument(id, "Hers.") as JsonValue,
+    };
+    (
+      await addArticleDocument(recordedAs(storage, RUN), mara, made, 1, "Hers.")
+    )._unsafeUnwrap();
+    await command({ type: "updateActor", id: "mara", name: "Mara Vell" }, RUN);
+    await write(doc(id, p("mine", "Mine")));
+
+    const undone = await undo();
+    // What else the change did to the article still goes back.
+    expect((await story()).actors[0]).toMatchObject({
+      name: "Mara",
+      documentId: id,
+      notes: "",
+    });
+    expect(stays(undone).sort()).toEqual([
+      `documents/${id} whole: changed`,
+      "storyRecords/actor/mara data:documentId: needed",
+      "storyRecords/actor/mara data:notes: needed",
+    ]);
+  });
+
+  test("keeps the link of a scene that was there to a text written in since", async () => {
+    const { command, story, storage, undo, write } = await world();
+    await command({ type: "addScene", id: "s", title: "Salt", summary: "" });
+    (
+      await storage.documents.save(doc("t", p("a", "Theirs")), RUN)
+    )._unsafeUnwrap();
+    await command({ type: "setSceneDocument", id: "s", documentId: "t" }, RUN);
+    await write(doc("t", p("a", "Mine")));
+    await undo();
+    expect((await story()).scenes[0]?.documentId).toBe("t");
   });
 
   test("keeps a newer order of the scenes, and says the older one stayed", async () => {

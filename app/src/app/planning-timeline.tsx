@@ -15,6 +15,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   use,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -121,7 +122,14 @@ export function TimelinePage() {
   const { story, contradictions } = useInspector();
   const { timelineView } = useServices();
   const { writable, pending, arrange } = useBibleEdits();
-  const { view, open, beside: kept, etude } = useStore(timelineView);
+  const { view, open, beside: kept, etude: chosen } = useStore(timelineView);
+  const events = story.timeline.events.length;
+  // With no events there is nothing to narrow, and the first one has to show
+  // once it is added, so the choice is given up and not only passed over.
+  const etude = events === 0 ? null : chosen;
+  useEffect(() => {
+    if (events === 0 && chosen !== null) timelineView.narrow(null);
+  }, [events, chosen, timelineView]);
   const wide = usePageAtLeast(WIDE);
   const forms = useForms("timeline:when");
   const eras = useForms("timeline:eras");
@@ -139,7 +147,6 @@ export function TimelinePage() {
     [story, contradictions, etude],
   );
   const narrowed = story.etudes.find(({ id }) => id === etude);
-  const events = story.timeline.events.length;
   const listed = narrowed
     ? timeline.spine.reduce((n, { items }) => n + items.length, 0)
     : events;

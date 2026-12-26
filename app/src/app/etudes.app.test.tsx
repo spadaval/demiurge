@@ -168,6 +168,62 @@ describe("the Etudes page", () => {
     expect(after.etudeLinks).toEqual([]);
   });
 
+  const line = (view: HTMLElement, title: string) =>
+    etude(view, title).querySelector(".row-line")?.textContent;
+  const change = async (view: HTMLElement, title: string, scope: string) => {
+    await pickMenu(view, `More actions for ${title}`, "Edit");
+    await choose(
+      view.querySelector<HTMLElement>(".etude-form") ?? view,
+      "Scope",
+      scope,
+    );
+    // Only a World one runs between events.
+    expect(view.querySelector(".etude-ends") !== null).toBe(scope === "World");
+    await click(button(view, "Save"));
+    await until(() => titles(view).includes(title));
+  };
+
+  test("a World one made a Story one runs through its scenes, and back", async () => {
+    const story = applyStoryCommands(base, [
+      {
+        type: "setEtudeLink",
+        etudeId: "rot",
+        target: { kind: "scene", id: "one" },
+      },
+    ])._unsafeUnwrap().story;
+    const { view } = await showWorld(story, { at: "etudes" });
+    const title = "The Quiet Subsidence";
+    const world = "Active · World · The sluice cracks 1 → still to end";
+    expect(line(view, title)).toBe(world);
+    await change(view, title, "Story");
+    expect(line(view, title)).toBe("Active · Story · 1 Low water");
+    // The event it began at isn't lost to somebody who changes their mind.
+    await change(view, title, "World");
+    expect(line(view, title)).toBe(world);
+  });
+
+  test("a Story one made a World one isn't in its scenes' time", async () => {
+    const story = applyStoryCommands(base, [
+      {
+        type: "setEtudeLink",
+        etudeId: "doubt",
+        target: { kind: "scene", id: "one" },
+      },
+    ])._unsafeUnwrap().story;
+    const { view } = await showWorld(story, { at: "etudes" });
+    expect(line(view, "Mara’s doubt")).toBe("Active · Story · 1 Low water");
+    await change(view, "Mara’s doubt", "World");
+    expect(line(view, "Mara’s doubt")).toBe("Active · World · all through");
+  });
+
+  test("a World one made a Story one is in no scene until one is linked", async () => {
+    const { view } = await showWorld(base, { at: "etudes" });
+    await change(view, "The Quiet Subsidence", "Story");
+    expect(line(view, "The Quiet Subsidence")).toBe(
+      "Dormant · Story · in no scene yet",
+    );
+  });
+
   test("a reader's tab has no controls that change it", async () => {
     const { view } = await showWorld(base, { at: "etudes", readOnly: true });
     expect(titles(view)).toHaveLength(2);

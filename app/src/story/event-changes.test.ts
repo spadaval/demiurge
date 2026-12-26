@@ -413,6 +413,21 @@ describe("Etudes", () => {
       "abandoned The Quiet Subsidence",
     ]);
   });
+
+  test("a Story one turns at no event, whatever it named as a World one", () => {
+    const link: StoryCommand = {
+      type: "setEtudeLink",
+      etudeId: "quiet",
+      target: actor("Sena"),
+    };
+    const story = base(etude(), link, {
+      ...(etude() as Extract<StoryCommand, { type: "setEtude" }>),
+      scope: "story",
+    });
+    expect(own(story, actor("Sena"))).toEqual({});
+    expect(said(story, "oath")).toEqual([]);
+    expect(said(story, "breach")).toEqual([]);
+  });
 });
 
 test("a page's own words for joining, learning and wanting", () => {

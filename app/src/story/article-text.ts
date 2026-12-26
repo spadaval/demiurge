@@ -15,15 +15,20 @@ import type { Story } from "./story";
 export const articleDocumentId = ({ kind, id }: ArticleRef) =>
   `doc:article:${kind}:${id}`;
 
-/** A block ID holds fewer characters than a record's ID may. */
+/**
+ * A block ID holds letters, digits, `_` and `-` (`BLOCK_ID_CHARS`), and builds
+ * that are out already refuse to save any other. So every other character is
+ * written as its code between underscores, and so is an underscore itself, or
+ * two documents could come to the same ID.
+ */
 const inBlockId = (text: string) =>
   text.replace(
-    /[^A-Za-z0-9_:-]/gu,
+    /[^A-Za-z0-9-]/gu,
     (character) => `_${character.codePointAt(0)?.toString(16)}_`,
   );
 
 export const articleBlockId = (documentId: string, index: number) =>
-  `blk:${inBlockId(documentId)}:${index}`;
+  `blk-${inBlockId(documentId)}-${index}`;
 
 /** One paragraph for each line that says something, as plain text. */
 export const notesDocument = (

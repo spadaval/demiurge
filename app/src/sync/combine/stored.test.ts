@@ -4,7 +4,7 @@
  * `stored-trial.ts` have what follows after these.
  */
 import { describe, expect, test } from "bun:test";
-import type { ResultAsync } from "neverthrow";
+import { okAsync, type ResultAsync } from "neverthrow";
 import { clearOldHistory } from "../../app/old-history";
 import { PROVENANCE } from "../../generate/provenance";
 import { stateOf } from "../../storage/change-log";
@@ -28,6 +28,8 @@ import { resolveEventHierarchy } from "../../time/hierarchy";
 import { undoChange } from "../../undo/undo";
 import { restoreWorld } from "../../undo/world";
 import { inProcessWorker, sqliteD1 } from "../../worker/testing";
+import { createStorageConnection } from "../../workspace/connection";
+import { openDocumentSession } from "../../workspace/document-session";
 import { fetchLog, listWorlds, openWorld, syncWorld, turnOn } from "../client";
 import { listConflicts, settleConflict } from "../conflicts";
 import { createFetchTransport } from "../transport";
@@ -2175,6 +2177,109 @@ describe.each([
         const all = JSON.stringify([documents, await device.listed()]);
         for (const text of ["A", "B"]) expect(all).toContain(text);
       }
+    });
+
+    /** Types at the end of a paragraph in the article's own editor. */
+    const type = async ({ storage }: Device, index: number, text: string) => {
+      const session = await value(
+        openDocumentSession(ID, {
+          connection: createStorageConnection(storage, () => okAsync(storage)),
+          readOnly: false,
+          saveDelayMs: 60_000,
+          retryDelayMs: 60_000,
+          now: () => ++clock,
+        }),
+      );
+      expect(session.status.get()).toEqual({ kind: "saved" });
+      session.editor.tf.insertText(text, {
+        at: session.editor.api.end([index]) as never,
+      });
+      expect(await session.flush()).toEqual({ kind: "saved" });
+      expect(session.hasUnsavedChanges()).toBe(false);
+      session.dispose();
+    };
+
+    test.each([
+      [0, true],
+      [0, false],
+      [1, true],
+      [1, false],
+    ])("undoing a conversion others have written in since keeps their text on the article (paragraph %i, first device A: %s)", async (at, firstA) => {
+      const { a, b, agree } = await beginNotes();
+      const ofA = await convert(a, (text, i) => (i === 0 ? "‹A›" : text));
+      await convert(b, (text, i) => (i === at ? "‹B›" : text));
+      const [first, second] = firstA ? [a, b] : [b, a];
+      await first.sync();
+      await second.sync();
+      await agree(a, b);
+      await type(b, 1, " ‹later›");
+      await agree(a, b);
+
+      await a.undo(ofA);
+      const fresh = await agree(a, b);
+      for (const device of [a, b, fresh]) {
+        const { actor, documents } = await textOf(device);
+        expect(actor).toEqual([{ documentId: ID, notes: "" }]);
+        expect(documents.map(({ id }) => id)).toEqual([ID]);
+        expect(documents[0]?.text).toHaveLength(2);
+        expect(documents[0]?.text[1]).toContain("‹later›");
+        expect(JSON.stringify([documents, await device.listed()])).toContain(
+          "B",
+        );
+      }
+
+      // The next edit goes on in the same text.
+      await type(a, 0, " ‹next›");
+      const all = [a, b, await agree(a, b)];
+      for (const device of all) {
+        const { actor, documents } = await textOf(device);
+        expect(actor).toEqual([{ documentId: ID, notes: "" }]);
+        expect(documents.map(({ id }) => id)).toEqual([ID]);
+        expect(documents[0]?.text[0]).toContain("‹next›");
+        expect(documents[0]?.text[1]).toContain("‹later›");
+      }
+    });
+
+    test("undoing right after both converted keeps what the other wrote", async () => {
+      const { a, b, agree } = await beginNotes();
+      const ofA = await convert(a, (text, i) => (i === 0 ? "‹A›" : text));
+      await convert(b, (text, i) => (i === 1 ? "‹B›" : text));
+      await a.sync();
+      await b.sync();
+      await agree(a, b);
+      await a.undo(ofA);
+      for (const device of [a, b, await agree(a, b)]) {
+        const { actor, documents } = await textOf(device);
+        expect(actor).toEqual([{ documentId: ID, notes: "" }]);
+        expect(documents.map(({ id }) => id)).toEqual([ID]);
+        expect(documents[0]?.text[1]).toBe("‹B›");
+      }
+    });
+
+    test("undoing one nobody wrote in since gives every device its notes back", async () => {
+      const { a, b, agree } = await beginNotes();
+      const change = await convert(a, (text, i) => (i === 0 ? "‹A›" : text));
+      await agree(a, b);
+      await a.undo(change);
+      for (const device of [a, b, await agree(a, b)])
+        expect(await textOf(device)).toEqual({
+          actor: [{ documentId: undefined, notes: NOTES }],
+          documents: [],
+        });
+    });
+
+    test("a converted text opens on the other device, takes typing and saves", async () => {
+      const { a, b, agree } = await beginNotes();
+      await convert(a, (text) => text);
+      await agree(a, b);
+      await type(b, 0, " Always.");
+      for (const device of [a, b, await agree(a, b)])
+        expect((await textOf(device)).documents).toEqual([
+          {
+            id: ID,
+            text: ["Mara keeps the light. Always.", "She counts the boats."],
+          },
+        ]);
     });
 
     test("notes one device changed stay beside the text the other made", async () => {

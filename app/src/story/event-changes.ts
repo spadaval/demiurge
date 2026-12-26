@@ -465,9 +465,27 @@ const counts: Source = (story, asked) =>
 export const etudeTitle = ({ title }: Etude): string =>
   title.trim() || "Untitled Etude";
 
+/**
+ * The events a World Etude runs between. A Story one runs through its scenes
+ * (`world-state.ts`), so events it still names from when it was a World one
+ * say nothing about it.
+ */
+export const etudeEnds = ({
+  scope,
+  since,
+  until,
+}: Etude): { readonly since?: EventId; readonly until?: EventId } =>
+  scope === "world"
+    ? {
+        ...(since === undefined ? {} : { since }),
+        ...(until === undefined ? {} : { until }),
+      }
+    : {};
+
 const etudes: Source = (story, asked) =>
   story.etudes.flatMap((etude) => {
-    const { id, since, until, outcome } = etude;
+    const { id, outcome } = etude;
+    const { since, until } = etudeEnds(etude);
     const turn = (end: "since" | "until", at: EventId): EventChange => {
       const parts: ChangePart[] = [
         verb(

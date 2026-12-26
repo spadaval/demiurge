@@ -2544,7 +2544,7 @@ test("the first edit of the notes makes them a document in one write, and undoin
   ).toEqual([
     {
       type: "p",
-      id: "blk:doc:article:actor:ardelia:0",
+      id: "blk-doc_3a_article_3a_actor_3a_ardelia-0",
       children: [{ text: "She counts the bells. All nine." }],
     },
   ]);

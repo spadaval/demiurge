@@ -344,13 +344,15 @@ function EtudeItem({ entry }: { entry: EtudeEntry }) {
   );
 }
 
-/** From its first event to its last, or, with neither, its scenes. */
+/** A World Etude from its first event to its last, a Story one through its
+ * scenes, as `worldStateAt` and `sceneWorldContext` read them. */
 function Span({
   entry: { etude, since, until, scenes },
 }: {
   entry: EtudeEntry;
 }) {
-  if (since || until)
+  if (etude.scope === "world") {
+    if (!since && !until) return "all through";
     return (
       <>
         {since && <End at={since} />}
@@ -363,8 +365,8 @@ function Span({
         {until && etude.outcome === "abandoned" && " (abandoned)"}
       </>
     );
-  if (!scenes)
-    return etude.scope === "world" ? "all through" : "in no scene yet";
+  }
+  if (!scenes) return "in no scene yet";
   const [first, last] = scenes;
   return (
     <>
@@ -470,9 +472,9 @@ function EtudeForm({ etude, form }: { etude?: Etude; form: OpenForm }) {
   const set = (change: Partial<EtudeFields>) =>
     setDraft({ was, now: { ...now, ...change } });
   const ready = now.title.trim() !== "";
-  // A story's arc runs through its scenes. Events are only asked for where
-  // they were given.
-  const timed = now.scope === "world" || now.since !== "" || now.until !== "";
+  // A story's arc runs through its scenes. Events it had as a World one are
+  // kept, for when it is one again.
+  const timed = now.scope === "world";
   const events = eventsInStoryOrder(story).map(({ id }) => (
     <option key={id} value={id}>
       {refLabel(story, event(id))}
