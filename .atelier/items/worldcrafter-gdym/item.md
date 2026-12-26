@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-gdym
 title: Wire verb-first living transitions onto Dossier and Event Editor, add Etudes view and lazy notes conversion
-status: in_review
+status: approved
 mission: worldcrafter-4jvf
 labels: []
 priority: high
