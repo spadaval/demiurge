@@ -2,11 +2,10 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-ey04
-title: Enable snapshot thinning and the storage panel, once Sumeet approves the rule
+title: Show how much storage a world uses in Settings, and measure what old merge bases cost
 status: open
 mission: worldcrafter-3z9j
 labels:
-- needs-human
 - sync
 priority: medium
 blocked_by: []
