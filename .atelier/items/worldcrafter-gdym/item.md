@@ -85,3 +85,4 @@ Checks:
 ### Responses
 
 - 1-t0w2.1: fixed in 0fb99da8dd6c956c0f6ce69b672b9cf1316a2dfb
+- 1-t0w2.2: fixed in 0fb99da8dd6c956c0f6ce69b672b9cf1316a2dfb
