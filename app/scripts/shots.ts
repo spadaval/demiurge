@@ -152,7 +152,7 @@ const BAR_SAYS = (era: string, date: string) => `{
 /** The story tree with this piece open. */
 const PIECES = { at: "/tree/t", empty: true, seed: TREE } as const;
 /** The Timeline of a world with eras, with everything in its war shown. */
-const UNFOLD = `${press("3 nested in The Kiln War")} ${press("2 nested in The nine days")} ${press("2 nested in The ninth day")}`;
+const UNFOLD = `${press("3 nested in The Kiln War")} ${press("3 nested in The nine days")} ${press("2 nested in The ninth day")}`;
 const timeline = (name: string, act: string, seed = ERAS_WORLD): Shot => ({
   name: `timeline-${name}`,
   at: "/world?at=timeline",
@@ -679,6 +679,15 @@ const SHOTS: readonly Shot[] = [
   timeline(
     "reference",
     press("The sluice at Low Gate gives way inside The lower town floods"),
+  ),
+  timeline(
+    "reference-undated",
+    press("The defenders are counted, and one is missing inside"),
+  ),
+  // The era a typed date was in counts from another year.
+  timeline(
+    "date-shifted",
+    `${press("1 LY")} ${typeIn(".when-form input.tabular", "5")} ${press("Eras…")} ${typeIn("dialog .rows > li:last-child .era-epoch input", "2")} ${press("Save")} ${press("Set date")}`,
   ),
   // The narrowest a page gets on the Fold.
   timeline("beside", `${UNFOLD} ${BESIDE}`),

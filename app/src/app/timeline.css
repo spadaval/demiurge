@@ -411,6 +411,10 @@
     padding-left: calc(var(--depth) * var(--step));
   }
 
+  .spine-row > .event-when:empty {
+    display: none;
+  }
+
   .spine-item > .when-form {
     margin-left: calc(var(--depth) * var(--step));
   }

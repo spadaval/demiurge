@@ -10,12 +10,15 @@ import {
   isReference,
   moment,
   moveEvent,
+  openWhen,
   readWhen,
+  refreshWhen,
   relatable,
   type SpineEntry,
   siblingsOf,
   type TypedWhen,
   typedWhen,
+  whenShifted,
   worldTimeline,
 } from "./timeline-model";
 
@@ -159,10 +162,28 @@ describe("the events by era", () => {
     ]);
   });
 
+  test("an undated event inside a dated one is found under Unplaced too", () => {
+    const story = world("war@-14..-10 day<war");
+    expect(spine(story)).toEqual(["era:b: war(day)", "unplaced: war>day"]);
+    expect(table(story)).toEqual(["era:b: war", "unplaced: day"]);
+    // It stands for what is inside it, and comes after the rows themselves.
+    expect(
+      spine(world("war@-14..-10 day<war hour<day dusk<hour@-12 letter")),
+    ).toEqual(["era:b: war(day(hour(dusk)))", "unplaced: letter war>day"]);
+    expect(siblingsOf(world("war@-14..-10 day<war letter"), "letter")).toEqual([
+      "letter",
+    ]);
+  });
+
   test("one already under its own era has no second mention", () => {
     expect(
-      spine(world("war@-14..-10 day<war@-12 gap<war lost<gap@-11")),
-    ).toEqual(["era:b: war(day gap(lost))"]);
+      spine(world("war@-14..-10 day<war@-12 gap<war@-13 lost<gap@-11")),
+    ).toEqual(["era:b: war(gap(lost) day)"]);
+    // Nor has an undated one inside another, whatever is between them.
+    expect(spine(world("war day<war@-12 hour<day"))).toEqual([
+      "era:b: war>day",
+      "unplaced: war(day(hour))",
+    ]);
     // With no eras, every date is in the one list.
     expect(spine(world("war day<war@-12 b@2", "", {}))).toEqual([
       "outside: war>day b",
@@ -354,6 +375,78 @@ describe("a date typed on a row", () => {
     });
   });
 
+  describe("in a form open while the eras change", () => {
+    const eras = (change: Partial<EraConfig["eras"][number]>): EraConfig => ({
+      eras: ERAS.eras.map((era) =>
+        era.id === "a" ? { ...era, ...change } : era,
+      ),
+    });
+    const before = world("x@3 y@-2..5");
+    const x = position(before, "x");
+    const open = (story: Story) => openWhen(story, x);
+    const later = (change: Parameters<typeof eras>[0]) =>
+      world("x@3 y@-2..5", "", { eras: eras(change) });
+
+    test("a date nobody typed is said in the new years", () => {
+      for (const change of [
+        { epoch: 1 },
+        { epoch: -4 },
+        { epoch: 9, direction: "backward" },
+        { label: "TT" },
+      ] as const) {
+        const story = later(change);
+        for (const id of ["x", "y"]) {
+          const at = position(before, id);
+          const draft = { ...openWhen(before, at), precision: "about" };
+          const now = refreshWhen(draft, openWhen(story, at));
+          expect(whenShifted(story, now)).toBeUndefined();
+          expect(readWhen(story, now)._unsafeUnwrap()).toEqual({
+            start: at.start,
+            end: at.end,
+            precision: "about",
+          });
+        }
+      }
+      const story = later({ epoch: 1 });
+      expect(refreshWhen(open(before), open(story)).start).toBe("2");
+    });
+
+    test("a date typed before stays, and what it has become is said", () => {
+      const story = later({ epoch: 1 });
+      const typed = (next: Partial<TypedWhen>) =>
+        refreshWhen({ ...open(before), ...next }, open(story));
+      expect(typed({ start: "5" }).start).toBe("5");
+      expect(whenShifted(story, typed({ start: "5" }))).toEqual({
+        field: "start",
+        message:
+          "The eras have changed: “5” was 5 in your calendar and is now 6. Set the date again if that is right",
+      });
+      // Its other field was typed in the old years with it.
+      expect(typed({ end: "7" }).start).toBe("3");
+      expect(whenShifted(story, typed({ end: "7" }))?.field).toBe("start");
+      // In years or an era that didn't change, it is what it was.
+      for (const same of [
+        { start: "5", era: "" },
+        { start: "4", era: "b" },
+      ])
+        expect(whenShifted(story, typed(same))).toBeUndefined();
+      expect(
+        whenShifted(later({ name: "After" }), typed({ start: "5" })),
+      ).toBeUndefined();
+    });
+
+    test("an end alone can have shifted", () => {
+      const story = later({ epoch: 1 });
+      const draft = { ...open(before), start: "1", era: "b", end: "4 AT" };
+      expect(whenShifted(story, draft)).toMatchObject({
+        field: "end",
+        message: expect.stringContaining(
+          "“4 AT” was 4 in your calendar and is now 5",
+        ),
+      });
+    });
+  });
+
   test("a clock of days has the numbers its row says", () => {
     const days = world("x", "", { eras: ERAS, unit: "day" });
     const row = (when: { start: number; end: number }) =>
@@ -532,20 +625,109 @@ describe("moving a row", () => {
     expect(move(world("a b c", chain), "a", "c", true).order).toBe("b c a");
   });
 
-  test("every place in a list is where it is found", () => {
+  test("every place is where it is found, or a rule between two rows apart holds", () => {
     for (const chain of ["", "b:before:d", "d:after:a c:before:e"]) {
       const story = world("a b c d e", chain);
-      for (const event of "abcde")
-        for (const beside of siblingsOf(story, event))
+      const rules = chain
+        .split(" ")
+        .map((each) => each.split(":"))
+        .filter(([, relation]) => relation)
+        .map(([a, relation, b]) => (relation === "after" ? [b, a] : [a, b]));
+      const order = siblingsOf(story, "a");
+      for (const event of order)
+        for (const beside of order)
           for (const after of [false, true]) {
             if (beside === event) continue;
-            const rest = siblingsOf(story, event).filter((id) => id !== event);
-            rest.splice(rest.indexOf(beside) + Number(after), 0, event);
+            const rest = order.filter((id) => id !== event);
+            const index = rest.indexOf(beside) + Number(after);
+            rest.splice(index, 0, event);
+            const from = order.indexOf(event);
+            const near = [
+              order[from - 1],
+              order[from + 1],
+              rest[index - 1],
+              rest[index + 1],
+            ];
+            let made = 0;
+            const plan = moveEvent(
+              story,
+              event,
+              { beside, after },
+              () => `new${++made}`,
+            );
+            const broken = rules.filter(
+              ([first = "", second = ""]) =>
+                rest.indexOf(first) > rest.indexOf(second),
+            );
+            if (plan.isErr()) {
+              expect(plan.error).toContain("Remove that to move it past");
+            }
+            // Refused only for a rule with a row it isn't beside.
+            expect(plan.isErr()).toBe(
+              broken.some((pair) =>
+                pair.every((id) => id === event || !near.includes(id)),
+              ),
+            );
+            if (plan.isErr()) continue;
             expect(move(story, event, beside, after).order).toBe(
               rest.join(" "),
             );
           }
     }
+  });
+
+  test("an order set with a row further off is kept, and named", () => {
+    const refusal = (
+      constraints: string,
+      event: string,
+      beside: string,
+      after: boolean,
+    ) =>
+      moveEvent(
+        world("a b c d e", constraints),
+        event,
+        { beside, after },
+        () => {
+          throw new Error("nothing is to be said");
+        },
+      )._unsafeUnwrapErr();
+    for (const set of ["a:before:c", "c:after:a"]) {
+      for (const beside of ["d", "e"])
+        expect(refusal(set, "a", beside, true)).toBe(
+          "“a” is set to happen before “c”. Remove that to move it past",
+        );
+      // As far as c nothing is in the way.
+      expect(move(world("a b c d e", set), "a", "b", true)).toMatchObject({
+        order: "b a c d e",
+        removed: [],
+      });
+      // Put down right past c, it is the pair the move is about.
+      expect(move(world("a b c d e", set), "a", "c", true)).toMatchObject({
+        order: "b c a d e",
+        removed: [set],
+      });
+    }
+    for (const set of ["c:before:e", "e:after:c"])
+      expect(refusal(set, "e", "a", false)).toBe(
+        "“e” is set to happen after “c”. Remove that to move it past",
+      );
+    // Beside a link the move may take back, the other still holds.
+    expect(refusal("a:before:b a:before:c", "a", "e", true)).toContain("“c”");
+  });
+
+  test("an order that follows from other events is kept, and named", () => {
+    // a happens before c, by way of an event that isn't in the list.
+    const story = world("a b c d war@-9 day<war", "a:before:day day:before:c");
+    expect(
+      moveEvent(
+        story,
+        "a",
+        { beside: "d", after: true },
+        () => "new",
+      )._unsafeUnwrapErr(),
+    ).toBe(
+      "“a” comes before “c” because of how other events are set, so it can’t move past it",
+    );
   });
 
   test("put down where it was, it changes nothing", () => {

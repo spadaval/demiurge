@@ -291,6 +291,7 @@ describe("the spine", () => {
     expect(references()).toEqual([
       "2 ATThe truce inside The war",
       "7 ATThe return inside The exile",
+      "The gate falls inside The long day",
     ]);
     const under = (name: string) =>
       [...view.querySelectorAll(".spine-era")].find((e) =>
@@ -317,11 +318,41 @@ describe("the spine", () => {
           b.getAttribute("aria-label")?.endsWith(`when “${name}” happens`),
         ),
       ).toHaveLength(1);
-      expect(references()).toHaveLength(2);
+      expect(references()).toHaveLength(3);
     }
     // Pressed again with everything open, it still goes there.
     await click(button(view, "The truce inside The war"));
     expect(document.activeElement?.textContent).toBe("The truce");
+  });
+
+  test("an undated event of a dated one is under Unplaced, with the way to its row", async () => {
+    const { view } = await show();
+    expect(view.querySelector(".timeline-table")).toBeNull();
+    const unplaced = [...view.querySelectorAll<HTMLElement>(".spine-era")].at(
+      -1,
+    ) as HTMLElement;
+    expect(unplaced.querySelector(".era-title")?.textContent).toBe("Unplaced");
+    expect(
+      [...unplaced.querySelectorAll(".spine-reference")].map(
+        (e) => e.textContent,
+      ),
+    ).toEqual(["The gate falls inside The long day"]);
+    const dates = () =>
+      buttons(view).filter(
+        (b) => b.getAttribute("aria-label") === "Set date of “The gate falls”",
+      );
+    expect(dates()).toHaveLength(0);
+    await click(button(unplaced, "The gate falls inside The long day"));
+    const row = item(view, "The gate falls");
+    expect(document.activeElement).toBe(row.querySelector(".row-link"));
+    expect(item(view, "The war").contains(row)).toBe(true);
+    // One row to change it on. Once it has a date its era has it.
+    expect(dates()).toHaveLength(1);
+    await click(dates()[0] as HTMLElement);
+    const form = row.querySelector(".when-form") as HTMLElement;
+    await fill(field(form, "Year or date"), "12");
+    await click(button(form, "Set date"));
+    await until(() => view.querySelector(".spine-reference") === null);
   });
 
   test("events two devices put inside each other are all shown, with a way out", async () => {
@@ -460,6 +491,74 @@ describe("when it happens", () => {
     await until(() => undated(view).includes("The lamps are lit"));
   });
 
+  /** Counts After Tide from another year, with whatever is open left so. */
+  const countFrom = async (view: HTMLElement, year: string) => {
+    await click(button(view, "Eras…"));
+    const dialog = document.querySelector("dialog") as HTMLElement;
+    await fill(
+      field(dialog.querySelectorAll("fieldset")[1] as HTMLElement, "Year"),
+      year,
+    );
+    await click(button(dialog, "Save"));
+    await until(() => !document.querySelector("dialog"));
+  };
+  const lamps = async () =>
+    (await saved()).timeline.positions.find((p) => p.event === "lamps");
+
+  test("a form open while its era changes keeps the date it was opened on", async () => {
+    const { view } = await show();
+    await click(button(view, "3 AT, when “The lamps are lit” happens"));
+    expect(field(form(view), "Year or date").value).toBe("3");
+    await countFrom(view, "1");
+    expect(
+      item(view, "The lamps are lit").querySelector(".when")?.textContent,
+    ).toBe("2 AT");
+    expect(field(form(view), "Year or date").value).toBe("2");
+    await click(button(form(view), "Set date"));
+    await until(() => !form(view));
+    expect(await lamps()).toMatchObject({ start: 3, end: 4, precision: null });
+  });
+
+  test("so does one with only how exact it is typed, wherever its row goes", async () => {
+    const { view } = await show();
+    await click(button(view, "3 AT, when “The lamps are lit” happens"));
+    await fill(field(form(view), "How exact"), "about");
+    await countFrom(view, "1");
+    expect(field(form(view), "Year or date").value).toBe("2");
+    expect(field(form(view), "How exact").value).toBe("about");
+    // Its year is no longer in After Tide, so its row and form are made anew.
+    await countFrom(view, "9");
+    expect(field(form(view), "Year or date").value).toBe("3");
+    expect(field(form(view), "Era").value).toBe("");
+    expect(field(form(view), "How exact").value).toBe("about");
+    await click(button(form(view), "Set date"));
+    await until(() => !form(view));
+    expect(await lamps()).toMatchObject({
+      start: 3,
+      end: 4,
+      precision: "about",
+    });
+  });
+
+  test("a date typed before its era changed is not saved as another unsaid", async () => {
+    const { view } = await show();
+    await click(button(view, "3 AT, when “The lamps are lit” happens"));
+    await fill(field(form(view), "Year or date"), "5");
+    await countFrom(view, "1");
+    expect(field(form(view), "Year or date").value).toBe("5");
+    await click(button(form(view), "Set date"));
+    expect(form(view).querySelector(".field-problem")?.textContent).toBe(
+      "Not saved. The eras have changed: “5” was 5 in your calendar and is now 6. Set the date again if that is right.",
+    );
+    expect(await lamps()).toMatchObject({ start: 3, end: 4 });
+    // The number it had when it was opened is a year like any other now.
+    await fill(field(form(view), "Year or date"), "3");
+    expect(field(form(view), "Year or date").value).toBe("3");
+    await click(button(form(view), "Set date"));
+    await until(() => !form(view));
+    expect(await lamps()).toMatchObject({ start: 4, end: 5 });
+  });
+
   test("Escape puts the form away and goes back to the date", async () => {
     const { view } = await show();
     const opener = button(view, "Set date of “The flood”");
@@ -576,6 +675,32 @@ describe("the order", () => {
     expect((await saved()).timeline.constraints).toEqual(
       story.timeline.constraints,
     );
+  });
+
+  test("an order set with a row further off stays as it is, and is named", async () => {
+    const story = applyStoryCommands(base, [
+      event("quay", "The quay"),
+      {
+        type: "constrain",
+        id: "kept",
+        a: "flood",
+        relation: "before",
+        b: "plate",
+      },
+    ])._unsafeUnwrap().story;
+    const { view } = await show(story);
+    const order = undated(view);
+    expect(order).toEqual(["The flood", "The letter", "The plate", "The quay"]);
+    await drag(handle(view, "The quay"), item(view, "The flood"));
+    await until(() => undated(view)[0] === "The quay");
+    await drag(handle(view, "The plate"), item(view, "The quay"));
+    const why =
+      "“The plate” is set to happen after “The flood”. Remove that to move it past";
+    await until(() => view.textContent?.includes(why) ?? false);
+    expect((await links()).sort()).toEqual([
+      "flood before plate",
+      "quay before flood",
+    ]);
   });
 
   test("a row of another era takes no drop", async () => {

@@ -24,17 +24,20 @@ import { Segmented } from "./segmented";
 import {
   coordinate,
   eventRelations,
+  openWhen,
   RELATION_WORDS,
   readWhen,
+  refreshWhen,
   relatable,
-  type TypedWhen,
-  typedWhen,
+  type WhenDraft,
   type WhenProblem,
+  whenShifted,
+  whenTyped,
 } from "./timeline-model";
 
 const RELATIONS = Object.keys(RELATION_WORDS) as TimeRelation[];
 
-interface Draft extends TypedWhen {
+interface Draft extends WhenDraft {
   readonly by: "date" | "event";
   readonly relation: TimeRelation;
   readonly other: string;
@@ -59,24 +62,19 @@ export function WhenForm({
   const { story } = useInspector();
   const { pending, edit } = useBibleEdits();
   const name = quoted(story, event(id));
-  // Kept, so that a form nothing was typed in is still the same one.
-  const [stored] = useState<Draft>(() => ({
-    ...typedWhen(story, position, era),
-    by: "date",
-    relation: "after",
-    other: "",
-  }));
-  const [typed, setTyped] = useFormDraft(form, stored, {
-    name: `When ${name} happens`,
-    text: ({ start, end, precision }) =>
-      [start, end, precision].filter(Boolean).join(", "),
-    dirty: (now) =>
-      now.start !== stored.start ||
-      now.end !== stored.end ||
-      now.precision !== stored.precision ||
-      now.era !== stored.era ||
-      now.other !== "",
-  });
+  // The eras can change while this is open, and so can the date.
+  const now = openWhen(story, position, era);
+  const [draft, setTyped] = useFormDraft<Draft>(
+    form,
+    { ...now, by: "date", relation: "after", other: "" },
+    {
+      name: `When ${name} happens`,
+      text: ({ start, end, precision }) =>
+        [start, end, precision].filter(Boolean).join(", "),
+      dirty: (typed) => whenTyped(typed) || typed.other !== "",
+    },
+  );
+  const typed = refreshWhen(draft, now);
   const [problem, setProblem] = useState<WhenProblem | null>(null);
   const element = useRef<HTMLFormElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: as it opens
@@ -88,7 +86,13 @@ export function WhenForm({
   }, []);
   const change = (next: Partial<Draft>) => {
     setProblem(null);
-    setTyped({ ...typed, ...next });
+    // A date typed now is typed over what the story has now. Which eras the
+    // rest of it was typed in stays, until `save` has asked about them.
+    const over =
+      "start" in next || "era" in next || "end" in next
+        ? { opened: { ...typed.opened, when: now.opened.when } }
+        : {};
+    setTyped({ ...typed, ...over, ...next });
   };
   const run = (command: Parameters<typeof edit>[0], done: string) => {
     if (pending) return;
@@ -109,6 +113,12 @@ export function WhenForm({
         },
         `${name} is now ${RELATION_WORDS[typed.relation]} ${quoted(story, event(typed.other))}.`,
       );
+    }
+    const shifted = whenShifted(story, typed);
+    if (shifted) {
+      // Said once: set again, it is meant as the eras have it now.
+      change({ opened: now.opened });
+      return setProblem(shifted);
     }
     const read = readWhen(story, typed);
     if (read.isErr()) return setProblem(read.error);

@@ -74,8 +74,8 @@ export type TimelineGroup<T> = { readonly key: string; readonly items: T[] } & (
 
 export interface WorldTimeline {
   /** Events that are part of nothing, by their own dates, each with what is
-   * inside it, and references to the dated ones inside that no one would find
-   * by looking under their own era. */
+   * inside it, and references to the ones inside that no one would find by
+   * looking under their own era, or under Unplaced. */
   readonly spine: readonly TimelineGroup<SpineEntry>[];
   /** Every event by its own date, nested or not. Worked out when asked for:
    * comparing every two events costs as much again as the spine. */
@@ -162,9 +162,9 @@ function groupKeys(story: Story): (id: EventId) => string {
 }
 
 /**
- * The dated events with nothing above them in their own group, each with what
- * it is inside of: a day in 12 BT of a war with no date, or a truce in 2 AT of
- * a war that began in BT. An undated one has no era to be missing from.
+ * The events with nothing above them in their own group, each with what it is
+ * inside of: a day in 12 BT of a war with no date, a truce in 2 AT of a war
+ * that began in BT, or a day still to be dated of a war that has its years.
  */
 function strays(
   story: Story,
@@ -174,7 +174,6 @@ function strays(
   const found = new Map<EventId, readonly EventId[]>();
   for (const id of parents.keys()) {
     const own = key(id);
-    if (own === "unplaced") continue;
     const within: EventId[] = [];
     for (
       let at = parents.get(id);
@@ -346,10 +345,11 @@ const named = (story: Story, id: EventId) =>
 /**
  * What puts `event` right before or after `beside`, among the events it
  * stands with. It says that `event` comes after the one now before it and
- * before the one now after it, and takes back what said otherwise. The two it
- * stood between keep the order they had through it. Nothing is said of any
- * other two, and what is known already isn't said again. A date or a gap the
- * writer set is never changed: a place one rules out is refused, with why.
+ * before the one now after it, and takes back what said otherwise of it and
+ * the rows beside it, before the move or after. The two it stood between keep
+ * the order they had through it. Nothing is said of any other two, and what is
+ * known already isn't said again. A date, a gap or an order with a row further
+ * off is never changed: a place one rules out is refused, with why.
  */
 export function moveEvent(
   story: Story,
@@ -378,6 +378,9 @@ export function moveEvent(
     );
 
   const { timeline } = story;
+  const from = order.indexOf(event);
+  const [above, below] = [order[from - 1], order[from + 1]];
+  const [last, next] = [wanted[index - 1], wanted[index + 1]];
   // What the new place says isn't so.
   const contrary = timeline.constraints.filter((constraint) => {
     const pair = pairOf(constraint);
@@ -387,14 +390,17 @@ export function moveEvent(
       at(pair[0]) > at(pair[1])
     );
   });
-  // Turned round, a gap would be lost with the link that has it.
-  for (const constraint of contrary) {
-    const [first, second] = pairOf(constraint) ?? [];
-    if (constraint.duration === null || !first || !second) continue;
-    const [side, other] =
-      first === event ? ["before", second] : ["after", first];
+  // The row was put past its neighbours, so their order with it is what the
+  // move changes. One set with a row further off was not in question, and a gap
+  // would be lost with the link that has it.
+  const neighbours = new Set([above, below, last, next]);
+  for (const { a, relation, b, duration } of contrary) {
+    const other = a === event ? b : a;
+    if (duration === null && neighbours.has(other)) continue;
+    const side = (relation === "before") === (a === event) ? "before" : "after";
+    const gap = duration === null ? "" : `${gapText(story, duration)} `;
     return err(
-      `${named(story, event)} is set to happen ${gapText(story, constraint.duration)} ${side} ${named(story, other)}. Remove that to move it past`,
+      `${named(story, event)} is set to happen ${gap}${side} ${named(story, other)}. Remove that to move it past`,
     );
   }
 
@@ -427,15 +433,21 @@ export function moveEvent(
     ];
   };
 
-  const from = order.indexOf(event);
-  const [above, below] = [order[from - 1], order[from + 1]];
   const joined =
     above !== undefined &&
     below !== undefined &&
     known(compiled(), above, below);
   constraints = constraints.filter((c) => !contrary.includes(c));
+  // What still follows from the rest would put the row somewhere else.
+  const rest = compiled();
+  const held = others.find((id) =>
+    at(id) < index ? known(rest, event, id) : known(rest, id, event),
+  );
+  if (held !== undefined)
+    return err(
+      `${named(story, event)} comes ${at(held) < index ? "before" : "after"} ${named(story, held)} because of how other events are set, so it can’t move past it`,
+    );
   if (joined) say(above, "before", below);
-  const [last, next] = [wanted[index - 1], wanted[index + 1]];
   say(event, "after", last);
   say(event, "before", next);
 
@@ -592,6 +604,64 @@ export function typedWhen(
     era: from?.era.id ?? "",
     end: (to && to.era === from?.era ? to.rest : end) ?? "",
     precision,
+  };
+}
+
+/** A date's form with what it was opened on, so that what the writer typed can
+ * be told from what the form had, wherever the form is kept meanwhile. */
+export interface WhenDraft extends TypedWhen {
+  readonly opened: { readonly when: TypedWhen; readonly eras: readonly Era[] };
+}
+
+export function openWhen(
+  story: Story,
+  position: Position | undefined,
+  era?: string,
+): WhenDraft {
+  const when = typedWhen(story, position, era);
+  return { ...when, opened: { when, eras: erasOf(story) } };
+}
+
+/** Whether the date itself was typed in. Its parts are read together. */
+const dateTyped = ({ opened: { when }, ...typed }: WhenDraft) =>
+  typed.start !== when.start ||
+  typed.era !== when.era ||
+  typed.end !== when.end;
+
+export const whenTyped = (draft: WhenDraft): boolean =>
+  dateTyped(draft) || draft.precision !== draft.opened.when.precision;
+
+/** The draft with what nobody typed in it as the story has it `now`. */
+export function refreshWhen<T extends WhenDraft>(draft: T, now: WhenDraft): T {
+  const { opened } = draft;
+  const precision =
+    draft.precision === opened.when.precision ? now.precision : draft.precision;
+  if (!dateTyped(draft)) return { ...draft, ...now, precision };
+  const when = { ...opened.when, precision: now.precision };
+  return { ...draft, precision, opened: { ...opened, when } };
+}
+
+/** What the eras having changed made of a date typed before, if it means
+ * another time now. */
+export function whenShifted(
+  story: Story,
+  draft: WhenDraft,
+): WhenProblem | undefined {
+  if (!dateTyped(draft)) return undefined;
+  const { eras } = draft.opened;
+  const [was, is] = [{ ...story, eraConfig: { eras } }, story].map((each) =>
+    readWhen(each, draft).unwrapOr(undefined),
+  );
+  if (!was || !is || (was.start === is.start && was.end === is.end))
+    return undefined;
+  const field = was.start === is.start ? "end" : "start";
+  const year = (span: { start: number; end: number }) => {
+    const plain = writeWhen(span);
+    return field === "end" ? (plain.end ?? plain.start) : plain.start;
+  };
+  return {
+    field,
+    message: `The eras have changed: “${draft[field].trim()}” was ${year(was)} in your calendar and is now ${year(is)}. Set the date again if that is right`,
   };
 }
 

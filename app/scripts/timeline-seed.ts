@@ -79,6 +79,11 @@ const EVENTS: readonly Entry[] = [
     in: "ninth",
   },
   {
+    id: "count",
+    label: "The defenders are counted, and one is missing",
+    in: "siege",
+  },
+  {
     id: "terms",
     label: "Terms are signed on an unfired plate",
     at: [-38],
