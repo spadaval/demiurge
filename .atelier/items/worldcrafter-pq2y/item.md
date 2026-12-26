@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-pq2y
 title: Run final assembled Co-author eval and end-to-end continuity eval, and close worldcrafter-khao
-status: building
+status: in_review
 mission: worldcrafter-4jvf
 labels: []
 priority: high
