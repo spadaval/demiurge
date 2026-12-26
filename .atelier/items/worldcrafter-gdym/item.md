@@ -90,3 +90,4 @@ Checks:
 - 1-t0w2.2: fixed in 0fb99da8dd6c956c0f6ce69b672b9cf1316a2dfb
 - 1-t0w2.3: fixed in 0fb99da8dd6c956c0f6ce69b672b9cf1316a2dfb
 - 1-t0w2.4: fixed in 0fb99da8dd6c956c0f6ce69b672b9cf1316a2dfb
+- 2-7opl.5: fixed in 66b81ec07bbd63d6e846068f793d055cb68ebfe4
