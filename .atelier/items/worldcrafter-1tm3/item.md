@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-1tm3
 title: Add EraConfig, fractal Event parentEventId, registrations, sync cycle rule and write support
-status: in_review
+status: approved
 mission: worldcrafter-4jvf
 labels: []
 priority: high
