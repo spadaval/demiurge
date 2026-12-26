@@ -152,3 +152,7 @@ to annoy, the list's last order could be kept on the device as a hint.
 - `bun scripts/check-private-terms.ts --range master..HEAD` exits 0, but it says it
   skipped the check: this machine has no denylist. The new names and events were
   made up for this item.
+
+### Responses
+
+- 1-pee1.1: fixed in 935709ab0f48aee44417e9cb32b988905bc6797e
