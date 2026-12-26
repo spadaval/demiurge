@@ -10,6 +10,7 @@
  */
 
 import { err, ok } from "neverthrow";
+import type { JsonObject, JsonValue } from "../llm/types";
 import { ERA_DIRECTIONS } from "./eras";
 import { ARTICLE_KINDS } from "./metadata";
 import { KIND_NAMES, parseRef } from "./refs";
@@ -117,7 +118,7 @@ const texts = array(text);
 const clearableText = clearable(text);
 const event = idOf("event");
 const events = array(event);
-const actors = array(idOf("actor"));
+const actors = array(idOf("actor", "actor ref"));
 const refs = array(anyRef);
 const during = { since: clearable(event), until: clearable(event) };
 
@@ -237,7 +238,10 @@ export const WRITE_FIELDS = {
           "person is any being that acts: an AI or a god too",
         ),
         ...article,
-        memberOf: array(object({ group: idOf("actor") }, during)),
+        memberOf: array(
+          object({ group: idOf("actor") }, during),
+          "Joining or leaving a group belongs here. Give since (joining event ref) and until (leaving event ref) when known.",
+        ),
       },
     ),
   ),
@@ -270,7 +274,7 @@ export const WRITE_FIELDS = {
         want: text,
         stakes: text,
         method: text,
-        origins: events,
+        origins: array(idOf("event", "event ref")),
         relations: array(
           object({
             drive: idOf("drive"),
@@ -311,7 +315,12 @@ export const WRITE_FIELDS = {
         of: clearable(idOf("count")),
         threshold: nullable(threshold),
         direction: clearable(oneOf(COUNT_DIRECTIONS)),
-        values: array(object({ at: event, value: number() }, { note: text })),
+        values: array(
+          object(
+            { at: idOf("event", "event ref"), value: number() },
+            { note: text },
+          ),
+        ),
       },
     ),
   ),
@@ -359,9 +368,9 @@ export const WRITE_FIELDS = {
         chapter: clearable(idOf("chapter")),
         after: after("scene", ". Alone, it also joins that one's chapter"),
         actors,
-        viewpoint: clearable(idOf("actor")),
-        depicts: events,
-        pressures: array(idOf("drive")),
+        viewpoint: clearable(idOf("actor", "actor ref")),
+        depicts: array(idOf("event", "event ref")),
+        pressures: array(idOf("drive", "drive ref")),
         reveals: refs,
         implies: refs,
         withholds: refs,
@@ -377,8 +386,8 @@ export const WRITE_FIELDS = {
       { ref: idOf("readerQuestion") },
       {
         question: text,
-        opensAt: clearable(idOf("scene")),
-        answeredAt: clearable(idOf("scene")),
+        opensAt: clearable(idOf("scene", "scene ref")),
+        answeredAt: clearable(idOf("scene", "scene ref")),
       },
     ),
   ),
@@ -393,3 +402,51 @@ export type WriteArgs = Infer<typeof WRITE>;
 /** One record of a list `write` takes. */
 export type Written<K extends keyof WriteArgs> =
   NonNullable<WriteArgs[K]> extends readonly (infer R)[] ? R : never;
+
+/**
+ * Keep the nested JSON schema for the most common linked writes. For other
+ * lists give the model the same fields as a compact type signature. Generate
+ * these from the parser, including nested required keys and enum choices,
+ * so adding a field cannot leave it out of the instructions.
+ */
+function signature(value: JsonValue | undefined): string {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Missing write field schema");
+  const { type, description, properties, required } = value;
+  if (Array.isArray(value.anyOf)) return value.anyOf.map(signature).join("|");
+  if (Array.isArray(value.enum)) return value.enum.join("|");
+  if (type === "array") return `[${signature(value.items) || "string"}]`;
+  if (
+    type === "object" &&
+    properties &&
+    typeof properties === "object" &&
+    Array.isArray(required)
+  ) {
+    const fields = Object.entries(properties).map(([name, field]) => {
+      const shape = signature(field);
+      return (
+        name + (required.includes(name) ? "!" : "") + (shape ? `:${shape}` : "")
+      );
+    });
+    return `{${fields.join(", ")}}`;
+  }
+  if (description && type !== "string") return `${type} (${description})`;
+  return String(description ?? (type === "string" ? "" : type));
+}
+
+export function compactWriteSchema(): JsonObject {
+  const properties: JsonObject = {};
+  for (const [key, { json }] of Object.entries(WRITE_FIELDS)) {
+    if (["actors", "events", "knowledge", "facts"].includes(key)) {
+      properties[key] = json;
+    } else if (json.type === "array") {
+      properties[key] = {
+        type: "array",
+        items: { type: "object", description: signature(json.items) },
+      };
+    } else {
+      properties[key] = { type: "object", description: signature(json) };
+    }
+  }
+  return { type: "object", properties };
+}

@@ -19,6 +19,7 @@ import {
   useState,
 } from "react";
 import { isMaxSteps } from "~/agent/defaults";
+import { PLANNING_PRESETS } from "~/agent/prompt";
 import { DEFAULT_MAX_STEPS } from "~/agent/runner";
 import {
   formOf,
@@ -759,6 +760,31 @@ export function RoleSettings({
               change={change}
               problems={problems}
             />
+          )}
+          {agent && (
+            <div className="settings-line">
+              <label htmlFor={`${id}-preset`}>Prompt preset</label>
+              <select
+                id={`${id}-preset`}
+                value={
+                  PLANNING_PRESETS.find((item) => item.prompt === prompt)
+                    ?.name ?? ""
+                }
+                onChange={(event) => {
+                  const preset = PLANNING_PRESETS.find(
+                    (item) => item.name === event.target.value,
+                  );
+                  if (preset) instruct(preset.prompt);
+                }}
+              >
+                <option value="" disabled>
+                  Custom
+                </option>
+                {PLANNING_PRESETS.map(({ name }) => (
+                  <option key={name}>{name}</option>
+                ))}
+              </select>
+            </div>
           )}
           <div className="field settings-prompt">
             <label htmlFor={`${id}-prompt`}>

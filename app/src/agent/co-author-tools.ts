@@ -63,7 +63,12 @@ import {
   type Removable,
   removeCommand,
 } from "../story/write";
-import { idOf, isContainer, WRITE } from "../story/write-schema";
+import {
+  compactWriteSchema,
+  idOf,
+  isContainer,
+  WRITE,
+} from "../story/write-schema";
 import {
   blocksOf,
   EDIT_PROSE,
@@ -166,10 +171,9 @@ export const CO_AUTHOR_TOOLS: readonly CoAuthorTool[] = [
   tool(
     "write",
     "edit",
-    `Create or change any number of records in one call, saved together or not at all. Send a whole set of connected records at once: they can name each other in any order.
-Every ref is kind:id. A ref that exists is changed; a new one, with an ID you make up, is created. Fields that link to other records take refs, never words: write the fact, event or question as a record of its own. Fields you leave out stay as they are. A list you give replaces the whole list. "" clears a field.
-The answer says what changed, what it dropped or wrote over, contradictions it added and text that may now be wrong.`,
-    WRITE,
+    `Save connected records together in ONE call, all or none. Links take refs, including forward refs in this call. Use kind:id (actor:mara, open-question:why, reader-question:who). Invent short IDs to create, reuse to update. Omitted fields stay. Lists replace, so read first. Clear text or refs with "", lists with [], nullable fields with null.
+In field hints ! marks required keys, bare fields are strings, [] lists, | alternatives. Use the exact keys without !. A candidate ref includes its open question ID. For deliberateGaps use a gap name from check.`,
+    { ...WRITE, json: compactWriteSchema() },
     (input, args) => edit(input, [], (story) => planWrite(story, args)),
   ),
   tool(

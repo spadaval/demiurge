@@ -1081,3 +1081,32 @@ test("Account says who is signed in, and signs in from there", async () => {
     "Sign out",
   );
 });
+
+test("the Co-author preset is opt-in and can be replaced with custom instructions", async () => {
+  const { services } = await render("/settings?section=defaults", {
+    settings: keyValue(),
+  });
+  const defaults = section("defaults");
+  const preset = defaults?.querySelector<HTMLSelectElement>(
+    'select[id$="-preset"]',
+  );
+  if (!preset) throw new Error("No prompt preset");
+  const select = (name: string) =>
+    act(async () => {
+      preset.value = name;
+      preset.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  const stored = () =>
+    services.talk.defaults.get(
+      services.models.providers.get().roles.agent.name,
+      "plan",
+    ).systemPrompt;
+  expect(preset.value).toBe("Co-author");
+  await select("Story Sketch / Brainstorm");
+  expect(stored()).toContain("# Finding a story");
+  await select("Co-author");
+  expect(stored()).not.toContain("# Finding a story");
+  await type(field("System prompt", defaults), "Keep this custom prompt.");
+  expect(preset.value).toBe("");
+  expect(stored()).toBe("Keep this custom prompt.");
+});
