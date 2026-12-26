@@ -56,6 +56,42 @@ with "skipped (denylist absent)", because `~/.config/demiurge/private-terms.txt`
 isn't on this machine. The new sample text for the pictures is invented and adds
 to the invented harbour world already in `timeline-seed.ts`.
 
+### Round 2
+
+A second implementer thread (`fix-worldcrafter-syza-r2`) took this over from the
+first to answer round 1. `master` at 12a86fe2, with `worldcrafter-jpmc`, is
+merged in without conflicts.
+
+Both findings had one cause: the page built the edit from what it showed, and the
+story could have changed by the time it was saved. `Bible.edit` now also takes a
+plan (`PlannedCommand` in `story/tools.ts`), which runs inside the writer queue on
+the active story just before the save. The report of what an edit kept is the same.
+
+- **1-xluu.1.** A role is only saved for someone who is still in the event.
+  Otherwise it is refused, and the words stay on the page to copy. This replaces
+  the `there` check in `RecordText`, which looked before queuing.
+- **1-xluu.2.** Adding or taking out a teller names that one teller, and the plan
+  reads the account's list. An account that is gone, or is about another event
+  now, is refused.
+- **Two more with the same fault.** Adding a participant could replace the role
+  they had just been given elsewhere, and is now refused. Changing only how exact
+  a date is could put back an old date, in the event editor and on the Timeline.
+- **Queue order.** Edits that close no editor now enter the queue in the order they
+  were made (`withRemovals` in `story/store.ts`). Without this a planned edit could
+  overtake a removal started just before it.
+
+The other edits name one link or one field, or already read the story inside the
+queue as Scenes does. The names on an article's page (`aliasCommand` in
+`article-page.tsx`) still replace a whole list from what the page shows. That
+was there before and is not changed here.
+
+Findings 3 and 4 are deferred, as the review recommends.
+
+Round 2 adds eight tests. With the fix taken out, the seven in the event editor
+that cover these races fail. `bun run check:fast` passes with 6,396 tests, and
+`bun run build` passes. The pictures were not taken again, because nothing about
+how the page looks was changed.
+
 ### What it does
 
 - **One editor, two places.** `event-editor.tsx` has `EventPanel` and `EventPage`
@@ -87,7 +123,7 @@ to the invented harbour world already in `timeline-seed.ts`.
 - **An empty list isn't shown.** "Add to the event" at the end offers what is
   missing, as an article does.
 
-### Checks
+### Checks, round 1
 
 - `bun run check` passes: 6,372 tests, 0 failures, with the type check and lint.
 - `bun run build` passes.
