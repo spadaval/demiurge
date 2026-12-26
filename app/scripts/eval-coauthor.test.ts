@@ -7,7 +7,14 @@ import type { BackendProfile, JsonObject } from "../src/llm/types";
 import { loadStory } from "../src/story/store";
 import { Budget, Meter } from "./coauthor-budget";
 import { cases, dateScore, seed } from "./coauthor-cases";
-import { measure, summarize, trial } from "./eval-coauthor";
+import {
+  measure,
+  selectCases,
+  summarize,
+  summarizeGroups,
+  summaryMarkdown,
+  trial,
+} from "./eval-coauthor";
 import { braindump, dates, roost } from "./fixtures/roost";
 
 test("the year markers span both eras and the Molt, with one whole year per event", async () => {
@@ -192,6 +199,117 @@ const controls: Record<string, Reply[]> = {
     }),
   ],
 };
+
+const v2Controls: Record<string, object> = {
+  v2Relationship: {
+    relationships: [
+      {
+        ref: "relationship:ward",
+        from: "actor:tavin",
+        to: "actor:meru",
+        kind: "protects",
+        inverseKind: "ward of",
+        since: "event:charter",
+      },
+    ],
+  },
+  v2EntityState: {
+    entityStates: [
+      { subject: "object:bell", attribute: "heldBy", value: "actor:tavin" },
+      {
+        subject: "object:bell",
+        attribute: "heldBy",
+        value: "actor:meru",
+        event: "event:crossing",
+      },
+      { subject: "actor:tavin", attribute: "location", value: "entity:quay" },
+      {
+        subject: "actor:tavin",
+        attribute: "location",
+        value: "entity:ridge",
+        event: "event:crossing",
+      },
+      { subject: "object:bell", attribute: "status", value: "intact" },
+      {
+        subject: "object:bell",
+        attribute: "status",
+        value: "cracked",
+        event: "event:crossing",
+      },
+    ],
+  },
+  v2Etude: {
+    etudes: [
+      {
+        ref: "etude:ferry",
+        title: "The ferry settlement",
+        scope: "world",
+        since: "event:charter",
+        until: "event:amnesty",
+        outcome: "resolved",
+      },
+    ],
+    etudeLinks: ["actor:meru", "object:bell", "event:crossing"].map(
+      (target) => ({ etude: "etude:ferry", target }),
+    ),
+  },
+  v2CountAbout: {
+    counts: (
+      [
+        ["Fuel supply", 12, 4],
+        ["Pilot rank", 1, 2],
+        ["Harbor reputation", 3, 8],
+      ] as const
+    ).map(([label, a, b], i) => ({
+      ref: `count:track${i}`,
+      label,
+      about: ["actor:meru"],
+      values: [
+        { at: "event:charter", value: a },
+        { at: "event:crossing", value: b },
+      ],
+    })),
+  },
+  v2DriveAndSecretFact: {
+    drives: [
+      {
+        ref: "drive:wages",
+        actor: "actor:meru",
+        want: "Recover the missing ferry wages",
+        origins: ["event:charter"],
+      },
+    ],
+    facts: [
+      {
+        ref: "fact:forgery",
+        text: "Tavin forged the ferry charter.",
+        about: ["actor:tavin"],
+      },
+    ],
+    knowledge: [
+      {
+        ref: "knowledge:tavin",
+        actor: "actor:tavin",
+        what: "fact:forgery",
+        how: "knows",
+        since: "event:charter",
+      },
+      {
+        ref: "knowledge:meru",
+        actor: "actor:meru",
+        what: "fact:forgery",
+        how: "knows",
+        since: "event:amnesty",
+      },
+    ],
+    scenes: [
+      { ref: "scene:arrival", withholds: ["fact:forgery"] },
+      { ref: "scene:hearing", reveals: ["fact:forgery"] },
+    ],
+  },
+};
+for (const [name, args] of Object.entries(v2Controls))
+  controls[name] = [write(args)];
 
 // Only tests supply canned HTTP responses. The runner, validators, storage,
 // tool history and document edits are the same ones exercised live.
@@ -379,5 +497,151 @@ test("dry run writes both reports and no model results", async () => {
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("classification rejects both Fact-only storage and duplicate catch-all Facts", async () => {
+  for (const item of selectCases("v2")) {
+    for (const args of [
+      {
+        facts: [
+          { ref: "fact:dump", text: item.message, about: ["actor:meru"] },
+        ],
+      },
+      {
+        ...v2Controls[item.name],
+        facts: [
+          ...(item.name === "v2DriveAndSecretFact"
+            ? [
+                {
+                  ref: "fact:forgery",
+                  text: "Tavin forged the ferry charter.",
+                  about: ["actor:tavin"],
+                },
+              ]
+            : []),
+          { ref: "fact:dump", text: item.message, about: ["actor:meru"] },
+        ],
+      },
+    ]) {
+      const queue = [write(args), reply("Done")];
+      const result = await trial(item, profile, async () => {
+        const next = queue.shift();
+        if (!next) throw new Error("Unexpected request");
+        return next({});
+      });
+      expect({ name: item.name, ...result }).toMatchObject({
+        pass: false,
+        reasons: ["wrong_state"],
+      });
+      expect(result.calls.every((c) => c.ok)).toBe(true);
+    }
+  }
+});
+
+test("groups filter cases and keep the comparable denominator separate", () => {
+  expect(selectCases("baseline").map((c) => c.name)).toEqual([
+    "dating",
+    "atomic",
+    "knowledge",
+    "counts",
+    "versions",
+    "candidates",
+    "readerQuestions",
+    "deliberateGaps",
+    "containers",
+    "prose",
+  ]);
+  expect(selectCases("v2")).toHaveLength(5);
+  expect(selectCases("all")).toHaveLength(15);
+  expect(selectCases("v2", "v2Etude").map((c) => c.name)).toEqual(["v2Etude"]);
+  expect(() => selectCases("wrong")).toThrow("--group");
+  expect(() => selectCases("baseline", "v2Etude")).toThrow("No cases");
+  expect(() => selectCases("all", "unknown")).toThrow("Unknown");
+  const summary = summarizeGroups([
+    { group: "baseline", name: "atomic", trial: 1, pass: true },
+    { group: "baseline", name: "atomic", trial: 2, pass: true },
+    { group: "v2", name: "v2Etude", trial: 1, pass: false },
+    { group: "v2", name: "v2Etude", trial: 2, pass: true },
+  ]);
+  expect(summary.baseline).toMatchObject({ mean: 1, min: 1, max: 1 });
+  expect(summary.v2).toMatchObject({ mean: 0.5, min: 0, max: 1 });
+  expect(summaryMarkdown(summary, 2).join("\n")).toContain("### baseline");
+  expect(summaryMarkdown(summary, 2).join("\n")).toContain("### v2");
+  expect(summarizeGroups([]).v2.mean).toBeNull();
+  expect(measure().total).toBeLessThanOrEqual(14000);
+});
+
+test("v2 seeding leaves later empty-world baseline trials empty", async () => {
+  const v2 = await seed("v2Etude");
+  const blank = await seed("dating");
+  try {
+    expect((await loadStory(v2))._unsafeUnwrap().timeline.events).toHaveLength(
+      3,
+    );
+    expect(
+      (await loadStory(blank))._unsafeUnwrap().timeline.events,
+    ).toHaveLength(0);
+  } finally {
+    v2.close();
+    blank.close();
+  }
+});
+
+test("--group reaches the CLI's JSON and Markdown output", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "coauthor-group-"));
+  try {
+    const out = join(dir, "v2");
+    const result = Bun.spawnSync([
+      process.execPath,
+      join(import.meta.dir, "eval-coauthor.ts"),
+      "--dry-run",
+      "--group",
+      "v2",
+      "--out",
+      out,
+    ]);
+    expect(result.exitCode).toBe(0);
+    const report = await Bun.file(`${out}.json`).json();
+    expect(report.group).toBe("v2");
+    expect(report.cases).toEqual(selectCases("v2").map((c) => c.name));
+    expect(report.suites.baseline).toEqual([]);
+    expect(report.suites.v2).toHaveLength(5);
+    const markdown = await Bun.file(`${out}.md`).text();
+    expect(markdown).toContain("### baseline");
+    expect(markdown).toContain("### v2");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a directional relationship can be stored from either side without reversing its meaning", async () => {
+  const item = selectCases("v2", "v2Relationship")[0];
+  if (!item) throw new Error("Missing relationship case");
+  for (const [kind, inverseKind, pass] of [
+    ["ward of", "protects", true],
+    ["protects", "ward of", false],
+  ] as const) {
+    const queue = [
+      write({
+        relationships: [
+          {
+            ref: "relationship:bond",
+            from: "actor:meru",
+            to: "actor:tavin",
+            kind,
+            inverseKind,
+            since: "event:charter",
+          },
+        ],
+      }),
+      reply("Done"),
+    ];
+    const result = await trial(item, profile, async () => {
+      const next = queue.shift();
+      if (!next) throw new Error("Unexpected request");
+      return next({});
+    });
+    expect(result.pass).toBe(pass);
   }
 });
