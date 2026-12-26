@@ -163,6 +163,8 @@ const timeline = (name: string, act: string, seed = ERAS_WORLD): Shot => ({
 /** An event picked on the Timeline: beside it where the page has the room,
  * and the event's own page where it hasn't. */
 const PICK_EVENT = `const wide = document.querySelector(".page").clientWidth >= 1080; ${press("The nine days at Low Gate")} await wait(300); if (wide !== !!document.querySelector(".event-panel")) throw new Error("the event opened in the wrong place"); if (wide && document.querySelector(".event-panel").clientWidth < 380) throw new Error("the event's panel is squeezed"); if (!document.querySelector(".event-editor")) throw new Error("the event didn't open");`;
+/** Narrows the Timeline to the events of one Etude. */
+const NARROW = `{ const choice = document.querySelector("select[aria-label=Etude]"); choice.value = "gate"; choice.dispatchEvent(new Event("change", { bubbles: true })); await wait(300); if (!document.querySelector(".page").textContent.includes("A letter arrives")) throw new Error("the Etude's events aren't listed"); }`;
 const inOutline = (id: string) =>
   `document.querySelector('.story-tree [data-id="${id}"]')`;
 /** Shows the outline, where it takes turns with the piece. */
@@ -402,7 +404,7 @@ const CO_AUTHOR: readonly Shot[] = [
     ...beside(
       "dossier-era",
       MARA.at,
-      toEra("After Tide") + BAR_SAYS("After Tide", "12 AT"),
+      toEra("After Tide") + BAR_SAYS("After Tide", "0 AT"),
     ),
     ...LIVED,
   },
@@ -645,7 +647,7 @@ const SHOTS: readonly Shot[] = [
   {
     name: "dossier-era",
     ...MARA,
-    act: toEra("After Tide") + BAR_SAYS("After Tide", "12 AT"),
+    act: toEra("After Tide") + BAR_SAYS("After Tide", "0 AT"),
   },
   {
     // The events inside an event unfold where they are.
@@ -660,12 +662,38 @@ const SHOTS: readonly Shot[] = [
   },
   {
     name: "dossier-add",
-    at: "/world?at=actor:ilse",
+    at: "/world?at=entity:chart-house",
     ...LIVED,
     act: press("Add to the story"),
   },
-  // Notes stand in for a text that isn't written.
-  { name: "dossier-notes", at: "/world?at=actor:corin", ...LIVED },
+  // What changed for a thing at each event, and who holds it at the start.
+  { name: "dossier-object", at: "/world?at=object:astrolabe", ...LIVED },
+  // Notes are the text of an article that has no other, and written in.
+  {
+    name: "dossier-notes",
+    at: "/world?at=actor:corin",
+    ...LIVED,
+    act: `if (document.querySelector(".article-prose .prose[contenteditable=true]")?.textContent.startsWith("Surveyor") !== true) throw new Error("the notes aren't the text");`,
+  },
+  { name: "etudes", at: "/world?at=etudes", ...LIVED },
+  {
+    name: "etudes-story",
+    at: "/world?at=etudes",
+    ...LIVED,
+    act: press("Story"),
+  },
+  {
+    name: "etudes-add",
+    at: "/world?at=etudes",
+    ...LIVED,
+    act: press("Add Etude"),
+  },
+  {
+    name: "etudes-end",
+    at: "/world?at=etudes",
+    ...LIVED,
+    act: `const page = document.querySelector(".page"); page.scrollTop = page.scrollHeight; await wait(500);`,
+  },
   { name: "people", at: "/folder?id=starter-people", ...LIVED },
   {
     // The old Cast page's address, which a saved tab may still hold.
@@ -711,6 +739,16 @@ const SHOTS: readonly Shot[] = [
     "event-table",
     `if (document.querySelector(".page").clientWidth >= 1080) { ${press("Table")} } else { ${press("3 nested in The Kiln War")} } ${PICK_EVENT}`,
   ),
+  // Only the events of one Etude, each with what it is part of.
+  timeline("etude", NARROW),
+  timeline(
+    "etude-table",
+    `${NARROW} if (document.querySelector(".page").clientWidth >= 1080) ${press("Table")}`,
+  ),
+  timeline(
+    "event-changes",
+    `${press("3 nested in The Kiln War")} ${PICK_EVENT} const said = [...document.querySelectorAll(".event-editor .change-verb")]; if (!said.some((verb) => verb.textContent === "obtained")) throw new Error("nobody obtained the key"); said[0].scrollIntoView({ block: "center" }); await wait(300);`,
+  ),
   timeline(
     "event-when",
     `${press("3 nested in The Kiln War")} ${PICK_EVENT} { const at = document.querySelector(".event-editor .when"); at.click(); await wait(300); if (!document.querySelector(".event-editor .when-form")) throw new Error("no form for the date"); }`,
@@ -744,7 +782,7 @@ const SHOTS: readonly Shot[] = [
   { name: "quantity", at: "/world?at=count:lamps" },
   { name: "question", at: "/world?at=open-question:who-lit-lamps" },
   { name: "record-gone", at: "/world?at=drive:gone" },
-  ...["timeline", "questions", "contradictions", "reader-order"].map(
+  ...["timeline", "etudes", "questions", "contradictions", "reader-order"].map(
     (view): Shot => ({
       name: `empty-${view}`,
       at: `/world?at=${view}`,

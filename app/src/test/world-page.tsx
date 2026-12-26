@@ -84,11 +84,20 @@ export async function until(done: () => boolean) {
 
 export async function showWorld(
   story: Story,
-  { at = "timeline", readOnly = false } = {},
+  {
+    at = "timeline",
+    readOnly = false,
+    kept: before = {},
+  }: {
+    at?: string;
+    readOnly?: boolean;
+    /** What an earlier visit left in the browser. */
+    kept?: Readonly<Record<string, string>>;
+  } = {},
 ) {
   storage = createMemoryStorage();
   (await saveStory(storage, story, 1))._unsafeUnwrap();
-  const kept = new Map<string, string>();
+  const kept = new Map<string, string>(Object.entries(before));
   const keyValue: KeyValueStore = {
     getItem: (key) => kept.get(key) ?? null,
     setItem: (key, value) => void kept.set(key, value),

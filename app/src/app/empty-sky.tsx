@@ -2,8 +2,8 @@
  * The night over an empty planning page, drawn in the manner of Home's
  * (nightscape.svg). One land and one set of stars, and in the middle of the
  * sky what the page is about: a path of stars for the order of scenes, the
- * moon's phases for time, a question no star has
- * finished, and two moons that agree.
+ * moon's phases for time, a question no star has finished, two moons that
+ * agree, and three arcs under way at once.
  */
 import type { ReactNode } from "react";
 import type { InspectorView } from "./inspector-model";
@@ -196,11 +196,43 @@ function TwoMoons() {
   );
 }
 
+const ARCS = [
+  { from: 150, to: 470, height: 128 },
+  { from: 250, to: 610, height: 156 },
+  { from: 330, to: 520, height: 74 },
+] as const;
+
+/** Arcs that overlap, each with its beginning and its end. */
+function Arcs() {
+  const ground = 186;
+  return ARCS.map(({ from, to, height }, i) => (
+    <g key={from}>
+      <path
+        d={`M${from} ${ground}Q${(from + to) / 2} ${ground - 2 * height} ${to} ${ground}`}
+        stroke={i === 1 ? "#e2c38b" : "#d1b37a"}
+        strokeDasharray={i === 1 ? undefined : "1 6"}
+        strokeLinecap="round"
+        opacity={i === 1 ? 1 : 0.7}
+      />
+      <Star x={from} y={ground} size={0.95} />
+      <Star x={(from + to) / 2} y={ground - height} size={i === 1 ? 1.7 : 1} />
+      <circle
+        cx={to}
+        cy={ground}
+        r="6"
+        stroke="#f6dba8"
+        strokeDasharray="2.5 3.2"
+      />
+    </g>
+  ));
+}
+
 const skies = {
   "reader-order": ScenePath,
   timeline: Phases,
   questions: Question,
   contradictions: TwoMoons,
+  etudes: Arcs,
 } satisfies Record<InspectorView, () => ReactNode>;
 
 const PINE =

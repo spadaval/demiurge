@@ -97,7 +97,7 @@ describe("a record as write takes it", () => {
       }
     });
 
-  test("has every field write takes, but the place in the telling", () => {
+  test("has every field write takes, but the place in the telling and a first text", () => {
     const seen = new Map<string, Set<string>>();
     for (const story of [timed, ninefoldStory()])
       for (const target of [...allOf(story), { kind: "world" } as const]) {
@@ -112,7 +112,7 @@ describe("a record as write takes it", () => {
       expect([list, [...(seen.get(list) ?? [])].sort()]).toEqual([
         list,
         Object.keys(item.properties)
-          .filter((field) => field !== "after")
+          .filter((field) => field !== "after" && field !== "body")
           .sort(),
       ]);
     }

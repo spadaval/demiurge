@@ -10,6 +10,18 @@
   gap: 8px;
 }
 
+/* Quiet until it leaves something out. */
+.timeline-tools > .timeline-etude {
+  max-width: 260px;
+  margin: 0;
+  text-overflow: ellipsis;
+  color: var(--ink-3);
+}
+
+.timeline-tools > .timeline-etude[data-narrowed] {
+  color: var(--arc);
+}
+
 /* A ghost at the end keeps its word on the page's right edge. */
 .timeline-tools > .button-ghost:last-child {
   margin-right: -12px;

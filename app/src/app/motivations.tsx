@@ -1,7 +1,8 @@
 /**
  * What the people of the world want: one motivation as a row, the form that
- * adds one, and, in the People folder, those that no single article has room
- * for, which are nobody's yet or pull against someone else's.
+ * adds one, and, in the People folder and on the Etudes page, those that no
+ * single article has room for, which are nobody's yet or pull against someone
+ * else's.
  */
 
 import { nanoid } from "platejs";
@@ -69,7 +70,7 @@ export function Motivation({ drive: d }: { drive: Drive }) {
   const links = [
     d.origins.length > 0 && (
       <>
-        from <Refs refs={d.origins.map(event)} />
+        began at <Refs refs={d.origins.map(event)} />
       </>
     ),
     ...d.relations.map((r) => (
@@ -145,15 +146,17 @@ export function clashes(story: Story): Clash[] {
   );
 }
 
-const isNobodys = (story: Story) => (d: Drive) =>
-  d.actorId === null || !refExists(story, actor(d.actorId));
+export const nobodys = (story: Story): Drive[] =>
+  story.drives.filter(
+    (d) => d.actorId === null || !refExists(story, actor(d.actorId)),
+  );
 
 /** The motivations that stand between articles rather than in one. */
 export function SharedMotivations() {
   const { story } = useInspector();
   const id = useId();
   const menu = useRecordMenu();
-  const nobodys = story.drives.filter(isNobodys(story));
+  const unowned = nobodys(story);
   const atOdds = clashes(story);
   const whose = ({ actorId }: Drive) =>
     actorId !== null &&
@@ -188,13 +191,13 @@ export function SharedMotivations() {
           </ul>
         </section>
       )}
-      {nobodys.length > 0 && (
+      {unowned.length > 0 && (
         <section aria-labelledby={`${id}-nobodys`}>
           <h2 id={`${id}-nobodys`} className="section-title">
             Nobody’s motivations yet
           </h2>
           <ul className="rows">
-            {nobodys.map((d) => (
+            {unowned.map((d) => (
               <Motivation key={d.id} drive={d} />
             ))}
           </ul>

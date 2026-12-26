@@ -22,6 +22,7 @@ import { executeStoryCommand, loadStory, saveStory } from "~/story/store";
 import { newStory } from "~/story/story";
 import { defaultFolder, reconcileArticles, wikiTree } from "~/story/wiki";
 import { pickMenu } from "~/test/menu";
+import { undoInWorkspace } from "~/undo/workspace";
 import { createStorageConnection } from "~/workspace/connection";
 import { type KeyValueStore, worldTab } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -2470,16 +2471,198 @@ test("the Horizon Bar gives the article's dates and goes to each part of it", as
   );
 });
 
-test("notes stand where an article has no text, and reading it writes nothing", async () => {
-  const { view, storage, writes } = await openLived();
-  const core = view.querySelector<HTMLElement>(".dossier-core");
-  expect(core?.querySelector(".dossier-notes")?.textContent).toContain(
-    "She counts the bells.",
-  );
+const ARDELIA = { kind: "actor", id: "ardelia" } as const;
+const ARDELIAS = "doc:article:actor:ardelia";
+
+test("an article's notes are its text, and reading them writes nothing", async () => {
+  const { view, services, storage, workspace, writes } = await openLived();
+  expect(prose(view)).toBe("She counts the bells.");
+  expect(view.querySelector(".dossier-notes")).toBeNull();
   expect(part(view, "Notes")).toBeNull();
+  // Neither does putting the caret in them.
+  const editor = services.articleDrafts.editor(ARDELIA);
+  await act(async () => editor.tf.select({ path: [0, 0], offset: 3 }));
+  await act(() => workspace.flushAll());
+  expect(services.articleDrafts.unsaved(ARDELIA)).toBe(false);
   expect(writes).toEqual([]);
   expect((await storage.documents.list())._unsafeUnwrap()).toEqual([]);
+
+  // Notes the co-author rewrites are the text the page shows.
+  await run(services, {
+    type: "updateActor",
+    id: "ardelia",
+    notes: "She counts the bells.\n\nShe was *never* wrong.",
+  });
+  await until(
+    () => prose(view).includes("She was *never* wrong."),
+    "the new notes",
+  );
+  expect(view.querySelectorAll(".article-prose .prose > *")).toHaveLength(2);
+  expect((await storage.documents.list())._unsafeUnwrap()).toEqual([]);
+});
+
+test("a tab that can't write shows the notes in the text's place", async () => {
+  const { storage } = await openLived();
+  const reader = await renderWorld(storage, true);
+  await act(() =>
+    reader.router.navigate({ to: "/world", search: { at: "actor:ardelia" } }),
+  );
+  await until(
+    () => reader.view.querySelector(".dossier-notes") !== null,
+    "the notes",
+  );
   expect(
-    (await loadStory(storage))._unsafeUnwrap().actors[0]?.documentId,
-  ).toBeUndefined();
+    reader.view.querySelector(".dossier-core .dossier-notes")?.textContent,
+  ).toContain("She counts the bells.");
+  expect(reader.view.querySelector(".article-prose")).toBeNull();
+});
+
+test("the first edit of the notes makes them a document in one write, and undoing it brings them back", async () => {
+  const { view, services, storage, workspace, writes } = await openLived();
+  const stored = async () =>
+    (await loadStory(storage))._unsafeUnwrap().actors[0];
+  const add = async (text: string) => {
+    const editor = services.articleDrafts.editor(ARDELIA);
+    await act(async () =>
+      editor.tf.insertText(text, {
+        at: { path: [0, 0], offset: "She counts the bells.".length },
+      }),
+    );
+    await until(
+      () => workspace.loaded.get().has(ARDELIAS),
+      "the document's session",
+    );
+    await act(() => workspace.flushAll());
+  };
+  await add(" All nine.");
+  const kinds = writes.map((write) => (write as { kind: string }).kind);
+  // The document, the link to it and the cleared notes are one batch.
+  expect(kinds.slice(0, 2).sort()).toEqual(["saveDocument", "saveStoryRecord"]);
+  expect(await stored()).toMatchObject({ documentId: ARDELIAS, notes: "" });
+  expect(
+    (await storage.documents.load(ARDELIAS))._unsafeUnwrap().content,
+  ).toEqual([
+    {
+      type: "p",
+      id: "blk-doc_3a_article_3a_actor_3a_ardelia-0",
+      children: [{ text: "She counts the bells. All nine." }],
+    },
+  ]);
+  expect(part(view, "Notes")).toBeNull();
+  expect(view.querySelectorAll(".article-prose .prose")).toHaveLength(1);
+
+  const change = (await storage.history.log())
+    ._unsafeUnwrap()
+    .find(({ records }) => JSON.stringify(records).includes(ARDELIAS))?.change;
+  if (change === undefined) throw new Error("no change");
+  await act(async () => {
+    (await undoInWorkspace(workspace, storage, change))._unsafeUnwrap();
+    await services.bible.refresh();
+  });
+  await until(() => prose(view) === "She counts the bells.", "the notes again");
+  expect((await stored())?.notes).toBe("She counts the bells.");
+  expect((await stored())?.documentId).toBeUndefined();
+
+  // And they can be edited again, in the same document as before.
+  await add(" All ten.");
+  expect(await stored()).toMatchObject({ documentId: ARDELIAS, notes: "" });
+  expect(await storedBlocks(storage, ARDELIAS)).toEqual([
+    "She counts the bells. All ten.",
+  ]);
+});
+
+test("taking all the notes out of the text clears them", async () => {
+  const { services, storage, workspace } = await openLived();
+  const editor = services.articleDrafts.editor(ARDELIA);
+  await act(async () => {
+    editor.tf.select([]);
+    editor.tf.deleteFragment();
+  });
+  await act(() => workspace.flushAll());
+  const story = (await loadStory(storage))._unsafeUnwrap();
+  expect(story.actors[0]).toMatchObject({ documentId: ARDELIAS, notes: "" });
+  expect(await storedBlocks(storage, ARDELIAS)).toEqual([""]);
+});
+
+test("a dossier says what each event changed about its article, from its own side", async () => {
+  const { view, services, storage } = await openLived();
+  const story = (await loadStory(storage))._unsafeUnwrap();
+  (
+    await saveStory(
+      storage,
+      {
+        ...story,
+        actors: [
+          ...story.actors,
+          { id: "corin", kind: "person", name: "Corin", notes: "" },
+          { id: "watch", kind: "organization", name: "The Watch", notes: "" },
+        ],
+        objects: [{ id: "horn", name: "Brass horn", notes: "" }],
+        relationships: [
+          {
+            id: "taught",
+            from: { kind: "actor", id: "corin" },
+            to: ARDELIA,
+            kind: "mentors",
+            inverseKind: "mentored by",
+            note: "",
+            since: "oath",
+            until: "siege",
+          },
+          {
+            id: "kin",
+            from: { kind: "actor", id: "corin" },
+            to: ARDELIA,
+            kind: "sibling of",
+            note: "",
+          },
+        ],
+        memberships: [
+          { id: "sworn", member: "ardelia", group: "watch", since: "siege" },
+        ],
+        entityStates: [
+          {
+            id: "hurt",
+            subject: ARDELIA,
+            attribute: "status",
+            event: "breach",
+            value: "wounded",
+          },
+          {
+            id: "horn-held",
+            subject: { kind: "object", id: "horn" },
+            attribute: "heldBy",
+            event: "oath",
+            value: ARDELIA,
+          },
+        ],
+      },
+      2,
+    )
+  )._unsafeUnwrap();
+  await act(() => services.bible.refresh());
+  const said = (event: string) =>
+    [
+      ...(view
+        .querySelector(`[data-event="${event}"]`)
+        ?.querySelectorAll(".predicates li") ?? []),
+    ].map((each) => each.textContent);
+  await until(() => said("oath").length > 0, "what the oath changed");
+  // The tie is told from Ardelia's end of it, not Corin's.
+  expect(said("oath").sort()).toEqual([
+    "mentored by Corin",
+    "obtained Brass horn",
+  ]);
+  expect(said("siege").sort()).toEqual([
+    "joined The Watch",
+    "no longer mentored by Corin",
+    "wounded",
+  ]);
+  // One with no ends is nothing's change, and reads the same from both.
+  expect(part(view, "Relationships")?.textContent).toContain(
+    "sibling of Corin",
+  );
+  for (const event of ["oath", "siege"])
+    for (const line of said(event))
+      expect(line).not.toMatch(/:|always|until|from /);
 });

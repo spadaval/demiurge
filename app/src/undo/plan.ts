@@ -298,11 +298,15 @@ function undoRecord(
   changes: readonly RecordChange[],
   /** Blocks that have to stay at the top of the text (`planUndo`). */
   used: ReadonlySet<string>,
+  /** Parts that stay as they are, because something written since uses them. */
+  needed: ReadonlySet<string>,
 ) {
   let state: Parts | null =
     current === undefined ? null : new Map(splitRecord(collection, current));
   const initial = state && new Map(state);
-  const blocked = new Map<string, StayReason>();
+  const blocked = new Map<string, StayReason>(
+    [...needed].map((part) => [part, "needed"]),
+  );
   let whole: StayReason | null = null;
   const isOrder = collection === "storyRecords" && key === "sceneOrder";
 
@@ -676,6 +680,8 @@ export function planUndo(
   keep: ReadonlyMap<RecordName, StayReason> = new Map(),
   /** By document, the blocks that something written since uses. */
   used: ReadonlyMap<RecordName, ReadonlySet<string>> = new Map(),
+  /** By record, the parts that something written since uses. */
+  needed: ReadonlyMap<RecordName, ReadonlySet<string>> = new Map(),
 ): UndoPlan {
   const records = new Map<RecordName, RecordPlan>();
   const stayed: Stayed[] = [];
@@ -690,6 +696,7 @@ export function planUndo(
       held,
       newestFirst,
       used.get(name) ?? NONE,
+      needed.get(name) ?? NONE,
     );
     const reason = keep.get(name);
     let next: unknown =

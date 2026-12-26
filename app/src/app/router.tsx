@@ -121,7 +121,7 @@ const modelRoute = createRoute({
 
 /**
  * The World tab: an inspector view or a bible record, named by `at` (a
- * view's ID, such as `timeline`, or a ref, such as `drive:keep-light`).
+ * view's ID, such as `timeline` or `etudes`, or a ref, such as `drive:keep-light`).
  */
 const worldRoute = createRoute({
   getParentRoute: () => rootRoute,

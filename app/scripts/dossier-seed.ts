@@ -1,8 +1,9 @@
 /**
  * Puts a world of two eras in the world a page has open, for the screenshots
  * of an article: one with a text, a long life and events inside events, one
- * with notes and no text, and motivations between people and of nobody. The
- * demo is a world of one year, which shows none of it.
+ * with notes and no text, motivations between people and of nobody, and the
+ * ties, states and Etudes that turn at its events. The demo is a world of one
+ * year, which shows none of it.
  */
 import type { StoredDocument } from "../src/storage/types";
 import { storyToRecords } from "../src/story/store";
@@ -10,6 +11,25 @@ import { newStory, type Ref, type Scene, type Story } from "../src/story/story";
 import type { Position } from "../src/time/timeline";
 
 const actor = (id: string): Ref => ({ kind: "actor", id });
+const THINGS = {
+  astrolabe: { kind: "object", id: "astrolabe" },
+  light: { kind: "entity", id: "outer-light" },
+  office: { kind: "entity", id: "chart-house" },
+} as const satisfies Record<string, Ref>;
+const state = (
+  subject: Ref,
+  attribute: string,
+  value: Ref | string,
+  event?: string,
+) => ({
+  id: [subject.id, attribute, event ?? "start"].join("-"),
+  subject,
+  attribute,
+  value,
+  ...(event ? { event } : {}),
+});
+const link = (etudeId: string, ...targets: Ref[]) =>
+  targets.map((target) => ({ etudeId, target }));
 
 const at = (
   event: string,
@@ -160,6 +180,111 @@ function story(): Story {
         until: "mirror",
       },
       { id: "corin-survey", member: "corin", group: "survey-office" },
+    ],
+    objects: [
+      {
+        id: "astrolabe",
+        name: "Brass Astrolabe",
+        notes: "",
+        folderId: "starter-objects",
+      },
+    ],
+    entities: [
+      {
+        id: "outer-light",
+        kind: "place",
+        name: "The Outer Light",
+        notes: "",
+        folderId: "starter-places",
+      },
+      {
+        id: "chart-house",
+        kind: "place",
+        name: "The Chart House",
+        notes: "",
+        folderId: "starter-places",
+      },
+    ],
+    relationships: [
+      {
+        id: "taught",
+        from: actor("corin"),
+        to: actor("mara"),
+        kind: "mentors",
+        inverseKind: "mentored by",
+        note: "",
+        since: "survey",
+        until: "mirror",
+      },
+      {
+        id: "rivals",
+        from: actor("ilse"),
+        to: actor("mara"),
+        kind: "rival of",
+        note: "",
+      },
+    ],
+    entityStates: [
+      state(THINGS.astrolabe, "heldBy", actor("corin")),
+      state(THINGS.astrolabe, "heldBy", actor("mara"), "survey"),
+      state(THINGS.astrolabe, "heldBy", actor("ilse"), "mirror"),
+      state(actor("mara"), "location", THINGS.office),
+      state(actor("mara"), "location", THINGS.light, "wall"),
+      state(actor("mara"), "status", "wounded", "mirror"),
+      state(actor("mara"), "status", "recovered", "chart"),
+    ],
+    etudes: [
+      {
+        id: "subsidence",
+        title: "The Quiet Subsidence",
+        summary:
+          "The Reach is sinking a hand’s breadth a year, and the Admiralty keeps the soundings to itself.",
+        scope: "world",
+        since: "sluice",
+      },
+      {
+        id: "leaving",
+        title: "Learning to leave the light",
+        summary: "",
+        scope: "story",
+      },
+      {
+        id: "long-siege",
+        title: "The fog war",
+        summary: "",
+        scope: "world",
+        since: "siege",
+        until: "chart",
+        outcome: "resolved",
+      },
+      { id: "bells", title: "The ninth bell", summary: "", scope: "story" },
+    ],
+    etudeLinks: [
+      ...link(
+        "subsidence",
+        { kind: "event", id: "wall" },
+        actor("corin"),
+        THINGS.light,
+        { kind: "drive", id: "darken" },
+        { kind: "openQuestion", id: "soundings" },
+      ),
+      ...link(
+        "leaving",
+        { kind: "scene", id: "s1" },
+        { kind: "scene", id: "s2" },
+        actor("mara"),
+        { kind: "drive", id: "keep-lit" },
+      ),
+      ...link("long-siege", { kind: "event", id: "beacon" }, actor("ilse")),
+    ],
+    openQuestions: [
+      {
+        id: "soundings",
+        question: "Who has seen the Admiralty’s soundings?",
+        about: [actor("ilse")],
+        conflict: false,
+        candidates: [],
+      },
     ],
     drives: [
       {

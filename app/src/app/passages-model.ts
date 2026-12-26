@@ -4,7 +4,7 @@
  *
  * All persistent state lives in `StorageAdapter.annotations` under
  * document-scoped colon-prefixed IDs (`passage-beats:<documentId>` and
- * `passage-branches:<documentId>`), which cannot collide with `BLOCK_ID_CHARS`.
+ * `passage-branches:<documentId>`), a prefix no block ID starts with.
  * Only the active prose lives in the Plate content tree, so projections
  * (`prose`, `addressable`, `plain+map`), writing tools, and readable markdown
  * export see only the active prose, while exact world-file export/import

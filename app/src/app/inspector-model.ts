@@ -25,6 +25,7 @@ import { WORLD_FRAME } from "~/time/timeline";
 export const INSPECTOR_VIEWS = [
   { id: "questions", title: "Open questions" },
   { id: "timeline", title: "Timeline" },
+  { id: "etudes", title: "Etudes" },
   { id: "reader-order", title: "Scene order" },
   { id: "contradictions", title: "Contradictions" },
 ] as const;
@@ -122,8 +123,8 @@ export function momentInYear(story: Story, position: Position): string | null {
 // ── Rail ─────────────────────────────────────────────────────────────────
 
 /**
- * The rail's count beside each view: undecided questions, events
- * placed on the world clock, scenes, and contradictions kept.
+ * The rail's count beside each view: undecided questions, events placed on
+ * the world clock, scenes, Etudes, and contradictions kept.
  */
 export function inspectorCounts(
   story: Story,
@@ -137,6 +138,7 @@ export function inspectorCounts(
       (e) => worldPosition(story, e.id) !== undefined,
     ).length,
     "reader-order": story.scenes.length,
+    etudes: story.etudes.length,
     contradictions: contradictions.length,
   };
 }

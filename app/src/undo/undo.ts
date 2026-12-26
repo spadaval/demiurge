@@ -530,6 +530,46 @@ function uses(plan: UndoPlan, world: World): Holds {
   return holds;
 }
 
+/**
+ * Keeps the link to a text the change made, where the text stays and its
+ * article or scene does too, since a text nothing links can't be found. The
+ * notes the text was made of (`story/article-text.ts`) stay cleared with it:
+ * the text says them now. Whether it kept anything it hadn't yet.
+ */
+function holdLinks(
+  plan: UndoPlan,
+  world: World,
+  entries: readonly HistoryEntry[],
+  needed: Map<RecordName, Set<string>>,
+): boolean {
+  const rows = candidateStory(plan, world);
+  const changed = changedRecords(entries);
+  let more = false;
+  for (const { collection, key, created, next } of plan.records.values()) {
+    if (collection !== "documents" || !created || next === undefined) continue;
+    for (const row of world.story.values()) {
+      const left = rows.get(row.id);
+      if (!left || !ownsDocument(row, key) || ownsDocument(left, key)) continue;
+      const name = recordName("storyRecords", row.id);
+      if (needed.has(name)) continue;
+      const cleared = changed
+        .get(name)
+        ?.flatMap(({ parts }) => parts)
+        .filter(({ part }) => part === "data:notes")
+        .at(-1);
+      needed.set(
+        name,
+        new Set([
+          "data:documentId",
+          ...(cleared?.after === "" ? ["data:notes"] : []),
+        ]),
+      );
+      more = true;
+    }
+  }
+  return more;
+}
+
 type Row = Pick<StoredStoryRecord, "id" | "kind" | "data">;
 
 function candidateStory(
@@ -1223,11 +1263,12 @@ export function undoChange(
       const world = await readWorld(current, placesOf(entries));
       const keep: Holds = new Map();
       const used = new Map<RecordName, Set<string>>();
+      const needed = new Map<RecordName, Set<string>>();
       const passages = await readPassages(current, entries, world);
       let plan: UndoPlan;
       for (;;) {
         plan = settled(
-          planUndo(entries, world.records, now, keep, used),
+          planUndo(entries, world.records, now, keep, used, needed),
           blankId,
         );
         const holds = [...holdBack(plan, world, isWhole(change))].filter(
@@ -1235,6 +1276,7 @@ export function undoChange(
         );
         for (const [name, reason] of holds) keep.set(name, reason);
         if (holds.length > 0) continue;
+        if (holdLinks(plan, world, entries, needed)) continue;
         if (!holdPassages(plan, passages, keep, used)) break;
       }
       const { stayed } = plan;

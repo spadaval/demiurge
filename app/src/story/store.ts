@@ -58,6 +58,7 @@ import type {
   StoredStoryRecord,
 } from "../storage/types";
 import { emptyTimeline } from "../time/timeline";
+import { articleDocumentId, articleNotes, linkText } from "./article-text";
 import {
   type ArticleRef,
   applyStoryCommand,
@@ -1258,12 +1259,17 @@ function validateLoose(
  * in one batch, so either both are stored or neither is. An article that
  * links a document already is refused: its prose is that document, and a
  * second write must not replace the link.
+ *
+ * `madeOf` are the notes the document was started from. The same batch clears
+ * them, unless they say something else by now: then the article keeps them
+ * beside its text, and nothing that was written is lost.
  */
 export function addArticleDocument(
   storage: StorageAdapter,
-  ref: Ref,
+  ref: ArticleRef,
   document: StoredDocument,
   now: number = Date.now(),
+  madeOf = "",
 ) {
   return serialised(
     storage,
@@ -1277,13 +1283,10 @@ export function addArticleDocument(
             message: `${ref.kind} ${ref.id} already links document ${linked}`,
           });
         }
-        const change = applyStoryCommand(
+        const notes = articleNotes(story, ref);
+        const change = applyStoryCommands(
           story,
-          {
-            type: "setArticleDocument",
-            ref,
-            documentId: document.id,
-          },
+          linkText(ref, document.id, notes === madeOf ? notes : ""),
           now,
         );
         if (change.isErr()) {
@@ -1302,6 +1305,28 @@ export function addArticleDocument(
       }),
     onThrow,
   );
+}
+
+/**
+ * The ID a text made of an article's notes gets. The usual one is taken when
+ * the article had such a text before and let go of it: that text stays as it
+ * is, and the next is numbered.
+ */
+export function freeArticleDocumentId(
+  storage: StorageAdapter,
+  ref: ArticleRef,
+  attempt = 1,
+): ResultAsync<string, StorageError> {
+  const id = articleDocumentId(ref, attempt);
+  return storage.documents
+    .load(id)
+    .map(() => false)
+    .orElse((error) =>
+      error.kind === "not_found" ? okAsync(true) : errAsync(error),
+    )
+    .andThen((free) =>
+      free ? okAsync(id) : freeArticleDocumentId(storage, ref, attempt + 1),
+    );
 }
 
 /** The document an actor, object or entity links as its article, if any. */

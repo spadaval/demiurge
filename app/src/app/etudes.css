@@ -1,0 +1,88 @@
+/*
+ * The Etudes page (planning-etudes.tsx): one entry after another down the
+ * page's column, each a title, a line and what it is linked with. An active
+ * one is in `arc`.
+ */
+
+.etude-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+
+.etude-moment {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin-left: auto;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.etude-moment > .property-select {
+  min-width: 0;
+  color: var(--ink-2);
+}
+
+.etude {
+  padding-block: 16px;
+}
+
+.etude > .record-row {
+  padding-block: 0;
+}
+
+.etude-title {
+  margin: 0;
+  font: 500 var(--text-lg) / 1.35 var(--font-prose);
+  color: var(--ink);
+}
+
+.etude[data-status="active"] :is(.etude-title, .etude-status) {
+  color: var(--arc);
+}
+
+.etude[data-status="ended"] .etude-title {
+  color: var(--ink-2);
+}
+
+.etude-arrow {
+  color: var(--ink-3);
+}
+
+.etude-summary {
+  max-width: var(--prose-width);
+  margin: 4px 0 0;
+  font-size: var(--text-base);
+  color: var(--ink-2);
+}
+
+.etude > .properties {
+  margin: 12px 0 0;
+}
+
+/* Many short names: they run on, where an event's few links stack. */
+.etude .link-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.etude .link-list > li + li {
+  margin-top: 0;
+}
+
+.etude-ends {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.etudes ~ section,
+.etudes ~ form,
+.etude-filters ~ section {
+  margin-top: 32px;
+}

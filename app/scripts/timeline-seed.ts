@@ -191,6 +191,60 @@ const eventful: Story = {
       by: ["ovrin", "guard"],
     },
   ],
+  objects: [{ id: "key", name: "The gate key", notes: "" }],
+  relationships: [
+    {
+      id: "sworn",
+      from: { kind: "actor", id: "ovrin" },
+      to: { kind: "actor", id: "senna" },
+      kind: "protects",
+      inverseKind: "protected by",
+      note: "",
+      until: "siege",
+    },
+  ],
+  entityStates: [
+    {
+      id: "key-start",
+      subject: { kind: "object", id: "key" },
+      attribute: "heldBy",
+      value: { kind: "actor", id: "ovrin" },
+    },
+    {
+      id: "key-siege",
+      subject: { kind: "object", id: "key" },
+      attribute: "heldBy",
+      event: "siege",
+      value: { kind: "actor", id: "senna" },
+    },
+    {
+      id: "senna-siege",
+      subject: { kind: "actor", id: "senna" },
+      attribute: "status",
+      event: "siege",
+      value: "wounded",
+    },
+  ],
+  etudes: [
+    {
+      id: "gate",
+      title: "Who opened Low Gate",
+      summary: "",
+      scope: "world",
+      since: "siege",
+    },
+    {
+      id: "water",
+      title: "The water comes back",
+      summary: "",
+      scope: "world",
+      since: "sluice",
+    },
+  ],
+  etudeLinks: [
+    { etudeId: "gate", target: event("terms") },
+    { etudeId: "gate", target: event("letter") },
+  ],
   memberships: [
     { id: "ovrin-guard", member: "ovrin", group: "guard", until: "siege" },
   ],

@@ -17,13 +17,15 @@ import {
   useRef,
   useState,
 } from "react";
+import { notesCommand } from "~/story/article-text";
 import type { StoryCommand } from "~/story/commands";
 import { countSeries, seriesTexts } from "~/story/counts";
+import { startingStates, tieSides } from "~/story/event-changes";
 import { membershipsInStoryOrder } from "~/story/order";
 import { entityBacklinks } from "~/story/queries";
 import { formatRef } from "~/story/refs";
 import { numberedScene } from "~/story/scene-numbers";
-import type { Count, Ref } from "~/story/story";
+import { type Count, type Ref, refExists } from "~/story/story";
 import { refLabel } from "~/story/touches";
 import type { DocumentSession } from "~/workspace/document-session";
 import { RecordTalk } from "./anchored-talk";
@@ -54,12 +56,12 @@ import {
   capital,
   Dotted,
   event,
-  MembershipSpan,
   plural,
   quoted,
   RecordRef,
   SceneYear,
   sameRef,
+  TurnSpan,
   useInspector,
   useRecordMenu,
 } from "./inspector-parts";
@@ -72,6 +74,7 @@ import {
 } from "./menu";
 import { AddMotivation, Motivation } from "./motivations";
 import { AddRow } from "./object-row";
+import { ChangeParts, Predicates } from "./predicates";
 import { useMentions } from "./sources";
 import {
   type ArticleLinkKind,
@@ -155,8 +158,7 @@ function Dossier({ subject }: { subject: ArticleSubject }) {
             <ArticleSummary subject={subject} />
           </header>
           {notes.isBody && <Notes subject={subject} />}
-          {/* A reader has no use for the place to write. */}
-          {(writable || !notes.isBody) && <ArticleProse subject={subject} />}
+          {!notes.isBody && <ArticleProse subject={subject} />}
         </section>
         {chapters.map((chapter) => (
           <Chapter key={chapter.id} chapter={chapter} />
@@ -192,15 +194,15 @@ function momentsOf(
 }
 
 /**
- * Where the article's notes are. Until it has a text of its own they are what
- * there is to read, so they stand in the text's place. Once shown there they
- * stay while the page is open, or the first words of a text would send them
- * down the page and move the line being typed. Notes not saved yet count as
- * notes: a first one the storage refused has to be there to try again.
+ * Where the article's notes are. Until it has a text of its own they are its
+ * text: the writer edits them as prose (`./article-drafts.ts`), and a tab that
+ * can't write shows them in the text's place. Beside a text they have a part
+ * of their own. Notes not saved yet count as notes: a first one the storage
+ * refused has to be there to try again.
  */
 function useNotes(subject: ArticleSubject) {
   const { story } = useInspector();
-  const { records } = useServices();
+  const { records, workspace } = useServices();
   useStore(records.pending);
   const written = useArticleDocument(subject) !== undefined;
   const has = (articleRecord(story, subject)?.notes ?? "").trim() !== "";
@@ -211,12 +213,10 @@ function useNotes(subject: ArticleSubject) {
   const [drafted, setDrafted] = useState(false);
   const typed = drafted || records.isPending(subject, "notes");
   if (typed !== drafted) setDrafted(typed);
-  const [isBody, setIsBody] = useState(false);
-  const now = isBody || ((has || typed) && !written && !asked);
-  if (now !== isBody) setIsBody(now);
   return {
-    isBody: now,
-    isBelow: !now && (has || typed || asked),
+    isBody: workspace.readOnly && has && !written,
+    isBelow: (has && written) || typed || asked,
+    canAdd: written && !has,
     asked,
     ask: () => setAsked(true),
   };
@@ -323,6 +323,7 @@ function EventRow({
       <div className="row-body">
         <RecordRef subject={event(id)} className="row-link" />
         {summary.trim() !== "" && <p className="era-note">{summary}</p>}
+        <Predicates list={item.predicates} />
         {(moment !== null || item.role || item.within !== null) && (
           <p className="row-line">
             <Dotted
@@ -384,6 +385,14 @@ function Connections({
   const memberships = person ? membershipsInStoryOrder(story) : [];
   const memberOf = memberships.filter((m) => m.member === subject.id);
   const members = memberships.filter((m) => m.group === subject.id);
+  const ties = story.relationships.flatMap((tie) =>
+    tieSides(tie).flatMap(({ subject: end, kind, other }, i) =>
+      same(end) && refExists(story, other)
+        ? [{ key: `${tie.id}/${i}`, tie, kind, other }]
+        : [],
+    ),
+  );
+  const start = startingStates(story, subject);
   const holds = person
     ? story.knowledge.filter((k) => k.actor === subject.id)
     : [];
@@ -422,7 +431,7 @@ function Connections({
         icon: thingIcons.scene,
         run: () => forms.show("scene"),
       },
-    !notes.isBody &&
+    notes.canAdd &&
       !notes.isBelow && {
         label: "Notes",
         icon: PenLine,
@@ -431,6 +440,33 @@ function Connections({
   );
   return (
     <>
+      {start.length > 0 && (
+        <Part title="At the start">
+          <Predicates list={start} />
+        </Part>
+      )}
+      {ties.length > 0 && (
+        <Part title="Relationships">
+          {list(
+            ties.map(({ key, tie, kind, other }) => (
+              <li key={key} className="record-row">
+                <div className="row-body">
+                  <ChangeParts
+                    parts={[
+                      { kind: "verb", text: kind, tone: "neutral" },
+                      { kind: "ref", ref: other },
+                    ]}
+                  />
+                  <TurnSpan of={tie} words={["began", "ended"]} />
+                  {tie.note.trim() !== "" && (
+                    <p className="row-line">{tie.note}</p>
+                  )}
+                </div>
+              </li>
+            )),
+          )}
+        </Part>
+      )}
       {person && (drives.length > 0 || newDrive) && (
         <Part title="Motivations" add={plus("drive", "Add motivation")}>
           {list(drives.map((d) => <Motivation key={d.id} drive={d} />))}
@@ -442,7 +478,7 @@ function Connections({
           {list(
             memberOf.map((m) => (
               <Row key={m.id} subject={actor(m.group)}>
-                <MembershipSpan membership={m} />
+                <TurnSpan of={m} words={["joined", "left"]} />
               </Row>
             )),
           )}
@@ -453,7 +489,7 @@ function Connections({
           {list(
             members.map((m) => (
               <Row key={m.id} subject={actor(m.member)}>
-                <MembershipSpan membership={m} />
+                <TurnSpan of={m} words={["joined", "left"]} />
               </Row>
             )),
           )}
@@ -642,22 +678,6 @@ function Mentions({
       </ul>
     </Part>
   );
-}
-
-function notesCommand(
-  { kind, id }: ArticleSubject,
-  notes: string,
-): StoryCommand {
-  return {
-    type:
-      kind === "actor"
-        ? "updateActor"
-        : kind === "object"
-          ? "updateObject"
-          : "updateEntity",
-    id,
-    notes,
-  };
 }
 
 /** A record beside the article: its name, its menu, and `items` before it. */

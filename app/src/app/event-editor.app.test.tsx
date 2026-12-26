@@ -449,6 +449,34 @@ const partOf = (view: HTMLElement) =>
   ) as HTMLSelectElement;
 
 describe("the event editor", () => {
+  test("an Etude is linked and unlinked", async () => {
+    const story = applyStoryCommands(base, [
+      {
+        type: "setEtude",
+        id: "fog",
+        title: "The long fog",
+        summary: "",
+        scope: "world",
+      },
+    ])._unsafeUnwrap().story;
+    const { view } = await show("event:flood", story);
+    await add(view, "Etude");
+    await fill(field(form(view), "Etude"), "fog");
+    await click(button(form(view), "Add"));
+    const { etudeLinks } = await stored(
+      ({ etudeLinks }) => etudeLinks.length > 0,
+    );
+    expect(etudeLinks).toEqual([
+      { etudeId: "fog", target: { kind: "event", id: "flood" } },
+    ]);
+    await until(() => property(view, "Etudes") !== undefined);
+    expect(property(view, "Etudes")?.querySelector("a")?.textContent).toBe(
+      "The long fog",
+    );
+    await click(button(view, "Remove Etude “The long fog”"));
+    await stored(({ etudeLinks }) => etudeLinks.length === 0);
+  });
+
   test("an event can't go inside itself or what is inside it", async () => {
     const { view } = await show("event:war");
     expect(offered(partOf(view))).toEqual(["No other event", "The flood"]);
@@ -726,6 +754,58 @@ describe("the event editor", () => {
       ),
     ).toEqual(["It came at night."]);
     expect(view.textContent).not.toContain("Touched by");
+  });
+
+  test("what changes hands, fares worse or enters an Etude says so in its colour", async () => {
+    const story = applyStoryCommands(base, [
+      { type: "addObject", id: "lens", name: "Astrolabe", notes: "" },
+      {
+        type: "setEntityState",
+        id: "held",
+        subject: { kind: "object", id: "lens" },
+        attribute: "heldBy",
+        value: { kind: "actor", id: "oren" },
+      },
+      {
+        type: "setEntityState",
+        id: "taken",
+        subject: { kind: "object", id: "lens" },
+        attribute: "heldBy",
+        event: "flood",
+        value: { kind: "actor", id: "sena" },
+      },
+      {
+        type: "setRelationship",
+        id: "tie",
+        from: { kind: "actor", id: "sena" },
+        to: { kind: "actor", id: "oren" },
+        kind: "mentors",
+        inverseKind: "mentored by",
+        note: "",
+        until: "flood",
+      },
+      {
+        type: "setEtude",
+        id: "fog",
+        title: "The long fog",
+        summary: "",
+        scope: "world",
+        since: "flood",
+      },
+    ])._unsafeUnwrap().story;
+    const { view } = await show("event:flood", story);
+    const rows = [...editor(view).querySelectorAll(".event-changes > li")];
+    expect(rows.map((li) => li.textContent)).toEqual([
+      "Sena no longer mentors Oren",
+      "Sena obtained Astrolabe",
+      "Oren lost Astrolabe",
+      "entered The long fog",
+    ]);
+    expect(
+      rows.map((li) =>
+        li.querySelector("[data-tone]")?.getAttribute("data-tone"),
+      ),
+    ).toEqual(["neutral", "good", "danger", "arc"]);
   });
 
   test("a reader's tab shows it without controls", async () => {

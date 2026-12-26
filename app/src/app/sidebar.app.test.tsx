@@ -225,7 +225,7 @@ test("a fresh world: its name, one switch, and only the chosen half's things, wi
   await until(() => railLines(view, "World").length > 0, "the tree");
   expect(railLines(view, "World")).toEqual(["Empty folders +"]);
   expect(view.querySelector("#sidebar-trees")).toBeNull();
-  expect(lenses(view)).toEqual(["Timeline", "Contradictions"]);
+  expect(lenses(view)).toEqual(["Timeline", "Etudes", "Contradictions"]);
   await openMenu(view, "New article or folder");
   expect(menuLabels()).toContain("New place");
   await pressKey(required(document.activeElement ?? undefined), "Escape");
@@ -311,6 +311,7 @@ test("the sidebar follows the page to its half and its row, and leaves a switch 
   // Each lens is in its own half.
   for (const [lens, where] of [
     ["timeline", "world"],
+    ["etudes", "world"],
     ["reader-order", "manuscript"],
     ["contradictions", "world"],
     ["questions", "manuscript"],

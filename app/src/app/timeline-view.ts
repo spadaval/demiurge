@@ -1,6 +1,7 @@
 /**
  * How the World Timeline is shown: as a spine or a table, which events are
- * open to what is inside them, and which one is being edited beside it. Kept
+ * open to what is inside them, which one is being edited beside it, and the
+ * Etude it is narrowed to. Kept
  * for each world as workspace UI state, like the sidebar's folds, so coming
  * back from an event finds the page as it was left.
  */
@@ -16,6 +17,8 @@ export interface TimelineViewState {
   readonly open: ReadonlySet<string>;
   /** The event in the panel. A page too narrow for the panel leaves it. */
   readonly beside: string | null;
+  /** The Etude whose events alone are shown. One that is gone is no filter. */
+  readonly etude: string | null;
 }
 
 export interface TimelineViewStore extends Store<TimelineViewState> {
@@ -25,6 +28,8 @@ export interface TimelineViewStore extends Store<TimelineViewState> {
   unfold(events: readonly string[]): void;
   /** Puts an event in the panel, or with null puts the panel away. */
   showBeside(event: string | null): void;
+  /** Shows only an Etude's events, or with null every event. */
+  narrow(etude: string | null): void;
 }
 
 // Under the old product name, like every key beside it.
@@ -37,8 +42,8 @@ function load(keyValue: KeyValueStore, worldId: string): TimelineViewState {
   } catch {
     stored = null;
   }
-  const { view, open, beside } = (stored ?? {}) as Partial<
-    Record<"view" | "open" | "beside", unknown>
+  const { view, open, beside, etude } = (stored ?? {}) as Partial<
+    Record<keyof TimelineViewState, unknown>
   >;
   return {
     view: TIMELINE_VIEWS.find((each) => each === view) ?? "spine",
@@ -46,6 +51,7 @@ function load(keyValue: KeyValueStore, worldId: string): TimelineViewState {
       Array.isArray(open) ? open.filter((id) => typeof id === "string") : [],
     ),
     beside: typeof beside === "string" ? beside : null,
+    etude: typeof etude === "string" ? etude : null,
   };
 }
 
@@ -69,6 +75,7 @@ export function createTimelineViewStore(
   return {
     ...store,
     show: (view) => set({ ...store.get(), view }),
+    narrow: (etude) => set({ ...store.get(), etude }),
     showBeside: (beside) => set({ ...store.get(), beside }),
     toggle(event) {
       const open = new Set(store.get().open);

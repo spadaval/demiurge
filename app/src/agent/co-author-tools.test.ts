@@ -9,7 +9,12 @@ import type { StorageAdapter, StoredDocument } from "../storage/types";
 import { lighthouse as fixture } from "../story/fixtures/lighthouse";
 import documentsFile from "../story/fixtures/lighthouse.documents.json";
 import { SEARCH_KINDS } from "../story/reading";
-import { executeStoryCommand, loadStory, saveStory } from "../story/store";
+import {
+  addArticleDocument,
+  executeStoryCommand,
+  loadStory,
+  saveStory,
+} from "../story/store";
 import { runCoAuthorTool, toolTurnContent } from "./co-author-tools";
 import { type LiveCall, STORED_PROSE } from "./prose-tools";
 
@@ -478,4 +483,111 @@ test("removing a single Etude link keeps its Etude", async () => {
   const saved = await story();
   expect(saved.etudeLinks).toEqual([]);
   expect(saved.etudes).toEqual(fixture.etudes);
+});
+
+describe("an article's first text, written with its record", () => {
+  const blocksOf = async (id: string) =>
+    (await storage.documents.load(id))._unsafeUnwrap().content;
+  const paragraph = (id: string, text: string) => ({
+    type: "p",
+    id,
+    children: [{ text }],
+  });
+
+  test("is saved with a new record, in one write", async () => {
+    const { result, said } = await run("write", {
+      actors: [
+        {
+          ref: "actor:nell",
+          name: "Nell",
+          kind: "person",
+          body: "Nell makes barrels.\n\nShe is *never* late.",
+        },
+      ],
+    });
+    expect(result).toMatchObject({ ok: true, created: ["actor:nell"] });
+    expect(said).not.toContain("notes of");
+    expect(batches).toBe(1);
+    const nell = (await story()).actors.find(({ id }) => id === "nell");
+    expect(nell).toMatchObject({
+      documentId: "doc:article:actor:nell",
+      notes: "",
+    });
+    expect(await blocksOf("doc:article:actor:nell")).toEqual([
+      paragraph("blk-doc_3a_article_3a_actor_3a_nell-0", "Nell makes barrels."),
+      {
+        type: "p",
+        id: "blk-doc_3a_article_3a_actor_3a_nell-1",
+        children: [
+          { text: "She is " },
+          { text: "never", italic: true },
+          { text: " late." },
+        ],
+      },
+    ]);
+  });
+
+  test("starts with the notes, which it says are no longer notes", async () => {
+    await run("write", {
+      objects: [{ ref: "object:bell", name: "Bell", notes: "It cracked." }],
+    });
+    const { said } = await run("write", {
+      objects: [{ ref: "object:bell", body: "It rings flat." }],
+    });
+    expect(said).toContain("Changed object:bell (body)");
+    expect(said).toContain("The notes of object:bell are the first paragraphs");
+    const bell = (await story()).objects.find(({ id }) => id === "bell");
+    expect(bell?.notes).toBe("");
+    expect(await blocksOf(bell?.documentId ?? "")).toEqual([
+      paragraph("blk-doc_3a_article_3a_object_3a_bell-0", "It cracked."),
+      paragraph("blk-doc_3a_article_3a_object_3a_bell-1", "It rings flat."),
+    ]);
+  });
+
+  test("is refused where there is prose, and saves nothing", async () => {
+    const mara = { kind: "actor", id: "mara" } as const;
+    (
+      await addArticleDocument(storage, mara, {
+        id: "hers",
+        title: "Mara",
+        content: [paragraph("one", "Hers.")],
+        updatedAt: 1,
+      })
+    )._unsafeUnwrap();
+    batches = 0;
+    const { said, result } = await run("write", {
+      actors: [{ ref: "actor:mara", summary: "New.", body: "Mine." }],
+    });
+    expect(result.ok).toBe(false);
+    expect(said).toContain(
+      "actors[0].body: actor:mara already has prose. Read it, and change it with editProse.",
+    );
+    expect(batches).toBe(0);
+    expect(await blocksOf("hers")).toEqual([paragraph("one", "Hers.")]);
+  });
+
+  test("never writes over a text the article let go of", async () => {
+    const entity = { kind: "entity", id: "quay" } as const;
+    const write = (body: string) =>
+      run("write", {
+        entities: [{ ref: "entity:quay", name: "Quay", kind: "place", body }],
+      });
+    await write("First.");
+    (
+      await executeStoryCommand(storage, {
+        type: "setArticleDocument",
+        ref: entity,
+        documentId: null,
+      })
+    )._unsafeUnwrap();
+    await write("Second.");
+    const quay = (await story()).entities.find(({ id }) => id === "quay");
+    expect(quay?.documentId).toBe("doc:article:2:entity:quay");
+    expect(JSON.stringify(await blocksOf("doc:article:entity:quay"))).toContain(
+      "First.",
+    );
+    expect(
+      JSON.stringify(await blocksOf("doc:article:2:entity:quay")),
+    ).toContain("Second.");
+  });
 });
