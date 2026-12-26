@@ -176,7 +176,7 @@ Instead of duplicating `app/src/time/holds.ts`, `worldcrafter-nxmx` extracts/sha
 ## 5. Deterministic Lazy `notes` → Plate Conversion (`worldcrafter-gdym`)
 
 - **Dossier v1 (`worldcrafter-31xw`):** Renders `notes` directly in the main column whenever `documentId === undefined` (zero writes on view).
-- **Schema v2 (`worldcrafter-gdym`):** On first prose edit of an entity with non-empty `notes` and `documentId === undefined`, creates the Plate document in the same transaction using deterministic IDs derived from `articleRef` (e.g., `doc:article:${ref.kind}:${ref.id}` and paragraph block IDs `blk:${docId}:${index}`), sets `documentId`, and clears `notes`. Two offline devices editing the same entity converge on one document ID during sync instead of minting duplicates.
+- **Schema v2 (`worldcrafter-gdym`):** On first prose edit of an entity with non-empty `notes` and `documentId === undefined`, creates the Plate document in the same transaction using deterministic IDs derived from `articleRef` (`doc:article:${ref.kind}:${ref.id}` on first conversion, `doc:article:${attempt}:${ref.kind}:${ref.id}` for retries `>= 2` so retries never collide with IDs ending in `:2`, and `BLOCK_ID_CHARS`-compatible paragraph block IDs `blk-${encodedDocId}-${index}` so older builds can open and save converted articles), sets `documentId`, and clears `notes`. Two offline devices editing the same entity converge on one document ID during sync instead of minting duplicates.
 - `write` accepts `body` only when an entity has no prose document yet; `editProse` modifies existing prose.
 
 ---
