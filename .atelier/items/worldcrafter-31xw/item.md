@@ -82,3 +82,7 @@ An article is now read down one page, and the Cast page is gone. Nothing changes
 - First notes the storage refused are on the article again, with the error and Try again, when you come back from Home. Notes typed in stay on the page until it is left, even once emptied.
 - An undated event made of dated ones counts from the first of them to the last, in the article's dates and in its place among the others. The same order now holds inside nested events. Where such an event is also part of a dated one, the dates inside it win, because those are the ones shown.
 - A folder counts its scenes in one pass, once per saved change instead of on every key. With 250 articles and 1,000 events the count went from 3.0 seconds to under 2 ms.
+
+### Responses
+
+- 1-gyhs.1: fixed in a9136132969e7db6cedbe2661dfd03efa9d766d2
