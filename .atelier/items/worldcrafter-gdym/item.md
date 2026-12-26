@@ -81,3 +81,7 @@ Checks:
 - In round 2, `bun run shots` retook 14 Etudes and Timeline pictures with no failures, and I looked at six of them, across both screens. In round 1, `bun run shots /tmp/shots-gdym` took all 473 pictures with no failures. I looked at the dossier, event editor, Timeline filter and Etudes pictures on both screens. In the Timeline's table, the "Part of" column wraps narrowly, and I left it.
 - `bun run check:first-prose` and `check:undo` passed again in round 2. `check:script` and `check:sync` ran only in round 1. `check:script` passed. `check:sync` timed out once waiting for the app to say it was offline, while the screenshots were running beside it. It then passed three times on its own.
 - `bun scripts/check-private-terms.ts --range master..HEAD` exited successfully but skipped the scan, because this machine has no denylist. Nothing has been scanned for private terms.
+
+### Responses
+
+- 1-t0w2.1: fixed in 0fb99da8dd6c956c0f6ce69b672b9cf1316a2dfb
