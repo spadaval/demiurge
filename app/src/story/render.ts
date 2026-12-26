@@ -27,7 +27,12 @@ import {
   compileChronology,
   type PointOrder,
 } from "../time/chronology";
-import type { Constraint, Position, Timeline } from "../time/timeline";
+import type {
+  Constraint,
+  Duration,
+  Position,
+  Timeline,
+} from "../time/timeline";
 import { daysBetween, describeYears } from "./calendar";
 import { storyContradictions } from "./contradictions";
 import { countSeries, seriesTexts } from "./counts";
@@ -518,17 +523,24 @@ export function describePosition(story: Story, position: Position): string {
   return `${worldUnit} ${range}${precision}`;
 }
 
+/** The time set between two events: `3 years (give or take 1 year)`. */
+export function gapText(
+  story: Story,
+  { amount, tolerance }: Pick<Duration, "amount" | "tolerance">,
+): string {
+  const { worldUnit } = story.timeline;
+  const inYears = worldUnit === "year";
+  const span = inYears
+    ? describeYears(amount)
+    : `${amount} ${worldUnit}${amount === 1 ? "" : "s"}`;
+  return tolerance === undefined
+    ? span
+    : `${span} (give or take ${inYears ? describeYears(tolerance) : tolerance})`;
+}
+
 function constraintText(story: Story, c: Constraint): string {
   const other = eventLabel(story, c.b);
-  const inYears = story.timeline.worldUnit === "year";
-  const span = (amount: number) =>
-    inYears
-      ? describeYears(amount)
-      : `${amount} ${story.timeline.worldUnit}${amount === 1 ? "" : "s"}`;
-  const gap =
-    c.duration === null
-      ? ""
-      : `${span(c.duration.amount)}${c.duration.tolerance === undefined ? "" : ` (give or take ${inYears ? describeYears(c.duration.tolerance) : c.duration.tolerance})`} `;
+  const gap = c.duration === null ? "" : `${gapText(story, c.duration)} `;
   switch (c.relation) {
     case "before":
       return `${gap}before ${other}`;

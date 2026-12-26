@@ -1,0 +1,438 @@
+/*
+ * The World Timeline (planning-timeline.tsx): the spine, the table, and the
+ * two forms that change them, a date on its row and the world's eras.
+ */
+
+.timeline-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A ghost at the end keeps its word on the page's right edge. */
+.timeline-tools > .button-ghost:last-child {
+  margin-right: -12px;
+}
+
+/* An era's name in the prose face, and the years it holds. */
+.era-title {
+  font: 500 var(--text-lg) / 1.3 var(--font-prose);
+  color: var(--ink);
+}
+
+.era-title > .tabular {
+  margin-left: 8px;
+  white-space: nowrap;
+}
+
+.spine-era {
+  padding-top: 24px;
+  border-top: 1px solid var(--rule);
+}
+
+.spine-era + .spine-era,
+.spine + .spine-era {
+  margin-top: 32px;
+}
+
+.spine-era > .era-title {
+  margin-bottom: 8px;
+}
+
+/* ── The spine ────────────────────────────────────────────────────────── */
+
+/* Every date stands in one column, however deep its event. What is inside an
+   event steps in, along a line down from its name. */
+.spine {
+  --when: 116px;
+  --step: 24px;
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spine[data-nested]::before {
+  content: "";
+  position: absolute;
+  inset-block: 4px;
+  left: calc(var(--when) + 12px + (var(--depth) - 1) * var(--step) + 5px);
+  width: 1px;
+  background: var(--rule-strong);
+}
+
+.spine-item {
+  position: relative;
+}
+
+.spine-row[draggable="true"] {
+  cursor: grab;
+}
+
+.event-when {
+  flex: none;
+}
+
+.spine-row > .event-when {
+  width: var(--when);
+}
+
+.spine-row > .row-body {
+  padding-left: calc(var(--depth) * var(--step));
+}
+
+/* The fill hangs outside, so the date keeps the column's edge. */
+.when {
+  margin: 0 -8px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.when-unset {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+.when:is(:hover, [aria-expanded="true"]) {
+  background: var(--hover);
+}
+
+.when-unset:is(:hover, [aria-expanded="true"]) {
+  color: var(--ink);
+}
+
+.spine-fold {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  margin-left: 8px;
+  padding: 0 6px 0 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  vertical-align: baseline;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.spine-fold:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.spine-fold > svg {
+  align-self: center;
+  transition: rotate var(--fade) var(--ease-out);
+}
+
+.spine-fold[aria-expanded="true"] > svg {
+  rotate: 90deg;
+}
+
+/* An event listed inside another, met again under its own era: quieter than a
+   row, as the row is elsewhere. */
+.spine-find {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.spine-find > span {
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.spine-find:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.spine-nest {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.spine-nest > .spine {
+  min-height: 0;
+}
+
+/* Only the one opened by hand moves, and it is clipped only meanwhile. */
+@media (prefers-reduced-motion: no-preference) {
+  .spine-nest[data-unfolding] {
+    animation: spine-unfold 220ms var(--ease-out);
+  }
+
+  .spine-nest[data-unfolding] > .spine {
+    animation: spine-clip 220ms;
+  }
+}
+
+@keyframes spine-unfold {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+@keyframes spine-clip {
+  from,
+  to {
+    overflow-y: clip;
+  }
+}
+
+.notice.timeline-loop {
+  margin-bottom: 24px;
+  border: 1px solid var(--warn-rule);
+  border-radius: var(--radius);
+}
+
+.timeline-loop > p {
+  flex: 1 1 280px;
+}
+
+/* ── When it happens ──────────────────────────────────────────────────── */
+
+.when-form {
+  display: grid;
+  gap: 16px;
+  max-width: var(--prose-width);
+  margin: 4px 0 16px;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.spine-item > .when-form {
+  margin-left: calc(var(--when) + 12px + var(--depth) * var(--step) - 16px);
+}
+
+.when-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.when-fields > .field {
+  min-width: 0;
+}
+
+.when-fields > .field-problem {
+  grid-column: 1 / -1;
+}
+
+.when-fields :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.when-relations {
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.when-relations > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* ── The table ────────────────────────────────────────────────────────── */
+
+.page-sheet:has(.timeline-table) {
+  max-width: calc(var(--margin-width) * 2 + var(--wide-width));
+}
+
+.timeline-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.timeline-table :is(th, td) {
+  padding: 8px 24px 8px 0;
+  text-align: left;
+  vertical-align: baseline;
+  overflow-wrap: anywhere;
+}
+
+.timeline-table :is(th, td):first-child {
+  width: 140px;
+}
+
+.timeline-table thead th {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.timeline-table .era-title {
+  padding-top: 32px;
+}
+
+.timeline-table tbody:first-of-type .era-title {
+  padding-top: 16px;
+}
+
+.table-event {
+  border-top: 1px solid var(--rule);
+}
+
+.table-event > td {
+  color: var(--ink-2);
+}
+
+.table-event:is(:hover, :focus-within) {
+  background: rgb(255 255 255 / 0.03);
+}
+
+.table-event .ref {
+  text-decoration-color: transparent;
+}
+
+.table-event .ref:hover {
+  text-decoration-color: currentColor;
+}
+
+.timeline-table .table-actions {
+  width: 32px;
+  padding-right: 0;
+}
+
+.table-actions > .icon-button {
+  height: 21px;
+  opacity: 0;
+}
+
+.table-event:is(:hover, :focus-within) .icon-button,
+.table-actions > [aria-expanded="true"] {
+  opacity: 1;
+}
+
+/* ── Eras ─────────────────────────────────────────────────────────────── */
+
+.eras-form {
+  container: eras / inline-size;
+}
+
+.eras-form > .rows {
+  margin-top: 8px;
+}
+
+.eras-form > .actions {
+  margin-top: 24px;
+}
+
+.era-fields {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) 128px 80px 88px auto;
+  align-items: end;
+  gap: 8px 12px;
+  padding: 12px 0;
+}
+
+.era-fields :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.era-fields > :is(.field-hint, .field-problem) {
+  grid-column: 1 / -1;
+}
+
+@container eras (max-width: 560px) {
+  .era-fields {
+    grid-template-columns: 80px minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+
+  .era-name {
+    grid-column: 2 / 4;
+  }
+
+  .era-direction {
+    grid-row: 2;
+    grid-column: 1 / 3;
+  }
+
+  .era-epoch,
+  .era-present {
+    grid-row: 2;
+  }
+}
+
+/* ── Screens ──────────────────────────────────────────────────────────── */
+
+@media (min-width: 2800px) {
+  .spine {
+    --when: 140px;
+  }
+
+  .timeline-table :is(th, td):first-child {
+    width: 172px;
+  }
+}
+
+@container pane (max-width: 540px) {
+  /* The date stands over the name. */
+  .spine {
+    --when: 0px;
+    --step: 16px;
+  }
+
+  .spine[data-nested]::before {
+    left: calc((var(--depth) - 1) * var(--step) + 5px);
+  }
+
+  .spine-row {
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+
+  .spine-row > .event-when {
+    width: 100%;
+    padding-left: calc(var(--depth) * var(--step));
+  }
+
+  .spine-row > .event-when:empty {
+    display: none;
+  }
+
+  .spine-item > .when-form {
+    margin-left: calc(var(--depth) * var(--step));
+  }
+}
+
+/* A finger gets the height around the words, and the words stay in line. */
+@media (pointer: coarse) {
+  .spine-row {
+    padding-block: 12px;
+  }
+
+  .when {
+    position: relative;
+  }
+
+  :is(.when, .spine-fold, .spine-find)::after {
+    content: "";
+    position: absolute;
+    inset: -12px 0;
+  }
+}

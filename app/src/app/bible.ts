@@ -1,4 +1,4 @@
-import type { ResultAsync } from "neverthrow";
+import type { Result, ResultAsync } from "neverthrow";
 import { recordedAs } from "~/storage/origin";
 import type {
   BatchWrite,
@@ -9,11 +9,12 @@ import type {
 import type { StoryCommand } from "~/story/commands";
 import {
   executeStoryCommand,
+  executeStoryPlan,
   loadStory,
   type StoryExecuted,
   type StoryStoreError,
 } from "~/story/store";
-import type { Story } from "~/story/story";
+import type { Story, StoryError } from "~/story/story";
 import { runStoryCommand, type StoryToolResult } from "~/story/tools";
 import { createStore, type Store } from "~/workspace/store";
 import { activeStory } from "../story/trash";
@@ -69,6 +70,15 @@ export interface Bible {
     command: StoryCommand,
     now?: number,
   ): ResultAsync<StoryToolResult, StoryStoreError>;
+  /**
+   * Several commands saved as one change, called `label` in History. They are
+   * worked out from the bible as it is just before the save, and a refusal
+   * saves none of them. They may take nothing away that has an editor.
+   */
+  editTogether(
+    label: string,
+    plan: (story: Story) => Result<readonly StoryCommand[], StoryError>,
+  ): ResultAsync<StoryExecuted, StoryStoreError>;
 }
 
 /**
@@ -133,6 +143,14 @@ export function createBible(base: StorageAdapter): Bible {
         runStoryCommand(writing(command.type), command, now).map(
           ({ result }) => result,
         ),
+      ),
+    editTogether: (label, plan) =>
+      edits.track(
+        executeStoryPlan<StoryError>(writing(label), {
+          removals: [],
+          plan,
+          now: Date.now(),
+        }),
       ),
   };
 }
