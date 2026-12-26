@@ -933,7 +933,10 @@ export function toldBeforeLines(
           : then === now
             ? ", at the same time"
             : `, ${describeBetween(then, now)} ${then < now ? "before" : "after"}`;
-    return `- ${shortDescribe(story, ref)}${when === undefined ? "" : ` at ${when}`}${ago}: ${tellingsText(tellings)}${unawareText(ref)}`;
+    const description = prose
+      ? describe(story, ref)
+      : shortDescribe(story, ref);
+    return `- ${description}${when === undefined ? "" : ` at ${when}`}${ago}: ${tellingsText(tellings)}${unawareText(ref)}`;
   };
   const viewpoint =
     scene.viewpoint === undefined

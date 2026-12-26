@@ -22,6 +22,7 @@ import type {
 } from "../storage/types";
 import documentsFile from "../story/fixtures/lighthouse.documents.json";
 import { readerOrderQuery } from "../story/queries";
+import { formatRef } from "../story/refs";
 import { loadStory, saveStory } from "../story/store";
 import { parseStory, type Story } from "../story/story";
 import { createTimelineStore } from "../time/store";
@@ -500,7 +501,7 @@ async function slip(story: Story, scene: string) {
 }
 
 /** Inspect the World card for the same saved scene the prose agent just saw. */
-async function actorCard(actor: string, scene = "arrival") {
+async function worldCards(scene: string) {
   const world = createWorldStore(storage, {
     now,
     renameDocument: directRenameDocument(storage, now),
@@ -509,10 +510,120 @@ async function actorCard(actor: string, scene = "arrival") {
   const { entries } = await value(
     gatherWorldContext(world, timeline, `doc-${scene}`, storage),
   );
+  return entries;
+}
+
+async function actorCard(actor: string, scene = "arrival") {
+  const entries = await worldCards(scene);
   const card = entries.find((e) => e.wiki?.ref === `actor:${actor}`);
   if (!card) throw Error(`No World card for ${actor}`);
   return JSON.stringify(card);
 }
+
+const oilFact = { kind: "fact", id: "oil-runs-out" } as const;
+const lamp = { kind: "object", id: "lamp" } as const;
+const reef = { kind: "entity", id: "skerry-point" } as const;
+
+for (const [how, ref, later, label, telling] of [
+  [
+    "reveals",
+    { kind: "version", id: "guild-account" },
+    { kind: "event", id: "wreck" },
+    "The guild says the keeper let the lamp go dark.",
+    "revealed",
+  ],
+  ["reveals", oilFact, reef, "The lamp burns a barrel a week.", "revealed"],
+  [
+    "plants",
+    { kind: "openQuestion", id: "why-leave" },
+    { kind: "candidate", questionId: "why-leave", id: "debt" },
+    "Why did Ivo leave the guild?",
+    "planted",
+  ],
+  ["plants", lamp, lamp, "The lamp", "planted"],
+  ["implies", oilFact, oilFact, "The lamp burns a barrel a week.", "implied"],
+  ["paysOff", reef, reef, "Skerry Point", "paid off"],
+] as const) {
+  test(`a scene that ${how} ${formatRef(ref)} keeps its text before revealing ${formatRef(later)}`, async () => {
+    const story = structuredClone(fixture);
+    const [first, second, third] = story.scenes;
+    if (!first || !second || !third) throw Error("Missing scenes");
+    first.withholds = [];
+    first.plants = [];
+    first[how] = [ref];
+    second.depicts = [];
+    second.reveals = [];
+    second.implies = [];
+    third.reveals = [later];
+    third.paysOff = [];
+    // Versions and questions appear on a World card through knowledge.
+    story.knowledge = [
+      { id: "clue", actor: "ivo", how: "knows", what: ref },
+      { id: "secret", actor: "mara", how: "knows", what: later },
+    ];
+    const description = `${formatRef(ref)} ("${label}")`;
+    for (const scene of [first, second]) {
+      const request = await slip(story, scene.id);
+      expect(request).toContain(
+        scene === first
+          ? `${how}: ${description}`
+          : `- ${description}: ${telling} in 1`,
+      );
+      const cards = await worldCards(scene.id);
+      const wiki = (key: string) =>
+        cards.find((card) => card.wiki?.ref === key);
+      if (ref.kind === "fact") {
+        const card = wiki("object:lamp")?.wiki;
+        expect(scene === first ? card?.facts : card?.revealedFacts).toContain(
+          label,
+        );
+      } else if (ref.kind === "object" || ref.kind === "entity") {
+        expect(wiki(formatRef(ref))?.title).toBe(label);
+      } else {
+        expect(wiki("actor:ivo")?.wiki?.facts).toContain(
+          `knows ${description}`,
+        );
+      }
+      if (formatRef(later) !== formatRef(ref)) {
+        const secret =
+          later.kind === "candidate"
+            ? "He owes the guild a ship."
+            : later.kind === "event"
+              ? "The wreck"
+              : "Skerry Point";
+        for (const sent of [request, JSON.stringify(cards)]) {
+          expect(sent).not.toContain(formatRef(later));
+          expect(sent).not.toContain(secret);
+        }
+      }
+    }
+  });
+}
+
+test("withholding a subject cannot truncate a disclosed fact in reader history or World cards", async () => {
+  const story = structuredClone(fixture);
+  const [first, second, third] = story.scenes;
+  const [fact] = story.facts;
+  if (!first || !second || !third || !fact) throw Error("Missing fixture");
+  first.withholds = [reef];
+  second.reveals = [oilFact];
+  second.implies = [];
+  fact.text =
+    "The lamp burns a barrel a week, including the oil the keeper uses to polish the lens.";
+  for (const scene of [second, third]) {
+    const request = await slip(story, scene.id);
+    expect(request).toContain(
+      scene === second
+        ? `reveals: fact:oil-runs-out ("${fact.text}")`
+        : `- fact:oil-runs-out ("${fact.text}"): revealed in 2`,
+    );
+    const cards = await worldCards(scene.id);
+    expect(JSON.stringify(cards)).toContain(fact.text);
+    expect(cards.some((card) => card.wiki?.ref === "entity:skerry-point")).toBe(
+      false,
+    );
+  }
+});
 
 for (const [what, secret] of [
   [
@@ -673,11 +784,15 @@ test("an implied knowledge link survives without its hidden label, even in reade
   night.implies = [];
   confession.reveals.push(what);
   const early = await slip(story, arrival.id);
-  const card = await actorCard("ivo");
   const middle = await slip(story, night.id);
   expect(early).toContain("implies: knowledge:k");
   expect(middle).toContain("knowledge:k: implied in 1");
-  for (const text of [early, card, middle])
+  for (const text of [
+    early,
+    middle,
+    JSON.stringify(await worldCards(arrival.id)),
+    JSON.stringify(await worldCards(night.id)),
+  ])
     expect(text).not.toMatch(/burns a barrel|oil-runs-out/);
 });
 

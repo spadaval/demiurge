@@ -392,13 +392,16 @@ function sceneVisibility(
     ...scene.pressures.map((id) => `drive:${id}`),
   ]);
 
-  // A link can be shown while its label would give away a secret. Follow
-  // dependencies through those links as well, so another label or World
-  // card cannot repeat the concealed text.
+  // A scene can give the reader a version without the event, or a question
+  // without the answer. Keep that record's own text, but don't expand the
+  // clue as a disclosure. A count reserved for later still hides its value
+  // and label until it is actually revealed.
+  const canDescribe = (key: string) =>
+    key.startsWith("count:") ? disclosed.has(key) : shown.has(key);
   const concealed = disclosure(
     story.scenes.flatMap((s) => [...s.reveals, ...s.withholds]),
   );
-  for (const key of disclosed) concealed.delete(key);
+  for (const key of concealed) if (canDescribe(key)) concealed.delete(key);
   const dependents = new Map<string, string[]>();
   const dependsOn = (key: string, ref: Ref) => {
     const source = keyOf(ref);
@@ -433,8 +436,15 @@ function sceneVisibility(
     dependsOn(key, record.what);
     dependsOn(key, { kind: "actor", id: record.actor });
   }
+  // Stop at a record the reader sees. Knowledge is the exception because
+  // its label literally expands both the actor and what they know, even
+  // when the scene only implies the knowledge.
   for (const key of concealed)
-    for (const dependent of dependents.get(key) ?? []) concealed.add(dependent);
+    for (const dependent of dependents.get(key) ?? [])
+      if (!canDescribe(dependent) || dependent.startsWith("knowledge:"))
+        concealed.add(dependent);
+
+  // Shown links with concealed content still get a bare reference.
   const hidden = new Set(concealed);
   for (const key of shown) hidden.delete(key);
   return { known, hidden, concealed };
