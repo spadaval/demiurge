@@ -53,6 +53,16 @@ Out: Schema v2 storage/sync registrations (`worldcrafter-jpmc`), Dossier/Etudes 
 
 ## Report
 
+I took over after the third review and the lead's ruling to fix 3-2913.3. A later reveal no longer erases an earlier clue from the prose request or World cards.
+
+- Concealment stops at the record the scene or reader has already seen. A version can appear before its event, a fact before its subject and a planted question before its answer. The prose reader list now keeps labels past 60 characters. Planning still uses the short form.
+- A knowledge label includes the actor and the subject, so it stays concealed if either would disclose a different secret. A planted count reserved for a later reveal still carries only its reference, keeping both its label and value private.
+- Seven new tests reproduced the loss before the fix. They check the outgoing scene text, reader history and World cards for all five review cases, a payoff and a long fact about a subject withheld earlier. The implied knowledge test now checks every card in both earlier scenes for the hidden fact.
+- `bun run check` passed all 6,436 tests across 265 files. The full `bun run check:fast` and `bun run build` passed. `bun scripts/eval-coauthor.ts --measure-only` measured 13,377 characters, or 13,385 with the serialized tools array. No live models ran.
+- `bun scripts/check-private-terms.ts --range master..HEAD` exited successfully but skipped the scan because the denylist is absent.
+
+### Round 3
+
 I took over after the second review. A prose request now keeps the scene's own links and the reader's earlier clues without giving away a later reveal.
 
 - For 2-d57d.6, revealing or withholding knowledge also hides what the character knows, including nested knowledge. The projection follows references through the chosen answer, versions of an event, other characters' knowledge, and facts and counts about hidden subjects. The same rule governs World card facts and aliases.
