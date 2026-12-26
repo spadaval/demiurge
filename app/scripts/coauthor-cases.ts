@@ -7,6 +7,7 @@ import { addSceneWithDocument, loadStory, saveStory } from "../src/story/store";
 import type { Story } from "../src/story/story";
 import { activeStory } from "../src/story/trash";
 import { WORLD_FRAME } from "../src/time/timeline";
+import { seedV2, v2Cases } from "./coauthor-v2-cases";
 import { braindump, dates, roost } from "./fixtures/roost";
 
 const fixture = roost();
@@ -14,6 +15,7 @@ const first = "The spoon stuck to the plate.";
 const last = "Ibbin folded the menu twice.";
 
 export async function seed(name: string) {
+  if (name.startsWith("v2")) return seedV2();
   const storage = createMemoryStorage();
   if (name !== "dating") {
     (await saveStory(storage, fixture, 1))._unsafeUnwrap();
@@ -59,14 +61,17 @@ export function dateScore(story: Story) {
   };
 }
 
-interface Case {
+export type CaseGroup = "baseline" | "v2";
+
+export interface Case {
+  group: CaseGroup;
   name: string;
   message: string;
   tools: string[];
   check: (story: Story, storage: StorageAdapter) => boolean | Promise<boolean>;
 }
 
-export const cases: Case[] = [
+const baselineCases: Omit<Case, "group">[] = [
   {
     name: "dating",
     message: `Use write to put all 40 entries below on my timeline. Each bracketed key is the exact event ID (use event:key) and its label. Set when to the whole year given, converting the two eras to signed years. No summaries or other records needed.\n\n${braindump}`,
@@ -264,6 +269,11 @@ export const cases: Case[] = [
       );
     },
   },
+];
+
+export const cases: Case[] = [
+  ...baselineCases.map((test) => ({ ...test, group: "baseline" as const })),
+  ...v2Cases,
 ];
 
 export interface Attempt {

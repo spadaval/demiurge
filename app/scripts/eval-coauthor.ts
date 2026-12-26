@@ -13,7 +13,8 @@ import { createAgentRunner } from "../src/agent/runner";
 import type { BackendProfile, Fetch } from "../src/llm/types";
 import { loadStory } from "../src/story/store";
 import { Budget, Meter } from "./coauthor-budget";
-import { cases, score, seed } from "./coauthor-cases";
+import { type CaseGroup, cases, score, seed } from "./coauthor-cases";
+import { positive, profiles } from "./eval-profiles";
 import { braindump, dates, roost } from "./fixtures/roost";
 
 export function measure() {
@@ -46,11 +47,63 @@ export function summarize(
   );
   return {
     perCase: Object.fromEntries(names.map((name) => [name, passes(name)])),
-    mean: rates.reduce((a, b) => a + b, 0) / rates.length,
-    min: Math.min(...rates),
-    max: Math.max(...rates),
+    mean: rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null,
+    min: rates.length ? Math.min(...rates) : null,
+    max: rates.length ? Math.max(...rates) : null,
     rates,
   };
+}
+
+export function selectCases(group: string, selected?: string) {
+  if (!["baseline", "v2", "all"].includes(group))
+    throw new Error("--group must be baseline, v2 or all.");
+  const names = selected
+    ?.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (
+    names &&
+    (new Set(names).size !== names.length ||
+      names.some((name) => !cases.some((c) => c.name === name)))
+  )
+    throw new Error(
+      `Unknown or repeated case in --cases. Valid: ${cases.map((c) => c.name).join(", ")}.`,
+    );
+  const result = cases.filter(
+    (c) =>
+      (group === "all" || c.group === group) &&
+      (!names || names.includes(c.name)),
+  );
+  if (!result.length)
+    throw new Error("No cases selected by --group and --cases.");
+  return result;
+}
+
+export function summarizeGroups(
+  rows: { name: string; group: CaseGroup; trial: number; pass: boolean }[],
+) {
+  return {
+    baseline: summarize(rows.filter((r) => r.group === "baseline")),
+    v2: summarize(rows.filter((r) => r.group === "v2")),
+  };
+}
+
+export function summaryMarkdown(
+  summary: ReturnType<typeof summarizeGroups>,
+  trials: number,
+) {
+  const pct = (n: number | null) =>
+    n === null ? "unmeasured" : `${(n * 100).toFixed(2)}%`;
+  return (["baseline", "v2"] as const).flatMap((group) => [
+    `### ${group}`,
+    "",
+    `Mean ${pct(summary[group].mean)}. Min ${pct(summary[group].min)}. Max ${pct(summary[group].max)} across rounds.`,
+    "",
+    ...Object.entries(summary[group].perCase).map(
+      ([name, count]) => `- ${name} ${count}/${trials}`,
+    ),
+    "",
+  ]);
 }
 
 export async function trial(
@@ -119,54 +172,6 @@ export async function trial(
   }
 }
 
-const router = "https://openrouter.ai/api/v1";
-const primary = "deepseek/deepseek-v4.1-flash-1214-uncensored";
-
-function profiles() {
-  const {
-    DEMIURGE_EVAL_API_KEY: apiKey,
-    DEMIURGE_EVAL_BASE_URL: baseUrl = router,
-    DEMIURGE_EVAL_MODEL: model = primary,
-    DEMIURGE_EVAL_SECONDARY_MODEL: secondary,
-    DEMIURGE_EVAL_LOCAL_URL: local,
-  } = process.env;
-  const all: BackendProfile[] = [];
-  if (apiKey) {
-    const hosted: BackendProfile = {
-      name: "primary",
-      kind:
-        new URL(baseUrl).hostname === "openrouter.ai"
-          ? "openrouter"
-          : "generic",
-      baseUrl,
-      apiKey,
-      model,
-      sampler: { temperature: 0 },
-    };
-    all.push(hosted);
-    if (secondary) all.push({ ...hosted, name: "secondary", model: secondary });
-  }
-  if (local)
-    all.push({
-      name: "local",
-      kind: "llamacpp",
-      baseUrl: local,
-      sampler: { temperature: 0 },
-    });
-  if (!all.length)
-    throw new Error(
-      "Set DEMIURGE_EVAL_API_KEY or DEMIURGE_EVAL_LOCAL_URL for live trials.",
-    );
-  return all;
-}
-
-function positive(value: string) {
-  const number = Number(value);
-  if (!Number.isFinite(number) || number <= 0)
-    throw new Error("Use positive finite prices and limits.");
-  return number;
-}
-
 async function validate() {
   const world = roost();
   if (
@@ -202,6 +207,7 @@ async function validate() {
 type Row = Awaited<ReturnType<typeof trial>> & {
   trial: number;
   name: string;
+  group: CaseGroup;
   temperature: number | null;
   requests: number;
   usd: number;
@@ -210,7 +216,7 @@ interface Run {
   profile: string;
   model: string;
   rows: Row[];
-  summary?: ReturnType<typeof summarize>;
+  summary?: ReturnType<typeof summarizeGroups>;
   error?: string;
 }
 
@@ -221,6 +227,7 @@ async function main() {
       "dry-run": { type: "boolean" },
       trials: { type: "string", default: "5" },
       cases: { type: "string" },
+      group: { type: "string", default: "all" },
       out: { type: "string" },
       cap: { type: "string", default: "5" },
       "input-price": { type: "string", default: "1" },
@@ -237,19 +244,7 @@ async function main() {
     prompt: positive(values["input-price"]),
     completion: positive(values["output-price"]),
   };
-  const selected = values.cases
-    ? values.cases
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
-    : null;
-  const activeCases = selected
-    ? cases.filter((c) => selected.includes(c.name))
-    : cases;
-  if (selected && activeCases.length !== selected.length)
-    throw new Error(
-      `Unknown case name in --cases. Valid: ${cases.map((c) => c.name).join(", ")}.`,
-    );
+  const activeCases = selectCases(values.group, values.cases);
   const sizes = measure();
   const fixture = await validate();
   const runs: Run[] = [];
@@ -257,7 +252,14 @@ async function main() {
     mode: dry ? "measure-only" : "live",
     sizes,
     fixture,
+    group: values.group,
     cases: activeCases.map((c) => c.name),
+    suites: {
+      baseline: activeCases
+        .filter((c) => c.group === "baseline")
+        .map((c) => c.name),
+      v2: activeCases.filter((c) => c.group === "v2").map((c) => c.name),
+    },
     trials,
     cap,
     prices,
@@ -275,6 +277,7 @@ async function main() {
     "",
     `Fixture has ${fixture.events} events, ${fixture.actors} actors, ${fixture.entities} entities, ${fixture.drives} drives, ${fixture.memberships} memberships, ${fixture.objects} objects and ${fixture.braindump} characters of notes.`,
     `Cases include ${report.cases.join(", ")}.`,
+    ...(dry ? summaryMarkdown(summarizeGroups([]), trials) : []),
   ];
   console.log(lines.join("\n"));
   async function save() {
@@ -306,6 +309,7 @@ async function main() {
           run.rows.push({
             ...result,
             name: test.name,
+            group: test.group,
             trial: n,
             temperature: meter.temperature ? 0 : null,
             usd: meter.spent - spent,
@@ -333,19 +337,14 @@ async function main() {
         `Temperature ${meter.temperature ? "0" : "omitted after rejection"}. Mission spend $${report.missionUSD.toFixed(5)} of $${cap}.`,
       );
       if (!run.error) {
-        const summary = summarize(run.rows);
+        const summary = summarizeGroups(run.rows);
         run.summary = summary;
-        const pct = (n: number) => `${(n * 100).toFixed(2)}%`;
         const atomicRows = run.rows.filter((r) => r.name === "atomic");
         const dateRows = run.rows.flatMap((r) =>
           r.dates ? [r.dates.correct] : [],
         );
         section.push(
-          `Mean ${pct(summary.mean)}. Min ${pct(summary.min)}. Max ${pct(summary.max)} across rounds.`,
-          "",
-          ...Object.entries(summary.perCase).map(
-            ([name, count]) => `- ${name} ${count}/${trials}`,
-          ),
+          ...summaryMarkdown(summary, trials),
           ...(atomicRows.length
             ? [
                 "",

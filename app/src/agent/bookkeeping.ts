@@ -80,8 +80,8 @@ export const BOOKKEEPING_QUERY_TOOL_NAMES = [
 ] as const;
 
 export const BOOKKEEPING_LIMITS = {
-  maxTurns: 5,
-  maxToolCalls: 8,
+  maxTurns: 8,
+  maxToolCalls: 24,
   maxSuggestions: 8,
   maxProseChars: 8_000,
   maxToolResultChars: 5_000,
@@ -484,9 +484,16 @@ function buildUserPrompt(
           .filter(([ref]) => !ref.startsWith("actor:"))
           .map(([ref, lines]) => `${ref} ${lines.join(", ")}`),
         "Reader already told",
-        ...context.reader.told.map((t) => formatRef(t.ref)),
+        ...context.reader.told.map((t) => describe(story, t.ref)),
         "Withheld",
-        ...[...context.reader.withheld, ...scene.withholds].map(formatRef),
+        ...[
+          ...new Map(
+            [...context.reader.withheld, ...scene.withholds].map((ref) => [
+              formatRef(ref),
+              describe(story, ref),
+            ]),
+          ).values(),
+        ],
       );
     }
     headerLines.push(
@@ -518,7 +525,9 @@ function buildUserPrompt(
   );
   headerLines.push("");
   headerLines.push(
-    "Inspect the relevant bible records with query tools, then stage any warranted summary, inferred fact, or discrepancy suggestions. End with a single brief sentence summarizing what you checked.",
+    subject.kind === "scene"
+      ? "Check the resolved scene state above first; use query tools for details not already shown, then stage any warranted summary, inferred fact, or discrepancy suggestions. End with a single brief sentence summarizing what you checked."
+      : "Inspect the relevant bible records with query tools, then stage any warranted summary, inferred fact, or discrepancy suggestions. End with a single brief sentence summarizing what you checked.",
   );
   return headerLines.join("\n");
 }
