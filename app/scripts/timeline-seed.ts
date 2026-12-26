@@ -1,7 +1,9 @@
 /**
  * A world with eras for the pictures of the Timeline: a long past, a war with
- * its days and hours inside it, and events nobody has dated yet.
+ * its days and hours inside it, and events nobody has dated yet. The nine days
+ * at Low Gate have all that the event editor can show.
  */
+import { applyStoryCommands, type StoryCommand } from "../src/story/commands";
 import { storyToRecords } from "../src/story/store";
 import { newStory, type Story } from "../src/story/story";
 import { WORLD_FRAME } from "../src/time/timeline";
@@ -56,7 +58,7 @@ const EVENTS: readonly Entry[] = [
     at: [-39],
     in: "war",
     because: "march",
-    who: ["ovrin"],
+    who: ["senna", "ovrin", "guard"],
   },
   {
     id: "first",
@@ -124,10 +126,23 @@ const people = {
   senna: "Senna Varr",
   ovrin: "Ovrin Pask",
   tamsin: "Tamsin Pask",
+  guard: "The Harbour Guard",
 };
 
+/** What the siege is told of, and what it changes. */
+const SIEGE = {
+  summary:
+    "The potters hold the gate for nine days against the harbour guard, with kiln bricks and wet clay. Nobody agrees on who opened it.",
+  roles: {
+    senna: "holds the flue door",
+    ovrin: "commands the guard",
+    guard: "",
+  } as Readonly<Record<string, string>>,
+} as const;
+const event = (id: string) => ({ kind: "event", id }) as const;
+
 const base = newStory("A harbour lit by a war its people won’t speak of.");
-const world: Story = {
+const eventful: Story = {
   ...base,
   wikiSeeded: true,
   eraConfig: {
@@ -153,15 +168,92 @@ const world: Story = {
     id,
     name,
     notes: "",
-    kind: "person",
+    kind: id === "guard" ? "organization" : "person",
   })),
   participants: EVENTS.flatMap(({ id, who = [] }) =>
     who.map((person) => ({
       event: id,
       who: { kind: "actor" as const, id: person },
-      role: "",
+      role: id === "siege" ? (SIEGE.roles[person] ?? "") : "",
     })),
   ),
+  versions: [
+    {
+      id: "flue",
+      event: "siege",
+      text: "The gate was never opened. The guard came up through the flue.",
+      by: ["senna"],
+    },
+    {
+      id: "key",
+      event: "siege",
+      text: "A potter sold the key on the eighth night.",
+      by: ["ovrin", "guard"],
+    },
+  ],
+  memberships: [
+    { id: "ovrin-guard", member: "ovrin", group: "guard", until: "siege" },
+  ],
+  facts: [
+    {
+      id: "flue-open",
+      text: "The great flue was never bricked up.",
+      about: [event("siege")],
+    },
+  ],
+  knowledge: [
+    {
+      id: "senna-flue",
+      actor: "senna",
+      how: "knows",
+      what: { kind: "fact", id: "flue-open" },
+      since: "siege",
+    },
+    {
+      id: "tamsin-siege",
+      actor: "tamsin",
+      how: "believes",
+      what: event("siege"),
+    },
+  ],
+  drives: [
+    {
+      id: "hold",
+      actorId: "senna",
+      want: "Hold the gate until the clay dries",
+      stakes: "",
+      method: "",
+      origins: ["march"],
+      relations: [],
+      turns: [
+        {
+          how: "replaced",
+          at: "siege",
+          into: "name",
+          note: "Nine days without a kiln lit.",
+        },
+      ],
+    },
+    {
+      id: "name",
+      actorId: "senna",
+      want: "Find out who opened it",
+      stakes: "",
+      method: "",
+      origins: ["siege"],
+      relations: [],
+      turns: [],
+    },
+  ],
+  openQuestions: [
+    {
+      id: "opened",
+      question: "Who opened Low Gate?",
+      about: [event("siege")],
+      conflict: false,
+      candidates: [],
+    },
+  ],
   causes: EVENTS.flatMap(({ id, because }) =>
     because ? [{ cause: because, effect: id }] : [],
   ),
@@ -170,7 +262,7 @@ const world: Story = {
     events: EVENTS.map(({ id, label, in: parentEventId }) => ({
       id,
       label,
-      summary: "",
+      summary: id === "siege" ? SIEGE.summary : "",
       ...(parentEventId ? { parentEventId } : {}),
     })),
     positions: EVENTS.flatMap(({ id, at }) =>
@@ -203,6 +295,18 @@ const world: Story = {
     })),
   },
 };
+
+const scenes = [
+  { id: "clay", title: "Wet clay", depicts: ["siege"] },
+  { id: "door", title: "The flue door", depicts: ["siege", "dawn"] },
+];
+const { story: world } = applyStoryCommands(
+  eventful,
+  scenes.flatMap(({ id, title, depicts }): StoryCommand[] => [
+    { type: "addScene", id, title, summary: "" },
+    { type: "setSceneEvents", id, depicts },
+  ]),
+)._unsafeUnwrap();
 
 export const ERAS_WORLD = seedStory(world);
 

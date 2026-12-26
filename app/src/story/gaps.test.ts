@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { WORLD_FRAME } from "~/time/timeline";
 import { applyStoryCommand, type StoryCommand } from "./commands";
 import { deliberateGaps, type GapKind, storyGaps } from "./gaps";
 import { GAP_KINDS, newStory, type Ref, type Story } from "./story";
@@ -134,11 +135,6 @@ const cases: [GapKind, StoryCommand[], Ref | null][] = [
     ],
     { kind: "drive", id: "idle" },
   ],
-  [
-    "event_unreferenced",
-    [{ type: "addEvent", id: "storm", label: "", summary: "" }],
-    { kind: "event", id: "storm" },
-  ],
   ["no_reader_question", [{ type: "removeReaderQuestion", id: "opens" }], null],
   [
     "reader_question_never_opens",
@@ -233,58 +229,21 @@ describe("storyGaps", () => {
     }
   });
 
-  test("an event referred to only by a fact, open question or candidate is woven in", () => {
-    const event: StoryCommand = {
-      type: "addEvent",
-      id: "storm",
-      label: "",
-      summary: "",
-    };
-    const storm: Ref = { kind: "event", id: "storm" };
-    const unreferenced = (...commands: StoryCommand[]) =>
-      storyGaps(run(woven, event, ...commands)).filter(
-        (gap) => gap.kind === "event_unreferenced",
-      );
-    expect(unreferenced()).toHaveLength(1);
-    expect(
-      unreferenced({ type: "addFact", id: "f", text: "", about: [storm] }),
-    ).toEqual([]);
-    expect(
-      unreferenced({
-        type: "addOpenQuestion",
-        id: "q",
-        question: "",
-        about: [storm],
-        conflict: false,
-      }),
-    ).toEqual([]);
-    expect(
-      unreferenced({
-        type: "addCandidate",
-        questionId: "why",
-        id: "storm-did-it",
-        answer: "",
-        touches: [storm],
-      }),
-    ).toEqual([]);
-  });
-
-  test("an event linked to another only as a cause or an effect is woven in", () => {
-    const stormy = run(
+  test("an event in the world's past that nothing names is no gap, dated or not", () => {
+    const past = run(
       woven,
-      { type: "addEvent", id: "storm", label: "", summary: "" },
-      { type: "addEvent", id: "wreck", label: "", summary: "" },
+      { type: "addEvent", id: "war", label: "The old war", summary: "" },
+      { type: "addEvent", id: "truce", label: "The truce", summary: "" },
+      { type: "setEventParent", event: "truce", parentEventId: "war" },
+      { type: "addEvent", id: "founding", label: "The founding", summary: "" },
+      {
+        type: "setPosition",
+        event: "founding",
+        frame: WORLD_FRAME,
+        position: { start: -412, end: -411 },
+      },
     );
-    const unreferenced = (story: Story) =>
-      storyGaps(story)
-        .filter((gap) => gap.kind === "event_unreferenced")
-        .map((gap) => gap.ref);
-    expect(unreferenced(stormy)).toHaveLength(2);
-    expect(
-      unreferenced(
-        run(stormy, { type: "addCause", cause: "storm", effect: "wreck" }),
-      ),
-    ).toEqual([]);
+    expect(storyGaps(past)).toEqual([]);
   });
 
   test("a fact linked to nothing is no gap", () => {
@@ -335,16 +294,13 @@ describe("storyGaps", () => {
     expect(storyGaps(story)).toEqual([]);
   });
 
-  test("no wording asks for a record to be cut, and loose records may stand", () => {
+  test("no wording asks for a record to be cut", () => {
     const messages = cases.flatMap(([, commands]) =>
       storyGaps(run(woven, ...commands)).map(({ message }) => message),
     );
     for (const message of messages) {
       expect(message).not.toMatch(/remove|delete|cut|drop|merge/i);
     }
-    expect(
-      messages.filter((m) => m.includes("it can also stand on its own")),
-    ).toHaveLength(1);
   });
 });
 

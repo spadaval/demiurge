@@ -266,14 +266,6 @@ export function gapSuspended(
           (missingDrive(d.id) && d.relations.some((r) => r.to === ref.id)) ||
           (d.id === ref.id && d.relations.some((r) => missingDrive(r.to))),
       );
-    case "event_unreferenced":
-      return (
-        source.scenes.some((s) => s.depicts.includes(ref.id)) ||
-        source.drives.some((d) => d.origins.includes(ref.id)) ||
-        source.facts.some((f) =>
-          f.about.some((r) => r.kind === "event" && r.id === ref.id),
-        )
-      );
     case "reader_question_never_opens": {
       const at = source.readerQuestions.find((q) => q.id === ref.id)?.opensAt;
       return at !== undefined && missingScene(at);

@@ -356,9 +356,8 @@ The app is made for two screens: a full 4K window (3840 by 2160 at 100%), and th
 
 **Structured pages** are the ones that aren't prose.
 
-- **The World Timeline may dock a `.side-panel`** at the right for the event being edited, from 1080px. Below that, on the Fold too, the event opens as a page of its own.
+- **The World Timeline may dock a `.side-panel`** at the right for the event being edited, from 1080px. Below that, on the Fold too, the event opens as a page of its own. A page of 2120px has room for both, so the panel opens beside the list's column and moves nothing. A narrower one gives the panel a column of 400 to 560px, and the table then shows only When and Event.
 - **An article has no sidebar inside it.** Its story runs down one column under a slim sticky Horizon Bar, which has the name, the era being read, a way to jump to another era and how far down the page is. The Fold beside the co-author leaves about 499px, and a second column there would cut both. The column is 780px wide, or 960px from 2800px, so that an event has its date beside it. The article's prose keeps the width prose has everywhere.
-- The timeline's panel isn't built yet (`worldcrafter-syza`). Until then an event opens as a page.
 
 The window's width changes two things. At 1180px and below the sidebar is a drawer. The co-author is a column beside the page down to 700px, and covers the page below that.
 
@@ -566,6 +565,17 @@ The Planning pages and the page of each record use `PlanningPage` and the shared
 - **Order is dragged**, moved with Alt and the arrow keys, or chosen in the row's menu. A row moves only among those it stands with. A move says what the row is now between and nothing about any other two rows, and takes back only what was set between it and the rows beside it, before or after the move. A place that its date, a set gap or an order set with a row further off rules out is refused, naming what stands in the way. Where nothing is known, rows stand by date, cause and name, and a moved row beside the one it was put next to.
 - **Eras…** edits the eras together in one dialog. It changes how years are written and grouped, and never a date. A date form open meanwhile shows its date in the new years, and one with a date typed in it says what that date has become before it saves.
 - **Two devices can put two events inside each other.** The list cuts the loop, shows each event once, and says so above the first era with one action that settles it.
+- **Pressing an event** opens it in the panel, and its row stays marked in `--selected`. The panel is kept for each world. Escape or × closes it and goes back to the row. ⌘-click or Ctrl-click still opens the event's page in a tab behind.
+
+### The event editor
+
+`event-editor.tsx` and `event-editor.css`, over the pure `event-model.ts` and `story/event-changes.ts`. It is one editor in two places: the panel beside the Timeline (`EventPanel`) and the event's own page (`EventPage`). What is typed and not saved belongs to the event, so it is there in either.
+
+- **Everything is changed where it stands.** The title, the summary, a role and an account are words on the page that save when the writer leaves them. When it happens opens the Timeline's own date form. What it is part of is a choice, which leaves out the event itself and everything inside it.
+- **What it has none of isn't shown.** One “Add to the event” at the end offers a participant, a cause, an effect, an account or a scene. Once there is one, the list has its own +.
+- **What changes here** is worked out and never typed: who joined or left a group, who learned or began to believe something, whose motivation began or turned, and what a quantity became. Each reads as a sentence, with the verb in `ink-3`: “Senna Varr left The Harbour Guard”. A new kind of record that turns at events adds a source to `event-changes.ts`, and the page needs nothing else.
+- **Linked from** has what else names the event, such as a fact or an open question about it. What the page has said already isn't there again. Every record's page calls its two lists Linked to and Linked from.
+- **An event nothing names is no gap.** Most of a world's past happens in no scene.
 
 ### The co-author
 

@@ -1,0 +1,282 @@
+/*
+ * The event editor (event-editor.tsx): the same fields and lists in the panel
+ * beside the World Timeline and on the event's own page. It stands on the
+ * record's page (inspector.css); the panel itself is slip.css's.
+ */
+
+/* ── The panel ────────────────────────────────────────────────────────── */
+
+/* Clear of the list's own column, so a wide page moves nothing for it. */
+@container pane (min-width: 2120px) {
+  .page-frame:has(> .event-panel) {
+    --dock-left: calc(50% + var(--prose-width) / 2 + 48px);
+  }
+
+  .page-frame:has(> .event-panel):has(.timeline-table) {
+    --dock-left: calc(50% + var(--wide-width) / 2 + 48px);
+  }
+}
+
+/* No room beside the list: the page gives the panel a column instead. */
+@container pane (max-width: 2119px) {
+  .page-frame:has(> .event-panel) {
+    --panel-width: clamp(400px, 36cqw, 560px);
+    --dock-left: calc(100% - var(--panel-width));
+    grid-template-columns: minmax(0, 1fr) var(--panel-width);
+  }
+
+  .page-frame:has(> .event-panel) > .page {
+    --margin-width: 40px;
+  }
+
+  /* Said in the panel, for the one picked. */
+  .page-frame:has(> .event-panel) .table-more {
+    display: none;
+  }
+}
+
+.event-panel {
+  padding: 0 24px 48px;
+  /* Its own stacking, for the wash behind its rows. */
+  isolation: isolate;
+}
+
+.event-panel-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 48px;
+  margin-right: -8px;
+  background: var(--panel);
+}
+
+.event-panel-head > .page-meta {
+  flex: 1;
+}
+
+.event-panel > .page-title {
+  display: block;
+  width: calc(100% + 18px);
+  font-size: var(--text-lg);
+  line-height: 1.35;
+}
+
+/* The row of the event in the panel. */
+.record-row[data-beside]::before,
+.record-row[data-beside]:is(:hover, :focus-within):has(.row-actions)::before {
+  background: var(--selected);
+}
+
+.table-event[data-beside] {
+  background: var(--selected);
+}
+
+/* ── Its fields ───────────────────────────────────────────────────────── */
+
+/* A name stands on its value's first line, however tall a finger needs it. */
+.event-properties > .record-field {
+  align-items: baseline;
+}
+
+.event-editor > .record-lede {
+  margin-top: 8px;
+}
+
+.event-panel.record .properties {
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 8px 16px;
+}
+
+.event-field {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.event-field > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.event-field > .icon-button {
+  align-self: flex-start;
+  margin-block: -6px;
+}
+
+.event-moment.time {
+  margin-left: 12px;
+  color: var(--time);
+}
+
+.record .properties > div > .event-form {
+  grid-column: 1 / -1;
+}
+
+.event-form > form {
+  margin: 4px 0 8px;
+}
+
+.event-parent {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.event-parent > .icon-button {
+  margin-block: -6px;
+}
+
+.event-links {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.event-links > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.event-links > li + li {
+  margin-top: 8px;
+}
+
+.event-links .icon-button {
+  height: 21px;
+  opacity: 0;
+}
+
+.event-links > li:is(:hover, :focus-within) .icon-button {
+  opacity: 1;
+}
+
+.pick-form {
+  display: grid;
+  gap: 12px;
+  max-width: var(--prose-width);
+  margin: 4px 0 16px;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.pick-form :is(select, textarea) {
+  width: 100%;
+  min-width: 0;
+}
+
+.pick-form textarea {
+  min-height: 0;
+}
+
+/* ── Its lists ────────────────────────────────────────────────────────── */
+
+.event-editor > .dossier-part .row-link {
+  font-weight: 400;
+}
+
+.participant > .row-link {
+  flex: 0 1 40%;
+}
+
+.participant > .record-text,
+.account .record-text {
+  font-size: var(--text-sm);
+}
+
+.participant > .record-text {
+  flex: 1;
+  width: auto;
+  margin-block: -5px;
+}
+
+.participant > .record-problem {
+  order: 1;
+}
+
+.record-row.participant:has(> .record-problem) {
+  flex-wrap: wrap;
+}
+
+.account .bare-field {
+  margin-block: -5px 0;
+}
+
+.account .row-line {
+  margin-top: 0;
+}
+
+.event-changes .row-body {
+  font-size: var(--text-base);
+  color: var(--ink);
+}
+
+.event-changes .ref {
+  text-decoration-color: transparent;
+}
+
+.event-changes .ref:hover {
+  text-decoration-color: currentColor;
+}
+
+.change-verb,
+.event-changes .change-verb {
+  color: var(--ink-3);
+}
+
+.event-changes .change-verb:hover:is(a) {
+  color: var(--ink);
+}
+
+.event-editor > .add-row {
+  margin-top: 24px;
+}
+
+.event-editor > .unfinished-summary {
+  padding: 24px 0 0;
+}
+
+/* ── Screens ──────────────────────────────────────────────────────────── */
+
+@container pane (max-width: 540px) {
+  .record-row.participant {
+    flex-wrap: wrap;
+  }
+
+  .participant > .row-link {
+    flex: 1 1 60%;
+  }
+
+  .participant > .record-text {
+    flex-basis: 100%;
+    order: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .event-links .icon-button {
+    opacity: 1;
+  }
+
+  .event-field > .icon-button {
+    margin-block: 0;
+  }
+
+  .event-links > li {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .event-links .icon-button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .event-links > li + li {
+    margin-top: 0;
+  }
+}

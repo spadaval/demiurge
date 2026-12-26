@@ -287,8 +287,8 @@ describe("the World inspector", () => {
     expect(fieldOf(view, "Turn")).toContain(
       "flips into Leave the island at The wreck",
     );
-    expect(touchList(view, "Touches")).toEqual([]);
-    expect(touchList(view, "Touched by")).toEqual([
+    expect(touchList(view, "Linked to")).toEqual([]);
+    expect(touchList(view, "Linked from")).toEqual([
       {
         kind: "Scenes",
         refs: ["1.1 Arrival", "1.2 The night the light failed"],
@@ -299,16 +299,18 @@ describe("the World inspector", () => {
     await follow(view, "The wreck", ".record-fields");
     expect(title(view)).toBe("The wreck");
     expect(view.querySelector(".inspector-kind")?.textContent).toBe("Event");
-    // Its survivor and the constraint "the wreck during the storm" are its own.
-    expect(touchList(view, "Touches")).toEqual([
-      { kind: "People and groups", refs: ["Ivo"] },
-    ]);
+    expect(fieldOf(view, "When")).toContain("during The storm");
     expect(fieldOf(view, "Because of")).toBe("The storm");
-    expect(touchList(view, "Touched by")).toContainEqual({
-      kind: "Motivations",
-      refs: ["Leave the island", "Keep the lamp lit"],
-    });
-    await follow(view, "1.2 The night the light failed", ".record-fields");
+    expect(part(view, "What changes here")).toEqual([
+      "Ivo left Kestrel Guild",
+      "Ivo began to believe The guild says the keeper let the lamp go dark.",
+      "Mara turned Keep the lamp lit into Leave the islandThe wreck breaks her faith in the light.",
+      "Leave the island began",
+      "Barrels of oil became 1 of 12, 1 short of 2Spent in one night.",
+    ]);
+    // What it changes isn't said again of what names it.
+    expect(touchList(view, "Linked from")).toEqual([]);
+    await follow(view, "1.2 The night the light failed", ".event-properties");
     expect(router.state.location.pathname).toBe("/doc/doc-storm-night");
     await until(() => view.querySelector(".prose") !== null);
     // The report, records and prose all use the same preview slot.
@@ -371,7 +373,7 @@ describe("the World inspector", () => {
       "Possible answer",
     );
     expect(fieldOf(view, "Would change")).toBe("Sell the light to the crown");
-    expect(touchList(view, "Touched by")).toContainEqual({
+    expect(touchList(view, "Linked from")).toContainEqual({
       kind: "Knowledge",
       refs: ["Mara knows: He owes the guild a ship."],
     });
@@ -491,7 +493,7 @@ describe("the World inspector, in review", () => {
       [...view.querySelectorAll(".record-field")]
         .find((f) => f.querySelector("dt")?.textContent === label)
         ?.querySelector("dd")?.textContent;
-    expect(field("Story time")).toBe('day 3 to 6, noted "day"');
+    expect(field("When")).toStartWith("day 3 to 6");
     act(() => root?.unmount());
     container?.remove();
 
@@ -511,9 +513,9 @@ describe("the World inspector, in review", () => {
     const years = await render(await setup(inYears), "/world?at=event:storm");
     expect(
       [...years.view.querySelectorAll(".record-field")]
-        .find((f) => f.querySelector("dt")?.textContent === "Story time")
+        .find((f) => f.querySelector("dt")?.textContent === "When")
         ?.querySelector("dd")?.textContent,
-    ).toBe("year 1203");
+    ).toStartWith("1203");
   });
 
   test("memberships keep the events they hold from and to", async () => {

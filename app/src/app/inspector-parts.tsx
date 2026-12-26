@@ -8,6 +8,7 @@ import { MessageSquare, PenLine } from "lucide-react";
 import {
   createContext,
   type HTMLAttributes,
+  type MouseEvent,
   type ReactNode,
   useContext,
 } from "react";
@@ -32,6 +33,7 @@ import {
   type InspectorView,
   positionYear,
   scenePosition,
+  type TouchList,
 } from "./inspector-model";
 import type { SceneRow } from "./manuscript";
 import {
@@ -42,6 +44,7 @@ import {
   useMenu,
 } from "./menu";
 import { type ObjectMenuOptions, useObjectMenu } from "./object-menus";
+import { linkWords } from "./story-words";
 
 export type InspectorData = {
   readonly story: Story;
@@ -149,6 +152,18 @@ export function ViewLink({
 }
 
 /**
+ * Set by a page that shows an event beside itself: a plain click on one opens
+ * it there, and any other way of following the link still goes to its page.
+ */
+export const EventBeside = createContext<{
+  readonly at: string | null;
+  readonly open: (id: string) => void;
+} | null>(null);
+
+const isPlainClick = (e: MouseEvent) =>
+  e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
+
+/**
  * A reference to a record: a scene with prose opens its document tab, and any
  * other record its page in the World tab. A record that no longer exists is
  * plain text marked "(removed)".
@@ -166,6 +181,8 @@ export function RecordRef({
   const { story } = useInspector();
   const { workspace } = useServices();
   const documents = useStore(workspace.documents);
+  const eventBeside = useContext(EventBeside);
+  const beside = subject.kind === "event" ? eventBeside : null;
   if (!refExists(story, subject)) {
     // A folded record's ref reads as the record it went to.
     const heir = resolveRef(story, subject);
@@ -193,7 +210,19 @@ export function RecordRef({
     );
   }
   return (
-    <Link to="/world" search={{ at: formatRef(subject) }} className={className}>
+    <Link
+      to="/world"
+      search={{ at: formatRef(subject) }}
+      className={className}
+      {...(beside && {
+        "aria-current": beside.at === subject.id ? "true" : undefined,
+        onClick: (e: MouseEvent) => {
+          if (!isPlainClick(e)) return;
+          e.preventDefault();
+          beside.open(subject.id);
+        },
+      })}
+    >
       {label}
     </Link>
   );
@@ -359,5 +388,37 @@ export function ActionRow({
       </span>
       {menu.node}
     </Row>
+  );
+}
+
+/** The records linked to one, in one direction, by kind: a name, and how. */
+export function Touches({ title, list }: { title: string; list: TouchList }) {
+  if (list.length === 0) return null;
+  const id = `touches-${title.toLowerCase().replaceAll(" ", "-")}`;
+  return (
+    <section className="touch-section" aria-labelledby={id}>
+      <h2 id={id} className="section-title">
+        {title}
+      </h2>
+      <dl className="properties">
+        {list.map(({ kind, touches }) => (
+          <div key={kind} className="touch-group">
+            <dt>{KIND_GROUPS[kind]}</dt>
+            <dd>
+              <ul className="touch-list">
+                {touches.map((t) => (
+                  <li key={formatRef(t.ref)}>
+                    <RecordRef subject={t.ref} />
+                    <span className="row-note">
+                      {t.how.map(linkWords).join("; ")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }

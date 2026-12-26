@@ -81,7 +81,7 @@ import {
   unlinkArticleCommands,
 } from "./sources-model";
 import { SCENE_ROLES } from "./story-words";
-import { AddButton, type PartFrame } from "./tool-panel";
+import { AddButton, Part } from "./tool-panel";
 import { thingIcons } from "./view-icons";
 
 /** The parts before and after the eras. */
@@ -358,20 +358,6 @@ function EventRow({
 }
 
 // ── What else the story holds about it ───────────────────────────────────
-
-/** One thing the story holds about the article, and the `+` that adds to it. */
-function Part({ title, add, children }: PartFrame) {
-  const id = useId();
-  return (
-    <section className="dossier-part" aria-labelledby={id}>
-      <h2 id={id} className="section-title">
-        {title}
-        {add && <AddButton add={add} />}
-      </h2>
-      {children}
-    </section>
-  );
-}
 
 function Connections({
   subject,

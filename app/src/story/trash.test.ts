@@ -1021,7 +1021,7 @@ test("an editor refusing to close rolls back earlier guards before any batch wri
   );
 });
 
-test("hidden drives and facts suspend event gaps and dependent facts regardless of storage order", () => {
+test("a hidden fact hides the facts about it, whatever order they are stored in", () => {
   let story = newStory("");
   for (const command of [
     { type: "addActor", id: "m", kind: "person", name: "M", notes: "" },
@@ -1059,9 +1059,6 @@ test("hidden drives and facts suspend event gaps and dependent facts regardless 
   expect(
     applyStoryCommand(story, { type: "removeFact", id: "child" }).isErr(),
   ).toBe(true);
-  expect(
-    storyGaps(story).filter((g) => g.kind === "event_unreferenced"),
-  ).toEqual([]);
 });
 
 test("editing an answer does not unlink the removed opening scene", () => {

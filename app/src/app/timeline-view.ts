@@ -1,8 +1,8 @@
 /**
- * How the World Timeline is shown: as a spine or a table, and which events
- * are open to what is inside them. Kept for each world as workspace UI state,
- * like the sidebar's folds, so coming back from an event finds the page as it
- * was left.
+ * How the World Timeline is shown: as a spine or a table, which events are
+ * open to what is inside them, and which one is being edited beside it. Kept
+ * for each world as workspace UI state, like the sidebar's folds, so coming
+ * back from an event finds the page as it was left.
  */
 import { createStore, type Store } from "~/workspace/store";
 import type { KeyValueStore } from "~/workspace/tabs";
@@ -14,6 +14,8 @@ export interface TimelineViewState {
   /** The one asked for. A page too narrow for the table shows the spine. */
   readonly view: TimelineView;
   readonly open: ReadonlySet<string>;
+  /** The event in the panel. A page too narrow for the panel leaves it. */
+  readonly beside: string | null;
 }
 
 export interface TimelineViewStore extends Store<TimelineViewState> {
@@ -21,6 +23,8 @@ export interface TimelineViewStore extends Store<TimelineViewState> {
   toggle(event: string): void;
   /** Opens these, whichever were open. */
   unfold(events: readonly string[]): void;
+  /** Puts an event in the panel, or with null puts the panel away. */
+  showBeside(event: string | null): void;
 }
 
 // Under the old product name, like every key beside it.
@@ -33,12 +37,15 @@ function load(keyValue: KeyValueStore, worldId: string): TimelineViewState {
   } catch {
     stored = null;
   }
-  const { view, open } = (stored ?? {}) as { view?: unknown; open?: unknown };
+  const { view, open, beside } = (stored ?? {}) as Partial<
+    Record<"view" | "open" | "beside", unknown>
+  >;
   return {
     view: TIMELINE_VIEWS.find((each) => each === view) ?? "spine",
     open: new Set(
       Array.isArray(open) ? open.filter((id) => typeof id === "string") : [],
     ),
+    beside: typeof beside === "string" ? beside : null,
   };
 }
 
@@ -52,7 +59,7 @@ export function createTimelineViewStore(
     try {
       keyValue.setItem(
         keyFor(worldId),
-        JSON.stringify({ view: next.view, open: [...next.open] }),
+        JSON.stringify({ ...next, open: [...next.open] }),
       );
     } catch (cause) {
       // Losing it loses no writing.
@@ -62,6 +69,7 @@ export function createTimelineViewStore(
   return {
     ...store,
     show: (view) => set({ ...store.get(), view }),
+    showBeside: (beside) => set({ ...store.get(), beside }),
     toggle(event) {
       const open = new Set(store.get().open);
       if (!open.delete(event)) open.add(event);
