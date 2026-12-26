@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-8kq9
 title: Rebuild World Timeline as Era-grouped fractal spine and wide-screen Table
-status: in_review
+status: approved
 mission: worldcrafter-4jvf
 labels: []
 priority: high
