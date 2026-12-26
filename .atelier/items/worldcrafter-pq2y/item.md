@@ -187,3 +187,4 @@ independent cross-lab review.
 ### Responses
 
 - 1-c3h0.1: fixed in c397a0d6a2b19b03a5b66f0b071826d32db08339
+- 1-c3h0.2: fixed in c397a0d6a2b19b03a5b66f0b071826d32db08339
