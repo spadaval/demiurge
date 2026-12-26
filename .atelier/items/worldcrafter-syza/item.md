@@ -146,3 +146,4 @@ how the page looks was changed.
 
 - 1-xluu.1: fixed in b0bada5056446f6d7c2731668ece5be6f723c221
 - 1-xluu.2: fixed in b0bada5056446f6d7c2731668ece5be6f723c221
+- 2-8vtl.3: fixed in 07136c0e9394db7aa37744338567b2ed732f4ad6
