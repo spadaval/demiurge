@@ -14,9 +14,11 @@
  */
 
 import { err, ok, type Result } from "neverthrow";
+import { eventWithin, resolveEventHierarchy } from "../time/hierarchy";
 import { type Duration, WORLD_FRAME } from "../time/timeline";
 import { applyStoryCommand, type StoryCommand } from "./commands";
 import { containersInOrder } from "./containers";
+import { type Era, eraProblem, erasOf } from "./eras";
 import { placeContainer, placeScene } from "./manuscript-moves";
 import { describe, formatRef } from "./refs";
 import {
@@ -29,11 +31,14 @@ import {
   resolveRef,
   SCENE_LINK_KINDS,
   type Story,
+  sameStoryRecord,
 } from "./story";
 import type { Issue } from "./tool-schema";
 import { activeStory, inTrash } from "./trash";
+import { positionFrom } from "./when";
 import {
   type ContainerKind,
+  idLike,
   isContainer,
   kindName,
   nameOf,
@@ -491,6 +496,40 @@ function writeWorld(draft: Draft, given: WriteArgs["world"]) {
     type: "setWorldMetadata",
     ...changed,
   }));
+  if (given.eras !== undefined) writeEras(draft, given.eras);
+}
+
+function writeEras(
+  draft: Draft,
+  given: NonNullable<NonNullable<WriteArgs["world"]>["eras"]>,
+) {
+  const was = draft.story.eraConfig?.eras ?? [];
+  const eras: Era[] = [];
+  for (const era of given) {
+    // The one there with its label, or its name when the label changes.
+    const known =
+      was.find(({ label }) => label === era.label) ??
+      was.find(
+        ({ name, label }) =>
+          name === era.name && !given.some((other) => other.label === label),
+      );
+    const id =
+      known?.id ?? freshId(idLike(era.label) || "era", [...was, ...eras]);
+    eras.push({ id, ...era });
+  }
+  const problem = eraProblem(eras);
+  if (problem !== undefined) {
+    draft.fail(`world.eras[${problem.index}]`, problem.message);
+    return;
+  }
+  if (sameStoryRecord(was, eras)) return;
+  draft.change("world.eras", "world", "eras", { type: "setEraConfig", eras });
+  const kept = new Set(eras.map((era) => era.id));
+  draft.drop(
+    "world",
+    "eras",
+    was.filter((era) => !kept.has(era.id)).map((era) => era.label),
+  );
 }
 
 function writeFolders(draft: Draft, given: WriteArgs["folders"]) {
@@ -791,6 +830,44 @@ function makeEvents(draft: Draft, args: WriteArgs) {
   return all;
 }
 
+/**
+ * Puts events inside others. In a call that turns a nesting around (a war is
+ * part of its battle, and should be the other way), one has to come out
+ * before the other can go in, so each waits until it can. Those left when
+ * none can would go round in a circle, and the first of them says so.
+ */
+function nestEvents(draft: Draft, events: readonly Entry<Written<"events">>[]) {
+  const all = () => draft.story.timeline.events;
+  // One that is gone, as sync can leave it, is none (`asWritten`).
+  const stored = (id: string) =>
+    find(all(), find(all(), id)?.parentEventId ?? "")?.id ?? null;
+  let waiting = events.flatMap(({ at, id, ref, given }) => {
+    if (given.parent === undefined || !draft.has("event", id)) return [];
+    const parent =
+      given.parent === null
+        ? null
+        : draft.one(`${at}.parent`, "event", given.parent);
+    return parent === undefined || parent === stored(id)
+      ? []
+      : [{ at, id, ref, parent }];
+  });
+  while (waiting.length > 0) {
+    const next =
+      waiting.find(
+        ({ id, parent }) => parent === null || !eventWithin(all(), parent, id),
+      ) ?? waiting[0];
+    if (next === undefined) return;
+    waiting = waiting.filter((each) => each !== next);
+    const failed = draft.issues.length;
+    draft.change(`${next.at}.parent`, next.ref, "parent", {
+      type: "setEventParent",
+      event: next.id,
+      parentEventId: next.parent,
+    });
+    if (draft.issues.length > failed) return;
+  }
+}
+
 const INVERSE = {
   before: "after",
   after: "before",
@@ -809,11 +886,19 @@ function writeEvent(draft: Draft, entry: Entry<Written<"events">>) {
     (changed) => ({ type: "describeEvent", id, ...changed }),
   );
 
-  if (given.when !== undefined) {
+  // Read here, where the eras this call names are there too.
+  const when =
+    given.when == null
+      ? ok(given.when)
+      : positionFrom(given.when, erasOf(draft.story));
+  if (when.isErr())
+    for (const { path, message } of when.error)
+      draft.fail(`${at}.when.${path}`, message);
+  else if (when.value !== undefined) {
     const was = draft.story.timeline.positions.find(
       (p) => p.event === id && p.frame === WORLD_FRAME,
     );
-    const now = given.when;
+    const now = when.value;
     if (
       now === null
         ? was !== undefined
@@ -1885,6 +1970,7 @@ export function planWrite(
   const statements = makeStatements(draft, args);
 
   writeArticles(draft, articles);
+  nestEvents(draft, events);
   for (const entry of events) writeEvent(draft, entry);
   writeDrives(draft, drives);
   writeCounts(draft, counts);
@@ -2019,6 +2105,9 @@ export function onePlan(plans: readonly StoryPlan[]): StoryPlan {
   };
 }
 
+const partsOf = (story: Story, id: string) =>
+  resolveEventHierarchy(story.timeline.events).children.get(id) ?? [];
+
 export function planRemove(
   story: Story,
   {
@@ -2044,6 +2133,8 @@ export function planRemove(
       restored.push(text);
   }
   const removed: string[] = [];
+  /** Events that were part of one this takes away. */
+  const moved = new Set<string>();
   for (const [i, target] of refs.entries()) {
     const text = removableText(target);
     const path = `refs[${i}]`;
@@ -2064,8 +2155,19 @@ export function planRemove(
       continue;
     }
     // One that went with another in the list is gone as asked.
+    const parts =
+      target.kind === "event" ? partsOf(draft.story, target.id) : [];
     if (known(target) && !draft.run(path, removeCommand(target))) continue;
+    for (const part of parts) moved.add(part);
     if (!removed.includes(text)) removed.push(text);
+  }
+  const { parents } = resolveEventHierarchy(draft.story.timeline.events);
+  for (const part of moved) {
+    if (!draft.has("event", part)) continue;
+    const parent = parents.get(part);
+    draft.notes.push(
+      `${eventRef(part)} is now part of ${parent === undefined ? "no other event" : eventRef(parent)}.`,
+    );
   }
   return draft.plan().map((plan) => ({ ...plan, removed, restored }));
 }

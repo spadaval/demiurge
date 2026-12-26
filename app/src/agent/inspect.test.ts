@@ -313,6 +313,11 @@ describe("a turn's trace", () => {
     expect(refsOf(await run("show", { ref: "fact:oil-runs-out" }))).toEqual(
       expect.arrayContaining(["fact:oil-runs-out", "count:oil", "object:lamp"]),
     );
+    // An event names the one it is part of by its ID alone.
+    await run("setEventParent", { event: "wreck", parentEventId: "storm" });
+    expect(refsOf(await run("show", { ref: "event:wreck" }))).toContain(
+      "event:storm",
+    );
     // What is held back is a list of refs as text.
     expect(
       refsOf(await run("readerOrder", { before: "confession" })),

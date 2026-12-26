@@ -29,6 +29,7 @@ import {
   applyTimelineCommandKeepingProblems,
   type TimelineCommand,
 } from "../time/commands";
+import { withoutEvent } from "../time/hierarchy";
 import type { EventId } from "../time/timeline";
 import { type Arrangement, rearrange } from "./arrangement";
 import { stampAuthoredChange } from "./authoring";
@@ -41,6 +42,7 @@ import {
   sceneMembership,
   setLegacySceneChapter,
 } from "./containers";
+import { type Era, eraProblem } from "./eras";
 import {
   ARTICLE_FIELDS,
   type ArticleMetadata,
@@ -93,6 +95,11 @@ export type StoryCommand =
   | ({ type: "setSceneMetadata"; id: string } & MetadataPatch<SceneMetadata>)
   | ({ type: "setFolderMetadata"; id: string } & MetadataPatch<FolderMetadata>)
   | { type: "setPremise"; premise: string }
+  /**
+   * The world's named eras (`./eras.ts`), all of them; none removes them. No
+   * stored time changes, only how it is written.
+   */
+  | { type: "setEraConfig"; eras: Era[] }
   /**
    * `folderId` files the new actor in a World Wiki folder, null at the top;
    * left out, it goes in its kind's starter folder (`defaultFolder`), as do
@@ -288,7 +295,8 @@ export type StoryCommand =
   | { type: "removeCause"; cause: EventId; effect: EventId }
   /**
    * Also removes the event's positions, constraints, correspondences and
-   * causes.
+   * causes. The events that were part of it become part of what it was part
+   * of, or of nothing.
    */
   | { type: "removeEvent"; id: EventId }
   /** An account of `event`, told by the actors in `by`. */
@@ -455,7 +463,13 @@ export type StoryCommand =
   | { type: "unmarkGapDeliberate"; gap: GapKind; ref: Ref | null }
   | Extract<
       TimelineCommand,
-      { type: "setPosition" | "constrain" | "removeConstraint" }
+      {
+        type:
+          | "setEventParent"
+          | "setPosition"
+          | "constrain"
+          | "removeConstraint";
+      }
     >;
 
 /**
@@ -778,6 +792,19 @@ function applyCanonicalCommand(
     }
     case "setPremise":
       return kept({ ...story, premise: command.premise });
+
+    case "setEraConfig": {
+      const { eraConfig: _, ...rest } = story;
+      const eras = command.eras.map((era) => ({
+        ...era,
+        label: era.label.trim(),
+        name: era.name.trim(),
+      }));
+      const problem = eraProblem(eras);
+      if (problem !== undefined)
+        return refuse("invalid_command", problem.message);
+      return kept(eras.length === 0 ? rest : { ...rest, eraConfig: { eras } });
+    }
 
     case "addActor": {
       const { id, name, kind, notes, folderId } = command;
@@ -1642,7 +1669,7 @@ function applyCanonicalCommand(
               ),
               timeline: {
                 ...timeline,
-                events: timeline.events.filter((event) => event.id !== id),
+                events: withoutEvent(timeline.events, id),
                 positions: timeline.positions.filter((p) => p.event !== id),
                 constraints: timeline.constraints.filter(
                   ({ a, b }) => a !== id && b !== id,
@@ -2263,6 +2290,13 @@ function applyCanonicalCommand(
           }),
         );
     }
+
+    case "setEventParent":
+      return resolve(
+        "event",
+        [command.event, command.parentEventId].filter((id) => id !== null),
+        isEvent,
+      ).andThen(() => onTimeline(command));
 
     case "setPosition":
       return resolve("event", [command.event], isEvent).andThen(() =>

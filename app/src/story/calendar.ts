@@ -143,6 +143,14 @@ const MONTHS = [
   "December",
 ];
 
+/**
+ * How a world says a year of its calendar, such as `312 BT` for -312 in one
+ * with eras (`./eras.ts`); undefined for a year it only has a number for.
+ */
+export type YearName = (year: number) => string | undefined;
+
+const NO_NAMES: YearName = () => undefined;
+
 /** The moment if `at` falls on a whole minute, to within rounding. */
 function wholeMinute(at: number): Date | undefined {
   const ms = Math.round(msOf(at) / MS_PER_MINUTE) * MS_PER_MINUTE;
@@ -157,7 +165,10 @@ const pad = (n: number) => String(n).padStart(2, "0");
  * including any single moment such as an older file's `1954.8`, undefined,
  * and the caller says it in years.
  */
-export function describeSpan({ start, end }: Span): string | undefined {
+export function describeSpan(
+  { start, end }: Span,
+  yearName: YearName = NO_NAMES,
+): string | undefined {
   if (end <= start) return undefined;
   const from = wholeMinute(start);
   const to = wholeMinute(end);
@@ -167,11 +178,12 @@ export function describeSpan({ start, end }: Span): string | undefined {
   const day = from.getUTCDate();
   const time = `${pad(from.getUTCHours())}:${pad(from.getUTCMinutes())}`;
   const monthName = MONTHS[month - 1] ?? "";
-  const date = `${day} ${monthName} ${year}`;
+  const said = yearName(year) ?? year;
+  const date = `${day} ${monthName} ${said}`;
   const toMs = to.getTime();
   const midnight = time === "00:00";
   if (midnight && day === 1 && toMs === msAt(year, month + 1)) {
-    return `${monthName} ${year}`;
+    return `${monthName} ${said}`;
   }
   if (midnight && toMs === msAt(year, month, day + 1)) return date;
   if (toMs === from.getTime() + MS_PER_MINUTE) {
@@ -190,9 +202,13 @@ const yearNumber = (years: number) => String(Number(years.toFixed(6)));
 const isMidnight = (d: Date) =>
   d.getUTCHours() === 0 && d.getUTCMinutes() === 0;
 
+/** The year `d` is in, as the world says it. */
+const yearIn = (d: Date, yearName: YearName) =>
+  yearName(d.getUTCFullYear()) ?? String(d.getUTCFullYear());
+
 /** `12 October 1954`, with `, 21:00` when `time`. */
-function dateText(d: Date, time: boolean): string {
-  const date = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()] ?? ""} ${d.getUTCFullYear()}`;
+function dateText(d: Date, time: boolean, yearName: YearName): string {
+  const date = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()] ?? ""} ${yearIn(d, yearName)}`;
   return time
     ? `${date}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
     : date;
@@ -206,17 +222,26 @@ function dateText(d: Date, time: boolean): string {
  * 02:00`); whole years in years, a range by the last year it includes
  * (`year 1954`, `year 1200 to 1210` for [1200, 1211)), and an older file's
  * whole-year moment as `the start of 1954`; otherwise in fractional years.
+ * A year `yearName` has a name for is said by it alone (`312 BT`, `3 BT to
+ * 5 AT`, `12 October 312 BT`).
  */
-export function describeWhen(span: Span): string {
-  const exact = describeSpan(span);
+export function describeWhen(
+  span: Span,
+  yearName: YearName = NO_NAMES,
+): string {
+  const exact = describeSpan(span, yearName);
   if (exact !== undefined) return exact;
   const { start, end } = span;
-  if (isYear(span)) return `year ${start}`;
+  if (isYear(span)) return yearName(start) ?? `year ${start}`;
   // A whole-year moment, as older files stored a year: not the year itself.
-  if (start === end && Number.isInteger(start)) return `the start of ${start}`;
+  if (start === end && Number.isInteger(start))
+    return `the start of ${yearName(start) ?? start}`;
   // Whole years, said by the last year they include, as dates are.
   if (Number.isInteger(start) && Number.isInteger(end) && end > start) {
-    return `year ${start} to ${end - 1}`;
+    const [first, last] = [yearName(start), yearName(end - 1)];
+    return first === undefined && last === undefined
+      ? `year ${start} to ${end - 1}`
+      : `${first ?? `year ${start}`} to ${last ?? `year ${end - 1}`}`;
   }
   const inYears =
     start === end
@@ -232,14 +257,14 @@ export function describeWhen(span: Span): string {
     last.setUTCMonth(last.getUTCMonth() - 1);
     const month = (d: Date) => MONTHS[d.getUTCMonth()] ?? "";
     return from.getUTCFullYear() === last.getUTCFullYear()
-      ? `${month(from)} to ${month(last)} ${last.getUTCFullYear()}`
-      : `${month(from)} ${from.getUTCFullYear()} to ${month(last)} ${last.getUTCFullYear()}`;
+      ? `${month(from)} to ${month(last)} ${yearIn(last, yearName)}`
+      : `${month(from)} ${yearIn(from, yearName)} to ${month(last)} ${yearIn(last, yearName)}`;
   }
   if (isMidnight(from) && isMidnight(to)) {
     const last = new Date(to.getTime() - MS_PER_DAY);
-    const until = dateText(last, false);
+    const until = dateText(last, false, yearName);
     if (from.getUTCFullYear() !== last.getUTCFullYear()) {
-      return `${dateText(from, false)} to ${until}`;
+      return `${dateText(from, false, yearName)} to ${until}`;
     }
     return from.getUTCMonth() === last.getUTCMonth()
       ? `${from.getUTCDate()} to ${until}`
@@ -249,7 +274,7 @@ export function describeWhen(span: Span): string {
   const last = isMidnight(to)
     ? new Date(to.getTime() - MS_PER_DAY)
     : new Date(to.getTime() - MS_PER_MINUTE);
-  return `${dateText(from, true)} to ${dateText(last, !isMidnight(to))}`;
+  return `${dateText(from, true, yearName)} to ${dateText(last, !isMidnight(to), yearName)}`;
 }
 
 /** Units a gap can be given in, as years. */
@@ -460,11 +485,14 @@ export function describeSpanRange({
  * The moment `at` as a date (`8 June 1131`, with `, 21:00` off midnight),
  * else in years (`year 1954.8`).
  */
-export function describeMoment(at: number): string {
+export function describeMoment(
+  at: number,
+  yearName: YearName = NO_NAMES,
+): string {
   const d = wholeMinute(at);
   return d === undefined
     ? `year ${yearNumber(at)}`
-    : dateText(d, !isMidnight(d));
+    : dateText(d, !isMidnight(d), yearName);
 }
 
 /** Days from fractional year `from` to `to`, on the calendar: negative if `to` is earlier. */

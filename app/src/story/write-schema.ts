@@ -10,6 +10,7 @@
  */
 
 import { err, ok } from "neverthrow";
+import { ERA_DIRECTIONS } from "./eras";
 import { ARTICLE_KINDS } from "./metadata";
 import { KIND_NAMES, parseRef } from "./refs";
 import {
@@ -35,7 +36,7 @@ import {
   type Schema,
   string,
 } from "./tool-schema";
-import { gapFrom, positionFrom } from "./when";
+import { checkWhen, gapFrom } from "./when";
 
 /** What `write` names besides the records a `Ref` does. */
 export type ContainerKind = "book" | "chapter" | "folder";
@@ -54,7 +55,7 @@ export const nameOf = (kind: WriteKind, id: string) =>
   `${kindName(kind)}:${id}`;
 
 /** `Mara Vance` as an ID: `mara-vance`. */
-const idLike = (words: string) =>
+export const idLike = (words: string) =>
   words
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
@@ -66,8 +67,8 @@ const idLike = (words: string) =>
  * An ID of one kind, from its ref or on its own. An ID with a colon in it
  * has to be given as a ref, since `person:mara` is a wrong kind and no ID.
  */
-export const idOf = (kind: WriteKind): Schema<string> =>
-  convert(string(), (text) => {
+export const idOf = (kind: WriteKind, description?: string): Schema<string> =>
+  convert(string(description), (text) => {
     const colon = text.indexOf(":");
     const prefix = text.slice(0, colon);
     const wanted = kindName(kind);
@@ -160,11 +161,12 @@ const after = (kind: ContainerKind | "scene", joins = "") =>
             .map((id) => nameOf(kind, id)),
   );
 
+/** Kept as text: a year can be in an era that this same call names. */
 const when = convert(
   object(
     {
       start: string(
-        '1954, 1954-10, 1954-10-12 or "1954-10-12 21:00". Years before year 0 are negative: -1000. Say in the world\'s eraNotes what year 0 is',
+        '1954, 1954-10, 1954-10-12 or "1954-10-12 21:00". Before year 0 is negative: -1000. With world.eras, 312 BT or 312-10-04 BT too',
       ),
     },
     {
@@ -172,7 +174,18 @@ const when = convert(
       precision: string('Your words on how exact it is: "roughly"'),
     },
   ),
-  positionFrom,
+  checkWhen,
+);
+
+/** Known by its label: nothing links to an era, so its ID isn't asked for. */
+const era = object(
+  {
+    label: string("BT"),
+    name: string("Before Tide"),
+    direction: oneOf(ERA_DIRECTIONS),
+    epoch: integer("Its year 0, as a plain year. From 0, 14 BT is -14"),
+  },
+  { present: number("Its year now") },
 );
 
 const order = convert(
@@ -202,7 +215,7 @@ const gap = convert(string("As check names it"), (name) => {
 });
 
 export const WRITE_FIELDS = {
-  world: object({}, { premise: text, ...craft }),
+  world: object({}, { premise: text, ...craft, eras: array(era) }),
   folders: array(
     object(
       { ref: idOf("folder") },
@@ -242,6 +255,7 @@ export const WRITE_FIELDS = {
         label: text,
         summary: string("What really happened"),
         when: nullable(when),
+        parent: clearable(idOf("event", "The larger event")),
         who: array(object({ ref: anyRef, role: text })),
         causes: events,
         order: array(order),

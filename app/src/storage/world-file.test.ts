@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import type { ResultAsync } from "neverthrow";
-import { lighthouse as story } from "../story/fixtures/lighthouse";
+import { lighthouse } from "../story/fixtures/lighthouse";
 import documentsFile from "../story/fixtures/lighthouse.documents.json";
 import { STORY_RECORD_KINDS, saveStory } from "../story/store";
+import type { Story } from "../story/story";
 import { contentFixture, emptyWorld } from "./contract";
 import { openIndexedDbStorage } from "./indexeddb";
 import { createMemoryStorage } from "./memory";
@@ -30,6 +31,22 @@ async function failure<T, E>(result: ResultAsync<T, E>): Promise<E> {
 }
 
 const documents: StoredDocument[] = documentsFile;
+
+/** With eras, which the trials' own copy leaves out: an older build stops at them. */
+const story: Story = {
+  ...lighthouse,
+  eraConfig: {
+    eras: [
+      {
+        id: "bl",
+        label: "BL",
+        name: "Before the Light",
+        direction: "backward",
+        epoch: 1800,
+      },
+    ],
+  },
+};
 
 /**
  * A world with records in every collection, written the ways the app writes

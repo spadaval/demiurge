@@ -63,6 +63,18 @@ test("a question's answers can be named, by it and by others", () => {
   ).toEqual([answer]);
 });
 
+test("finds the event another is part of, and nothing in eras", () => {
+  expect(
+    named("event", { id: "e", label: "war", summary: "", parentEventId: "p" }),
+  ).toEqual(["event/p"]);
+  expect(idKinds("event", "parentEventId")).toEqual({ parentEventId: "event" });
+  expect(
+    named("eraConfig", {
+      eras: [{ id: "bt", label: "BT", name: "e", epoch: 0 }],
+    }),
+  ).toEqual([]);
+});
+
 test("what a record is and what it says are not references", () => {
   expect(
     named("entity", { id: "actor", kind: "place", name: "actor/mara" }),

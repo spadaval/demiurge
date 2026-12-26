@@ -19,8 +19,9 @@ import { validTrashRecord } from "./trash-record";
  * Singletons include `story` (version and premise), `worldMetadata`
  * (optional craft defaults and authored times), `timeline`
  * (its version and world unit), `sceneOrder` (the scene IDs in telling
- * order, since scenes are kept one per record) and `wikiSeeded` (present
- * once the starter folders were made; `./wiki.ts`). A `migratedEntry`
+ * order, since scenes are kept one per record), `eraConfig` (the world's
+ * named eras, once it has any; `./eras.ts`) and `wikiSeeded` (present once
+ * the starter folders were made; `./wiki.ts`). A `migratedEntry`
  * record per document marks a legacy world entry already made a record, and
  * an `alias` record per record folded into another names the one it went to.
  *
@@ -95,6 +96,7 @@ export const STORY_RECORD_KINDS = [
   "worldMetadata",
   "trash",
   "scratchpad",
+  "eraConfig",
   "actor",
   "drive",
   "fact",
@@ -211,6 +213,9 @@ export function storyToRecords(
   // Separate keys let offline devices remove different records independently.
   each("trash", story.trash ?? [], (target) => [target.kind, target.id]);
   if (story.scratchpad) add("scratchpad", [], story.scratchpad);
+  // Older builds refuse a kind they don't know, so only a world with eras
+  // has this record.
+  if (story.eraConfig) add("eraConfig", [], story.eraConfig);
   each("actor", story.actors, byId);
   each("drive", story.drives, byId);
   each("fact", story.facts, byId);
@@ -317,6 +322,9 @@ export function storyFromRecords(
   const [scratchpad, duplicatePad] = all("scratchpad");
   if (duplicatePad !== undefined)
     return invalid("duplicate scratchpad records");
+  const [eraConfig, duplicateEras] = all("eraConfig");
+  if (duplicateEras !== undefined)
+    return invalid("duplicate eraConfig records");
   const [world, duplicate] = all("worldMetadata");
   if (duplicate !== undefined)
     return invalid("duplicate worldMetadata records");
@@ -366,6 +374,7 @@ export function storyFromRecords(
           premise: meta?.premise ?? "",
           ...world,
           ...(scratchpad === undefined ? {} : { scratchpad }),
+          ...(eraConfig === undefined ? {} : { eraConfig }),
           ...(all("trash").length ? { trash: all("trash") } : {}),
           actors: all("actor"),
           drives: all("drive"),

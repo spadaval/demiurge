@@ -60,6 +60,8 @@ The device that syncs second combines, once, and every other device takes the re
 
 Decision 16 of mission `worldcrafter-ezlm` has the reasons.
 
+**Two devices can nest two events in each other.** Each change is fine alone, and they are different records, so both stay and nothing is listed. The story still loads: whatever reads it opens the loop at the same event on every device ([story time](story-time.md), "Events and happens-before"). A parent the other device deleted is read the same way, as no parent. The world's eras are one part, so if both devices changed them, one list stays whole and the other is listed.
+
 **If the combined world wouldn't load**, `syncWorld` answers `cannot_combine` with the records that clashed, and neither side changes.
 
 The three-device test runs random edits, syncs and failures over the real storage and the Worker's code, and compares what is left with what was written. `bun run check` makes a short run. After a change to the rule, make long ones:
@@ -383,6 +385,12 @@ To go on syncing the restored world, turn sync on for it. It then gets a copy of
 The export holds everything anybody wrote, and their API keys as plain text. Keep it out of the repository and delete it afterwards. The database can't be used while the export runs.
 
 If the database itself was damaged, Cloudflare's Time Travel can put all of it back to an earlier minute: `bunx wrangler d1 time-travel info demiurge --env ink`.
+
+### A field older builds don't know
+
+Records are checked strictly, so a build stops syncing a world once another device writes a kind of record or a field it doesn't know. It says "Another device uses a newer Demiurge. Reload this page to update, and sync goes on. Nothing here was changed." It takes nothing in and sends nothing, and its own writing waits there until the reload. A world that never uses the new field goes on syncing with older builds, so write a new field only when the writer uses it.
+
+Builds up to `405ec020` stop at the `eraConfig` record and at an event's `parentEventId`. `scripts/sync-builds-trial.ts` tries both, up to the reload that brings the newer build.
 
 ### A revision a device refuses
 

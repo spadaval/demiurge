@@ -245,6 +245,43 @@ describe("edits", () => {
     expect(capitals).toMatchObject({ ok: true, suspects: [] });
   });
 
+  test("eras, a date in one and an event's parent go in and read back", async () => {
+    // The lighthouse counts days, and eras are counted in years.
+    const { timeline: days } = fixture;
+    const inYears = { ...fixture, timeline: { ...days, worldUnit: "year" } };
+    (await saveStory(storage, inYears, 2))._unsafeUnwrap();
+    await run("write", {
+      world: {
+        eras: [
+          {
+            label: "BT",
+            name: "Before Tide",
+            direction: "backward",
+            epoch: 0,
+          },
+        ],
+      },
+    });
+    const { result } = await run("write", {
+      events: [
+        { ref: "event:war", label: "The war", when: { start: "14 BT" } },
+        { ref: "event:siege", label: "The siege", parent: "event:war" },
+      ],
+    });
+    expect(result).toMatchObject({ ok: true, kind: "write" });
+    const { timeline, eraConfig } = await story();
+    expect(eraConfig?.eras.map(({ label }) => label)).toEqual(["BT"]);
+    expect(timeline.events.find(({ id }) => id === "siege")).toMatchObject({
+      parentEventId: "war",
+    });
+    expect(
+      timeline.positions.find(({ event }) => event === "war"),
+    ).toMatchObject({ start: -14, end: -13 });
+    const { said } = await run("read", { refs: ["event:war", "event:siege"] });
+    expect(said).toContain("14 BT");
+    expect(said).toContain("parent: event:war");
+  });
+
   test("the same mistake over and over is explained once", async () => {
     const { said } = await run("write", {
       events: ["1000 BRC", "5 BRC", "0 ARC"].map((start, i) => ({

@@ -452,6 +452,54 @@ describe.each([
     expect(stays(undone)).toEqual(["storyRecords/actor/mara whole: needed"]);
   });
 
+  test("keeps an event it made that a later one is part of", async () => {
+    const { command, story, undo } = await world();
+    const event = (id: string) =>
+      ({ type: "addEvent", id, label: id, summary: "" }) as const;
+    await command(event("war"), RUN);
+    await command(event("feast"), RUN);
+    await command(event("siege"));
+    await command({
+      type: "setEventParent",
+      event: "siege",
+      parentEventId: "war",
+    });
+    const undone = await undo();
+    expect((await story()).timeline.events.map(({ id }) => id)).toEqual([
+      "siege",
+      "war",
+    ]);
+    expect(stays(undone)).toEqual(["storyRecords/event/war whole: needed"]);
+  });
+
+  test("puts events back inside the one it removed, and takes eras back", async () => {
+    const { command, story, undo } = await world();
+    const eras = (label: string): StoryCommand => ({
+      type: "setEraConfig",
+      eras: [{ id: "e", label, name: "Era", direction: "forward", epoch: 0 }],
+    });
+    for (const id of ["war", "siege", "breach"])
+      await command({ type: "addEvent", id, label: id, summary: "" });
+    for (const [event, parentEventId] of [
+      ["siege", "war"],
+      ["breach", "siege"],
+    ] as const)
+      await command({ type: "setEventParent", event, parentEventId });
+    const before = await story();
+    await command({ type: "removeEvent", id: "siege" }, RUN);
+    await command(eras("AT"), RUN);
+    const between = await story();
+    expect(between.timeline.events).toContainEqual({
+      id: "breach",
+      label: "breach",
+      summary: "",
+      parentEventId: "war",
+    });
+    expect(between.eraConfig?.eras).toHaveLength(1);
+    expect((await undo()).stayed).toEqual([]);
+    expect(await story()).toEqual(before);
+  });
+
   test("doesn't bring back a link to something that is gone", async () => {
     const { command, story, undo } = await world();
     await command({ type: "addEvent", id: "e", label: "Storm", summary: "" });

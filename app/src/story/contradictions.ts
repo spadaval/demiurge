@@ -12,6 +12,7 @@ import {
   type TimelineProblem,
 } from "../time/chronology";
 import { timelineProblems } from "../time/commands";
+import { eventCycleMessage } from "../time/hierarchy";
 import type { EventId } from "../time/timeline";
 import { describeMismatch } from "./calendar";
 import { countProblems } from "./counts";
@@ -48,13 +49,18 @@ export type Contradiction =
 /**
  * A timeline problem's message, with a duration in a year-based story said
  * in units (`2 weeks give or take 3.5 days`) rather than fractional years,
- * fine enough that the mismatch it reports shows (`describeMismatch`).
+ * fine enough that the mismatch it reports shows (`describeMismatch`), and
+ * events that are part of each other by their labels.
  */
 export function timelineProblemMessage(
   story: Story,
   problem: TimelineProblem,
 ): string {
   story = activeStory(story);
+  if (problem.kind === "event_cycle")
+    return eventCycleMessage(
+      problem.events.map((id) => `"${refLabel(story, { kind: "event", id })}"`),
+    );
   if (
     problem.kind !== "inconsistent_duration" ||
     problem.unit !== "year" ||

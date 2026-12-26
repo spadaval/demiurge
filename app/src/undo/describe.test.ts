@@ -268,3 +268,76 @@ test("names every kind it changed, unless there are too many to read", async () 
     "2 articles, 1 event, 1 fact, 1 motivation and 4 more",
   );
 });
+
+test("says what an event is part of, and the world's eras, in words", async () => {
+  const w = await world();
+  for (const [id, label] of [
+    ["war", "The war"],
+    ["siege", "The siege"],
+  ] as const)
+    await w.command({ type: "addEvent", id, label, summary: "" }, w.storage);
+  await w.command({
+    type: "setEventParent",
+    event: "siege",
+    parentEventId: "war",
+  });
+  await w.command({
+    type: "setEraConfig",
+    eras: [
+      {
+        id: "bt",
+        label: "BT",
+        name: "Before Tide",
+        direction: "backward",
+        epoch: 0,
+      },
+      {
+        id: "at",
+        label: "AT",
+        name: "After Tide",
+        direction: "forward",
+        epoch: 0,
+        present: 212,
+      },
+    ],
+  });
+  const shown = await w.describe();
+  expect(shown?.summary).toBe("1 event and story time");
+  const record = (key: string) =>
+    shown?.records.find((each) => each.key === `storyRecords/${key}`);
+  expect(record("event/siege")).toMatchObject({
+    name: "The siege",
+    kind: "Event",
+    parts: [{ label: "Part of", before: null, after: "The war" }],
+  });
+  expect(record("eraConfig")).toMatchObject({
+    name: "The world's eras",
+    kind: "Eras",
+    did: "added",
+  });
+  const said = record("eraConfig")
+    ?.parts.map(({ after }) => after)
+    .join("\n");
+  expect(said).toContain(
+    "BT, Before Tide: counts back from year 0, so 1 BT is year -1\nAT, After Tide:",
+  );
+  expect(said).toContain("it is now 212 AT");
+});
+
+test("shows what the eras were and what they are", async () => {
+  const w = await world();
+  const eras = (epoch: number): StoryCommand => ({
+    type: "setEraConfig",
+    eras: [{ id: "a", label: "AT", name: "Tide", direction: "forward", epoch }],
+  });
+  await w.command(eras(0), w.storage);
+  await w.command(eras(50));
+  expect((await w.describe())?.records[0]?.parts).toEqual([
+    {
+      key: "data:eras",
+      label: "Eras",
+      before: "AT, Tide: counts on from year 0, so 1 AT is year 1",
+      after: "AT, Tide: counts on from year 50, so 1 AT is year 51",
+    },
+  ]);
+});

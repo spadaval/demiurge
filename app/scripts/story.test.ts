@@ -998,7 +998,7 @@ describe("story CLI", () => {
     const wrong = cli(file, "render", "--section", "open-questions");
     expect(wrong.code).toBe(2);
     expect(wrong.stderr).toContain(
-      "no section open-questions: --section takes premise, craft, people,",
+      "no section open-questions: --section takes premise, craft, eras, people,",
     );
   });
 
@@ -1790,6 +1790,7 @@ describe("story CLI", () => {
     ok("add-drive", "keep-quiet", "Keep the wreck quiet");
     ok("add-event", "letter", "The letter arrives");
     ok("set-position", "letter", "18");
+    ok("add-event", "storm", "The storm");
     for (const spec of Object.values(EDITS)) {
       const [name] = spec.example;
       if (name?.startsWith("remove-") || name?.startsWith("unrelate-")) {

@@ -7,6 +7,9 @@
  * - an event's start is `<=` its end;
  * - `a before b` is `a.end < b.start`; `during` and `simultaneous` are `<=`
  *   edges between starts and between ends;
+ * - an event that is part of another (`parentEventId`) is `during` it, by the
+ *   parents that `resolveEventHierarchy` finds. A `during` constraint says
+ *   the same of two events that overlap without one being part of the other;
  * - each frame's clock is a chain of time points, one per distinct position
  *   bound, joined by `<` edges. A position `[start, end)` is
  *   `T(start) <= e.start` and `e.end < T(end)` (`<=` for an exact position),
@@ -45,6 +48,7 @@
 
 import type { SceneRef } from "../outline/outline";
 import { type Interval, referenceIntervals } from "./frames";
+import { resolveEventHierarchy } from "./hierarchy";
 import {
   type EventId,
   type FrameId,
@@ -59,6 +63,8 @@ import {
 /** Where an ordering edge came from, so a contradiction can name its causes. */
 export type Origin =
   | { kind: "constraint"; id: string }
+  /** `event` is part of `parent`. */
+  | { kind: "parent"; event: EventId; parent: EventId }
   | { kind: "placement"; scene: string }
   /** `scene` was placed by default right after `after`. */
   | { kind: "default_placement"; scene: string; after: string }
@@ -116,6 +122,15 @@ export type TimelineProblem =
       between: { min: number; max: number };
       unit: string;
       message: string;
+    }
+  | {
+      /** Events that sync left part of each other, in a circle. */
+      kind: "event_cycle";
+      /** Each part of the next, and the last of the first; `severed` first. */
+      events: EventId[];
+      /** The one that counts as part of nothing (`resolveEventHierarchy`). */
+      severed: EventId;
+      message: string;
     };
 
 /**
@@ -165,7 +180,10 @@ export interface Chronology {
   readonly timeline: Timeline;
   /** Every scene in narrative order. */
   readonly scenes: readonly SceneRef[];
-  /** Contradictions, and references to events or frames that don't exist. */
+  /**
+   * Contradictions, references to events or frames that don't exist, and
+   * events that are part of each other.
+   */
   readonly problems: readonly TimelineProblem[];
   /** Default placements to confirm, in narrative order. */
   readonly hints: readonly PlacementHint[];
@@ -293,6 +311,15 @@ export function compileChronology(
         id: constraint.id,
       });
     }
+  }
+
+  const hierarchy = resolveEventHierarchy(timeline.events);
+  problems.push(...hierarchy.problems);
+  for (const [event, parent] of hierarchy.parents) {
+    const a = eventIndex.get(event);
+    const b = eventIndex.get(parent);
+    if (a !== undefined && b !== undefined)
+      relate(a, "during", b, { kind: "parent", event, parent });
   }
 
   const placed = new Map<string, boolean>();
@@ -571,6 +598,8 @@ export function describeOrigin(origin: Origin): string {
   switch (origin.kind) {
     case "constraint":
       return `constraint ${origin.id}`;
+    case "parent":
+      return `${origin.event} being part of ${origin.parent}`;
     case "placement":
       return `the placement of scene ${origin.scene}`;
     case "default_placement":

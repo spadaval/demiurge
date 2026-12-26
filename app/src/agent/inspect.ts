@@ -353,7 +353,8 @@ function storedRef(value: Record<string, JsonValue | undefined>) {
  * The refs a query's data names, anywhere in it, in the order they appear,
  * read by what each field means: a whole ref under `ref` or `on` (`show`,
  * `touches`, `mentions`, `contradictions`), a scene's ID under `scene`
- * (`scenes`, `readerOrder`), whatever the ID holds, a ref stored as data
+ * (`scenes`, `readerOrder`), whatever the ID holds, an event's under
+ * `parentEventId`, a ref stored as data
  * (`{ "kind": "count", "id": "oil" }`, as in a fact's `about`), and a list
  * item that is a ref (`readerOrder`'s `withheld`). A query's `lines` are
  * free text and are not read, and only what parses as a ref is kept.
@@ -370,6 +371,7 @@ function dataRefs(data: JsonValue): string[] {
   ) => {
     if (typeof value === "string") {
       if (key === "scene") keep(`scene:${value}`);
+      else if (key === "parentEventId") keep(`event:${value}`);
       else if (key !== null && REF_KEYS.has(key)) keep(value);
       else if (key === null && listOf !== null && listOf !== "lines") {
         keep(listedRef(value));

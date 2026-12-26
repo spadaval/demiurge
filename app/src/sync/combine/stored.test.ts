@@ -11,7 +11,10 @@ import { stateOf } from "../../storage/change-log";
 import { recordedAs } from "../../storage/origin";
 import { TRIAL_STORAGES } from "../../storage/trial-storage";
 import type { StorageAdapter, StoredTalkRecord } from "../../storage/types";
+import type { StoryCommand } from "../../story/commands";
+import { executeStoryCommand, loadStory } from "../../story/store";
 import { readTopic } from "../../talk/records";
+import { resolveEventHierarchy } from "../../time/hierarchy";
 import { undoChange } from "../../undo/undo";
 import { restoreWorld } from "../../undo/world";
 import { inProcessWorker, sqliteD1 } from "../../worker/testing";
@@ -1950,6 +1953,160 @@ describe.each([
     await b.sync();
     await agree(a, b);
     expect(await a.listed()).toEqual([[B1, "A"]]);
+  });
+});
+
+describe.each([
+  ["memory", TRIAL_STORAGES.memory.open],
+  ["IndexedDB", TRIAL_STORAGES.IndexedDB.open],
+] as const)("events inside events, and eras, on %s", (_, open) => {
+  const nest = (event: string, parentEventId: string | null) =>
+    ({ type: "setEventParent", event, parentEventId }) as const;
+  const add = (id: string) =>
+    ({ type: "addEvent", id, label: id, summary: t(id) }) as const;
+  /** Runs a command as the app does, and gives the change's ID. */
+  const command = async (device: Device, one: StoryCommand) => {
+    const id = `change-${++clock}`;
+    await value(
+      executeStoryCommand(
+        recordedAs(device.storage, {
+          who: "writer",
+          label: "test",
+          change: id,
+        }),
+        one,
+      ),
+    );
+    return id;
+  };
+  const read = async (device: Device) => {
+    const story = await value(loadStory(device.storage));
+    const { parents, problems } = resolveEventHierarchy(story.timeline.events);
+    return {
+      story,
+      parents: Object.fromEntries(parents),
+      problems: problems.map((p) => p.kind === "event_cycle" && p.severed),
+    };
+  };
+  /** Both have events a, b, c and p. */
+  const begin = async () => {
+    const all = await setUp(open);
+    for (const id of ["a", "b", "c", "p"]) await command(all.a, add(id));
+    await all.a.sync();
+    await all.b.sync();
+    return all;
+  };
+
+  test.each([
+    ["a into b, then b into a", ["a", "b"], ["b", "a"]],
+    ["b into a, then a into b", ["b", "a"], ["a", "b"]],
+  ] as const)("a loop reads the same on both: %s", async (_, one, other) => {
+    const { a, b, agree } = await begin();
+    await command(a, nest(one[0], one[1]));
+    await command(b, nest(other[0], other[1]));
+    await a.sync();
+    await b.sync();
+    const fresh = await agree(a, b);
+    for (const device of [a, b, fresh]) {
+      expect(await read(device)).toMatchObject({
+        parents: { a: "b" },
+        problems: ["b"],
+      });
+      // Nobody's words are at stake, so nobody is asked about them.
+      expect(await device.listed()).toEqual([]);
+    }
+    // The world still takes edits, and either device can settle it.
+    await command(a, { type: "describeEvent", id: "a", summary: t("later") });
+    await command(b, nest("b", null));
+    await agree(a, b);
+    expect(await read(a)).toMatchObject({ parents: { a: "b" }, problems: [] });
+    has(await b.says(), "later");
+  });
+
+  test.each([
+    ["the one cut", "b", { a: "b" }],
+    ["the one that stood", "a", { b: "a" }],
+  ] as const)("Undo of %s ends a loop on both", async (_, undone, left) => {
+    const { a, b, agree } = await begin();
+    const ofA = await command(a, nest("a", "b"));
+    const ofB = await command(b, nest("b", "a"));
+    await a.sync();
+    await b.sync();
+    await agree(a, b);
+    const [device, change] = undone === "a" ? [a, ofA] : [b, ofB];
+    expect(await device.undo(change)).toMatchObject({
+      outcome: "undone",
+      stayed: [],
+    });
+    await agree(a, b);
+    for (const each of [a, b])
+      expect(await read(each)).toMatchObject({ parents: left, problems: [] });
+  });
+
+  test.each([
+    ["removed first", true],
+    ["filled first", false],
+  ] as const)("an event removed while another goes in it, %s", async (_, first) => {
+    const { a, b, agree } = await begin();
+    const removed = await command(a, { type: "removeEvent", id: "p" });
+    await command(b, nest("c", "p"));
+    for (const device of first ? [a, b] : [b, a]) await device.sync();
+    await agree(a, b);
+    // Both read c as part of nothing, with no problem to settle.
+    for (const device of [a, b])
+      expect(await read(device)).toMatchObject({ parents: {}, problems: [] });
+    // Undo brings the event back, and c is part of it again.
+    await a.undo(removed);
+    await agree(a, b);
+    for (const device of [a, b]) {
+      const { story, parents } = await read(device);
+      expect(story.timeline.events.map(({ id }) => id)).toContain("p");
+      expect(parents).toEqual({ c: "p" });
+    }
+  });
+
+  test("a new name and a new parent of one event are both kept", async () => {
+    const { a, b, agree } = await begin();
+    await command(a, nest("a", "p"));
+    await command(b, { type: "describeEvent", id: "a", label: "Renamed" });
+    await a.sync();
+    await b.sync();
+    await agree(a, b);
+    const { story } = await read(a);
+    expect(story.timeline.events.find(({ id }) => id === "a")).toEqual({
+      id: "a",
+      label: "Renamed",
+      summary: t("a"),
+      parentEventId: "p",
+    });
+  });
+
+  test("eras set on both are one device's, whole", async () => {
+    const { a, b, agree } = await begin();
+    const eras = (id: string, epoch: number): StoryCommand => ({
+      type: "setEraConfig",
+      eras: (["backward", "forward"] as const).map((direction) => ({
+        id: `${id}-${direction}`,
+        label: `${id}${direction}`,
+        name: `${id} ${direction}`,
+        direction,
+        epoch,
+      })),
+    });
+    await command(a, eras("x", 0));
+    await command(b, eras("y", 100));
+    await a.sync();
+    await b.sync();
+    await agree(a, b);
+    const [ofA, ofB] = [await read(a), await read(b)];
+    expect(ofA.story.eraConfig).toEqual(ofB.story.eraConfig);
+    const kept = ofA.story.eraConfig?.eras ?? [];
+    expect(kept).toHaveLength(2);
+    expect(new Set(kept.map(({ epoch }) => epoch)).size).toBe(1);
+    // The other list is there to choose instead.
+    expect((await a.listed()).map(([at]) => at)).toEqual([
+      "storyRecords/eraConfig data:eras",
+    ]);
   });
 });
 
