@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-km59
 title: Atelier pre-commit hook refuses a catch-up merge of master into an item branch
-status: open
+status: done
 mission: null
 labels: []
 priority: low
@@ -27,3 +27,7 @@ Merging `master` into an item's branch to catch up fails at Atelier's pre-commit
 ## Scope
 
 The hook lives in Atelier, not in this repository. If the fix belongs upstream, this item ends at a filed upstream report and a note here of where it went.
+
+## Report
+
+Fixed in Atelier by f6d723971 (2026-12-12): the pre-commit hook leaves out records that arrive unchanged from the base being merged (caughtUpTo in its hooks.ts). Checked with the installed 0.13.0 in a clone: merging master into worldcrafter-giw1, 678 commits behind, staged 116 record files, and the commit passed the hook without ATELIER_SKIP. The same hook refused a broken record there, so it was running.
