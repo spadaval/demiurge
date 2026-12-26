@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-pq2y
 title: Run final assembled Co-author eval and end-to-end continuity eval, and close worldcrafter-khao
-status: open
+status: building
 mission: worldcrafter-4jvf
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-nxmx
 - worldcrafter-gdym
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A6f4033f2-4ae1-40c8-9fa5-841b12794775%3Adelegate-task%3Aimpl-worldcrafter-pq2y-r1
 ready: null
 trivial: null
 caused_by: null
