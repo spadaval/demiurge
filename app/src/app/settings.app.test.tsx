@@ -1109,4 +1109,18 @@ test("the Co-author preset is opt-in and can be replaced with custom instruction
   await type(field("System prompt", defaults), "Keep this custom prompt.");
   expect(preset.value).toBe("");
   expect(stored()).toBe("Keep this custom prompt.");
+  // Choosing a preset preserves the custom prompt for Undo and Custom re-selection.
+  await select("Story Sketch / Brainstorm");
+  expect(stored()).toContain("# Finding a story");
+  const customOption =
+    preset.querySelector<HTMLOptionElement>('option[value=""]');
+  expect(customOption?.disabled).toBe(false);
+  await click(button("Undo", defaults));
+  expect(preset.value).toBe("");
+  expect(stored()).toBe("Keep this custom prompt.");
+  await select("Co-author");
+  expect(stored()).not.toContain("Keep this custom prompt.");
+  await select("");
+  expect(preset.value).toBe("");
+  expect(stored()).toBe("Keep this custom prompt.");
 });
