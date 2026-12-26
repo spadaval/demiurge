@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-31xw
 title: Build scroll-driven Entity Dossier with Horizon Bar and fractal zoom, and retire Cast
-status: building
+status: in_review
 mission: worldcrafter-4jvf
 labels: []
 priority: high
