@@ -102,3 +102,7 @@ to the invented harbour world already in `timeline-seed.ts`.
 - New tests: 26 for the editor, with every field tried both in the panel and on the page, and 4
   for what changes at an event. The Timeline's page setup moved to
   `src/test/world-page.tsx` so both files share it.
+
+### Responses
+
+- 1-xluu.1: fixed in b0bada5056446f6d7c2731668ece5be6f723c221
