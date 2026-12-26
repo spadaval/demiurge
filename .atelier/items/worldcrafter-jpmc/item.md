@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-jpmc
 title: Add Relationship, EntityState, Etude/EtudeLink, Count.about, all registrations and sync trials
-status: building
+status: in_review
 mission: worldcrafter-4jvf
 labels: []
 priority: high
