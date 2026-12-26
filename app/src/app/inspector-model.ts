@@ -23,7 +23,6 @@ import type { Position, TimeEvent } from "~/time/timeline";
 import { WORLD_FRAME } from "~/time/timeline";
 
 export const INSPECTOR_VIEWS = [
-  { id: "cast", title: "Cast & motivations" },
   { id: "questions", title: "Open questions" },
   { id: "timeline", title: "Timeline" },
   { id: "reader-order", title: "Scene order" },
@@ -36,15 +35,22 @@ export type InspectorView = (typeof INSPECTOR_VIEWS)[number]["id"];
 export type InspectorAt =
   | { readonly kind: "view"; readonly view: InspectorView }
   | { readonly kind: "record"; readonly ref: Ref }
+  /** The old Cast page, whose people are in their folder now. */
+  | { readonly kind: "people" }
   | { readonly kind: "unknown"; readonly text: string };
 
 const isView = (text: string): text is InspectorView =>
   INSPECTOR_VIEWS.some(({ id }) => id === text);
 
+/** What saved tabs and old links call the page People took the place of. */
+const CAST = "cast";
+
 /** The World tab's place, from the URL's `at`: a view's ID or a ref. */
 export function parseAt(text: string | undefined): InspectorAt {
-  if (text === undefined || text === "") return { kind: "view", view: "cast" };
+  if (text === undefined || text === "")
+    return { kind: "view", view: "timeline" };
   if (isView(text)) return { kind: "view", view: text };
+  if (text === CAST) return { kind: "people" };
   const ref = parseRef(text);
   return ref.isOk()
     ? { kind: "record", ref: ref.value }
@@ -56,7 +62,9 @@ export const atText = (at: InspectorAt): string =>
     ? at.view
     : at.kind === "record"
       ? formatRef(at.ref)
-      : at.text;
+      : at.kind === "people"
+        ? CAST
+        : at.text;
 
 export const viewTitle = (view: InspectorView): string =>
   INSPECTOR_VIEWS.find(({ id }) => id === view)?.title ?? view;
@@ -104,7 +112,8 @@ export function momentInYear(story: Story, position: Position): string | null {
     Math.ceil(Math.max(position.end, year + 1)) === year + 1;
   const moment = !oneYear
     ? when
-    : when === `year ${year}`
+    : // Without a calendar, a part of a year is only a number: `year 12.002`.
+      when.startsWith("year ")
       ? ""
       : when.replace(new RegExp(` ${year}(?!\\d)`), "");
   return [moment, precision ?? ""].filter((t) => t !== "").join(", ") || null;
@@ -113,7 +122,7 @@ export function momentInYear(story: Story, position: Position): string | null {
 // ── Rail ─────────────────────────────────────────────────────────────────
 
 /**
- * The rail's count beside each view: actors, undecided questions, events
+ * The rail's count beside each view: undecided questions, events
  * placed on the world clock, scenes, and contradictions kept.
  */
 export function inspectorCounts(
@@ -121,7 +130,6 @@ export function inspectorCounts(
   contradictions: readonly Contradiction[],
 ): Record<InspectorView, number> {
   return {
-    cast: story.actors.length,
     questions: story.openQuestions.filter(
       (q) => questionState(story, q).state === "undecided",
     ).length,

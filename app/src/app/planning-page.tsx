@@ -1,5 +1,5 @@
 /**
- * The frame of the World's planning pages (Scene order, Timeline, Cast, Open
+ * The frame of the World's planning pages (Scene order, Timeline, Open
  * questions, Contradictions): a title, one line of counts, the list with the
  * way to add to it at its end, and a drawing with a prompt while there is
  * nothing to list.
@@ -9,7 +9,6 @@ import { Plus } from "lucide-react";
 import { nanoid } from "platejs";
 import type { ReactNode } from "react";
 import type { StoryCommand } from "~/story/commands";
-import { ArticleCreationProblem } from "./article-create";
 import { useBibleEdits } from "./bible-edit";
 import { EmptySky } from "./empty-sky";
 import { useForms } from "./form-drafts";
@@ -18,10 +17,6 @@ import { TextForm } from "./inspector-edits";
 import { type InspectorView, viewTitle } from "./inspector-model";
 
 const pages = {
-  cast: {
-    empty: "Everyone who shapes the story, and what each of them wants.",
-    action: "Add person",
-  },
   timeline: {
     empty: "What happened and when, before the first page and after it.",
     action: "Add event",
@@ -69,15 +64,12 @@ export function PlanningPage({
   after?: ReactNode;
 }) {
   const { writable, pending } = useBibleEdits();
-  const { articles, manuscript } = useServices();
-  const creating = useStore(articles.creation);
+  const { manuscript } = useServices();
   const creatingScene = useStore(manuscript.creation);
   const forms = useForms(`plan:${view}`);
   const adding = forms.open("add");
   const page = pages[view];
-  const waiting =
-    (view === "cast" && creating.pending) ||
-    (view === "reader-order" && creatingScene.pending);
+  const waiting = view === "reader-order" && creatingScene.pending;
   // A scene is made beside the scene it follows; only an empty manuscript
   // has nowhere else to start one.
   const action = writable && !adding && (empty || view !== "reader-order") && (
@@ -87,8 +79,7 @@ export function PlanningPage({
       disabled={pending}
       aria-disabled={waiting || undefined}
       onClick={(event) => {
-        if (view === "cast") void articles.create({ kind: "person" });
-        else if (view === "reader-order")
+        if (view === "reader-order")
           void manuscript.createScene(undefined, event.currentTarget);
         else forms.show("add");
       }}
@@ -97,7 +88,7 @@ export function PlanningPage({
       <span>{page.action}</span>
     </button>
   );
-  const form = adding && view !== "cast" && view !== "reader-order" && (
+  const form = adding && view !== "reader-order" && (
     <TextForm
       {...fields[view]}
       name={page.action}
@@ -124,7 +115,6 @@ export function PlanningPage({
         <EmptySky view={view} />
         {title}
         <p>{page.empty}</p>
-        {view === "cast" && <ArticleCreationProblem />}
         {form || action}
       </div>
     );
@@ -135,7 +125,6 @@ export function PlanningPage({
         {tools}
         <p className="page-meta report-summary">{meta}</p>
       </header>
-      {view === "cast" && <ArticleCreationProblem />}
       {children}
       {form || action}
       {after}

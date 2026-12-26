@@ -547,7 +547,9 @@ test("a rejected field stays visible after tab replacement and blocks departure 
   await until(
     () => f.services.home.field("summary").state.get().problem !== null,
   );
-  await act(() => f.router.navigate({ to: "/world", search: { at: "cast" } }));
+  await act(() =>
+    f.router.navigate({ to: "/world", search: { at: "timeline" } }),
+  );
   expect(homeLink(f.view)?.hasAttribute("aria-current")).toBe(false);
   await act(() => f.router.navigate({ to: "/overview" }));
   expect(field(f.view, "Summary").value).toBe("Keep my words");
@@ -642,7 +644,9 @@ for (const width of [320, 860]) {
 test("home marking follows the restored tab, Back and legacy inspector routes", async () => {
   const tabs = keyValue();
   const f = await render({ tabs });
-  await act(() => f.router.navigate({ to: "/world", search: { at: "cast" } }));
+  await act(() =>
+    f.router.navigate({ to: "/world", search: { at: "timeline" } }),
+  );
   expect(homeLink(f.view)?.hasAttribute("aria-current")).toBe(false);
   await act(async () => f.router.history.back());
   await until(() => f.view.querySelector(".pane .home") !== null);

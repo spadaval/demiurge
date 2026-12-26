@@ -562,7 +562,7 @@ test("a Wiki article's Talk starts its first topic", async () => {
   await click(query(".talk-action"));
   expect(subject()).toBe("Pinned to Mara");
   // A lens that is not an article has no Talk in its head row.
-  await act(async () => workspace.commands.showTab("sheet:world/cast"));
+  await act(async () => workspace.commands.showTab("sheet:world/timeline"));
   await settle();
   expect(query(".talk-action")).toBeNull();
 });

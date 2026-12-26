@@ -124,7 +124,10 @@ async function render(workspace: Workspace, path: string) {
     );
   });
   const view = container;
-  await until(() => view.querySelector(".inspector-sheet, .prose") !== null);
+  await until(
+    () =>
+      view.querySelector(".inspector-sheet, .prose, .collection-page") !== null,
+  );
   return { view, router, services };
 }
 
@@ -139,11 +142,11 @@ const title = (view: HTMLElement) => {
   return found instanceof HTMLInputElement ? found.value : found?.textContent;
 };
 
-/** The rows of one part of an article's side column. */
-const infobox = (view: HTMLElement, label: string) =>
+/** The rows of one part of an article, under its text. */
+const part = (view: HTMLElement, label: string) =>
   [
-    ...([...view.querySelectorAll(".infobox-part")]
-      .find((part) => part.querySelector("h2")?.textContent === label)
+    ...([...view.querySelectorAll(".dossier-part")]
+      .find((each) => each.querySelector("h2")?.textContent === label)
       ?.querySelectorAll(".record-row") ?? []),
   ].map((row) => row.textContent);
 
@@ -207,21 +210,20 @@ const touchList = (view: HTMLElement, heading: string) => {
 
 describe("the World inspector", () => {
   test("each half of the sidebar lists its own lenses, and counts only what waits for an answer", async () => {
-    const { view } = await render(await setup(), "/world?at=cast");
+    const { view } = await render(await setup(), "/world?at=timeline");
     const planning = () =>
       [...view.querySelectorAll("#sidebar-plan .rail-place")].map((row) => [
         row.querySelector(".rail-title")?.textContent,
         row.querySelector(".rail-count")?.textContent,
       ]);
-    // Cast is the World's, so the sidebar shows that half.
+    // The timeline is the World's, so the sidebar shows that half.
     expect(planning()).toEqual([
       ["Timeline", undefined],
-      ["Cast", undefined],
       ["Contradictions", "1"],
     ]);
     expect(
       view.querySelector("#sidebar-plan [aria-current='page']")?.textContent,
-    ).toBe("Cast");
+    ).toBe("Timeline");
     await showHalf(view, "Manuscript");
     expect(planning()).toEqual([
       ["Scene order", undefined],
@@ -231,31 +233,46 @@ describe("the World inspector", () => {
   });
 
   test("an inspector sheet shows in the World tab, without scene controls", async () => {
-    const { view } = await render(await setup(), "/world?at=cast");
+    const { view } = await render(await setup(), "/world?at=timeline");
     const tab = view.querySelector(".tab[data-active='true']");
-    expect(tab?.textContent).toBe("Cast & motivations");
+    expect(tab?.textContent).toBe("Timeline");
     expect(view.querySelector(".layers-button")).toBeNull();
     expect(view.querySelector(".stamp")).toBeNull();
     expect(view.querySelector(".inline-generate")).toBeNull();
   });
 
-  test("Cast & motivations puts what people want under their names", async () => {
-    const { view } = await render(await setup(), "/world?at=cast");
-    expect(title(view)).toBe("Cast & motivations");
-    expect(view.querySelector(".report-summary")?.textContent).toBe(
-      "2 people · 1 organization · 3 motivations",
+  test("the old Cast page's address opens the People folder in its tab", async () => {
+    const { view, router, services } = await render(
+      await setup(),
+      "/world?at=cast",
     );
-    expect(rows(view, "People")).toEqual([
-      "Ivo",
-      "Mara",
+    await until(() => view.querySelector(".folder-index") !== null);
+    expect(router.state.location.pathname).toBe("/folder");
+    expect(services.workspace.tabs.get().open).toEqual([
+      "sheet:folder/starter-people",
+    ]);
+    // What its people want is with each of them, and what lies between them
+    // or is nobody's is here.
+    expect(rows(view, "Nobody’s motivations yet")).toEqual([
+      expect.stringContaining("Leave the island"),
+    ]);
+    expect(rows(view, "Motivations at odds")).toEqual([
+      "Keep the lamp litMaraopposesSell the light to the crownKestrel Guild",
+    ]);
+  });
+
+  test("a person's article has what they want", async () => {
+    const { view } = await render(await setup(), "/world?at=actor:mara");
+    expect(part(view, "Motivations")).toEqual([
       "Keep the lamp litShips founder on the reef · Rations the oilfrom The storm · opposes Sell the light to the crown · flips into Leave the island at The wreck",
     ]);
-    expect(rows(view, "Organizations")[1]).toContain("Sell the light");
-    expect(rows(view, "Nobody’s yet")[0]).toContain("Leave the island");
   });
 
   test("a record's detail splits its touches, and its references cross the bible", async () => {
-    const { view, router } = await render(await setup(), "/world?at=cast");
+    const { view, router } = await render(
+      await setup(),
+      "/world?at=actor:mara",
+    );
     await follow(view, "Keep the lamp lit");
     expect(title(view)).toBe("Keep the lamp lit");
     expect(view.querySelector(".inspector-kind")?.textContent).toBe(
@@ -284,7 +301,7 @@ describe("the World inspector", () => {
     expect(view.querySelector(".inspector-kind")?.textContent).toBe("Event");
     // Its survivor and the constraint "the wreck during the storm" are its own.
     expect(touchList(view, "Touches")).toEqual([
-      { kind: "Cast", refs: ["Ivo"] },
+      { kind: "People and groups", refs: ["Ivo"] },
     ]);
     expect(fieldOf(view, "Because of")).toBe("The storm");
     expect(touchList(view, "Touched by")).toContainEqual({
@@ -314,10 +331,10 @@ describe("the World inspector", () => {
     const { view, router } = await render(await setup(), "/world?at=actor:ivo");
     expect(title(view)).toBe("Ivo");
     expect(view.querySelector(".inspector-kind")?.textContent).toBe("Person");
-    expect(infobox(view, "Belongs to")).toEqual([
-      "Kestrel Guildfrom The storm · until The wreck",
+    expect(part(view, "Belongs to")).toEqual([
+      "Kestrel Guildjoined at The storm · left at The wreck",
     ]);
-    await follow(view, "Kestrel Guild", ".infobox");
+    await follow(view, "Kestrel Guild", ".dossier-part");
     expect(title(view)).toBe("Kestrel Guild");
     expect(view.querySelector(".inspector-kind")?.textContent).toBe(
       "Organization",
@@ -509,24 +526,24 @@ describe("the World inspector, in review", () => {
       ],
     };
     const { view } = await render(await setup(story), "/world?at=actor:ivo");
-    expect(infobox(view, "Belongs to")).toEqual([
-      "Kestrel Guildfrom The storm · until The wreck",
+    expect(part(view, "Belongs to")).toEqual([
+      "Kestrel Guildjoined at The storm · left at The wreck",
     ]);
-    await follow(view, "The storm", ".infobox");
+    await follow(view, "The storm", ".dossier-part");
     expect(title(view)).toBe("The storm");
     act(() => root?.unmount());
     container?.remove();
 
     const guild = await render(await setup(story), "/world?at=actor:guild");
     // In story order: from the start first.
-    expect(infobox(guild.view, "Members")).toEqual([
+    expect(part(guild.view, "Members")).toEqual([
       "Mara",
-      "Ivofrom The storm · until The wreck",
+      "Ivojoined at The storm · left at The wreck",
     ]);
   });
 
   test("choosing a view in the rail drawer closes the drawer", async () => {
-    const { view } = await render(await setup(), "/world?at=cast");
+    const { view } = await render(await setup(), "/world?at=timeline");
     const workspace = () => view.querySelector(".workspace");
     await act(async () =>
       view.querySelector<HTMLButtonElement>(".rail-toggle")?.click(),
@@ -539,16 +556,18 @@ describe("the World inspector, in review", () => {
   });
 
   test("the open inspector follows the bible as a command changes it", async () => {
-    const { view, services } = await render(await setup(), "/world?at=cast");
+    const { view, services } = await render(
+      await setup(),
+      "/world?at=timeline",
+    );
     expect(view.querySelector(".page")?.textContent).not.toContain("Brine");
     // Written through the app's bible storage, as an agent's tool calls are.
     (
       await services.bible.execute({
-        type: "addActor",
+        type: "addEvent",
         id: "brine",
-        kind: "person",
-        name: "Brine",
-        notes: "",
+        label: "Brine",
+        summary: "",
       })
     )._unsafeUnwrap();
     await until(
@@ -558,7 +577,10 @@ describe("the World inspector, in review", () => {
   });
 
   test("a failed read of the bible is a notice, until a read succeeds", async () => {
-    const { view, services } = await render(await setup(), "/world?at=cast");
+    const { view, services } = await render(
+      await setup(),
+      "/world?at=timeline",
+    );
     const notice = () => view.querySelector(".notices .notice-error");
     expect(notice()).toBeNull();
     const good = (await storage.storyRecords.load("story"))._unsafeUnwrap();
@@ -573,7 +595,7 @@ describe("the World inspector, in review", () => {
     expect(notice()?.textContent).toContain("The world could not be read");
     expect(notice()?.textContent).toContain("Showing the world as last read.");
     // The last good read stays on the sheet.
-    expect(title(view)).toBe("Cast & motivations");
+    expect(title(view)).toBe("Timeline");
 
     (await storage.storyRecords.save(good))._unsafeUnwrap();
     await act(async () =>
@@ -606,7 +628,8 @@ describe("record touches", () => {
   });
 
   test("the World tab's place parses views and refs", () => {
-    expect(parseAt(undefined)).toEqual({ kind: "view", view: "cast" });
+    expect(parseAt(undefined)).toEqual({ kind: "view", view: "timeline" });
+    expect(parseAt("cast")).toEqual({ kind: "people" });
     expect(parseAt("timeline")).toEqual({ kind: "view", view: "timeline" });
     expect(parseAt("candidate:why-leave/debt")).toEqual({
       kind: "record",

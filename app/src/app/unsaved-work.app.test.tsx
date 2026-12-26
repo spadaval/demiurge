@@ -13,7 +13,13 @@ import type { StorageAdapter } from "~/storage/types";
 import type { StoryCommand } from "~/story/commands";
 import { loadStory } from "~/story/store";
 import { createTalk } from "~/talk/talk";
-import { press, railLines, railRow } from "~/test/rail";
+import {
+  chooseMenuItem,
+  openMenu,
+  press,
+  railLines,
+  railRow,
+} from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace } from "~/workspace/workspace";
 import { preventSwitch } from "./history-control";
@@ -598,12 +604,14 @@ test("a form half filled in is there again after its page was left, listed on Ho
   const f = await render("/world?at=actor:mara", [
     { type: "addActor", id: "mara", name: "Mara", kind: "person", notes: "" },
   ]);
-  await until(() => page().textContent?.includes("Facts") ?? false);
-  await click(labelled("Add fact"));
+  await until(() => page().querySelector(".dossier") !== null);
+  await openMenu(page(), "Add to the story in Mara");
+  await chooseMenuItem("Fact");
   const fact = "A new fact about “Mara”";
   await type(field(fact), "She counts the bells");
   // Another form beside it puts nothing away.
-  await click(labelled("Add motivation"));
+  await openMenu(page(), "Add to the story in Mara");
+  await chooseMenuItem("Motivation");
   const drive = "What does Mara want?";
   expect(field(fact)?.value).toBe("She counts the bells");
 
@@ -656,11 +664,63 @@ test("a form changed back to what it was keeps nothing, so it opens again with w
   const f = await render("/world?at=actor:mara", [
     { type: "addActor", id: "mara", name: "Mara", kind: "person", notes: "" },
   ]);
-  await until(() => page().textContent?.includes("Facts") ?? false);
+  await until(() => page().querySelector(".dossier") !== null);
   const label = "A new fact about “Mara”";
-  await click(labelled("Add fact"));
+  await openMenu(page(), "Add to the story in Mara");
+  await chooseMenuItem("Fact");
   await type(field(label), "S");
   expect(f.services.forms.hasPending()).toBe(true);
   await type(field(label), "");
   expect(f.services.forms.all.get().size).toBe(0);
+});
+
+test("a first note refused by the storage is on its page when the writer comes back from Home", async () => {
+  const f = await render("/world?at=actor:mara", [
+    { type: "addActor", id: "mara", name: "Mara", kind: "person", notes: "" },
+  ]);
+  const stored = async () => (await f.stored()).actors[0]?.notes;
+  const notes = () => [
+    ...page().querySelectorAll<HTMLTextAreaElement>(
+      "textarea[aria-label='Notes']",
+    ),
+  ];
+  await until(() => page().querySelector(".dossier") !== null);
+  expect(notes()).toHaveLength(0);
+  await openMenu(page(), "Add to the story in Mara");
+  await chooseMenuItem("Notes");
+  await type(must(notes()[0]), "She counts the bells.");
+  f.refuse(true);
+  await f.go("/overview");
+  await until(() => unfinished().includes("Notes for Mara"));
+  expect(preventSwitch(f.services)).toContain("record fields");
+
+  await click(
+    must(page().querySelector<HTMLElement>('[aria-label="Unfinished"] a')),
+  );
+  await until(() => page().querySelector(".dossier") !== null);
+  expect(notes().map((field) => field.value)).toEqual([
+    "She counts the bells.",
+  ]);
+  expect(page().querySelector(".record-problem")?.textContent).toContain(
+    "Not saved. This browser is out of space.",
+  );
+  expect(await stored()).toBe("");
+
+  // One field throughout: emptied, written in again, saving and saved.
+  const field = notes()[0];
+  await type(must(field), "");
+  expect(notes()).toEqual([must(field)]);
+  await type(must(field), "She counts the bells twice.");
+  f.refuse(false);
+  const release = f.hold();
+  await click(button(page(), "Try again"));
+  expect(notes()).toEqual([must(field)]);
+  release();
+  await until(() => preventSwitch(f.services) === null);
+  expect(notes()).toEqual([must(field)]);
+  expect(field?.value).toBe("She counts the bells twice.");
+  expect(page().querySelector(".record-problem")).toBeNull();
+  expect(await stored()).toBe("She counts the bells twice.");
+  await f.go("/overview");
+  expect(unfinished()).toBe("");
 });

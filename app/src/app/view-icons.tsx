@@ -23,10 +23,10 @@ import {
   Split,
   StickyNote,
   Tag,
+  Target,
   Timer,
   Trash2,
   UserRound,
-  Users,
 } from "lucide-react";
 import type { Ref, Story } from "~/story/story";
 import type { ArticleKind } from "~/story/wiki";
@@ -44,12 +44,11 @@ import {
   worldTabAt,
 } from "./tab-routes";
 export const viewIcons = {
-  cast: Users,
   "reader-order": ListOrdered,
   questions: CircleHelp,
   contradictions: Split,
   timeline: Timer,
-} satisfies Record<InspectorView, typeof Users>;
+} satisfies Record<InspectorView, LucideIcon>;
 
 /** The one icon each kind of thing has, wherever it shows. */
 export const thingIcons = {
@@ -61,6 +60,8 @@ export const thingIcons = {
   tree: ListTree,
   discussion: MessagesSquare,
   scratchpad: StickyNote,
+  motivation: Target,
+  fact: Tag,
 } as const;
 
 /** An article's, by its kind, in the kind's colour where it is marked. */
@@ -93,7 +94,7 @@ function recordIcon(kind: Ref["kind"]): LucideIcon {
     case "entity":
       return thingIcons.article;
     case "drive":
-      return viewIcons.cast;
+      return thingIcons.motivation;
     case "event":
     case "count":
       return viewIcons.timeline;
@@ -122,7 +123,9 @@ function tabIcon(tab: string): LucideIcon {
           page.ref.kind === "scene"
           ? Info
           : recordIcon(page.ref.kind)
-        : Tag;
+        : page.kind === "people"
+          ? thingIcons.folder
+          : Tag;
   }
   if (tab === TRASH_TAB) return Trash2;
   if (tab === OVERVIEW_TAB) return House;

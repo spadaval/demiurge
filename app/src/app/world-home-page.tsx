@@ -3,6 +3,7 @@ import { Feather, Settings2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { sceneOfDocument } from "~/story/scenes";
 import type { Story } from "~/story/story";
+import { activeStory } from "~/story/trash";
 import { ArticleCreationProblem } from "./article-create";
 import { homeRecents, type RecentWriting } from "./home-recents";
 import { useServices, useStore } from "./hooks";
@@ -11,11 +12,13 @@ import type { SceneRow } from "./manuscript";
 import { ManuscriptCount } from "./manuscript-count";
 import { useManuscriptDownload } from "./manuscript-download";
 import { MenuButton, menuItems } from "./menu";
+import { peopleTab, SharedMotivations } from "./motivations";
 import { ObjectRow } from "./object-row";
 import { objectOfKey } from "./objects";
 import { PageFieldEditor } from "./page-field-editor";
 import { type Rename, worldOfKey } from "./renames";
 import { WaitingReviews } from "./story-review";
+import { StorySheet } from "./story-sheet";
 import { folderTab, OVERVIEW_TAB, tabRoute, worldTab } from "./tab-routes";
 import { TabIcon } from "./view-icons";
 import { when } from "./when";
@@ -222,6 +225,12 @@ export function HomePage() {
           </section>
         )}
         <WaitingReviews />
+        {/* The People folder has them, unless the world has none. */}
+        {story && peopleTab(story) === OVERVIEW_TAB && (
+          <StorySheet story={activeStory(story)} sheet={OVERVIEW_TAB}>
+            <SharedMotivations />
+          </StorySheet>
+        )}
         {story && <HomeDetails story={story} />}
         {writable && !profile && (
           <p className="home-model">
