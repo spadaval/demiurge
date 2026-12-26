@@ -33,7 +33,11 @@ Owes mission criteria 6 and 8:
 
 ## Ready for review
 
-The lead refines the checkable list once `worldcrafter-o645` and `worldcrafter-1tm3` land. It must verify zero internal sidebar, sticky Horizon Bar scroll tracking & Era jumping, immediate `notes` rendering without silent writes, inline fractal zoom on nested events, `prefers-reduced-motion` support, `Cast` retirement & Folder indexes, `cd app && bun run check`, `bun run build`, and `bun run shots <dir>` on 4K and Z Fold (with and without Co-author open).
+- [ ] `article-page.tsx` and its CSS implement the full-width, zero-sidebar **Scroll-Driven Temporal Dossier** matching [comp-dossier.html](../../missions/worldcrafter-4jvf/comp-dossier.html) on both 4K (`780px`–`960px` centered column) and Z Fold (`~499px` with Co-author open): slim sticky **Horizon Bar** (compact entity name, live active Era/date coordinate in `.tabular` `--time`, clickable Era jump strip, `2px` continuous scroll-progress hairline), full-width masthead (`Name`, kind, inline-editable summary, aliases, `⋯` anchored to the title row), and canonical body rendering the Plate document when `documentId` exists or rendering `notes` directly when absent (zero empty center columns, zero silent writes on view).
+- [ ] Chronological Era chapters (from `EraConfig` + unplaced events) animate cleanly on scroll with `prefers-reduced-motion: reduce` respected, display linked events with inline animated **fractal zoom** disclosures over `TimeEvent.parentEventId` (`resolveEventHierarchy` cycle-safe), and present clean unboxed vertical sections for Drives, existing Memberships, Linked Scenes (`In the manuscript`), Mentions, and Citations.
+- [ ] `Cast` is retired (`planning-cast.tsx`, sidebar World lens, route table—redirecting legacy Cast tabs cleanly), Wiki Folder pages are upgraded into scannable Obsidian & Bone indexes, and orphan/colliding drives have a clear home on People/World.
+- [ ] `DESIGN.md` and `app/scripts/shots.ts` are updated for the removed `Cast` page and new Entity Dossier.
+- [ ] `cd app && bun run check`, `bun run build`, `bun run shots /tmp/shots-31xw` (on 4K and Z Fold, with and without Co-author open, verified via visual screenshot inspection), and `bun scripts/check-private-terms.ts --range master..HEAD` pass.
 
 ## Scope
 
