@@ -12,6 +12,7 @@ blocked_by:
 - worldcrafter-1tm3
 implementers:
 - thread:delegated-task:command%3Amcp%3A928fcc0a-bdc4-4327-81b5-dc2230fde373%3Adelegate-task%3Aimpl-worldcrafter-31xw-r1
+- thread:delegated-task:command%3Amcp%3A928fcc0a-bdc4-4327-81b5-dc2230fde373%3Adelegate-task%3Afix-worldcrafter-31xw-1-gyhs
 ready: null
 trivial: null
 caused_by: null
