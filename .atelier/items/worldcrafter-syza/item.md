@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-syza
 title: Build unified docked/page Event Editor with What changes here and fix backstory gap rule
-status: building
+status: in_review
 mission: worldcrafter-4jvf
 labels: []
 priority: high
