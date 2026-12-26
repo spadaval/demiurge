@@ -60,3 +60,7 @@ A scene can now revisit an event without giving away a later revelation. Both th
 - `bun scripts/eval-coauthor.ts --measure-only` counted 1,941 characters in the system prompt and 11,282 in tool definitions, or 13,223 combined. The serialized tools array measured 11,290 characters, or 13,231 with the prompt. No live model runs were needed.
 - `bun run check` passed all 6,370 tests across 263 files. `bun run build` passed. `bun scripts/check-private-terms.ts --range master..HEAD` exited successfully but skipped the scan because this machine has no denylist.
 - The full `bun run check:fast` passed with the TypeScript cache warm. An earlier parallel run exceeded the merge stress test and markup streaming time limits. Both passed in the serial suite and the final parallel suite without changes to either test or its limits.
+
+### Responses
+
+- 1-zppa.1: fixed in 2490a436b94b5c8999af5a0c193dbcc6dcdec1ae
