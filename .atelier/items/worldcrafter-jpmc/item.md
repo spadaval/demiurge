@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-jpmc
 title: Add Relationship, EntityState, Etude/EtudeLink, Count.about, all registrations and sync trials
-status: open
+status: building
 mission: worldcrafter-4jvf
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-1tm3
 - worldcrafter-kv1y
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A928fcc0a-bdc4-4327-81b5-dc2230fde373%3Adelegate-task%3Aimpl-worldcrafter-jpmc-r1
 ready: null
 trivial: null
 caused_by: null
