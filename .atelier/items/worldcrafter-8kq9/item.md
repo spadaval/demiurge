@@ -51,6 +51,41 @@ The Timeline now reads by era, opens an event in place to what is inside it,
 and lets the writer set a date or an order without leaving the list.
 `worldcrafter-syza` and `worldcrafter-gdym` can build on it.
 
+### Round 2
+
+A new implementer took this over from the round 1 thread to fix the five
+findings of `1-pee1`. A drag no longer says anything about rows it didn't
+move, and a date form no longer changes a date it was only opened on.
+
+- **Order (1-pee1.1).** The loop that added links until the list looked right is
+  gone. A move can add a link between the moved row and the one now above it,
+  another to the one now below it, and one between the two it left if they were
+  ordered through it. That is three at most. The list works out the rest: a link
+  moves the event it was set on to beside the other. So moving A past E is saved
+  as "A after E" and moving E above A as "E before A". They mean the same, and
+  the wording is the only thing that tells the two moves apart. The result
+  doesn't depend on the order links are stored in, which a reload changes.
+- **Gaps (1-pee1.2).** A move that would turn round a pair with a gap is refused
+  before anything is removed: "“B” is set to happen 3 years after “A”. Remove that
+  to move it past".
+- **Spans (1-pee1.3).** A span whose end no era can say opens in plain calendar
+  years with None chosen. A test opens and saves spans over six sets of eras.
+  Beside it, a form left open while its era was removed would have read "4 BT" as
+  year 4. It now asks for another era.
+- **Other clocks (1-pee1.4).** A clock of days reads and writes the numbers on its
+  row. "3" with no Until is now the moment "day 3"; "day 3 to 4" needs its Until.
+- **Eras on the spine (1-pee1.5).** A dated event with nothing above it in its own
+  era has a quiet line there, with its date and what it is inside. Pressing it
+  opens the way and puts focus on the event's one row. An undated event inside a
+  dated one gets no such line under Unplaced, as it has no era to be missing from.
+
+Known limit: a row with no date can shift when another is dragged, if a link the
+drag takes back was all that held it. Put E above A, then drag A above E, and E
+goes back to its place by name. Holding it would need a link nobody stated, as in
+1-pee1.1. In 250 random runs on undated lists the first drag always left the list
+as dropped, and each of the next five did 92 to 95% of the time. If that turns out
+to annoy, the list's last order could be kept on the device as a hint.
+
 ### What was built
 
 - **Spine** (`planning-timeline.tsx`, `timeline.css`): events under their own
@@ -76,11 +111,10 @@ and lets the writer set a date or an order without leaving the list.
 
 - An undated event stays under Unplaced even when events inside it have dates,
   because the item asks for strict grouping by the event's own date.
-- A move adds "before" links only to the two rows it now stands between, and
-  only where the order isn't known already. It removes the links the move
-  contradicts, and joins the two rows it left if they were ordered through it. A
-  link with a gap set on it stays. Where unrelated undated events would still
-  sort differently from the drop, one more link is added to hold the row above.
+- A move adds links only to the two rows it now stands between, and only where
+  the order isn't known already. It removes the links the move contradicts, and
+  joins the two rows it left if they were ordered through it. A link with a gap
+  set on it is never removed.
 - A date is never changed by a drag. A drop that a date rules out is refused
   with the reason. A row can't be dragged into another era; its date says that.
 - The Eras… button shows only in a world that counts years, as eras apply only
@@ -91,9 +125,9 @@ and lets the writer set a date or an order without leaving the list.
 
 ### Limits
 
-- Ordering compares every two events. For 500 events the spine takes about
-  0.13 s to work out here, once for each change to the story, and the table
-  0.05 s more while it is shown.
+- Ordering compares every two events. For 500 events and 200 links the
+  spine takes about 0.06 s to work out here, once for each change to the story,
+  the table 0.02 s more while it is shown, and a move 0.03 s.
 - A date that contradicts a "before" or "after" link is saved, as it is from the
   co-author, and the report under the page says so. That sentence comes from the
   chronology and names events by ID ("the position of bell in frame world"). It
@@ -102,18 +136,16 @@ and lets the writer set a date or an order without leaving the list.
 
 ### Checks
 
-- `bun run check` passes on the submitted code: types, lint and 6,292 tests.
-  New ones are `timeline-model.test.ts` (which drops every row at every place in
-  four sets of links and finds it there), `timeline.app.test.tsx` and one in
-  `bible.test.ts`. Two expectations in `inspector.test.tsx` changed with the page.
+- `bun run check:fast` passes on round 2's code: types, lint and 6,308
+  tests. New ones cover each finding in `timeline-model.test.ts`, and the gap and the lines
+  under another era in `timeline.app.test.tsx`. One chain left the test that drops
+  every row at every place, because of the limit above, and has a test of its own.
 - `bun run build` passes.
-- `bun run shots /tmp/shots-8kq9` passes for all 412 pictures, none scrolling
-  sideways. After the last fix, to which tab the date form opens on, the
-  Timeline's 20 were taken again. Seven shots are new, from a seeded world with
-  eras (`scripts/timeline-seed.ts`), and `timeline-table` fails if the switch
-  shows on a page under 1080px. I looked at the Timeline's pictures on 4K, on the
-  Fold, and on the Fold beside the co-author.
-- In headless Chrome, by a script that isn't committed: Alt and an arrow key keep
+- `bun run shots` was run for the Timeline's ten pages on both screens, 20
+  pictures, none scrolling sideways. `timeline-reference` is new. I looked at
+  seven of them, on 4K, on the Fold and on the Fold beside the co-author. The full
+  set of 412 was last taken in round 1.
+- In round 1, in headless Chrome, by a script that isn't committed: Alt and an arrow key keep
   focus on the moved row, a dragged row lands where it is dropped, focus goes to
   the next undated event after a date is set, and with
   `prefers-reduced-motion: reduce` nothing animates.
