@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-i70p
-title: Make check:story-trees clean up after a failure and say when the build is missing
+title: Say when the build is missing instead of timing out in the headless-Chrome checks
 status: open
 mission: null
 labels: []
