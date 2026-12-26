@@ -21,7 +21,7 @@ import {
   continuityScenes,
 } from "./fixtures/continuity-world";
 
-export const ingestionMessage = `Store this settled story world using the production tools, including dates, changes, bonds, numeric tracks and who knows each secret when. Choose the appropriate available record homes. Use direct tool calls; run is unavailable here. Do not draft scenes or prose. Do not omit future events or secret truths.\n\n${continuityBraindump}`;
+export const ingestionMessage = `Store this settled story world using the production tools, including dates, changes, bonds, numeric tracks and who knows each secret when. Choose the appropriate available record homes. Save everything directly without asking for confirmation; if a detail has no dedicated field in the available tools, store it in the best available record or notes instead of stopping. Use direct tool calls; run is unavailable here. Do not draft scenes or prose. Do not omit future events or secret truths.\n\n${continuityBraindump}`;
 
 export function recordCounts(story: Story) {
   const result: Record<string, number> = {
@@ -95,15 +95,24 @@ const normalized = (s: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
+const withoutArticle = (s: string) => normalized(s).replace(/^the /, "");
 function resolveAnchor<T extends { id: string }>(
   records: readonly T[],
   label: string,
   name: (record: T) => string,
   kind: string,
 ): T {
-  const matches = records.filter(
-    (record) => normalized(name(record)) === normalized(label),
-  );
+  const target = normalized(label);
+  const targetBare = withoutArticle(label);
+  const exact = records.filter((record) => normalized(name(record)) === target);
+  const matches =
+    exact.length === 1
+      ? exact
+      : records.filter(
+          (record) =>
+            withoutArticle(name(record)) === targetBare ||
+            withoutArticle(record.id) === targetBare,
+        );
   if (matches.length !== 1)
     throw new Error(
       `Missing or ambiguous ${kind} anchor "${label}" (${matches.length} matches). Available: ${records.map((r) => `${r.id}: ${name(r)}`).join("; ")}`,
@@ -135,16 +144,18 @@ export async function attachScene(
     (a) => a.name,
     "viewpoint",
   ).id;
-  const withholds: Ref[] = draft.withholds.map((phrase) => {
+  const withholds: Ref[] = [];
+  const unresolvedWithholds: string[] = [];
+  for (const phrase of draft.withholds) {
     const records = story.facts.filter((fact) =>
       normalized(fact.text).includes(normalized(phrase)),
     );
-    if (records.length !== 1 || !records[0])
-      throw new Error(
-        `Missing or ambiguous secret Fact anchor "${phrase}" (${records.length} matches). Ingested facts: ${story.facts.map((f) => `${f.id}: ${f.text}`).join("; ")}`,
-      );
-    return { kind: "fact", id: records[0].id };
-  });
+    if (records.length === 1 && records[0]) {
+      withholds.push({ kind: "fact", id: records[0].id });
+    } else {
+      unresolvedWithholds.push(phrase);
+    }
+  }
   const positions = story.timeline.positions.filter(
     (p) => p.event === event.id && p.frame === WORLD_FRAME,
   );
@@ -180,8 +191,17 @@ export async function attachScene(
         }
       : scene,
   );
+  // Register the scene's own timeline event so placements and positions compile
+  // cleanly without spurious missing-event contradictions.
+  const sceneEvent = sceneEventId(id);
+  if (!story.timeline.events.some((e) => e.id === sceneEvent))
+    story.timeline.events.push({
+      id: sceneEvent,
+      label: draft.title,
+      summary: "",
+    });
   // Exactly the ingested event's interval, not a second hand-authored chronology.
-  story.timeline.positions.push({ ...position, event: sceneEventId(id) });
+  story.timeline.positions.push({ ...position, event: sceneEvent });
   const placement = {
     scene: id,
     continues: false,
@@ -205,6 +225,7 @@ export async function attachScene(
     actors,
     viewpoint,
     withholds,
+    unresolvedWithholds,
     position,
     placement,
     snapshot,
@@ -346,6 +367,7 @@ export async function runContinuity(
         fallbackTitle:
           continuityScenes.find((s) => s.id === anchor.draft)?.title ??
           anchor.draft,
+        bounds: { maxTurns: 8, maxToolCalls: 24, maxSuggestions: 12 },
         fetch: audited,
         stream: false,
       });

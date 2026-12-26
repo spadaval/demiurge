@@ -744,6 +744,107 @@ describe("Pi agent bookkeeping", () => {
     expect(scripted.requests.length).toBeLessThanOrEqual(2);
   });
 
+  test("default bounds allow more than 8 query calls before staging a discrepancy and describe withheld facts", async () => {
+    const storage = createMemoryStorage();
+    const story = structuredClone(newStory(""));
+    story.actors = [{ id: "mara", name: "Mara", kind: "person", notes: "" }];
+    story.facts = [
+      {
+        id: "seal",
+        text: "Mara forged the charter seal.",
+        about: [{ kind: "actor", id: "mara" }],
+      },
+    ];
+    story.timeline.events = [{ id: "e1", label: "Inspection", summary: "" }];
+    (await saveStory(storage, story, 1))._unsafeUnwrap();
+    (
+      await addSceneWithDocument(
+        storage,
+        {
+          id: "s-bounds",
+          title: "Inspection",
+          updatedAt: 2,
+          content: [
+            {
+              type: "p",
+              id: "p1",
+              children: [{ text: "Mara revealed the forged seal." }],
+            },
+          ],
+        },
+        2,
+      )
+    )._unsafeUnwrap();
+    const withScene = (await loadStory(storage))._unsafeUnwrap();
+    withScene.scenes = withScene.scenes.map((s) =>
+      s.id === "s-bounds"
+        ? {
+            ...s,
+            actors: ["mara"],
+            depicts: ["e1"],
+            withholds: [{ kind: "fact", id: "seal" }],
+          }
+        : s,
+    );
+    (await saveStory(storage, withScene, 3))._unsafeUnwrap();
+
+    const snapshot = captureProseSnapshot({
+      documentId: "s-bounds",
+      editor: createDocumentEditor([
+        {
+          type: "p",
+          id: "p1",
+          children: [{ text: "Mara revealed the forged seal." }],
+        },
+      ]),
+    });
+
+    const nineQueries = Array.from({ length: 9 }, (_, i) => ({
+      id: `q${i}`,
+      name: "show",
+      args: { ref: "actor:mara" },
+    }));
+    const scripted = createScriptedFetch([
+      { kind: "tool_calls", calls: nineQueries },
+      {
+        kind: "tool_calls",
+        calls: [
+          {
+            id: "d1",
+            name: "propose_discrepancy",
+            args: {
+              description: "The scene reveals the withheld charter seal.",
+              subjects: ["actor:mara"],
+              rationale: "fact:seal is withheld in this scene.",
+            },
+          },
+        ],
+      },
+      { kind: "text", text: "Checked scene against withheld facts." },
+    ]);
+
+    const result = await runBookkeeping({
+      storage,
+      profile: directProfile,
+      snapshot,
+      fallbackTitle: "Inspection",
+      fetch: scripted.fetch,
+    });
+    expect(result.isOk()).toBe(true);
+    const review = result._unsafeUnwrap();
+    expect(review.reachedLimit).toBe(false);
+    expect(review.toolCalls).toBe(10);
+    expect(review.suggestions).toHaveLength(1);
+    expect(review.suggestions[0]?.kind).toBe("discrepancy");
+    const messages = (
+      scripted.requests[0]?.body as {
+        messages?: { role?: string; content?: string }[];
+      }
+    )?.messages;
+    const firstUser = messages?.find((m) => m.role === "user")?.content ?? "";
+    expect(firstUser).toContain('fact:seal ("Mara forged the charter seal.")');
+  });
+
   test("detects stale prose edits and alternative switches via fingerprint", () => {
     const editor = createDocumentEditor([
       {

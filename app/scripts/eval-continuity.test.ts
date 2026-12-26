@@ -448,3 +448,26 @@ test("dry CLI saves before and after audit files without profiles, keys or spend
     rmSync(dir, { recursive: true, force: true });
   }
 }, 15000);
+
+test("attachScene resolves event labels that include a leading article", async () => {
+  const withArticle = {
+    ...modelWrite,
+    events: modelWrite.events.map((e) => ({ ...e, label: `The ${e.label}` })),
+  };
+  const run = await runContinuity(
+    profile,
+    scripted([
+      toolCalls({ name: "write", args: withArticle }),
+      reply("Stored the world."),
+      ...reviewReplies(),
+    ]),
+  );
+  expect(run.error).toBeUndefined();
+  expect(run.anchors).toHaveLength(continuityScenes.length);
+  expect(continuitySummary(run)).toMatchObject({
+    structural: { caught: 7, seeded: 7 },
+    controls: { caught: 2, seeded: 2 },
+    falseAlarms: 0,
+    complete: true,
+  });
+});

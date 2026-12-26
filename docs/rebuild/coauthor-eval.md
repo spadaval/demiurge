@@ -186,21 +186,28 @@ inserts world-state records. The resulting world, counts by record kind,
 completed ingestion trace and every HTTP request body and response are saved
 without credentials or authorization headers.
 
-The harness resolves created actor names and event labels rather than
-assuming generated IDs. It resolves the two secret Facts by their distinctive
-phrases. Missing, ambiguous or undated anchors stop the run with diagnostics;
-the harness never fills in missing world records. It then attaches only
-authored scene prose, actors, viewpoint, depicts and withheld links, using
-each ingested event's world interval for the scene's position and an explicit
-simultaneous placement so flashbacks do not inherit manuscript-order dates.
-It attaches all three scenes in the same telling order before checking any scene.
+The harness resolves created actor names and event labels (allowing an
+optional leading "The" or matching ID) rather than assuming generated IDs. It
+resolves the two secret Facts by their distinctive phrases when present, and
+records any unresolved withheld phrases in `anchor.unresolvedWithholds` so a
+build that did not store them as Facts still reaches `Check scene` honestly.
+Missing, ambiguous or undated actor/event anchors stop the run with
+diagnostics; the harness never fills in missing world records. It then attaches
+only authored scene prose, actors, viewpoint, depicts and withheld links,
+registering each scene's `sceneEventId` event, its ingested event's world
+interval, and an explicit simultaneous placement so flashbacks compile cleanly
+without inheriting manuscript-order dates. It attaches all three scenes in the
+same telling order before checking any scene.
 
-`Check scene` uses the actual `runBookkeeping` flow with its production
-bounds, prompts, query tools and discrepancy proposals. At `405ec020` it
-inspects the bible through query tools; assembled code also supplies resolved
-temporal scene evidence and explicit structural targets. No production
-checker code is patched. The CLI uses nonstreaming transport so `Meter`
-can settle provider usage on every response.
+`Check scene` uses the actual `runBookkeeping` flow with identical bounds on
+both builds (`maxTurns: 8`, `maxToolCalls: 24`, `maxSuggestions: 12` — matching
+the raised production defaults after the live eval showed the old 8-call limit
+aborted after Turn 1's parallel `show` queries before any `propose_discrepancy`
+could run). At `405ec020` it inspects the bible through query tools; assembled
+code also supplies resolved temporal scene evidence (including described
+told/withheld refs) and explicit structural targets. No `405ec020` production
+code is patched. The CLI uses nonstreaming transport so `Meter` can settle
+provider usage on every response.
 
 For the before build, the command creates a temporary detached Git worktree
 at the resolved revision, copies only the harness helpers, and runs against
@@ -229,22 +236,79 @@ code and the exact `405ec020` code, verify initially empty storage, exercise
 script refusal and dynamic anchors, and check detections, controls,
 duplicates, misses and false alarms. They do not measure real-model recall.
 
-## Assembled Schema v2 results (`worldcrafter-pq2y`)
+## Assembled Schema v2 results (`worldcrafter-pq2y`, 2026-12-26)
 
-Offline measurement: 1,941 prompt characters + 11,620 tool-definition
-characters = **13,561**; serialized array total **13,569**. This meets the
-14,000-character target.
+Measured on `https://api.nano-gpt.com/api/v1` (`--group all`, `N = 5`,
+`temperature: 0`, `--input-price 1.5 --output-price 5`, cumulative mission
+spend **`$2.15270` of `$5.00`** across all mission runs; no local `llama.cpp`
+endpoint reachable):
 
-Live `N = 5` results remain for the mission lead to record. Use both
-`deepseek/deepseek-v4.1-flash-1214-uncensored` and `openai/gpt-5.4-mini` and
-run `--group all`. Record mean/min/max and per-case passes for the ten
-comparable baseline cases separately from the five Schema v2 cases, along
-with actual model IDs, sampler, artifact paths and cumulative mission spend.
+- **Prompt + tool overhead:** `1,941` system prompt + `11,620` tool definitions
+  = **`13,561` chars** (`13,569` with serialized tools array; `write` alone is
+  `7,335`). This is **39.9% smaller** than the `22,564` pre-change baseline and
+  within the `14,000`-character target even after adding `EraConfig`,
+  `parentEventId`, `Relationship`, `EntityState`, `Etude`/`EtudeLink`,
+  `Count.about`, and `write.body`.
 
-## Before/after continuity results (`worldcrafter-pq2y`)
+| Hosted profile (`N = 5`, `temperature: 0`) | Baseline 10 cases (comparable) | Schema v2 5 cases (new-home classification) | Run cost & artifact |
+| --- | --- | --- | --- |
+| `deepseek/deepseek-v4.1-flash-1214-uncensored` | Mean **98.00%** (90%–100%; 49/50: `candidates` 4/5, all 9 others 5/5; `dating` 40/40 × 5, `atomic` full refs 5/5) | Mean **76.00%** (60%–80%; 19/25: `v2Relationship` 5/5, `v2CountAbout` 5/5, `v2DriveAndSecretFact` 5/5, `v2Etude` 4/5, `v2EntityState` 0/5) | `$0.07873`, `/tmp/pq2y-assembled-final.json` |
+| `openai/gpt-5.4-mini` | Mean **100.00%** (100%–100%; 50/50; `dating` 40/40 × 5, `atomic` full refs 5/5) | Mean **64.00%** (60%–80%; 16/25: `v2Relationship` 5/5, `v2Etude` 5/5, `v2CountAbout` 5/5, `v2DriveAndSecretFact` 1/5, `v2EntityState` 0/5) | `$0.17378`, `/tmp/pq2y-assembled-secondary.json` (rerun after a transient HTTP 503 on round 1 `prose` at 9/9 passes, `$0.10583`) |
 
-Live results remain for the mission lead to record. For each profile and
-build, record structural caught/7, premature-secret controls caught/2,
-unmatched false alarms, ingestion counts, completeness, artifact paths and
-mission spend. Inspect unmatched proposals against the original world and
-clean details. Do not present mocked test detections as empirical results.
+Diagnostic breakdown of Schema v2 misses (no scorer weakening applied):
+- **`v2EntityState` (0/5 on both models):** DeepSeek (5/5) and GPT-5.4-mini
+  (4/5) placed all six entries into `entityStates` with zero catch-all `Fact`s
+  and exact `heldBy`/`location`/baseline/`event` fields, but independently
+  named the bell's physical state `attribute: "condition"` instead of the
+  reserved `status` attribute (1/5 GPT-5.4-mini trial used `objects[].status`).
+- **`v2DriveAndSecretFact` (DeepSeek 5/5, GPT-5.4-mini 1/5):** In 4/5 trials
+  GPT-5.4-mini filed the secret `Fact`, `knowledge`, and scene
+  `withholds`/`reveals` accurately, but wrote Meru's motivation into
+  `actor.notes` rather than `drives`.
+- **`v2Etude` (DeepSeek 4/5, GPT-5.4-mini 5/5):** The single DeepSeek miss
+  omitted `outcome: "resolved"` while getting title, scope, bounds, and all
+  three `etudeLinks` right.
+- **`v2Relationship` (5/5 both) & `v2CountAbout` (5/5 both):** 100% accuracy
+  with zero catch-all `Fact`s across both models.
+
+## Before/after continuity results (`worldcrafter-pq2y`, 2026-12-26)
+
+Measured on `https://api.nano-gpt.com/api/v1` (`temperature: 0`,
+`--input-price 1.5 --output-price 5`, fixture SHA256
+`c9ddb15a86ab3e1600714614bb5d393af6a77e8d0e162e3e8efadb3609fb40a2`, zero
+hand-entered world records on either build; 7 structural contradictions, 2
+premature-secret controls, 1 clean flashback scene):
+
+| Profile & build | Ingested records (zero hand-entered) | Structural (of 7) | Controls (of 2) | False alarms | Completeness, cost & artifact |
+| --- | --- | ---: | ---: | ---: | --- |
+| `openai/gpt-5.4-mini` — **before (`405ec020`)** | 10 events/positions, 5 actors, 9 entities, 9 `facts` (including 5 trivia sentences), 4 `knowledge` (on events), 0 `counts`, 0 `memberships`, 0 Schema v2 | **0/7** | **0/2** | **0** | 3/3 scenes complete, 33 reqs, `$0.10431`, `/tmp/pq2y-cont-gpt54mini-final.before.json` |
+| `openai/gpt-5.4-mini` — **after (assembled)** | 10 events/positions, 3 actors, 7 entities, 13 `entityStates`, 1 `etude` (6 `etudeLinks`), 2 `counts`, 6 `facts`, 4 `knowledge` | **3/7** (`defunct-recruitment`, `protector-oath`, `food-supply`) | **0/2** | **0** | 3/3 scenes complete, 16 reqs, `$0.08944`, `/tmp/pq2y-cont-gpt54mini-after3.json` |
+| `deepseek/deepseek-v4.1-flash-1214-uncensored` — **before (`405ec020`)** | 0 records (hit 12-step runner limit retrying `counts[].of` with `actor:*` and self-refs because `405ec020` lacks `Count.about`) | incomplete | incomplete | — | Ingestion `step_limit`, 12 reqs, `$0.02034`, `/tmp/pq2y-continuity-primary.before.json` |
+| `deepseek/deepseek-v4.1-flash-1214-uncensored` — **after (assembled)** | 10 events/positions, 5 actors, 12 `entityStates`, 1 `relationship`, 1 `etude` (6–8 `etudeLinks`), 2 `counts`, 1 `membership`, 3 `drives`, 4 `knowledge` | incomplete | incomplete | — | Ingestion hit 12-step cap on extra `check`/gap polish after saving world, 12 reqs, `$0.00903`, `/tmp/pq2y-cont-deepseek-after2.json` |
+
+Key observations from the verbatim `Check scene` audit:
+- **Production bug caught and fixed during live eval:** On the first assembled
+  live run, `Check scene` returned `0` suggestions on all three scenes with
+  `reachedLimit: true` because `BOOKKEEPING_LIMITS.maxToolCalls = 8` aborted
+  immediately after Turn 1's 8 parallel `show` queries before Turn 2 could
+  stage any `propose_discrepancy`. Raising `BOOKKEEPING_LIMITS` to
+  `maxToolCalls: 24`, `maxTurns: 8` (and passing identical generous bounds to
+  both `405ec020` and assembled builds in `continuity-pipeline.ts`) plus
+  describing withheld/told refs in `buildUserPrompt` unblocked `Check scene`.
+- **Before vs after behavior (`openai/gpt-5.4-mini`):** On `405ec020`, without
+  `Resolved scene state` or typed `EntityState`/`Count.about`, `Check scene`
+  caught `0/7` structural contradictions and actually proposed the scene's
+  contradictions as *new catch-all `Fact`s* (for example proposing `"Pera is
+  not bound by any protector oath to guard Nemi"` and `"eighteen sealed food
+  tins"` as facts to save). On assembled `master`, `Check scene` directly cited
+  resolved state (`Weir League` `status: defunct`, `Shelter Oath`, `Lantern
+  Union` tin counts) to catch **3/7** structural contradictions with **0 false
+  alarms** (including 0 on the clean flashback scene).
+- **Remaining gaps honestly observed:** Neither build caught the 2
+  premature-secret controls (`early-seal`, `early-aperture`) via
+  `propose_discrepancy` on `gpt-5.4-mini`, and `gpt-5.4-mini` missed
+  `key-custody`/`left-membership`/`wrong-location`/`hand-status` largely
+  because during unassisted ingestion it filed `Weir League` and `brass key` in
+  `entities` rather than `actors`/`objects` and kept a baseline `holds`
+  attribute on Pera. Both findings are real end-to-end signal, not patched away
+  with hand-entered state.
