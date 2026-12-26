@@ -12,6 +12,7 @@ import {
   useContext,
 } from "react";
 import type { Contradiction } from "~/story/contradictions";
+import { erasOf, eraYearName } from "~/story/eras";
 import { formatRef } from "~/story/refs";
 import { describePosition } from "~/story/render";
 import { numberedScene } from "~/story/scene-numbers";
@@ -86,7 +87,7 @@ const KIND_LABELS: Record<Ref["kind"], string> = {
 };
 
 export const KIND_GROUPS: Record<Ref["kind"], string> = {
-  actor: "Cast",
+  actor: "People and groups",
   drive: "Motivations",
   fact: "Facts",
   readerQuestion: "Reader questions",
@@ -235,7 +236,11 @@ export function SceneYear({ scene }: { scene: string }) {
   const { story } = useInspector();
   const found = story.scenes.find((s) => s.id === scene);
   const time = found && scenePosition(story, found);
-  return time ? <span className="time num">{positionYear(time)}</span> : null;
+  if (!time) return null;
+  const year = positionYear(time);
+  return (
+    <span className="time num">{eraYearName(erasOf(story))(year) ?? year}</span>
+  );
 }
 
 /** Items joined by middle dots. */
@@ -256,7 +261,7 @@ export function Dotted({ items }: { items: readonly ReactNode[] }) {
   );
 }
 
-/** The events a membership holds from and to: "from The storm". */
+/** When a membership began and ended: "joined at The storm". */
 export function MembershipSpan({ membership: m }: { membership: Membership }) {
   if (m.since === undefined && m.until === undefined) return null;
   return (
@@ -265,12 +270,12 @@ export function MembershipSpan({ membership: m }: { membership: Membership }) {
         items={[
           m.since !== undefined && (
             <>
-              from <RecordRef subject={event(m.since)} />
+              joined at <RecordRef subject={event(m.since)} />
             </>
           ),
           m.until !== undefined && (
             <>
-              until <RecordRef subject={event(m.until)} />
+              left at <RecordRef subject={event(m.until)} />
             </>
           ),
         ]}

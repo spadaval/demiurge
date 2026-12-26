@@ -1,13 +1,18 @@
 import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useRef } from "react";
-import type { WikiTreeFolder } from "~/story/wiki";
-import { wikiTree } from "~/story/wiki";
+import { entityBacklinks } from "~/story/queries";
+import type { Story } from "~/story/story";
+import { activeStory } from "~/story/trash";
+import { type WikiArticle, type WikiTreeFolder, wikiTree } from "~/story/wiki";
 import { ArticleCreationProblem } from "./article-create";
 import { useServices, useStore } from "./hooks";
+import { plural } from "./inspector-parts";
 import { MenuButton, type MenuItem, SEPARATOR } from "./menu";
+import { peopleTab, SharedMotivations } from "./motivations";
 import { useNewItems, useObjectMenu } from "./object-menus";
 import { AddRow, ObjectRow } from "./object-row";
 import { PageFieldEditor } from "./page-field-editor";
+import { StorySheet } from "./story-sheet";
 import { folderTab, worldTab } from "./tab-routes";
 import { KindIcon, thingIcons } from "./view-icons";
 import { ARTICLE_KINDS, flatFolders, suggestedKind } from "./wiki-model";
@@ -22,6 +27,32 @@ function findFolder(
     if (child) return child;
   }
 }
+
+/** How many names a folder's row gives of what is in it. */
+const NAMED = 4;
+
+/** What a folder is for, or else who and what is in it. */
+function folderNote({ folder, folders, articles }: WikiTreeFolder): string {
+  if (folder.description?.trim()) return folder.description;
+  const names = [
+    ...folders.map((each) => each.folder.name),
+    ...articles.map((each) => each.record.name || "Untitled"),
+  ];
+  const more = names.length - NAMED;
+  return more > 0
+    ? `${names.slice(0, NAMED).join(", ")} and ${more} more`
+    : names.join(", ");
+}
+
+/** What an article is about, or else what the person it is about wants. */
+const articleNote = (story: Story, { kind, record }: WikiArticle): string =>
+  record.summary?.trim() ||
+  (kind === "actor"
+    ? story.drives
+        .filter((d) => d.actorId === record.id)
+        .map((d) => d.want)
+        .join(" · ")
+    : "");
 
 export function FolderPage({ id }: { id: string }) {
   const { bible, folders, workspace } = useServices();
@@ -117,6 +148,7 @@ export function FolderPage({ id }: { id: string }) {
     void folders.save(id, "defaultKind");
   };
   const total = children.length + articles.length;
+  const active = activeStory(story);
   const actions = () =>
     menuOf(
       { kind: "folder", id },
@@ -141,7 +173,10 @@ export function FolderPage({ id }: { id: string }) {
     ],
   };
   return (
-    <article className="page-sheet collection-page" aria-label="Wiki folder">
+    <article
+      className="page-sheet page-sheet-wide collection-page"
+      aria-label="Wiki folder"
+    >
       <header className="page-head">
         <PageFieldEditor
           {...field("name")}
@@ -214,7 +249,7 @@ export function FolderPage({ id }: { id: string }) {
           {total === 0 ? (
             <p className="empty">Nothing is filed here yet.</p>
           ) : (
-            <ul className="rows contents">
+            <ul className="rows contents folder-index">
               {children.map((child) => {
                 const inside = child.folders.length + child.articles.length;
                 return (
@@ -224,7 +259,7 @@ export function FolderPage({ id }: { id: string }) {
                       target={{ kind: "folder", id: child.folder.id }}
                       lead={<thingIcons.folder size={16} aria-hidden="true" />}
                       name={child.folder.name}
-                      note={child.folder.description}
+                      note={folderNote(child)}
                       detail={`${inside} ${inside === 1 ? "item" : "items"}`}
                     />
                   </li>
@@ -234,6 +269,7 @@ export function FolderPage({ id }: { id: string }) {
                 const kind =
                   article.kind === "object" ? "object" : article.record.kind;
                 const ref = { kind: article.kind, id: article.record.id };
+                const scenes = entityBacklinks(active, ref).scenes.length;
                 return (
                   <li key={`${article.kind}:${article.record.id}`}>
                     <ObjectRow
@@ -241,12 +277,21 @@ export function FolderPage({ id }: { id: string }) {
                       target={{ kind: "article", ref }}
                       lead={<KindIcon kind={kind} />}
                       name={article.record.name || "Untitled"}
-                      note={article.record.summary}
-                      // A folder of people needn't say "Person" on every row.
+                      note={articleNote(active, article)}
                       detail={
-                        kind === suggestion
-                          ? undefined
-                          : ARTICLE_KINDS.find((k) => k.kind === kind)?.label
+                        <>
+                          {/* A folder of people needn't say "Person" on every
+                              row. */}
+                          {kind !== suggestion && (
+                            <span>
+                              {
+                                ARTICLE_KINDS.find((k) => k.kind === kind)
+                                  ?.label
+                              }
+                            </span>
+                          )}
+                          {scenes > 0 && <span>{plural(scenes, "scene")}</span>}
+                        </>
                       }
                     />
                   </li>
@@ -262,6 +307,11 @@ export function FolderPage({ id }: { id: string }) {
             />
           )}
         </section>
+      )}
+      {!retry && peopleTab(story) === folderTab(id) && (
+        <StorySheet story={active} sheet={folderTab(id)}>
+          <SharedMotivations />
+        </StorySheet>
       )}
     </article>
   );

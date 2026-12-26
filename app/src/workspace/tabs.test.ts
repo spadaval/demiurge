@@ -65,9 +65,9 @@ describe("tabs", () => {
   });
 
   test("the next page replaces the preview in its slot even after selecting a kept tab", () => {
-    let state = openTab(openTab(twoTabs(), "a"), worldTab("cast"));
+    let state = openTab(openTab(twoTabs(), "a"), worldTab("timeline"));
     state = openTab(state, "b");
-    expect(state.preview).toBe(worldTab("cast"));
+    expect(state.preview).toBe(worldTab("timeline"));
     state = openTab(state, "c");
     expect(state).toEqual({
       open: ["a", "c", "b"],

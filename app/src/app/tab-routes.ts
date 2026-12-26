@@ -133,7 +133,7 @@ export function tabRoute(tab: string) {
 }
 
 /** The World lens's default view, shown by `/world` with no `at`. */
-const WORLD_DEFAULT = "cast";
+const WORLD_DEFAULT = "timeline";
 
 /**
  * The tab of a location, or null for one that isn't a tab (`/`). `search`

@@ -43,7 +43,7 @@ import {
   useRecordMenu,
 } from "./inspector-parts";
 import { MenuButton, menuItems, SEPARATOR } from "./menu";
-import { RELATION_WORDS, TURN_WORDS } from "./planning-cast";
+import { RELATION_WORDS, TURN_WORDS } from "./motivations";
 import { Candidates, Superseded, useCandidate } from "./planning-questions";
 import { SceneCheck } from "./scene-check";
 import { summaryOf, Viewpoint } from "./scene-details";

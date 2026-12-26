@@ -1,0 +1,598 @@
+/*
+ * An article (article-page.tsx): one column under the Horizon Bar, with its
+ * text, its story era by era, and what else the story holds about it. The
+ * rows are inspector.css's, the page's scaffold controls.css's.
+ */
+
+.dossier {
+  /* Wider than prose, for an event's date beside its words. */
+  --dossier-width: 780px;
+  position: relative;
+}
+
+@media (min-width: 2800px) {
+  .dossier {
+    --dossier-width: 960px;
+  }
+}
+
+.dossier-sheet {
+  max-width: calc(var(--margin-width) * 2 + var(--dossier-width));
+}
+
+/* Gone to from the bar, and no control. */
+:is(.dossier-core, .era-chapter, .dossier-connections):focus {
+  outline: none;
+}
+
+/* What the keyboard reaches is never under the bar. */
+.page:has(> .inspector-sheet .horizon-bar) {
+  scroll-padding-top: 64px;
+}
+
+/* ── The Horizon Bar ──────────────────────────────────────────────────── */
+
+.horizon-bar {
+  position: sticky;
+  top: 0;
+  /* Over what hangs on the prose; what floats is over the frame. */
+  z-index: 5;
+  border-bottom: 1px solid var(--rule-strong);
+  background: var(--raised);
+}
+
+.horizon-inner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: calc(var(--margin-width) * 2 + var(--dossier-width));
+  height: 44px;
+  margin-inline: auto;
+  padding-inline: var(--margin-width);
+}
+
+.horizon-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font: 500 var(--text-base) / 1.4 var(--font-prose);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.horizon-now {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.horizon-now > .time {
+  flex: none;
+}
+
+.horizon-event {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  color: var(--ink-2);
+}
+
+/* Runs on to the side when there are more eras than room. */
+.horizon-stops {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  gap: 16px;
+  min-width: 96px;
+  height: 100%;
+  /* Faded where it runs on, and its ends still line up with the column. */
+  margin: 0 -16px 0 auto;
+  padding-inline: 16px;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 16px calc(100% - 16px),
+    transparent
+  );
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.horizon-stops > button {
+  flex: none;
+  padding: 2px 0 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition:
+    color var(--fade) var(--ease-out),
+    border-color var(--fade) var(--ease-out);
+}
+
+.horizon-stops > button:is(:hover, [aria-current]) {
+  color: var(--ink);
+}
+
+.horizon-stops > button[aria-current] {
+  border-bottom-color: var(--time);
+}
+
+.horizon-stops > button:focus-visible {
+  outline-offset: -2px;
+}
+
+/* On the bar's own edge. It follows the scroll, as a scrollbar does. */
+.horizon-progress {
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--time);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+/* ── Its name, and what it is ─────────────────────────────────────────── */
+
+.dossier .page-head {
+  align-items: flex-start;
+  margin-bottom: 0;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* On the title's own line, however many it runs to. */
+.dossier .page-head > .icon-button {
+  margin: 5px 0 0 -8px;
+}
+
+/* The name, set as the page's title and written in place. */
+.article-title {
+  width: auto;
+  min-height: 0;
+  margin: -5px -9px;
+  padding: 4px 8px;
+  border-color: transparent;
+  background: none;
+  max-height: none;
+  overflow: hidden;
+}
+
+.article-title:hover:where(:not(:read-only)) {
+  background: var(--raised);
+}
+
+.article-title:focus-visible {
+  border-color: transparent;
+  background: var(--field);
+}
+
+.dossier-meta > * + *::before {
+  content: "· ";
+}
+
+.dossier-meta > * {
+  margin-right: 4px;
+}
+
+.dossier-meta .text-action {
+  text-decoration: none;
+  color: inherit;
+}
+
+.dossier-meta .text-action:hover {
+  text-decoration: underline;
+  color: var(--ink);
+}
+
+.alias {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.alias:is(:hover, [aria-expanded="true"]) {
+  text-decoration: underline;
+  text-decoration-color: var(--ink-3);
+  text-underline-offset: 3px;
+  color: var(--ink);
+}
+
+.alias-add {
+  display: inline-grid;
+  height: 20px;
+  min-height: 0;
+  margin-left: 4px;
+  vertical-align: -4px;
+}
+
+.article-summary {
+  max-width: var(--prose-width);
+  margin-top: 24px;
+}
+
+.article-summary textarea {
+  width: calc(100% + 18px);
+  min-height: 0;
+  margin-inline: -9px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  font: 400 var(--text-prose) / 1.7 var(--font-prose);
+  color: var(--ink-2);
+  resize: none;
+}
+
+.article-summary textarea:hover:where(:not(:read-only)) {
+  background: var(--raised);
+}
+
+.article-summary textarea:focus-visible {
+  border-color: transparent;
+  background: var(--field);
+  color: var(--ink);
+}
+
+/* ── Its text ─────────────────────────────────────────────────────────── */
+
+.article-prose {
+  position: relative;
+  max-width: var(--prose-width);
+  min-height: 3.2em;
+  margin-top: 24px;
+}
+
+/* Notes are the writer's own words too, and read as the text they stand for
+   or become. */
+.dossier-notes {
+  max-width: var(--prose-width);
+}
+
+.dossier-core > .dossier-notes {
+  margin-top: 24px;
+}
+
+.dossier-notes .record-text {
+  font: 400 var(--text-prose) / 1.7 var(--font-prose);
+  white-space: pre-wrap;
+  color: var(--ink);
+}
+
+.dossier-part > .dossier-notes .record-text {
+  font-size: var(--text-md);
+  color: var(--ink-2);
+}
+
+/* ── Its eras ─────────────────────────────────────────────────────────── */
+
+.era-chapter {
+  position: relative;
+  margin-top: 48px;
+  padding-top: 24px;
+}
+
+/* Drawn from the left as the chapter is scrolled to. */
+.era-chapter::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: var(--rule-strong);
+  transform-origin: left;
+  transition: transform calc(var(--draw) * 4) var(--ease-out);
+}
+
+.era-chapter > * {
+  transition: opacity calc(var(--fade) * 4) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .era-chapter:not([data-seen])::before {
+    transform: scaleX(0);
+  }
+
+  .era-chapter:not([data-seen]) > * {
+    opacity: 0;
+  }
+}
+
+.era-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 8px;
+}
+
+.era-title {
+  font: 500 var(--text-lg) / 1.35 var(--font-prose);
+  color: var(--ink);
+}
+
+.era-event {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  gap: 4px 16px;
+  padding-block: 12px;
+}
+
+.era-event > .row-body {
+  grid-column: 2;
+}
+
+.era-date {
+  /* On the line of the name beside it. */
+  line-height: calc(var(--text-base) * 1.5);
+  text-wrap: balance;
+}
+
+/* None of them has a date, so their words begin where dates would. */
+:is(.era-events, .fractal-children):not(:has(> .era-event > .era-date))
+  > .era-event
+  > .row-body {
+  grid-column: 1 / 3;
+}
+
+.era-note {
+  margin-top: 4px;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+/* An event holds the rows of those in it, so only the one under the pointer
+   shows that it is. */
+.era-event:hover:not(:has(.era-event:hover)):has(.row-actions)::before,
+.era-event:focus-within:not(:has(.era-event:focus-within))::before {
+  background: rgb(255 255 255 / 0.03);
+}
+
+.era-event:has(.era-event:hover)::before,
+.era-event:has(.era-event:focus-within)::before {
+  background: none;
+}
+
+@media not (pointer: coarse) {
+  .era-event:has(.era-event:is(:hover, :focus-within)) > .row-actions {
+    opacity: 0;
+  }
+
+  .era-event:is(:hover, :focus-within)
+    .era-event:not(:hover, :focus-within)
+    > .row-actions {
+    opacity: 0;
+  }
+}
+
+/* ── The events in an event ───────────────────────────────────────────── */
+
+.fractal-zoom {
+  margin-top: 8px;
+}
+
+.fractal-zoom > summary {
+  gap: 2px;
+  min-height: 24px;
+  margin-left: -4px;
+  font-size: var(--text-xs);
+  color: var(--time);
+}
+
+.fractal-zoom > summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--time);
+}
+
+/* Unfolds in place: what is above stays, what is under moves down. A browser
+   without this opens it at once. */
+@supports (interpolate-size: allow-keywords) {
+  .fractal-zoom {
+    interpolate-size: allow-keywords;
+  }
+
+  .fractal-zoom::details-content {
+    block-size: 0;
+    overflow: clip;
+    opacity: 0;
+    transition:
+      block-size calc(var(--draw) * 1.6) var(--ease-out),
+      opacity calc(var(--draw) * 1.6) var(--ease-out),
+      content-visibility calc(var(--draw) * 1.6) allow-discrete;
+  }
+
+  .fractal-zoom[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+  }
+}
+
+.fractal-children {
+  margin: 8px 0 0;
+  padding: 2px 16px;
+  list-style: none;
+  border-left: 1px solid var(--rule-strong);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--raised);
+}
+
+.fractal-children > * + * {
+  border-top: 1px solid var(--rule);
+}
+
+.fractal-children > .era-event {
+  z-index: 0;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  padding-block: 8px;
+}
+
+.fractal-children > .era-event::before {
+  inset-inline: -12px;
+}
+
+.fractal-children .row-link {
+  font-size: var(--text-sm);
+}
+
+/* ── What else the story holds ────────────────────────────────────────── */
+
+.dossier-connections {
+  margin-top: 48px;
+}
+
+/* The rule that ends the last era. */
+.era-chapter + .dossier-connections {
+  border-top: 1px solid var(--rule);
+}
+
+.dossier-part .row-link {
+  font-weight: 400;
+}
+
+.dossier-part .row-body > .row-note {
+  margin-left: 12px;
+}
+
+.dossier-part .count-form {
+  margin: 8px 0;
+}
+
+.article-link-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 8px;
+}
+
+.article-link-form > select {
+  width: auto;
+  max-width: 100%;
+}
+
+.article-scenes .record-row {
+  align-items: center;
+}
+
+/* The bar's column has no margin to hang a number in. */
+.article-scenes .row-number {
+  position: static;
+  flex: none;
+  min-width: 32px;
+}
+
+.article-scenes .row-link {
+  flex: none;
+  max-width: 60%;
+}
+
+.article-role {
+  flex: 1;
+  min-width: 0;
+}
+
+.article-year {
+  font-size: var(--text-sm);
+}
+
+.dossier-connections > .add-row {
+  margin-top: 24px;
+}
+
+/* ── Narrow pages ─────────────────────────────────────────────────────── */
+
+@container pane (max-width: 760px) {
+  .horizon-event {
+    display: none;
+  }
+
+  .horizon-now {
+    flex: none;
+  }
+
+  /* An event in an event has less width, and is the first to stack. */
+  .fractal-children > .era-event {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .fractal-children > .era-event > .row-body {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .fractal-children > .era-event > .row-body:first-child {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .horizon-name {
+    max-width: 40%;
+    flex-shrink: 0;
+  }
+}
+
+@container pane (max-width: 540px) {
+  /* A date stands over its event, whose words need the whole width. */
+  .era-event {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .era-event > .row-body {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .era-events > .era-event > .row-body:first-child {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .fractal-children {
+    padding-inline: 12px;
+  }
+
+  .article-scenes .record-row {
+    flex-wrap: wrap;
+  }
+
+  .article-scenes .row-link {
+    flex: 1;
+    max-width: none;
+  }
+
+  .article-role {
+    order: 5;
+    flex-basis: 100%;
+    padding-left: 44px;
+  }
+}
+
+/* ── Touch ────────────────────────────────────────────────────────────── */
+
+@media (pointer: coarse) {
+  .horizon-inner {
+    height: 48px;
+  }
+
+  .horizon-stops > button {
+    min-width: 44px;
+  }
+
+  .fractal-zoom > summary {
+    min-height: 44px;
+  }
+}

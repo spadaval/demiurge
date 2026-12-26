@@ -289,7 +289,7 @@ function Lenses({ mode }: { mode: SidebarMode }) {
           key={id}
           tab={worldTab(id)}
           icon={viewIcons[id]}
-          label={id === "cast" ? "Cast" : viewTitle(id)}
+          label={viewTitle(id)}
           count={COUNTED.has(id) ? (counts?.[id] ?? 0) : 0}
         />
       ))}

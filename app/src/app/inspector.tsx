@@ -20,7 +20,7 @@ import {
   viewTitle,
 } from "./inspector-model";
 import { recordName } from "./inspector-parts";
-import { CastPage } from "./planning-cast";
+import { peopleTab } from "./motivations";
 import { ContradictionsPage, QuestionsPage } from "./planning-questions";
 import { SceneOrderPage } from "./planning-scene-order";
 import { TimelinePage } from "./planning-timeline";
@@ -80,6 +80,7 @@ function resolveAt(story: Story, at: InspectorAt): InspectorAt {
 /** The World tab's title: the view's or the record's name. */
 export function worldTabTitle(story: Story | null, at: InspectorAt): string {
   if (at.kind === "view") return viewTitle(at.view);
+  if (at.kind === "people") return "People";
   if (at.kind === "unknown" || story === null) return "World";
   story = activeStory(story);
   const ref = resolveRef(story, at.ref);
@@ -87,7 +88,6 @@ export function worldTabTitle(story: Story | null, at: InspectorAt): string {
 }
 
 const planning = {
-  cast: CastPage,
   timeline: TimelinePage,
   "reader-order": SceneOrderPage,
   questions: QuestionsPage,
@@ -127,6 +127,17 @@ function WrittenScene({
   return null;
 }
 
+/** An address of the old Cast page turns into where its people are now. */
+function PeoplePage({ story, tab }: { story: Story; tab: string }) {
+  const { workspace } = useServices();
+  const people = peopleTab(story);
+  useEffect(
+    () => workspace.commands.replaceTab(tab, people),
+    [workspace, tab, people],
+  );
+  return null;
+}
+
 function ScenePage({
   story,
   at,
@@ -159,6 +170,8 @@ function Page({ story, at }: { story: Story; at: InspectorAt }) {
         “{at.text}” is not a page of this world.
       </NoticePage>
     );
+  if (at.kind === "people")
+    return <PeoplePage story={story} tab={worldTab(atText(at))} />;
   if (at.kind === "view") {
     const View = planning[at.view];
     return (

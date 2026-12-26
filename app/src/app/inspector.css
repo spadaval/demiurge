@@ -357,44 +357,18 @@
   text-align: left;
 }
 
-/* Cast: a name, and under it what they want. */
-.person,
 .question {
   padding: 8px 0;
 }
 
-.person > .record-rows > .record-row {
-  padding-block: 4px;
-}
-
-.person-head .row-link {
-  font-size: var(--text-md);
-  font-weight: 600;
-}
-
-.person-head .row-note {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.motivations {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.motivation {
-  padding-block: 4px;
-}
-
-.motivation .row-link {
-  font-weight: 400;
-  color: var(--ink-2);
-}
-
-.motivations.rows > .motivation {
-  padding-block: 8px;
+/* Two motivations at odds, each on its side of the word between them. */
+.clash {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 24px;
+  min-width: 0;
 }
 
 /* Open questions: the answers under each, one mark apiece. */
@@ -681,7 +655,7 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
 }
 
 /* On the title's own line, however many it runs to. */
-:is(.record, .article-page) .page-head > .icon-button {
+.record .page-head > .icon-button {
   margin: 5px 0 0 -8px;
 }
 
@@ -846,223 +820,9 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   list-style: none;
 }
 
-/* ── An article ───────────────────────────────────────────────────────── */
-
-/* The writing, and beside it what the story holds. The last row takes any
-   height the side column needs beyond the writing's own. */
-.article-page {
-  display: grid;
-  grid-template-columns:
-    minmax(0, 1fr) minmax(0, var(--prose-width))
-    minmax(0, 1fr);
-  grid-template-rows: auto auto 1fr;
-  max-width: none;
-  padding-inline: 0;
-}
-
-.article-page > .article-head,
-.article-page > .article-prose,
-.article-page > .article-foot {
-  grid-column: 2;
-  grid-row: auto;
-  min-width: 0;
-}
-
-.article-page .page-head {
-  align-items: flex-start;
-  margin-bottom: 8px;
-}
-
-/* The name, set as the page's title and written in place. */
-.article-title {
-  width: auto;
-  min-height: 0;
-  margin: -5px -9px;
-  padding: 4px 8px;
-  border-color: transparent;
-  background: none;
-  max-height: none;
-  overflow: hidden;
-}
-
-.article-title:hover:where(:not(:read-only)) {
-  background: var(--raised);
-}
-
-.article-title:focus-visible {
-  border-color: transparent;
-  background: var(--field);
-}
-
-.article-summary textarea {
-  width: calc(100% + 18px);
-  min-height: 0;
-  margin-inline: -9px;
-  padding: 4px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: none;
-  font: 400 var(--text-md) / 1.55 var(--font-apparatus);
-  color: var(--ink-2);
-  resize: none;
-}
-
-.article-summary textarea:hover:where(:not(:read-only)) {
-  background: var(--raised);
-}
-
-.article-summary textarea:focus-visible {
-  border-color: transparent;
-  background: var(--field);
-  color: var(--ink);
-}
-
-.article-page > .article-prose {
-  margin-top: 24px;
-}
-
-.article-foot > :first-child {
-  margin-top: 48px;
-}
-
-.article-link-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0 8px;
-}
-
-.article-link-form > select {
-  width: auto;
-  max-width: 100%;
-}
-
-.article-scenes .record-row {
-  align-items: center;
-}
-
-.article-scenes .row-link {
-  flex: none;
-  max-width: 60%;
-}
-
-.article-role {
-  flex: 1;
-  min-width: 0;
-}
-
-.article-year {
-  font-size: var(--text-sm);
-}
-
-.infobox {
-  grid-column: 3;
-  grid-row: 1 / span 3;
-  min-width: 0;
-  /* On a wide window a row's "+" stays near what it adds to. */
-  max-width: 480px;
-  padding: 8px 24px 0 32px;
-  font-size: var(--text-sm);
-}
-
-.infobox-part + .infobox-part {
-  margin-top: 16px;
-}
-
-.infobox-title,
-.infobox .section-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: var(--control-sm);
-  margin: 0;
-  font: 600 var(--text-sm) / 1.4 var(--font-apparatus);
-  color: var(--ink-3);
-}
-
-.infobox .record-row {
-  gap: 4px;
-  padding-block: 4px;
-}
-
-.infobox .record-row::before {
-  inset-inline: -8px;
-}
-
-.infobox .row-link {
-  font-size: var(--text-sm);
-  font-weight: 400;
-}
-
-.infobox .row-note {
-  display: block;
-  font-size: var(--text-xs);
-}
-
-/* Out of the text's way: it covers the end of the line only when shown. */
-.infobox .row-actions {
-  position: absolute;
-  top: 4px;
-  right: -6px;
-  height: 20px;
-}
-
-.infobox .record-row:is(:hover, :focus-within) .row-body {
-  padding-right: 24px;
-}
-
-.infobox-title > .icon-button {
-  margin-right: -6px;
-}
-
-.infobox .record-text {
-  font-size: var(--text-sm);
-}
-
-.infobox .edit-form input {
-  flex-basis: 100%;
-}
-
-.infobox .count-form {
-  grid-template-columns: minmax(0, 1fr);
-  margin: 4px 0 8px;
-}
-
 /* ── Narrow pages ─────────────────────────────────────────────────────── */
 
 @container pane (max-width: 1079px) {
-  .article-page {
-    grid-template-columns: minmax(0, var(--prose-width));
-    grid-template-rows: none;
-    justify-content: center;
-    padding-inline: var(--margin-width);
-  }
-
-  .article-page > .article-head,
-  .article-page > .article-prose,
-  .article-page > .article-foot {
-    grid-column: 1;
-  }
-
-  /* Reading down: the writing, what the story holds, the manuscript. */
-  .infobox {
-    grid-column: 1;
-    grid-row: auto;
-    max-width: none;
-    margin-top: 32px;
-    padding: 24px 0 0;
-    border-top: 1px solid var(--rule);
-  }
-
-  .infobox .record-row:is(:hover, :focus-within) .row-body {
-    padding-right: 0;
-  }
-
-  .infobox .row-actions {
-    position: static;
-  }
-
   /* The margin is too thin to hang anything in. */
   .row-number {
     position: static;
@@ -1135,19 +895,8 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
     gap: 8px 16px;
   }
 
-  .article-scenes .record-row {
-    flex-wrap: wrap;
-  }
-
-  .article-scenes .row-link {
-    flex: 1;
-    max-width: none;
-  }
-
-  .article-role {
-    order: 5;
-    flex-basis: 100%;
-    padding-left: 44px;
+  .clash {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

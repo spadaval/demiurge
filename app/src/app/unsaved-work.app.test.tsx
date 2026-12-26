@@ -13,7 +13,13 @@ import type { StorageAdapter } from "~/storage/types";
 import type { StoryCommand } from "~/story/commands";
 import { loadStory } from "~/story/store";
 import { createTalk } from "~/talk/talk";
-import { press, railLines, railRow } from "~/test/rail";
+import {
+  chooseMenuItem,
+  openMenu,
+  press,
+  railLines,
+  railRow,
+} from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace } from "~/workspace/workspace";
 import { preventSwitch } from "./history-control";
@@ -598,12 +604,14 @@ test("a form half filled in is there again after its page was left, listed on Ho
   const f = await render("/world?at=actor:mara", [
     { type: "addActor", id: "mara", name: "Mara", kind: "person", notes: "" },
   ]);
-  await until(() => page().textContent?.includes("Facts") ?? false);
-  await click(labelled("Add fact"));
+  await until(() => page().querySelector(".dossier") !== null);
+  await openMenu(page(), "Add to the story in Mara");
+  await chooseMenuItem("Fact");
   const fact = "A new fact about “Mara”";
   await type(field(fact), "She counts the bells");
   // Another form beside it puts nothing away.
-  await click(labelled("Add motivation"));
+  await openMenu(page(), "Add to the story in Mara");
+  await chooseMenuItem("Motivation");
   const drive = "What does Mara want?";
   expect(field(fact)?.value).toBe("She counts the bells");
 
@@ -656,9 +664,10 @@ test("a form changed back to what it was keeps nothing, so it opens again with w
   const f = await render("/world?at=actor:mara", [
     { type: "addActor", id: "mara", name: "Mara", kind: "person", notes: "" },
   ]);
-  await until(() => page().textContent?.includes("Facts") ?? false);
+  await until(() => page().querySelector(".dossier") !== null);
   const label = "A new fact about “Mara”";
-  await click(labelled("Add fact"));
+  await openMenu(page(), "Add to the story in Mara");
+  await chooseMenuItem("Fact");
   await type(field(label), "S");
   expect(f.services.forms.hasPending()).toBe(true);
   await type(field(label), "");
