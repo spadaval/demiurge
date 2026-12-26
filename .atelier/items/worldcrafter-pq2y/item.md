@@ -183,3 +183,7 @@ independent cross-lab review.
   (skipped scan because `~/.config/demiurge/private-terms.txt` is absent on
   this host; all fixture prose is original from scratch).
 - No `any` types added; no local `llama.cpp` endpoint was reachable (`worldcrafter-kgxn` tracks local grammar verification).
+
+### Responses
+
+- 1-c3h0.1: fixed in c397a0d6a2b19b03a5b66f0b071826d32db08339
