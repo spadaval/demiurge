@@ -52,6 +52,34 @@ The Timeline now reads by era, opens an event in place to what is inside it,
 and lets the writer set a date or an order without leaving the list.
 `worldcrafter-syza` and `worldcrafter-gdym` can build on it.
 
+### Round 3
+
+A new implementer took this over from the round 2 thread to fix the three
+findings of `2-l497`, and merged `master` in, with the new article page. Nothing
+the writer set elsewhere is lost by a drag, and changing the eras no longer moves
+an event whose date form is open.
+
+- **Order (2-l497.6).** A move takes back only links between the moved row and
+  the rows beside it, before the move or after. A link with a row further off
+  refuses the move and is named: "“A” is set to happen before “C”. Remove that to
+  move it past". Both ways of writing it are tested, and so is every move of
+  five rows under three sets of links. Beside it, a move that an order through
+  other events rules out used to add its link and land elsewhere, or be refused
+  without a name. It is now refused, naming the row in the way.
+- **Open date forms (2-l497.7).** A form knows what it was opened on. While its
+  date isn't typed in, the date follows the story, and only "How exact" keeps what
+  was typed. A date that was typed stays as typed. If the eras now give it another
+  meaning, the first Set date saves nothing and says so: "“5” was 5 in your
+  calendar and is now 6. Set the date again if that is right". Pressing it again
+  saves. The form also survives its row moving to another era.
+- **Undated events (2-l497.8).** An undated event with nothing above it under
+  Unplaced has the same quiet line there, without a date. Pressing it opens the
+  way and puts focus on its one row. `DESIGN.md` says so.
+
+In 400 random runs of six drags on undated lists, no move took back a link to a
+row that wasn't beside it. 16 of the 2,400 moves were refused, and the first drag
+always landed where it was dropped.
+
 ### Round 2
 
 A new implementer took this over from the round 1 thread to fix the five
@@ -77,8 +105,7 @@ move, and a date form no longer changes a date it was only opened on.
   row. "3" with no Until is now the moment "day 3"; "day 3 to 4" needs its Until.
 - **Eras on the spine (1-pee1.5).** A dated event with nothing above it in its own
   era has a quiet line there, with its date and what it is inside. Pressing it
-  opens the way and puts focus on the event's one row. An undated event inside a
-  dated one gets no such line under Unplaced, as it has no era to be missing from.
+  opens the way and puts focus on the event's one row.
 
 Known limit: a row with no date can shift when another is dragged, if a link the
 drag takes back was all that held it. Put E above A, then drag A above E, and E
@@ -113,8 +140,8 @@ to annoy, the list's last order could be kept on the device as a hint.
 - An undated event stays under Unplaced even when events inside it have dates,
   because the item asks for strict grouping by the event's own date.
 - A move adds links only to the two rows it now stands between, and only where
-  the order isn't known already. It removes the links the move contradicts, and
-  joins the two rows it left if they were ordered through it. A link with a gap
+  the order isn't known already. It removes the links with those
+  two rows, or the two it left, that the move contradicts, and joins the two rows it left if they were ordered through it. A link with a gap
   set on it is never removed.
 - A date is never changed by a drag. A drop that a date rules out is refused
   with the reason. A row can't be dragged into another era; its date says that.
@@ -137,15 +164,14 @@ to annoy, the list's last order could be kept on the device as a hint.
 
 ### Checks
 
-- `bun run check:fast` passes on round 2's code: types, lint and 6,308
-  tests. New ones cover each finding in `timeline-model.test.ts`, and the gap and the lines
-  under another era in `timeline.app.test.tsx`. One chain left the test that drops
-  every row at every place, because of the limit above, and has a test of its own.
+- `bun run check:fast` passes on round 3's code with `master` merged in: types,
+  lint and 6,339 tests. One run before it failed only the 30 s CPU limit of the 50 KB
+  streaming test in `generate.test.ts`, with Chrome taking screenshots beside it.
 - `bun run build` passes.
-- `bun run shots` was run for the Timeline's ten pages on both screens, 20
-  pictures, none scrolling sideways. `timeline-reference` is new. I looked at
-  seven of them, on 4K, on the Fold and on the Fold beside the co-author. The full
-  set of 412 was last taken in round 1.
+- `bun run shots` was run for the Timeline's eleven pages on both screens, 22
+  pictures, none scrolling sideways. `timeline-reference-undated` and
+  `timeline-date-shifted` are new. I looked at four of them, and at the spine at
+  499px. The full set was last taken in round 1.
 - In round 1, in headless Chrome, by a script that isn't committed: Alt and an arrow key keep
   focus on the moved row, a dragged row lands where it is dropped, focus goes to
   the next undated event after a date is set, and with
