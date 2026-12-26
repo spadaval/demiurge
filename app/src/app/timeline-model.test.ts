@@ -196,6 +196,60 @@ describe("the events by era", () => {
     expect(siblingsOf(story, "ferry")).toEqual(["lamps", "ferry"]);
   });
 
+  test("a reference follows known chronology order against equal-date or unplaced roots", () => {
+    // Equal-date dated group: lamps after truce puts the truce reference first; reverse puts lamps first.
+    const afterTruce = world(
+      "war@-14..6 truce<war@3 lamps@3 ferry@4",
+      "lamps:after:truce",
+    );
+    expect(spine(afterTruce)).toEqual([
+      "era:b: war(truce)",
+      "era:a: war>truce lamps ferry",
+    ]);
+    expect(siblingsOf(afterTruce, "lamps")).toEqual(["lamps", "ferry"]);
+
+    const beforeTruce = world(
+      "war@-14..6 truce<war@3 lamps@3 ferry@4",
+      "lamps:before:truce",
+    );
+    expect(spine(beforeTruce)).toEqual([
+      "era:b: war(truce)",
+      "era:a: lamps war>truce ferry",
+    ]);
+    expect(siblingsOf(beforeTruce, "lamps")).toEqual(["lamps", "ferry"]);
+
+    // Unplaced group: day before letter puts war>day first; reverse puts letter first.
+    const dayFirst = world(
+      "war@-14..-10 day<war letter note",
+      "day:before:letter",
+    );
+    expect(spine(dayFirst)).toEqual([
+      "era:b: war(day)",
+      "unplaced: war>day letter note",
+    ]);
+    expect(siblingsOf(dayFirst, "letter")).toEqual(["letter", "note"]);
+
+    const letterFirst = world(
+      "war@-14..-10 day<war letter note",
+      "day:after:letter",
+    );
+    expect(spine(letterFirst)).toEqual([
+      "era:b: war(day)",
+      "unplaced: letter note war>day",
+    ]);
+    expect(siblingsOf(letterFirst, "letter")).toEqual(["letter", "note"]);
+
+    const between = world(
+      "war@-14..-10 day<war letter note",
+      "day:after:letter day:before:note",
+    );
+    expect(spine(between)).toEqual([
+      "era:b: war(day)",
+      "unplaced: letter war>day note",
+    ]);
+    expect(siblingsOf(between, "letter")).toEqual(["letter", "note"]);
+  });
+
   test("with no eras there is one group of dates", () => {
     expect(spine(world("b@2 a@-2 c", "", {}))).toEqual([
       "outside: a b",

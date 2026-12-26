@@ -92,7 +92,8 @@ export function worldTimeline(
     [...placed, ...unplaced].map((row) => [row.event.id, row]),
   );
   const hierarchy = resolveEventHierarchy(story.timeline.events);
-  const order = eventOrder(story);
+  const chronology = compileChronology(story.timeline, []);
+  const order = eventOrder(story, undefined, chronology);
   const rowsOf = (ids: readonly EventId[]) =>
     order(ids).flatMap((id) => rows.get(id) ?? []);
   // `resolveEventHierarchy` leaves no loop, so this always ends.
@@ -110,6 +111,7 @@ export function worldTimeline(
         row,
         within: away.get(row.event.id) ?? [],
       })),
+      chronology,
     ),
   }));
   const table = () => {
@@ -187,18 +189,35 @@ function strays(
   return found;
 }
 
-/** The references among the events of their group, by date. The events keep
- * the order they are moved in. */
+/** The references among the events of their group, respecting known order
+ * from the compiled chronology and breaking ties by date. Root order stays
+ * unchanged so drag siblings remain exact. */
 function withReferences(
   nodes: readonly TimelineNode[],
   references: readonly TimelineReference[],
+  chronology: Chronology,
 ): SpineEntry[] {
   const start = ({ row }: SpineEntry) =>
     row.position?.start ?? Number.POSITIVE_INFINITY;
   const entries: SpineEntry[] = [...nodes];
   for (const reference of references) {
+    const refId = reference.row.event.id;
+    let minIndex = 0;
+    let maxIndex = entries.length;
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (!entry) continue;
+      const id = entry.row.event.id;
+      if (known(chronology, id, refId)) minIndex = Math.max(minIndex, i + 1);
+      if (known(chronology, refId, id)) maxIndex = Math.min(maxIndex, i);
+    }
     const later = entries.findIndex((entry) => start(entry) > start(reference));
-    entries.splice(later === -1 ? entries.length : later, 0, reference);
+    const preferred = later === -1 ? entries.length : later;
+    const index =
+      minIndex <= maxIndex
+        ? Math.min(Math.max(preferred, minIndex), maxIndex)
+        : minIndex;
+    entries.splice(index, 0, reference);
   }
   return entries;
 }
@@ -276,8 +295,8 @@ function eventOrder(
     ...story,
     timeline: { ...story.timeline, constraints: [] },
   }).map(({ id }) => id),
+  chronology: Chronology = compileChronology(story.timeline, []),
 ): (ids: readonly EventId[]) => EventId[] {
-  const chronology = compileChronology(story.timeline, []);
   const positions = positionsOf(story);
   const rank = new Map(
     [

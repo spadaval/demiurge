@@ -183,6 +183,8 @@ to annoy, the list's last order could be kept on the device as a hint.
   skipped the check: this machine has no denylist. The new names and events were
   made up for this item.
 
+*Lead takeover note:* Mission lead took over after conditional approval (`3-3dmt`) solely to apply the small `withReferences` chronology-bounding fix (`3-3dmt.4`) with tests, record the response, and merge.
+
 ### Responses
 
 - 1-pee1.1: fixed in 935709ab0f48aee44417e9cb32b988905bc6797e
