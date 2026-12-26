@@ -40,6 +40,7 @@ import { useBibleEdits } from "./bible-edit";
 import { Citations } from "./citations";
 import { type DossierEvent, dossierOf, type EraChapter } from "./dossier-model";
 import { type Forms, useForms } from "./form-drafts";
+import { useServices, useStore } from "./hooks";
 import {
   HorizonBar,
   type HorizonMoment,
@@ -194,20 +195,28 @@ function momentsOf(
  * Where the article's notes are. Until it has a text of its own they are what
  * there is to read, so they stand in the text's place. Once shown there they
  * stay while the page is open, or the first words of a text would send them
- * down the page and move the line being typed.
+ * down the page and move the line being typed. Notes not saved yet count as
+ * notes: a first one the storage refused has to be there to try again.
  */
 function useNotes(subject: ArticleSubject) {
   const { story } = useInspector();
+  const { records } = useServices();
+  useStore(records.pending);
   const written = useArticleDocument(subject) !== undefined;
   const has = (articleRecord(story, subject)?.notes ?? "").trim() !== "";
   /** Asked for, where there were none, so they are wanted where they opened. */
   const [asked, setAsked] = useState(false);
+  /** Typed in while the page is open. It outlasts the draft, so emptying the
+   * field, or saving it, never takes it from under the writer. */
+  const [drafted, setDrafted] = useState(false);
+  const typed = drafted || records.isPending(subject, "notes");
+  if (typed !== drafted) setDrafted(typed);
   const [isBody, setIsBody] = useState(false);
-  const now = isBody || (has && !written && !asked);
+  const now = isBody || ((has || typed) && !written && !asked);
   if (now !== isBody) setIsBody(now);
   return {
     isBody: now,
-    isBelow: !now && (has || asked),
+    isBelow: !now && (has || typed || asked),
     asked,
     ask: () => setAsked(true),
   };

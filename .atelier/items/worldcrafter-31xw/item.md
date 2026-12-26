@@ -77,3 +77,8 @@ An article is now read down one page, and the Cast page is gone. Nothing changes
 - `bun run build` passes, and `bun run shots /tmp/shots-31xw` took all 420 pictures with no failure. After one last change to `dossier.css` (nested events stack below 760px) I retook the article ones and reran the style tests. I looked at the dossier on 4K, the Fold and the Fold on its side, with and without the Co-author, and at the People folder on 4K and the Fold.
 - `bun run check:first-prose` passes: the first words typed in an article are all kept.
 - `bun scripts/check-private-terms.ts --range master..HEAD` exits 0 but scanned nothing: this machine has no `~/.config/demiurge/private-terms.txt`, and the script skips without one. The only new story text is the invented world in `scripts/dossier-seed.ts`, which is built on the names in `comp-dossier.html`. Run the check where the list exists before relying on it.
+
+**After review 1-gyhs** (another implementer thread took over for its three conditions)
+- First notes the storage refused are on the article again, with the error and Try again, when you come back from Home. Notes typed in stay on the page until it is left, even once emptied.
+- An undated event made of dated ones counts from the first of them to the last, in the article's dates and in its place among the others. The same order now holds inside nested events. Where such an event is also part of a dated one, the dates inside it win, because those are the ones shown.
+- A folder counts its scenes in one pass, once per saved change instead of on every key. With 250 articles and 1,000 events the count went from 3.0 seconds to under 2 ms.

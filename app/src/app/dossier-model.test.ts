@@ -142,6 +142,106 @@ test("an undated event falls in the era of what it is part of, or of what is in 
   expect(chapters[0]?.events[0]).toMatchObject({ date: null, within: "war" });
 });
 
+test("an undated event runs from the first date inside it to the last", () => {
+  const { chapters, span } = dossierOf(
+    story(
+      {
+        voyage: { mara: "" },
+        leg: { in: "voyage" },
+        // Exactly at the turn of a year, with no length of its own.
+        landfall: { in: "leg" },
+        departure: { in: "voyage" },
+      },
+      [at("landfall", 9, 9), at("departure", 3)],
+    ),
+    MARA,
+  );
+  expect(span).toBe("3 AT – 9 AT");
+  expect(chapters.map((c) => [c.title, c.span])).toEqual([
+    ["After Tide", "3 AT – 9 AT"],
+  ]);
+  expect(chapters[0]?.events[0]).toMatchObject({ date: null, moment: null });
+});
+
+test("an undated event is told where the first date inside it falls", () => {
+  const { chapters } = dossierOf(
+    story(
+      {
+        oath: { mara: "" },
+        siege: { mara: "" },
+        voyage: { mara: "" },
+        landfall: { in: "voyage" },
+      },
+      [at("oath", 2), at("siege", 5), at("landfall", 9)],
+    ),
+    MARA,
+  );
+  expect(chapters.map((c) => outline(c.events))).toEqual([
+    "oath siege voyage(landfall)",
+  ]);
+  expect(chapters[0]?.events[2]).toMatchObject({ date: null });
+});
+
+test("an undated event goes by the dates inside it before those around it", () => {
+  const { chapters } = dossierOf(
+    story(
+      {
+        war: {},
+        march: { in: "war", mara: "" },
+        crossing: { in: "march" },
+        oath: { mara: "" },
+      },
+      [at("war", 2, 12), at("crossing", 9), at("oath", 5)],
+    ),
+    MARA,
+  );
+  expect(chapters.map((c) => [outline(c.events), c.span])).toEqual([
+    ["oath march(crossing)", "5 AT – 9 AT"],
+  ]);
+});
+
+test("events starting together, and those with no date, keep the story's order", () => {
+  const { chapters } = dossierOf(
+    story(
+      {
+        a: { mara: "" },
+        b: { mara: "" },
+        inB: { in: "b" },
+        c: { mara: "" },
+        lost: { mara: "" },
+        adrift: { mara: "" },
+      },
+      [at("a", 4), at("inB", 4), at("c", 4)],
+    ),
+    MARA,
+  );
+  const ordered = chapters.map((c) => outline(c.events));
+  // The story has those with a date of their own first, then by name.
+  expect(ordered).toEqual(["a c b(inB)", "adrift lost"]);
+});
+
+test("nested events are in order too, and one with no date keeps its place", () => {
+  const { chapters } = dossierOf(
+    story(
+      {
+        war: { mara: "" },
+        leg: { in: "war" },
+        landfall: { in: "leg" },
+        muster: { in: "war" },
+        oath: { in: "war" },
+        siege: { in: "war" },
+      },
+      [at("oath", 2), at("siege", 5), at("landfall", 9)],
+    ),
+    MARA,
+  );
+  const nested = chapters[0]?.events[0]?.nested ?? [];
+  expect(nested.map((e) => e.event.id).filter((id) => id !== "muster")).toEqual(
+    ["oath", "siege", "leg"],
+  );
+  expect(nested).toHaveLength(4);
+});
+
 test("events a sync left inside each other are all still told, once", () => {
   const { chapters } = dossierOf(
     story(

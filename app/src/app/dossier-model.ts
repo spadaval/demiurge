@@ -61,6 +61,25 @@ function years(
   return from === to ? yearName(from) : `${yearName(from)} – ${yearName(to)}`;
 }
 
+/** When the first of these begins; without any, after everything. */
+const startOf = (places: readonly Position[]): number =>
+  Math.min(Number.POSITIVE_INFINITY, ...places.map(({ start }) => start));
+
+/**
+ * Those with a start in the order of it, ties as they came. One without keeps
+ * its place among them, which is all that is known of when it was.
+ */
+function byStart<T>(items: readonly T[], start: (item: T) => number): T[] {
+  const dated = items
+    .map((item) => ({ item, at: start(item) }))
+    .filter(({ at }) => Number.isFinite(at));
+  const sorted = [...dated].sort((a, b) => a.at - b.at).values();
+  const known = new Set(dated.map(({ item }) => item));
+  return items.map((item) =>
+    known.has(item) ? (sorted.next().value?.item ?? item) : item,
+  );
+}
+
 export function dossierOf(story: Story, subject: Ref): Dossier {
   const eras = erasOf(story);
   const inYears = story.timeline.worldUnit === "year";
@@ -82,13 +101,22 @@ export function dossierOf(story: Story, subject: Ref): Dossier {
         [roles.get(event), role.trim()].filter(Boolean).join(", "),
       );
 
+  /** An event's own date, or else the dates of what is inside it. */
+  const datesOf = (id: EventId): readonly Position[] => {
+    const own = worldPosition(story, id);
+    return own ? [own] : (children.get(id) ?? []).flatMap(datesOf);
+  };
+
   const node = (event: TimeEvent, within: EventId | null): DossierEvent => {
-    const nested = [...(children.get(event.id) ?? [])]
-      .sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
-      .flatMap((id) => {
+    const inside = [...(children.get(event.id) ?? [])].sort(
+      (a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0),
+    );
+    const nested = byStart(inside, (id) => startOf(datesOf(id))).flatMap(
+      (id) => {
         const child = byId.get(id);
         return child ? [node(child, null)] : [];
-      });
+      },
+    );
     const position = worldPosition(story, event.id);
     const oneYear =
       position !== undefined && positionYear(position) === lastYear(position);
@@ -119,21 +147,18 @@ export function dossierOf(story: Story, subject: Ref): Dossier {
   };
 
   /**
-   * When an event is, to find its era: by its own date, or by the nearest
-   * event it is part of, or by the first one inside it, since each of those
-   * is in the same time.
+   * When an event is, to find its era and its place there: by its own date,
+   * or by those inside it, which are what the page shows, or else by the
+   * nearest event it is part of. Each of those is in the same time.
    */
-  const placeOf = (id: EventId): Position | undefined => {
-    for (let at: EventId | undefined = id; at; at = parents.get(at)) {
-      const position = worldPosition(story, at);
-      if (position) return position;
+  const placesOf = (id: EventId): readonly Position[] => {
+    const dates = datesOf(id);
+    if (dates.length > 0) return dates;
+    for (let up = parents.get(id); up !== undefined; up = parents.get(up)) {
+      const position = worldPosition(story, up);
+      if (position) return [position];
     }
-    const inside = (parent: EventId): Position[] =>
-      (children.get(parent) ?? []).flatMap((child) => {
-        const position = worldPosition(story, child);
-        return position ? [position] : inside(child);
-      });
-    return inside(id).sort((a, b) => a.start - b.start)[0];
+    return [];
   };
 
   const outside =
@@ -142,24 +167,30 @@ export function dossierOf(story: Story, subject: Ref): Dossier {
       : { id: OUTSIDE, title: "Outside any era" };
   const found = new Map<
     string,
-    { title: string; events: DossierEvent[]; places: Position[] }
+    {
+      title: string;
+      roots: { event: TimeEvent; start: number }[];
+      places: Position[];
+    }
   >();
   for (const event of ordered) {
     if (!roles.has(event.id) || isInside(event.id)) continue;
-    const place = placeOf(event.id);
-    const era: Era | undefined = place && eraAt(place.start, eras);
-    const chapter = !place
+    const places = placesOf(event.id);
+    const start = startOf(places);
+    const era: Era | undefined =
+      places.length > 0 ? eraAt(start, eras) : undefined;
+    const chapter = !places.length
       ? { id: UNPLACED, title: "Unplaced" }
       : era
         ? { id: `era-${era.id}`, title: era.name }
         : outside;
     const into = found.get(chapter.id) ?? {
       title: chapter.title,
-      events: [],
+      roots: [],
       places: [],
     };
-    into.events.push(node(event, parents.get(event.id) ?? null));
-    if (place) into.places.push(place);
+    into.roots.push({ event, start });
+    into.places.push(...places);
     found.set(chapter.id, into);
   }
 
@@ -169,19 +200,19 @@ export function dossierOf(story: Story, subject: Ref): Dossier {
     const to = Math.max(...places.map(lastYear));
     return years(from, to, yearName);
   };
-  const first = (places: readonly Position[]) =>
-    Math.min(Number.POSITIVE_INFINITY, ...places.map(({ start }) => start));
   return {
     chapters: [...found]
       .sort(([, a], [, b]) => {
-        const [x, y] = [first(a.places), first(b.places)];
+        const [x, y] = [startOf(a.places), startOf(b.places)];
         return x === y ? 0 : x - y;
       })
-      .map(([id, { title, events, places }]) => ({
+      .map(([id, { title, roots, places }]) => ({
         id,
         title,
-        span: events.length > 1 ? spanOf(places) : null,
-        events,
+        span: places.length > 1 ? spanOf(places) : null,
+        events: byStart(roots, ({ start }) => start).map(({ event }) =>
+          node(event, parents.get(event.id) ?? null),
+        ),
       })),
     span: spanOf([...found.values()].flatMap(({ places }) => places)),
   };

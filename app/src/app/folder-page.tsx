@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
-import { Fragment, useEffect, useRef } from "react";
-import { entityBacklinks } from "~/story/queries";
+import { Fragment, useEffect, useMemo, useRef } from "react";
+import { articleSceneCounts } from "~/story/queries";
+import { formatRef } from "~/story/refs";
 import type { Story } from "~/story/story";
 import { activeStory } from "~/story/trash";
 import { type WikiArticle, type WikiTreeFolder, wikiTree } from "~/story/wiki";
@@ -70,6 +71,13 @@ export function FolderPage({ id }: { id: string }) {
   const title = useRef<HTMLTextAreaElement>(null);
   const story = state.kind === "ready" ? state.story : null;
   const tree = story ? wikiTree(story) : null;
+  // The page renders on every key typed in its name or description, and the
+  // story is the same one until something is saved.
+  const active = useMemo(() => story && activeStory(story), [story]);
+  const sceneCounts = useMemo(
+    () => active && articleSceneCounts(active),
+    [active],
+  );
   const node = tree ? findFolder(tree.folders, id) : undefined;
   useEffect(() => {
     if (node && focus === id && title.current) {
@@ -91,7 +99,7 @@ export function FolderPage({ id }: { id: string }) {
       </button>
     </p>
   );
-  if (!node || !story || !tree)
+  if (!node || !story || !tree || !active || !sceneCounts)
     return (
       <article
         className="page-sheet collection-page"
@@ -148,7 +156,6 @@ export function FolderPage({ id }: { id: string }) {
     void folders.save(id, "defaultKind");
   };
   const total = children.length + articles.length;
-  const active = activeStory(story);
   const actions = () =>
     menuOf(
       { kind: "folder", id },
@@ -269,7 +276,7 @@ export function FolderPage({ id }: { id: string }) {
                 const kind =
                   article.kind === "object" ? "object" : article.record.kind;
                 const ref = { kind: article.kind, id: article.record.id };
-                const scenes = entityBacklinks(active, ref).scenes.length;
+                const scenes = sceneCounts.get(formatRef(ref)) ?? 0;
                 return (
                   <li key={`${article.kind}:${article.record.id}`}>
                     <ObjectRow
