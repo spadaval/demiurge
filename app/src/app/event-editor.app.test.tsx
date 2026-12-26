@@ -39,6 +39,13 @@ const inside = (id: string, parentEventId: string): StoryCommand => ({
   parentEventId,
 });
 
+const takesPart = (id: string, role = ""): StoryCommand => ({
+  type: "setParticipant",
+  event: "flood",
+  who: { kind: "actor", id },
+  role,
+});
+
 /** A war with a day in it, and a gate that falls that day. */
 const base: Story = applyStoryCommands(newStory("", 1), [
   {
@@ -479,23 +486,25 @@ describe("the event editor", () => {
     expect(field(form(view), "Account").value).toBe("They say");
   });
 
-  test("a role typed for someone taken out meanwhile doesn't bring them back", async () => {
-    const story = applyStoryCommands(base, [
-      {
-        type: "setParticipant",
-        event: "flood",
-        who: { kind: "actor", id: "sena" },
-        role: "",
-      },
-    ])._unsafeUnwrap().story;
+  test.each([
+    ["is out", false],
+    ["is being taken out", true],
+  ])("a role typed for someone who %s doesn't bring them back", async (_, queued) => {
+    const story = applyStoryCommands(base, [takesPart("sena")])._unsafeUnwrap()
+      .story;
     const { view, services } = await show("event:flood", story);
-    await fill(text(view, "Role of Sena"), "opens the sluice");
+    const role = text(view, "Role of Sena");
+    act(() => role.focus());
+    await fill(role, "opens the sluice");
     await act(async () => {
-      await services.bible.edit({
+      const removing = services.bible.edit({
         type: "removeParticipant",
         event: "flood",
         who: { kind: "actor", id: "sena" },
       });
+      // Left before the page, or the story, knows of it.
+      if (queued) role.blur();
+      await removing;
     });
     await until(() => view.querySelector(".participant") === null);
     await until(() => view.querySelector(".unfinished-summary") !== null);
@@ -506,6 +515,125 @@ describe("the event editor", () => {
     );
     await click(button(editor(view), "Discard"));
     expect(view.querySelector(".unfinished-summary")).toBeNull();
+  });
+
+  test("adding someone just added elsewhere keeps the role they have", async () => {
+    const { view, services } = await show("event:flood");
+    await add(view, "Participant");
+    await fill(field(form(view), "Who"), "actor:sena");
+    await act(async () => {
+      const adding = services.bible.edit(takesPart("sena", "drowns"));
+      button(form(view), "Add").click();
+      await adding;
+    });
+    await until(() => view.querySelector(".edit-report") !== null);
+    expect(view.querySelector(".edit-report")?.textContent).toContain(
+      "“Sena” is already in “The flood”.",
+    );
+    expect((await saved()).participants.map((p) => p.role)).toEqual(["drowns"]);
+  });
+
+  test("how exact a date is leaves a date set elsewhere as it is", async () => {
+    const at = (start: number): StoryCommand => ({
+      type: "setPosition",
+      event: "flood",
+      frame: WORLD_FRAME,
+      position: { start, end: start + 1 },
+    });
+    const story = applyStoryCommands(base, [at(312)])._unsafeUnwrap().story;
+    const { view, services } = await show("event:flood", story);
+    await click(button(editor(view), "312 AT, when “The flood” happens"));
+    await fill(field(editor(view), "How exact"), "spring");
+    await act(async () => {
+      const moving = services.bible.edit(at(400));
+      button(editor(view), "Set date").click();
+      await moving;
+    });
+    const { timeline } = await stored(({ timeline }) =>
+      timeline.positions.some((p) => p.precision === "spring"),
+    );
+    expect(timeline.positions.find((p) => p.event === "flood")).toMatchObject({
+      start: 400,
+      end: 401,
+    });
+  });
+
+  describe("who tells an account", () => {
+    const told = applyStoryCommands(base, [
+      person("mira", "Mira"),
+      {
+        type: "addVersion",
+        id: "cut",
+        event: "flood",
+        text: "The dam was cut.",
+        by: ["sena"],
+      },
+    ])._unsafeUnwrap().story;
+    const menu = "More actions for The dam was cut.";
+    const tellers = async () => (await saved()).versions.map((v) => v.by);
+    const refused = async (view: HTMLElement, why: string) => {
+      await until(() => view.querySelector(".edit-report") !== null);
+      expect(view.querySelector(".edit-report")?.textContent).toContain(why);
+    };
+
+    test("taking one out keeps another added while the menu was open", async () => {
+      const { view, services } = await show("event:flood", told);
+      await pickMenu(view, menu, "No longer told by Sena", async () => {
+        await act(async () => {
+          await services.bible.edit({
+            type: "updateVersion",
+            id: "cut",
+            by: ["sena", "oren"],
+          });
+        });
+        await until(
+          () =>
+            view
+              .querySelector(".account .row-line")
+              ?.textContent?.includes("Oren") ?? false,
+        );
+      });
+      await stored(({ versions }) => !versions[0]?.by.includes("sena"));
+      expect(await tellers()).toEqual([["oren"]]);
+    });
+
+    test("adding one keeps those changed just ahead of it", async () => {
+      const { view, services } = await show("event:flood", told);
+      await pickMenu(view, menu, "Add who tells it");
+      await fill(field(form(view), "Told by"), "oren");
+      await act(async () => {
+        const changing = services.bible.edit({
+          type: "updateVersion",
+          id: "cut",
+          by: ["mira"],
+        });
+        button(form(view), "Add").click();
+        await changing;
+      });
+      await stored(({ versions }) => versions[0]?.by.includes("oren") ?? false);
+      expect(await tellers()).toEqual([["mira", "oren"]]);
+    });
+
+    test.each<[string, StoryCommand, string, string[][]]>([
+      ["removed", { type: "removeVersion", id: "cut" }, "gone", []],
+      [
+        "given to another event",
+        { type: "updateVersion", id: "cut", event: "war" },
+        "about another event",
+        [["sena"]],
+      ],
+    ])("an account just %s is left as it is", async (_, command, why, left) => {
+      const { view, services } = await show("event:flood", told);
+      await pickMenu(view, menu, "Add who tells it");
+      await fill(field(form(view), "Told by"), "oren");
+      await act(async () => {
+        const changing = services.bible.edit(command);
+        button(form(view), "Add").click();
+        await changing;
+      });
+      await refused(view, `The account is ${why} now.`);
+      expect(await tellers()).toEqual(left);
+    });
   });
 
   test("what changes at it is worked out, and what else names it is listed once", async () => {

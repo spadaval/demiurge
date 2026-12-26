@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { errAsync, type ResultAsync } from "neverthrow";
+import { err, errAsync, ok, type ResultAsync } from "neverthrow";
 import type { ToolCall } from "../llm/types";
 import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter, StoredDocument } from "../storage/types";
@@ -731,6 +731,43 @@ describe("runStoryCommand", () => {
     expect(direct.result).toEqual(byTool);
     expect(await value(loadStory(storage))).toEqual(toolStory);
     expect(direct.changes.length).toBeGreaterThan(0);
+  });
+
+  test("a planned command sees what was queued ahead of it, and can refuse", async () => {
+    const answer = {
+      type: "answerOpenQuestion",
+      id: "why-leave",
+      candidateId: "wanderlust",
+    } as const;
+    const answered = (story: Story) =>
+      story.openQuestions.find((q) => q.id === "why-leave")?.answer;
+    const [before, after] = await Promise.all([
+      value(runStoryCommand(storage, answer, 2000)),
+      value(
+        runStoryCommand(
+          storage,
+          {
+            type: "answerOpenQuestion",
+            plan: (story) =>
+              answered(story) === undefined ? ok(answer) : err("Too late."),
+          },
+          2000,
+        ),
+      ),
+    ]);
+    expect(before.result.ok).toBe(true);
+    expect(after).toEqual({
+      result: {
+        ok: false,
+        tool: "answerOpenQuestion",
+        error: {
+          kind: "refused",
+          code: "invalid_command",
+          message: "Too late.",
+        },
+      },
+      changes: [],
+    });
   });
 
   test("an edit that saved stays saved when its prose can't be read after", async () => {

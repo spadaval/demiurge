@@ -23,7 +23,7 @@ import type { StoryCommand } from "~/story/commands";
 import type { StoryStoreError } from "~/story/store";
 import type { ProseNotRead } from "~/story/stored-prose";
 import type { Story } from "~/story/story";
-import type { EditWarnings } from "~/story/tools";
+import type { EditWarnings, PlannedCommand } from "~/story/tools";
 import { describeRefusal } from "./environment";
 import { useServices } from "./hooks";
 
@@ -52,6 +52,12 @@ export type EditOutcome =
   /** Storage failed, or the stored bible didn't load; nothing changed. */
   | { readonly kind: "failed"; readonly message: string };
 
+/**
+ * A command, or the plan of one that depends on more than what it names: a
+ * page can be behind the story, so whatever it shows is read again then.
+ */
+export type StoryEdit = StoryCommand | PlannedCommand;
+
 export interface BibleEdits {
   /** False on a read-only tab: the controls aren't shown. */
   readonly writable: boolean;
@@ -62,16 +68,13 @@ export interface BibleEdits {
    * Runs `command`; `done` says what it does, in the past tense ("Chose
    * …"). Resolves true when the edit was saved.
    */
-  edit(command: StoryCommand, done: string): Promise<boolean>;
+  edit(command: StoryEdit, done: string): Promise<boolean>;
   /**
    * The same for words saved as the writer leaves them, resolving to why
    * they weren't, or null. `done` is asked once they are, and gives null when
    * later words are waiting: what is on the page isn't saved then.
    */
-  write(
-    command: StoryCommand,
-    done: () => string | null,
-  ): Promise<string | null>;
+  write(command: StoryEdit, done: () => string | null): Promise<string | null>;
   /**
    * Runs what `plan` makes of the story as it is then, as one change called
    * `label` in History. Its error says why nothing was changed.
@@ -112,7 +115,7 @@ export function BibleEditsProvider({
   useEffect(() => setOutcome(null), [sheet]);
 
   const write = useCallback(
-    async (command: StoryCommand, done: () => string | null) => {
+    async (command: StoryEdit, done: () => string | null) => {
       const on = shown.current;
       setPending(true);
       const result = await bible.edit(command);
@@ -147,7 +150,7 @@ export function BibleEditsProvider({
     [bible],
   );
   const edit = useCallback(
-    async (command: StoryCommand, done: string) =>
+    async (command: StoryEdit, done: string) =>
       (await write(command, () => done)) === null,
     [write],
   );

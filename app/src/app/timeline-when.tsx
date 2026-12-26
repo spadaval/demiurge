@@ -5,6 +5,7 @@
  * as any other form's is.
  */
 import { X } from "lucide-react";
+import { err } from "neverthrow";
 import { nanoid } from "platejs";
 import {
   type ReactNode,
@@ -17,9 +18,10 @@ import { erasOf } from "~/story/eras";
 import { refLabel } from "~/story/touches";
 import type { Position, TimeRelation } from "~/time/timeline";
 import { WORLD_FRAME } from "~/time/timeline";
-import { useBibleEdits } from "./bible-edit";
+import { type StoryEdit, useBibleEdits } from "./bible-edit";
 import { FieldProblem, refused } from "./field-problem";
 import { type OpenForm, useFormDraft } from "./form-drafts";
+import { worldPosition } from "./inspector-model";
 import { event, quoted, RecordRef, useInspector } from "./inspector-parts";
 import { Segmented } from "./segmented";
 import {
@@ -138,7 +140,7 @@ export function WhenForm({
         : {};
     setTyped({ ...typed, ...over, ...next });
   };
-  const run = (command: Parameters<typeof edit>[0], done: string) => {
+  const run = (command: StoryEdit, done: string) => {
     if (pending) return;
     void edit(command, done).then((saved) => {
       if (saved) form.close();
@@ -174,7 +176,27 @@ export function WhenForm({
     )
       return form.close();
     run(
-      { type: "setPosition", event: id, frame: WORLD_FRAME, position: next },
+      {
+        type: "setPosition",
+        // The date and how exact it is are one record: whichever of them wasn't
+        // typed here is as the story has it by then, and so are the eras.
+        plan: (then) => {
+          const latest = refreshWhen(
+            typed,
+            openWhen(then, worldPosition(then, id), era),
+          );
+          const moved = whenShifted(then, latest);
+          if (moved) return err(moved.message);
+          return readWhen(then, latest)
+            .map((position) => ({
+              type: "setPosition" as const,
+              event: id,
+              frame: WORLD_FRAME,
+              position,
+            }))
+            .mapErr(({ message }) => message);
+        },
+      },
       `${name} is now dated ${coordinate(story, { ...next, event: id, frame: WORLD_FRAME, precision: null, authority: { level: "asserted" } })}.`,
     );
   };

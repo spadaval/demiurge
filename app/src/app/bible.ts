@@ -15,7 +15,11 @@ import {
   type StoryStoreError,
 } from "~/story/store";
 import type { Story, StoryError } from "~/story/story";
-import { runStoryCommand, type StoryToolResult } from "~/story/tools";
+import {
+  type PlannedCommand,
+  runStoryCommand,
+  type StoryToolResult,
+} from "~/story/tools";
 import { createStore, type Store } from "~/workspace/store";
 import { activeStory } from "../story/trash";
 import { describeRefusal } from "./environment";
@@ -64,10 +68,11 @@ export interface Bible {
    * Applies a story command as the story agent's tool call of the same name
    * does (`runStoryCommand`), and gives its result: a refusal, or what the
    * edit kept and what may still state what it changed. A direct edit in
-   * the inspector goes through here.
+   * the inspector goes through here. One that depends on what the bible
+   * holds is planned from it just before the save (`PlannedCommand`).
    */
   edit(
-    command: StoryCommand,
+    command: StoryCommand | PlannedCommand,
     now?: number,
   ): ResultAsync<StoryToolResult, StoryStoreError>;
   /**

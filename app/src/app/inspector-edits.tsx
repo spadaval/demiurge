@@ -12,11 +12,10 @@ import type { StoryCommand } from "~/story/commands";
 import { deliberateGaps, type Gap, storyGaps } from "~/story/gaps";
 import { formatRef, parseRef } from "~/story/refs";
 import type { ProseNotRead } from "~/story/stored-prose";
-import type { Count, Ref, Story } from "~/story/story";
+import type { Count, Ref } from "~/story/story";
 import type { EditWarnings, SuspectData } from "~/story/tools";
 import { refLabel } from "~/story/touches";
-import { activeStory } from "~/story/trash";
-import { useBibleEdits } from "./bible-edit";
+import { type StoryEdit, useBibleEdits } from "./bible-edit";
 import { focusOnOpen } from "./focus-keeper";
 import { type OpenForm, useFormDraft, useForms } from "./form-drafts";
 import { useServices, useStore } from "./hooks";
@@ -337,22 +336,19 @@ export function RecordText({
   className = "",
   needed = false,
   title = false,
-  there,
 }: {
   subject: Ref;
   field: string;
   label: string;
   placeholder: string;
   value: string;
-  command: (text: string) => StoryCommand;
+  /** Planned, where the command would bring back what the text is about. */
+  command: (text: string) => StoryEdit;
   className?: string;
   /** It is never empty: clearing it keeps what it was. */
   needed?: boolean;
   /** It is the page's title: one line, and needed. */
   title?: boolean;
-  /** Whether what it is written on is still there, where `command` would
-   * bring it back. */
-  there?: (story: Story) => boolean;
 }) {
   const { bible, records } = useServices();
   const { writable, write } = useBibleEdits();
@@ -366,9 +362,6 @@ export function RecordText({
     if (!now.saving && now.text === value) return draft.discard();
     if ((needed || title) && now.text?.trim() === "") return draft.discard();
     void records.save(subject, field, async (text) => {
-      const world = bible.state.get();
-      if (there && world.kind === "ready" && !there(activeStory(world.story)))
-        return err("What it was about is gone.");
       const problem = await write(command(text), () =>
         draft.state.get().text?.trim() === text
           ? `Saved ${label.toLowerCase()} of ${quoted(story, subject)}.`

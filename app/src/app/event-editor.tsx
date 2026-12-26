@@ -34,11 +34,11 @@ import {
   eventChanges,
 } from "~/story/event-changes";
 import { formatRef, parseRef } from "~/story/refs";
-import type { Participant, Ref, Version } from "~/story/story";
+import type { Participant, Ref, Story, Version } from "~/story/story";
 import { refLabel } from "~/story/touches";
 import { worldTab } from "~/workspace/tabs";
 import { RecordTalk } from "./anchored-talk";
-import { useBibleEdits } from "./bible-edit";
+import { type StoryEdit, useBibleEdits } from "./bible-edit";
 import {
   type Choices,
   causeChoices,
@@ -672,6 +672,11 @@ function Scenes({
 
 const roleField = ({ who }: Participant) => `role:${formatRef(who)}`;
 
+const takesPart = (story: Story, id: string, who: Ref) =>
+  story.participants.some(
+    (p) => p.event === id && formatRef(p.who) === formatRef(who),
+  );
+
 function Participants({
   id,
   list,
@@ -687,6 +692,21 @@ function Participants({
   const form = writable ? forms.open("participant") : null;
   if (list.length === 0 && !form) return null;
   const name = quoted(story, event(id));
+  /**
+   * The same command adds someone and rewrites their role, so it is only made
+   * for one who is there, or isn't, as it should be: a role left as they are
+   * taken out doesn't bring them back, and adding them again keeps the role
+   * they were given elsewhere.
+   */
+  const setRole = (who: Ref, role: string, there: boolean): StoryEdit => ({
+    type: "setParticipant",
+    plan: (now) =>
+      takesPart(now, id, who) === there
+        ? ok({ type: "setParticipant", event: id, who, role })
+        : err(
+            `${quoted(story, who)} is ${there ? "no longer" : "already"} in ${name}.`,
+          ),
+  });
   return (
     <Part
       title="Participants"
@@ -709,12 +729,7 @@ function Participants({
             const who = parseRef(choice);
             if (who.isErr()) return false;
             return edit(
-              {
-                type: "setParticipant",
-                event: id,
-                who: who.value,
-                role: text,
-              },
+              setRole(who.value, text, false),
               `${quoted(story, who.value)} is now in ${name}.`,
             );
           }}
@@ -752,19 +767,7 @@ function Participants({
                 label={`Role of ${label}`}
                 placeholder="Add a role"
                 value={p.role}
-                command={(role) => ({
-                  type: "setParticipant",
-                  event: id,
-                  who,
-                  role,
-                })}
-                there={(now) =>
-                  now.participants.some(
-                    (other) =>
-                      other.event === id &&
-                      formatRef(other.who) === formatRef(who),
-                  )
-                }
+                command={(role) => setRole(who, role, true)}
               />
             </ActionRow>
           );
@@ -857,15 +860,35 @@ function Account({
   const name = quoted(story, self);
   const adding = `teller:${id}`;
   const form = writable ? forms.open(adding) : null;
-  const tell = (by: string[], done: string) =>
-    edit({ type: "updateVersion", id, by }, done);
+  /** An account keeps its own list of tellers, read again as it is changed. */
+  const tell = (who: string, tells: boolean, done: string) =>
+    edit(
+      {
+        type: "updateVersion",
+        plan: (now) => {
+          const found = now.versions.find((v) => v.id === id);
+          if (found?.event !== of)
+            return err(
+              `The account is ${found ? "about another event" : "gone"} now.`,
+            );
+          const others = found.by.filter((other) => other !== who);
+          return ok({
+            type: "updateVersion",
+            id,
+            by: tells ? [...others, who] : others,
+          });
+        },
+      },
+      done,
+    );
   const tellers = (): MenuItem[] =>
     by.map((who) => ({
       label: `No longer told by ${refLabel(story, actor(who))}`,
       icon: UserMinus,
       run: () =>
         void tell(
-          by.filter((other) => other !== who),
+          who,
+          false,
           `${quoted(story, actor(who))} no longer tells ${name}.`,
         ),
     }));
@@ -927,7 +950,8 @@ function Account({
             }}
             add={({ choice }) =>
               tell(
-                [...by, choice],
+                choice,
+                true,
                 `${quoted(story, actor(choice))} now tells ${name}.`,
               )
             }
