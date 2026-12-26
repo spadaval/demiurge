@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-r122
 title: Fix check:co-author already-focused check and eval suggestion-limit wording
-status: in_review
+status: approved
 mission: worldcrafter-4jvf
 labels: []
 priority: medium
