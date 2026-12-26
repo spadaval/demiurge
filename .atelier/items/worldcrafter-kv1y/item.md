@@ -94,3 +94,7 @@ active provider and moves under the message actions below 480px.
 - `bun run check:fast` (type check, Biome, all tests), `bun run build`, `bun run check:co-author`, `bun run check:settings`, and `bun run check:undo` pass.
 - Targeted `bun run shots` runs covered all 23 Co-author states across 5 screen configurations (4K, Fold portrait/landscape, Fold keyboard open; 115 passing shots) with visual inspection.
 - `bun scripts/check-private-terms.ts --range master..HEAD` exited 0 (skipped because `~/.config/demiurge/private-terms.txt` is absent on this machine; no private story terms added).
+
+### Responses
+
+- 1-8dur.1: fixed in 5130e42240ad60159f624a8dfd2584d2629da654
