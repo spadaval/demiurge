@@ -14,9 +14,22 @@
  */
 
 import { err, ok, type Result } from "neverthrow";
+import { editBlocks } from "../content/block-edits";
+import type { ContentDocument } from "../content/schema";
 import { eventWithin, resolveEventHierarchy } from "../time/hierarchy";
 import { type Duration, WORLD_FRAME } from "../time/timeline";
-import { applyStoryCommand, type StoryCommand } from "./commands";
+import {
+  articleBlockId,
+  articleDocumentId,
+  articleNotes,
+  linkText,
+  notesDocument,
+} from "./article-text";
+import {
+  type ArticleRef,
+  applyStoryCommand,
+  type StoryCommand,
+} from "./commands";
 import { containersInOrder } from "./containers";
 import { type Era, eraProblem, erasOf } from "./eras";
 import { placeContainer, placeScene } from "./manuscript-moves";
@@ -39,6 +52,7 @@ import {
   sameStoryRecord,
 } from "./story";
 import type { Issue } from "./tool-schema";
+import { refLabel } from "./touches";
 import { activeStory, inTrash } from "./trash";
 import { positionFrom } from "./when";
 import { isWorldKind, linkId, stateId, type WorldTarget } from "./world-refs";
@@ -69,6 +83,15 @@ export type StoryPlan = {
   replaced: { ref: string; field: string; was: string }[];
   /** What else it did that the call didn't say. */
   notes: string[];
+  /** The documents of articles whose first text it wrote, to save with it. */
+  texts: FirstText[];
+};
+
+export type FirstText = {
+  ref: ArticleRef;
+  documentId: string;
+  title: string;
+  content: ContentDocument;
 };
 
 const same = (a: unknown, b: unknown) =>
@@ -191,11 +214,16 @@ class Draft {
   readonly dropped: Dropped[] = [];
   readonly replaced: StoryPlan["replaced"] = [];
   readonly notes: string[] = [];
+  readonly texts: FirstText[] = [];
   /** Records this call couldn't make, so links to them aren't news. */
   readonly failed = new Set<string>();
   private seen: { story: Story; active: Story } | undefined;
 
-  constructor(readonly before: Story) {
+  constructor(
+    readonly before: Story,
+    /** The IDs first texts get, by article, where the usual one is taken. */
+    readonly documentIds: ReadonlyMap<string, string> = new Map(),
+  ) {
     this.story = before;
   }
 
@@ -312,6 +340,7 @@ class Draft {
       dropped: this.dropped,
       replaced: this.replaced,
       notes: this.notes,
+      texts: this.texts,
     });
   }
 }
@@ -592,7 +621,7 @@ function writeFolders(draft: Draft, given: WriteArgs["folders"]) {
 type ArticleKind = "actor" | "object" | "entity";
 type WrittenArticle = Pick<
   Written<"objects">,
-  "summary" | "aliases" | "tags" | "status" | "folder"
+  "body" | "summary" | "aliases" | "tags" | "status" | "folder"
 >;
 
 /** What every article has besides its name, kind and notes. */
@@ -604,7 +633,8 @@ function writeArticle(
 ) {
   if (article === undefined) return;
   const { at, id, ref, given } = entry;
-  const target: Ref = { kind, id };
+  const target: ArticleRef = { kind, id };
+  writeBody(draft, entry, target, article);
   for (const field of ["aliases", "tags"] as const) {
     const now = given[field];
     if (now === undefined) continue;
@@ -639,6 +669,53 @@ function writeArticle(
     ref: target,
     folderId,
   });
+}
+
+/**
+ * An article's first text: its notes, which stop being notes, then `body`.
+ * Text that is there is changed paragraph by paragraph, with `editProse`.
+ */
+function writeBody(
+  draft: Draft,
+  { at, ref, given }: Entry<WrittenArticle>,
+  target: ArticleRef,
+  article: Article,
+) {
+  const { body } = given;
+  if (body === undefined) return;
+  const path = `${at}.body`;
+  if (article.documentId !== undefined)
+    return draft.fail(
+      path,
+      `${ref} already has prose. Read it, and change it with editProse.`,
+    );
+  if (body.trim() === "") return;
+  const documentId = draft.documentIds.get(ref) ?? articleDocumentId(target);
+  const notes = articleNotes(draft.story, target);
+  const before = notesDocument(documentId, notes);
+  let next = before.length;
+  const made = editBlocks(
+    before,
+    {
+      replace: [],
+      insert: [{ after: before.at(-1)?.id ?? null, text: body }],
+      delete: [],
+    },
+    () => articleBlockId(documentId, next++),
+  );
+  if (made.isErr()) return draft.fail(path, made.error);
+  for (const command of linkText(target, documentId, notes))
+    draft.change(path, ref, "body", command);
+  draft.texts.push({
+    ref: target,
+    documentId,
+    title: refLabel(draft.story, target),
+    content: made.value.document,
+  });
+  if (before.length > 0)
+    draft.notes.push(
+      `The notes of ${ref} are the first paragraphs of its prose now, and no longer notes.`,
+    );
 }
 
 /** Where a new article goes; an unknown folder is an issue, and no command. */
@@ -1981,8 +2058,9 @@ function writeGaps(draft: Draft, given: WriteArgs["deliberateGaps"] = []) {
 export function planWrite(
   story: Story,
   args: WriteArgs,
+  documentIds?: ReadonlyMap<string, string>,
 ): Result<StoryPlan, Issue[]> {
-  const draft = new Draft(story);
+  const draft = new Draft(story, documentIds);
   writeWorld(draft, args.world);
   // Everything is made, bare, before anything is linked.
   writeFolders(draft, args.folders);
@@ -2161,6 +2239,7 @@ export function onePlan(plans: readonly StoryPlan[]): StoryPlan {
     dropped: [...dropped.values()],
     replaced: [...replaced.values()],
     notes: distinct(plans.flatMap(({ notes }) => notes)),
+    texts: plans.flatMap(({ texts }) => texts),
   };
 }
 

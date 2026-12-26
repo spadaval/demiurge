@@ -594,6 +594,29 @@ describe("addArticleDocument", () => {
       "a1",
     );
   });
+
+  test("clears the notes it was started from, and keeps them if they changed", async () => {
+    for (const [stored, left] of [
+      ["Old.", ""],
+      ["Newer.", "Newer."],
+    ] as const) {
+      const storage = await withPlace();
+      await value(
+        executeStoryCommand(storage, {
+          type: "updateEntity",
+          id: place.id,
+          notes: stored,
+        }),
+      );
+      await value(
+        addArticleDocument(storage, place, document("a1"), 6, "Old."),
+      );
+      expect((await value(loadStory(storage))).entities[0]).toMatchObject({
+        documentId: "a1",
+        notes: left,
+      });
+    }
+  });
 });
 
 describe("removing a scene", () => {

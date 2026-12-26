@@ -13,8 +13,14 @@
  * sheet shows the article. Until then the draft counts as unsaved writing in
  * the workspace (`Workspace.track`), so closing the tab warns and `flushAll`
  * waits for it.
+ *
+ * An article whose text is still its notes (`story/article-text.ts`) starts
+ * with their paragraphs in the draft. Looking at them stores nothing. The
+ * first edit does, under IDs named after the article, and clears the notes in
+ * the same batch.
  */
 
+import { ok } from "neverthrow";
 import { nanoid, type Value } from "platejs";
 import { canonicalize } from "~/content/canonicalize";
 import { validateDocument } from "~/content/schema";
@@ -24,10 +30,16 @@ import {
 } from "~/editor/document-editor";
 import { recordedAs } from "~/storage/origin";
 import type { JsonValue, StoredDocument } from "~/storage/types";
+import {
+  articleDocumentId,
+  articleNotes,
+  notesDocument,
+} from "~/story/article-text";
 import type { ArticleRef } from "~/story/commands";
 import {
   addArticleDocument,
   articleDocument,
+  freeArticleDocumentId,
   type StoryStoreError,
 } from "~/story/store";
 import type { Ref } from "~/story/story";
@@ -57,7 +69,10 @@ export interface ArticleDrafts {
     problem: string | null;
   }[];
   hasUnsavedChanges(): boolean;
-  /** The draft editor of an article with no document, the same one each time. */
+  /**
+   * The draft editor of an article with no document: the same one each time,
+   * until the notes it began as change and nothing was written in it.
+   */
   editor(subject: ArticleSubject): DocumentEditor;
   /** Look up a first-prose editor without creating one during removal. */
   existing(subject: ArticleSubject): DocumentEditor | undefined;
@@ -95,6 +110,10 @@ interface Draft {
   readonly key: string;
   readonly subject: ArticleSubject;
   readonly editor: DocumentEditor;
+  /** The notes its text began as; "" when it began empty. */
+  readonly notes: string;
+  /** What those notes came to in the editor, before anybody edited them. */
+  readonly began: string | null;
   readonly problem: WritableStore<string | null>;
   /** True once the document's session has taken the draft's editor. */
   handed: boolean;
@@ -115,7 +134,14 @@ const emptyProse = (): Value => [
   { type: "p", id: nanoid(), children: [{ text: "" }] },
 ];
 
-const hasText = (editor: DocumentEditor) => editor.api.string([]).trim() !== "";
+const contentOf = (editor: DocumentEditor) =>
+  JSON.stringify(canonicalize(editor.children));
+
+/** Whether the writer has written in it. Taking all the notes out counts. */
+const isWritten = ({ editor, began }: Draft) =>
+  began === null
+    ? editor.api.string([]).trim() !== ""
+    : contentOf(editor) !== began;
 
 export function createArticleDrafts(
   bible: Bible,
@@ -192,7 +218,7 @@ export function createArticleDrafts(
     const { documentId } = draft;
     if (documentId !== null)
       return run(draft, () => handOff(draft, documentId));
-    if (!hasText(draft.editor)) return Promise.resolve();
+    if (!isWritten(draft)) return Promise.resolve();
     const content = validateDocument(canonicalize(draft.editor.children));
     if (content.isErr()) {
       draft.problem.set(
@@ -201,8 +227,7 @@ export function createArticleDrafts(
       return Promise.resolve();
     }
     const story = bible.state.get();
-    const document: StoredDocument = {
-      id: nanoid(),
+    const written = {
       // A linked document's name is its record's; this is only what a
       // loose copy would show if the record ever let it go.
       title: story.kind === "ready" ? refLabel(story.story, draft.subject) : "",
@@ -210,6 +235,17 @@ export function createArticleDrafts(
       updatedAt: Date.now(),
     };
     return run(draft, async () => {
+      const id =
+        draft.notes === ""
+          ? ok(nanoid())
+          : await freeArticleDocumentId(bible.storage, draft.subject);
+      if (id.isErr()) {
+        draft.problem.set(
+          `The article was not saved. ${describeCommandError(id.error)}`,
+        );
+        return;
+      }
+      const document: StoredDocument = { ...written, id: id.value };
       // Offered before the document exists, so no session of it can load
       // without the draft's editor.
       const withdraw = workspace.provideEditor(document.id, draft.editor);
@@ -220,6 +256,7 @@ export function createArticleDrafts(
         draft.subject,
         document,
         document.updatedAt,
+        draft.notes,
       );
       if (added.isErr()) {
         withdraw();
@@ -281,20 +318,45 @@ export function createArticleDrafts(
     hold.release();
   };
 
+  /** The notes that stand in for the article's text; "" when none do. */
+  const standIn = (subject: ArticleSubject): string => {
+    const state = bible.state.get();
+    if (state.kind !== "ready") return "";
+    const notes = articleNotes(state.story, subject);
+    return notes.trim() === "" ? "" : notes;
+  };
+
   const draftOf = (subject: ArticleSubject): Draft => {
     const key = articleDraftKey(subject);
+    const notes = standIn(subject);
     let draft = drafts.get(key);
+    // The notes changed elsewhere, and nobody has written in the old ones.
+    if (
+      draft !== undefined &&
+      draft.notes !== notes &&
+      draft.writing === null &&
+      !isWritten(draft)
+    )
+      draft = undefined;
     if (draft === undefined) {
-      const created: Draft = {
-        key,
-        subject,
-        editor: createDocumentEditor(emptyProse(), {
+      const editor = createDocumentEditor(
+        notes === ""
+          ? emptyProse()
+          : (notesDocument(articleDocumentId(subject), notes) as Value),
+        {
           onChange: () => {
             // Once stored, the draft waits for its session to take it.
             if (created.documentId === null) void write(created);
             notify();
           },
-        }),
+        },
+      );
+      const created: Draft = {
+        key,
+        subject,
+        editor,
+        notes,
+        began: notes === "" ? null : contentOf(editor),
         problem: problemOf(key),
         handed: false,
         documentId: null,
@@ -312,7 +374,7 @@ export function createArticleDrafts(
 
   const unsavedDraft = (draft: Draft) =>
     draft.writing !== null ||
-    (!draft.handed && (draft.documentId !== null || hasText(draft.editor)));
+    (!draft.handed && (draft.documentId !== null || isWritten(draft)));
 
   workspace.track({
     hasUnsavedChanges: () => allDrafts().some(unsavedDraft),
@@ -327,7 +389,14 @@ export function createArticleDrafts(
     changed,
     writing: () =>
       allDrafts()
-        .filter((draft) => !draft.handed)
+        // Notes nobody edited are the record's, and are read from there.
+        .filter(
+          (draft) =>
+            !draft.handed &&
+            (draft.began === null ||
+              draft.documentId !== null ||
+              isWritten(draft)),
+        )
         .map((draft) => ({
           subject: draft.subject,
           editor: draft.editor,

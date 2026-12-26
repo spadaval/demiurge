@@ -491,6 +491,44 @@ describe("what may be read and edited", () => {
     ]);
   });
 
+  test("an article whose text is its notes: they stay in it, and one undo brings them back", async () => {
+    const w = await world(await open("indexeddb"));
+    (
+      await executeStoryCommand(w.storage, {
+        type: "addActor",
+        id: "ivo",
+        name: "Ivo",
+        kind: "person",
+        notes: "Ivo rows.\nHe is tired.",
+      })
+    )._unsafeUnwrap();
+    const ask = "Write how he came here";
+    const { change, results } = await w.say(
+      ask,
+      read("actor:ivo"),
+      edit("actor:ivo", ask, {
+        insert: [{ after: null, text: "He came in spring." }],
+      }),
+      "Done.",
+    );
+    expect(JSON.stringify(results[0])).toContain("Its notes stand in for it.");
+    expect(JSON.stringify(results[1])).toContain(
+      "Its notes are the paragraphs",
+    );
+    const ivo = async () =>
+      (await loadStory(w.storage))._unsafeUnwrap().actors[0];
+    const id = "doc:article:actor:ivo";
+    expect(await ivo()).toMatchObject({ documentId: id, notes: "" });
+    expect(texts(await w.content(id))).toEqual([
+      "He came in spring.",
+      "Ivo rows.",
+      "He is tired.",
+    ]);
+    (await undoChange(w.storage, change))._unsafeUnwrap();
+    expect((await ivo())?.notes).toBe("Ivo rows.\nHe is tired.");
+    expect((await ivo())?.documentId).toBeUndefined();
+  });
+
   test("not what is in Trash, nor the Scratchpad", async () => {
     const w = await world(await open("memory"));
     await w.scene("gone", [p("a", "Secret words.")]);

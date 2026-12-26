@@ -278,7 +278,11 @@ function WritableProse({
     documentId,
     draft: draftFor(documentId),
   }));
-  if (shown.documentId !== documentId) {
+  if (
+    shown.documentId !== documentId ||
+    // The notes it shows as its text were changed elsewhere.
+    (documentId === undefined && shown.draft !== articleDrafts.editor(subject))
+  ) {
     // The draft's own first write linking its document keeps the editor the
     // writer is typing in. Any other change of link (the document unlinked,
     // or another linked) shows that link's prose instead: later writing must

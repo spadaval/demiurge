@@ -5,8 +5,12 @@
  */
 
 import { err, okAsync, type Result, type ResultAsync } from "neverthrow";
-import type { StorageAdapter } from "../storage/types";
-import type { StoryCommand } from "../story/commands";
+import type {
+  BatchWrite,
+  StorageAdapter,
+  StoredDocument,
+} from "../storage/types";
+import type { ArticleRef, StoryCommand } from "../story/commands";
 import { editReportLines, editSetReport } from "../story/edit-report";
 import { suspectLines } from "../story/queries";
 import { readLines } from "../story/reading";
@@ -25,7 +29,8 @@ import type { Story } from "../story/story";
 import type { Issue } from "../story/tool-schema";
 import { notRead, type StoryToolRun, suspectData } from "../story/tools";
 import type { StoryPlan } from "../story/write";
-import { type LiveCall, refused } from "./prose-tools";
+import type { OutsideError } from "../workspace/workspace";
+import { busy, type LiveCall, NOTHING, refused } from "./prose-tools";
 
 const NOT_SAVED = "Nothing was saved. Put these right and call again:";
 
@@ -90,66 +95,106 @@ const WAS = 600;
 const REPLACED = 20;
 const SUSPECTS = 20;
 
+/** Articles whose first text an edit writes, and the document it goes in. */
+export type Starting = ReadonlyMap<
+  string,
+  { readonly ref: ArticleRef; readonly documentId: string }
+>;
+
 /**
  * Plans an edit on the story as it is, and saves it with the session's own
- * records. `removals` are what it may take away.
+ * records. `removals` are what it may take away. `starting` are held against
+ * the writer, who may be typing the same first text.
  */
 export function edit(
-  { storage, call, now, log, script }: LiveCall,
+  { storage, host, call, now, log, script }: LiveCall,
   removals: readonly StoryCommand[],
   plan: (story: Story) => Result<StoryPlan, Issue[]>,
+  starting: Starting = new Map(),
 ): ResultAsync<StoryToolRun, StoryStoreError> {
   const { name } = call.function;
+  const at = now();
   let planned: StoryPlan | undefined;
   let logged: StoryToolRun | undefined;
-  return executeStoryPlan<Mistaken>(storage, {
-    removals,
-    now: now(),
-    plan: (story) =>
-      plan(story)
-        .map((made) => {
-          planned = made;
-          return made.commands;
-        })
-        .mapErr((issues) => ({ kind: "mistaken", issues })),
-    // The answer has to be known before the save, to be saved with it.
-    log: (executed) => {
-      if (planned === undefined) throw new Error("An edit ran with no plan.");
-      // A script gets one report of all it did, at its end.
-      if (script) {
-        script.planned(planned.commands, planned);
-        logged = briefAnswer(name, planned);
-        return okAsync([]);
-      }
-      return editAnswer(storage, name, planned, executed).map((run) => {
-        logged = run;
-        return log(run, executed.story);
-      });
-    },
-  })
-    .map((): StoryToolRun => {
+  const texts = (): StoredDocument[] =>
+    (planned?.texts ?? []).map(({ documentId, title, content }) => ({
+      id: documentId,
+      title,
+      content,
+      updatedAt: at,
+    }));
+  const save = () =>
+    executeStoryPlan<Mistaken>(storage, {
+      removals,
+      now: at,
+      alongside: () =>
+        texts().map((record): BatchWrite => ({ kind: "saveDocument", record })),
+      plan: (story) =>
+        plan(story)
+          .map((made) => {
+            planned = made;
+            return made.commands;
+          })
+          .mapErr((issues) => ({ kind: "mistaken", issues })),
+      // The answer has to be known before the save, to be saved with it.
+      log: (executed) => {
+        if (planned === undefined) throw new Error("An edit ran with no plan.");
+        // A script gets one report of all it did, at its end.
+        if (script) {
+          script.planned(planned.commands, planned);
+          logged = briefAnswer(name, planned);
+          return okAsync([]);
+        }
+        return editAnswer(storage, name, planned, executed).map((run) => {
+          logged = run;
+          return log(run, executed.story);
+        });
+      },
+    }).map((): StoryToolRun => {
       if (logged === undefined)
         throw new Error("An edit saved with no answer.");
       return logged;
-    })
-    .orElse((error) => {
-      switch (error.kind) {
-        case "mistaken":
-          return okAsync(mistakes(name, error.issues, script === undefined));
-        // The plan was tried on this very story, so these are rare: a loose
-        // document, say. The model can still act on what they say.
-        case "invalid_command":
-        case "unknown_id":
-        case "duplicate_id":
-        case "self_relation":
-        case "relation_exists":
-          return okAsync(
-            refused(name, error.kind, `Nothing was saved. ${error.message}`),
-          );
-        default:
-          return err(error);
-      }
     });
+  const saved: ResultAsync<
+    StoryToolRun,
+    Mistaken | StoryStoreError | OutsideError
+  > =
+    starting.size === 0
+      ? save()
+      : host.write<StoryToolRun, Mistaken | StoryStoreError>(
+          {
+            documents: new Set(
+              [...starting.values()].map(({ documentId }) => documentId),
+            ),
+            write: () =>
+              save().map((value) => ({
+                value,
+                written: { ...NOTHING, documents: texts() },
+              })),
+          },
+          [...starting.values()].map(({ ref }) => ref),
+        );
+  return saved.orElse((error) => {
+    switch (error.kind) {
+      case "blocked":
+      case "held_open":
+        return okAsync(busy(name, error));
+      case "mistaken":
+        return okAsync(mistakes(name, error.issues, script === undefined));
+      // The plan was tried on this very story, so these are rare: a loose
+      // document, say. The model can still act on what they say.
+      case "invalid_command":
+      case "unknown_id":
+      case "duplicate_id":
+      case "self_relation":
+      case "relation_exists":
+        return okAsync(
+          refused(name, error.kind, `Nothing was saved. ${error.message}`),
+        );
+      default:
+        return err(error);
+    }
+  });
 }
 
 /** What an edit did, with nothing looked up. */

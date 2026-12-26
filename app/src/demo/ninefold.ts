@@ -34,6 +34,7 @@ import { LAYERS } from "~/layers/model";
 import type { Fetch } from "~/llm/types";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
+import type { ArticleRef } from "~/story/commands";
 import { formatRef } from "~/story/refs";
 import {
   addArticleDocument,
@@ -207,7 +208,7 @@ const SCENES: readonly SceneSeed[][] = [
  * + Article would add it. Each document ID is the article's prose.
  */
 const ARTICLES: readonly {
-  ref: Ref;
+  ref: ArticleRef;
   documentId: string;
   title: string;
   content: JsonValue[];

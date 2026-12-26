@@ -18,6 +18,7 @@ import { parseToolArguments } from "../llm/parse";
 import type { JsonObject, JsonValue, ToolDefinition } from "../llm/types";
 import type { StorageAdapter, StorageError } from "../storage/types";
 import { asWritten } from "../story/as-written";
+import { type ArticleRef, isArticleRef } from "../story/commands";
 import {
   allOf,
   checkStory,
@@ -35,9 +36,13 @@ import {
 } from "../story/reading";
 import { formatRef, parseRef } from "../story/refs";
 import { isScratchpadId } from "../story/scratchpad-id";
-import { loadStory, type StoryStoreError } from "../story/store";
+import {
+  freeArticleDocumentId,
+  loadStory,
+  type StoryStoreError,
+} from "../story/store";
 import { storedProse } from "../story/stored-prose";
-import type { Ref, Story } from "../story/story";
+import { type Ref, resolveRef, type Story } from "../story/story";
 import {
   array,
   convert,
@@ -69,6 +74,7 @@ import {
   idOf,
   isContainer,
   WRITE,
+  type WriteArgs,
 } from "../story/write-schema";
 import {
   blocksOf,
@@ -174,9 +180,9 @@ export const CO_AUTHOR_TOOLS: readonly CoAuthorTool[] = [
     "edit",
     `Save connected records together in ONE call, all or none. Links take refs, including forward refs in this call. Use kind:id (actor:mara, open-question:why, reader-question:who). Invent short IDs to create, reuse to update. Omitted fields stay. Lists replace, so read first. Clear text or refs with "", lists with [], nullable fields with null.
 In field hints ! marks required keys, bare fields are strings, [] lists, | alternatives. Use the exact keys without !. A candidate ref includes its open question ID. For deliberateGaps use a gap name from check.
-Give each detail one home. Use actors.memberOf for group ties, relationships for other enduring bonds (relationship:id, from kind to, symmetric unless inverseKind). Use entityStates for mutable location, status or heldBy (object to actor ref), one resulting value per subject and attribute at event, omit event for baseline. Numeric ranks, reputations and supplies go in counts with about refs. Arcs go in etudes (etude:id): world uses since/until events, story spans linked scenes. Add etudeLinks to scenes, events, actors, objects, entities, drives or open questions (remove:true to unlink). Reserve facts for discrete secrets, truths or rules. Bios go in notes and occurrences in events.`,
+Give each detail one home. Use actors.memberOf for group ties, relationships for other enduring bonds (relationship:id, from kind to, symmetric unless inverseKind). Use entityStates for mutable location, status or heldBy (object to actor ref), one resulting value per subject and attribute at event, omit event for baseline. Numeric ranks, reputations and supplies go in counts with about refs. Arcs go in etudes (etude:id): world uses since/until events, story spans linked scenes. Add etudeLinks to scenes, events, actors, objects, entities, drives or open questions (remove:true to unlink). Reserve facts for discrete secrets, truths or rules. Bios go in notes and occurrences in events. body is an article's first prose, one paragraph a line, after its notes. Only when the writer asks for the text; once it has prose, use editProse.`,
     { ...WRITE, json: compactWriteSchema() },
-    (input, args) => edit(input, [], (story) => planWrite(story, args)),
+    writeRecords,
   ),
   tool(
     "editProse",
@@ -278,6 +284,45 @@ export function runCoAuthorTool(
   return parsed.isErr()
     ? okAsync(mistakes(name, parsed.error, saves))
     : called.run(input, parsed.value);
+}
+
+/** Runs `write`, which may give an article its first text. */
+function writeRecords(
+  input: LiveCall,
+  args: WriteArgs,
+): ResultAsync<StoryToolRun, StoryStoreError> {
+  const given = (
+    [
+      ["actor", args.actors],
+      ["entity", args.entities],
+      ["object", args.objects],
+    ] as const
+  ).flatMap(([kind, list = []]) =>
+    list
+      .filter(({ body = "" }) => body.trim() !== "")
+      .map(({ ref: id }) => ({ kind, id })),
+  );
+  if (given.length === 0)
+    return edit(input, [], (story) => planWrite(story, args));
+  return loadStory(input.storage)
+    .andThen((story) =>
+      combine(
+        given.map((each) => {
+          const target = resolveRef(story, each);
+          const ref: ArticleRef = isArticleRef(target) ? target : each;
+          return freeArticleDocumentId(input.storage, ref).map(
+            (documentId) => [formatRef(ref), { ref, documentId }] as const,
+          );
+        }),
+      ),
+    )
+    .andThen((found) => {
+      const starting = new Map(found);
+      const ids = new Map(
+        found.map(([ref, { documentId }]) => [ref, documentId]),
+      );
+      return edit(input, [], (story) => planWrite(story, args, ids), starting);
+    });
 }
 
 const answer = (

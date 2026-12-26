@@ -89,8 +89,12 @@ export type ContentError =
   /** The markdown is not valid export syntax. `line` is 1-based. */
   | { kind: "invalid_markdown"; line: number; reason: string };
 
-/** Block ID characters (Plate's nanoid alphabet). Shared with the markdown syntax. */
-export const BLOCK_ID_CHARS = "[A-Za-z0-9_-]+";
+/**
+ * Block ID characters: Plate's nanoid alphabet, and the colon of a block that
+ * is named after its article (`story/article-text.ts`). Shared with the
+ * markdown syntax.
+ */
+export const BLOCK_ID_CHARS = "[A-Za-z0-9_:-]+";
 const BLOCK_ID_PATTERN = new RegExp(`^${BLOCK_ID_CHARS}$`);
 const EXTERNAL_URL_PATTERN = /^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$/;
 

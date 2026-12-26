@@ -125,6 +125,7 @@ const during = { since: clearable(event), until: clearable(event) };
 
 const article = {
   notes: text,
+  body: text,
   summary: clearableText,
   aliases: texts,
   tags: texts,

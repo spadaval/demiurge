@@ -25,7 +25,8 @@ export const NO_TABS: TabsState = { open: [], active: null };
 /**
  * A tab that holds a sheet rather than a document (a topic, the World
  * inbox) has an ID starting `sheet:`, which no document ID does: documents
- * are named by nanoid, which never writes a colon.
+ * are named by nanoid, which never writes a colon, or start `doc:` or are
+ * made of a hash.
  */
 const SHEET_PREFIX = "sheet:";
 

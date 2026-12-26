@@ -52,12 +52,14 @@ import type {
   StoredAgentRecord,
   StoredDocument,
 } from "../storage/types";
-import type { StoryCommand } from "../story/commands";
+import { articleNotes, linkText, notesDocument } from "../story/article-text";
+import { isArticleRef, type StoryCommand } from "../story/commands";
 import { formatRef, parseRef } from "../story/refs";
 import { hasScratchpadPurpose, isScratchpadId } from "../story/scratchpad-id";
 import {
   articleDocument,
   executeStoryPlan,
+  freeArticleDocumentId,
   inStoryQueue,
   loadStory,
   loadStoryInQueue,
@@ -196,6 +198,8 @@ interface Place {
   readonly of: string;
   /** Null when nobody has started the text. */
   readonly documentId: string | null;
+  /** The notes a first text starts from; "" when there are none. */
+  readonly notes: string;
 }
 
 /** The document a ref's prose is in, or why it can have none. */
@@ -215,7 +219,12 @@ function placeOf(whole: Story, asked: Ref): Result<Place, string> {
       : articleDocument(story, target);
   return isScratchpadId(documentId)
     ? err(missing(of))
-    : ok({ target, of, documentId: documentId ?? null });
+    : ok({
+        target,
+        of,
+        documentId: documentId ?? null,
+        notes: isArticleRef(target) ? articleNotes(story, target) : "",
+      });
 }
 
 const missing = (of: string) => `${of} has no prose that can be read.`;
@@ -265,7 +274,10 @@ export function readProse(
   const place = placeOf(story, asked);
   if (place.isErr()) return okAsync(place.error);
   const { of, documentId } = place.value;
-  if (documentId === null) return okAsync(`${of} has none yet.`);
+  if (documentId === null)
+    return okAsync(
+      `${of} has none yet.${place.value.notes === "" ? "" : " Its notes stand in for it."}`,
+    );
   return loadDocument(storage, documentId).andThen((stored) => {
     if (stored === null) return okAsync(missing(of));
     const open = host.live(documentId);
@@ -549,10 +561,14 @@ export function editProse(
       );
   };
 
-  /** The first text of a record: its document and the link to it, in one. */
+  /**
+   * The first text of a record: its document and the link to it, in one. An
+   * article's notes stay in it, after what is written.
+   */
   const start = ({
     target,
     of,
+    notes,
   }: Place): ResultAsync<
     StoryToolRun,
     Refusal | StoryStoreError | OutsideError
@@ -564,14 +580,31 @@ export function editProse(
       return errAsync(
         refuse(
           "no_prose",
-          `${of} has no prose yet, so there are no blocks to name. To start it, give the text as one insert whose after is null.`,
+          `${of} has no prose yet, so there are no blocks to name. To start it, give the text as one insert whose after is null.${notes === "" ? "" : " To change its notes, use write."}`,
         ),
       );
-    const make = async () => {
+    type Made = {
+      documentId: string;
+      made: EditedDocument;
+      touched: ReadonlySet<string>;
+      shown: ShownProse;
+    };
+    const make = async (): Promise<Result<Made, Refusal | StorageError>> => {
       // The same call makes the same document, so a recorded session replays.
       const base = [session.id, session.runs.length, call.id, of].join("/");
-      const documentId = `a${(await hashRecord(base)).slice(0, 20)}`;
-      const made = editBlocks([], edits, await blockIds([documentId], [], []));
+      const id =
+        notes.trim() !== "" && isArticleRef(target)
+          ? await freeArticleDocumentId(storage, target)
+          : ok(`a${(await hashRecord(base)).slice(0, 20)}`);
+      if (id.isErr()) return err(id.error);
+      const documentId = id.value;
+      const before = notesDocument(documentId, notes);
+      const made = editBlocks(
+        before,
+        edits,
+        // The document's name says who started it, unless it is the article's.
+        await blockIds([before.length > 0 ? base : documentId], before, []),
+      );
       if (made.isErr()) return err(refuse("refused", made.error));
       const touched = new Set(made.value.inserted.map(({ id }) => id));
       const shown = await shownAfter(made.value, [], touched);
@@ -580,10 +613,9 @@ export function editProse(
     return new ResultAsync(make()).andThen(
       ({ documentId, made, touched, shown }) => {
         const at = now();
-        const link: StoryCommand =
-          target.kind === "scene"
-            ? { type: "setSceneDocument", id: target.id, documentId }
-            : { type: "setArticleDocument", ref: target, documentId };
+        const link: StoryCommand[] = isArticleRef(target)
+          ? linkText(target, documentId, notes)
+          : [{ type: "setSceneDocument", id: target.id, documentId }];
         const documentIn = (story: Story): StoredDocument => ({
           id: documentId,
           title: refLabel(story, target),
@@ -592,7 +624,9 @@ export function editProse(
         });
         const run = (changes: StoryToolRun["changes"]): StoryToolRun => ({
           prose: [{ documentId, shown }],
-          result: answer(tool, of, documentId, edits, made, touched, 0, true),
+          result: answer(tool, of, documentId, edits, made, touched, 0, {
+            notes: notes.trim() !== "",
+          }),
           changes,
         });
         return host.write<StoryToolRun, Refusal | StoryStoreError>(
@@ -606,15 +640,15 @@ export function editProse(
                   placeOf(story, target)
                     .mapErr((message) => refuse("no_prose", message))
                     .andThen((place) =>
-                      place.documentId === null
-                        ? ok([link])
+                      place.documentId === null && place.notes === notes
+                        ? ok(link)
                         : err(refuse("changed", stale(of, []))),
                     ),
                 alongside: (story) => [
                   { kind: "saveDocument", record: documentIn(story) },
                 ],
                 log: ({ changes, story }) => {
-                  script?.planned([link]);
+                  script?.planned(link);
                   return okAsync(log(run(changes), story));
                 },
               }).map(({ changes, before }) => ({
@@ -646,15 +680,8 @@ export function editProse(
         case "refusal":
           return okAsync(error.run);
         case "blocked":
-          return okAsync(refused(tool, "busy", error.message));
         case "held_open":
-          return okAsync(
-            refused(
-              tool,
-              "busy",
-              `The text can't be edited now, so nothing was: ${HELD[error.refusal.kind]}.`,
-            ),
-          );
+          return okAsync(busy(tool, error));
         default:
           return errAsync(error);
       }
@@ -668,7 +695,20 @@ const HELD = {
   closed: "it was being closed; try again",
 } as const;
 
-const NOTHING: OutsideWritten = {
+/** Why nothing was written under an editor the writer has open. */
+export const busy = (
+  tool: string,
+  error: Extract<OutsideError, { kind: "blocked" | "held_open" }>,
+): StoryToolRun =>
+  refused(
+    tool,
+    "busy",
+    error.kind === "blocked"
+      ? error.message
+      : `The text can't be edited now, so nothing was: ${HELD[error.refusal.kind]}.`,
+  );
+
+export const NOTHING: OutsideWritten = {
   documents: [],
   annotations: [],
   removedAnnotations: [],
@@ -741,7 +781,8 @@ function answer(
   touched: ReadonlySet<string>,
   /** Passages whose other versions left the page with their text. */
   closed: number,
-  started = false,
+  /** Set when this is its first text, and whether its notes are in it now. */
+  started?: { readonly notes: boolean },
 ): StoryToolResult {
   const count = (n: number, did: string) => (n === 0 ? [] : [`${n} ${did}`]);
   const did = [
@@ -761,6 +802,9 @@ function answer(
         ? `${of} already says that.`
         : `${started ? "Started" : "Edited"} ${of}: ${did}. The blocks you wrote are now:`,
       ...linesOf(document, written),
+      ...(started?.notes
+        ? ["Its notes are the paragraphs after them now, and no longer notes."]
+        : []),
       ...(closed === 0
         ? []
         : [

@@ -206,6 +206,32 @@ describe("what a script changes", () => {
     expect(arrival?.[1]?.[1]).toBeNull();
   });
 
+  test("the first texts of new articles, and one it goes on with", async () => {
+    const { said, prose } = await run(`
+      for (const name of ["Nell", "Osk"])
+        await write({ actors: [{ ref: "actor:" + name.toLowerCase(), name, kind: "person", body: name + " waits." }] });
+      const [{ prose }] = await read({ refs: ["actor:osk"] });
+      await editProse({ ref: "actor:osk", request: "rewrite the text", replace: [{ block: prose[0].id, text: "Osk left." }] });
+    `);
+    expect(batches).toBe(1);
+    expect(said).toContain("Created actor:nell, actor:osk.");
+    const { actors } = await story();
+    const textOf = async (id: string) =>
+      JSON.stringify(
+        (
+          await storage.documents.load(
+            actors.find((actor) => actor.id === id)?.documentId ?? "",
+          )
+        )._unsafeUnwrap().content,
+      );
+    expect(await textOf("nell")).toContain("Nell waits.");
+    expect(await textOf("osk")).toContain("Osk left.");
+    // The model never saw Nell's paragraphs, so it has to read them first.
+    expect(prose?.map(({ documentId }) => documentId)).toEqual([
+      "doc:article:actor:osk",
+    ]);
+  });
+
   test("what comes and goes again isn't news, and a text's first words are", async () => {
     const { result, said } = await run(`
       await write({ facts: [{ ref: "fact:brief", text: "Brief." }] });

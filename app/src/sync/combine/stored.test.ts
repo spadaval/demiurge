@@ -10,9 +10,19 @@ import { PROVENANCE } from "../../generate/provenance";
 import { stateOf } from "../../storage/change-log";
 import { recordedAs } from "../../storage/origin";
 import { TRIAL_STORAGES } from "../../storage/trial-storage";
-import type { StorageAdapter, StoredTalkRecord } from "../../storage/types";
+import type {
+  JsonValue,
+  StorageAdapter,
+  StoredTalkRecord,
+} from "../../storage/types";
+import { articleNotes, notesDocument } from "../../story/article-text";
 import type { StoryCommand } from "../../story/commands";
-import { executeStoryCommand, loadStory } from "../../story/store";
+import {
+  addArticleDocument,
+  executeStoryCommand,
+  freeArticleDocumentId,
+  loadStory,
+} from "../../story/store";
 import { readTopic } from "../../talk/records";
 import { resolveEventHierarchy } from "../../time/hierarchy";
 import { undoChange } from "../../undo/undo";
@@ -2078,6 +2088,114 @@ describe.each([
       label: "Renamed",
       summary: t("a"),
       parentEventId: "p",
+    });
+  });
+
+  describe("notes both devices made a text of while apart", () => {
+    const REF = { kind: "actor", id: "mara" } as const;
+    const ID = "doc:article:actor:mara";
+    const NOTES = "Mara keeps the light.\nShe counts the boats.";
+    /** What the first edit of the notes does, as the page stores it. */
+    const convert = async (
+      { storage }: Device,
+      edit: (paragraph: string, index: number) => string,
+    ) => {
+      const id = await value(freeArticleDocumentId(storage, REF));
+      const notes = articleNotes(await value(loadStory(storage)), REF);
+      const content = notesDocument(id, notes).map((block, index) => ({
+        ...paragraph(block.id, edit(NOTES.split("\n")[index] ?? "", index)),
+      })) as JsonValue;
+      const at = ++clock;
+      const change = `change-${at}`;
+      await value(
+        addArticleDocument(
+          recordedAs(storage, { who: "writer", label: "addArticle", change }),
+          REF,
+          { id, title: "Mara", content, updatedAt: at },
+          at,
+          notes,
+        ),
+      );
+      return change;
+    };
+    const beginNotes = async () => {
+      const all = await setUp(open);
+      await command(all.a, {
+        type: "addActor",
+        id: "mara",
+        name: "Mara",
+        kind: "person",
+        notes: NOTES,
+      });
+      await all.a.sync();
+      await all.b.sync();
+      return all;
+    };
+    const textOf = async ({ storage }: Device) => {
+      const story = await value(loadStory(storage));
+      const documents = (await value(storage.documents.list())).filter(
+        ({ id }) => id.startsWith("doc:article:"),
+      );
+      return {
+        actor: story.actors.map(({ documentId, notes }) => ({
+          documentId,
+          notes,
+        })),
+        documents: documents.map(({ id, content }) => ({
+          id,
+          text: (content as Json[]).map((block) =>
+            (block.children as { text: string }[])
+              .map(({ text }) => text)
+              .join(""),
+          ),
+        })),
+      };
+    };
+
+    // Neither device's document was agreed on, so what a paragraph said before
+    // isn't known: one text of it stands, and the other is listed.
+    test.each([
+      ["the same paragraph", 0, true],
+      ["the same paragraph", 0, false],
+      ["different paragraphs", 1, true],
+      ["different paragraphs", 1, false],
+    ])("one document, and no text lost, after edits of %s (%i), first device A: %s", async (_, at, firstA) => {
+      const { a, b, agree } = await beginNotes();
+      await convert(a, (text, i) => (i === 0 ? "‹A›" : text));
+      await convert(b, (text, i) => (i === at ? "‹B›" : text));
+      const [first, second] = firstA ? [a, b] : [b, a];
+      await first.sync();
+      await second.sync();
+      const fresh = await agree(a, b);
+      for (const device of [a, b, fresh]) {
+        const { actor, documents } = await textOf(device);
+        expect(actor).toEqual([{ documentId: ID, notes: "" }]);
+        expect(documents.map(({ id }) => id)).toEqual([ID]);
+        expect(documents[0]?.text).toHaveLength(2);
+        const all = JSON.stringify([documents, await device.listed()]);
+        for (const text of ["A", "B"]) expect(all).toContain(text);
+      }
+    });
+
+    test("notes one device changed stay beside the text the other made", async () => {
+      const { a, b, agree } = await beginNotes();
+      await convert(a, (text) => `${text} Alone.`);
+      await command(b, {
+        type: "updateActor",
+        id: "mara",
+        notes: `${NOTES}\nShe limps.`,
+      });
+      await a.sync();
+      await b.sync();
+      const fresh = await agree(a, b);
+      for (const device of [a, b, fresh]) {
+        const { actor, documents } = await textOf(device);
+        expect(actor[0]?.documentId).toBe(ID);
+        expect(documents.map(({ id }) => id)).toEqual([ID]);
+        expect(JSON.stringify([actor, await device.conflicts()])).toContain(
+          "She limps.",
+        );
+      }
     });
   });
 

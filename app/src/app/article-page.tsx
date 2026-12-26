@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { notesCommand } from "~/story/article-text";
 import type { StoryCommand } from "~/story/commands";
 import { countSeries, seriesTexts } from "~/story/counts";
 import { startingStates, tieSides } from "~/story/event-changes";
@@ -157,8 +158,7 @@ function Dossier({ subject }: { subject: ArticleSubject }) {
             <ArticleSummary subject={subject} />
           </header>
           {notes.isBody && <Notes subject={subject} />}
-          {/* A reader has no use for the place to write. */}
-          {(writable || !notes.isBody) && <ArticleProse subject={subject} />}
+          {!notes.isBody && <ArticleProse subject={subject} />}
         </section>
         {chapters.map((chapter) => (
           <Chapter key={chapter.id} chapter={chapter} />
@@ -194,15 +194,15 @@ function momentsOf(
 }
 
 /**
- * Where the article's notes are. Until it has a text of its own they are what
- * there is to read, so they stand in the text's place. Once shown there they
- * stay while the page is open, or the first words of a text would send them
- * down the page and move the line being typed. Notes not saved yet count as
- * notes: a first one the storage refused has to be there to try again.
+ * Where the article's notes are. Until it has a text of its own they are its
+ * text: the writer edits them as prose (`./article-drafts.ts`), and a tab that
+ * can't write shows them in the text's place. Beside a text they have a part
+ * of their own. Notes not saved yet count as notes: a first one the storage
+ * refused has to be there to try again.
  */
 function useNotes(subject: ArticleSubject) {
   const { story } = useInspector();
-  const { records } = useServices();
+  const { records, workspace } = useServices();
   useStore(records.pending);
   const written = useArticleDocument(subject) !== undefined;
   const has = (articleRecord(story, subject)?.notes ?? "").trim() !== "";
@@ -213,12 +213,10 @@ function useNotes(subject: ArticleSubject) {
   const [drafted, setDrafted] = useState(false);
   const typed = drafted || records.isPending(subject, "notes");
   if (typed !== drafted) setDrafted(typed);
-  const [isBody, setIsBody] = useState(false);
-  const now = isBody || ((has || typed) && !written && !asked);
-  if (now !== isBody) setIsBody(now);
   return {
-    isBody: now,
-    isBelow: !now && (has || typed || asked),
+    isBody: workspace.readOnly && has && !written,
+    isBelow: (has && written) || typed || asked,
+    canAdd: written && !has,
     asked,
     ask: () => setAsked(true),
   };
@@ -433,7 +431,7 @@ function Connections({
         icon: thingIcons.scene,
         run: () => forms.show("scene"),
       },
-    !notes.isBody &&
+    notes.canAdd &&
       !notes.isBelow && {
         label: "Notes",
         icon: PenLine,
@@ -680,22 +678,6 @@ function Mentions({
       </ul>
     </Part>
   );
-}
-
-function notesCommand(
-  { kind, id }: ArticleSubject,
-  notes: string,
-): StoryCommand {
-  return {
-    type:
-      kind === "actor"
-        ? "updateActor"
-        : kind === "object"
-          ? "updateObject"
-          : "updateEntity",
-    id,
-    notes,
-  };
 }
 
 /** A record beside the article: its name, its menu, and `items` before it. */

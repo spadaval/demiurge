@@ -141,6 +141,8 @@ interface Done {
   readonly shown: Map<string, ShownProse>;
   /** Records whose first text it wrote. */
   readonly started: Ref[];
+  /** The documents of those that `write` gave their first text. */
+  readonly texts: Set<string>;
   /** The copy itself failed, which no script can put right. */
   broken: StoryStoreError | null;
 }
@@ -152,6 +154,7 @@ const newDone = (): Done => ({
   written: new Map(),
   shown: new Map(),
   started: [],
+  texts: new Set(),
   broken: null,
 });
 
@@ -212,7 +215,12 @@ function answering(
       script: {
         planned(commands, plan) {
           done.commands.push(...commands);
-          if (plan) done.plans.push(plan);
+          if (!plan) return;
+          done.plans.push(plan);
+          for (const { ref, documentId } of plan.texts) {
+            done.started.push(ref);
+            done.texts.add(documentId);
+          }
         },
       },
     });
@@ -387,7 +395,7 @@ function save(
   const tool = call.function.name;
   const plan = onePlan(done.plans);
   const said = saidLines(end);
-  const ids = [...done.prose.keys()];
+  const ids = [...new Set([...done.prose.keys(), ...done.texts])];
 
   const answered = (
     prose: ProseResult[],
@@ -397,7 +405,7 @@ function save(
     const written: WriteResult | null =
       result?.ok && result.kind === "write" ? result : null;
     return {
-      prose: ids.map((documentId) => ({
+      prose: [...done.prose.keys()].map((documentId) => ({
         documentId,
         shown: shownNow(
           done.shown.get(documentId) ?? [],
