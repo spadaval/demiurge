@@ -86,3 +86,4 @@ An article is now read down one page, and the Cast page is gone. Nothing changes
 ### Responses
 
 - 1-gyhs.1: fixed in a9136132969e7db6cedbe2661dfd03efa9d766d2
+- 1-gyhs.2: fixed in a9136132969e7db6cedbe2661dfd03efa9d766d2
