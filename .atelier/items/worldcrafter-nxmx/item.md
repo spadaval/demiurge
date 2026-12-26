@@ -82,3 +82,7 @@ I took over after the first review and merged master at `837d067c` before making
 - 1-zppa.5: fixed in 06c3589ae83e36b0f6dbf3e2c0ba2db2bb609efa
 - 2-d57d.6: fixed in 627be97eeb4860dce0689d7f54094398c8c11117
 - 2-d57d.7: fixed in 627be97eeb4860dce0689d7f54094398c8c11117
+
+## Rulings
+
+- Round 3: fix, by mcp:launch:f1e573ab7c00bb0f19e03b026201b27c2d3f51c1fc4b00e9bf67c03cd74a5bd8, 2026-12-26T05:29:06.971Z: Fix 3-2913.3 in sceneVisibility so revealed/planted/implied/paid-off records keep their text and World cards while distinct concealed secrets stay hidden
