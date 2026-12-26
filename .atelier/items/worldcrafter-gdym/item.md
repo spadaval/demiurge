@@ -15,6 +15,7 @@ blocked_by:
 implementers:
 - thread:delegated-task:command%3Amcp%3A928fcc0a-bdc4-4327-81b5-dc2230fde373%3Adelegate-task%3Aimpl-worldcrafter-gdym-r1
 - thread:delegated-task:command%3Amcp%3A6f4033f2-4ae1-40c8-9fa5-841b12794775%3Adelegate-task%3Afix-worldcrafter-gdym-r2
+- mcp:launch:f1e573ab7c00bb0f19e03b026201b27c2d3f51c1fc4b00e9bf67c03cd74a5bd8
 ready: null
 trivial: null
 caused_by: null
