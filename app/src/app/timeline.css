@@ -137,6 +137,31 @@
   rotate: 90deg;
 }
 
+/* An event listed inside another, met again under its own era: quieter than a
+   row, as the row is elsewhere. */
+.spine-find {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.spine-find > span {
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.spine-find:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .spine-nest {
   display: grid;
   grid-template-rows: 1fr;
@@ -401,7 +426,7 @@
     position: relative;
   }
 
-  :is(.when, .spine-fold)::after {
+  :is(.when, .spine-fold, .spine-find)::after {
     content: "";
     position: absolute;
     inset: -12px 0;

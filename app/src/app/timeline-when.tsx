@@ -211,6 +211,9 @@ function DateFields({
   const { story } = useInspector();
   const eras = erasOf(story);
   const inYears = story.timeline.worldUnit === "year";
+  /** The era was removed while this was open. */
+  const gone =
+    inYears && typed.era !== "" && !eras.some((era) => era.id === typed.era);
   const id = useId();
   const field = (
     name: "start" | "end",
@@ -239,13 +242,14 @@ function DateFields({
         inYears ? "Year or date" : `Which ${story.timeline.worldUnit}`,
         inYears ? "312 or 312-10-04" : "12",
       )}
-      {eras.length > 0 && (
+      {(eras.length > 0 || gone) && (
         <label className="field">
           Era
           <select
             value={typed.era}
             onChange={(e) => change({ era: e.target.value })}
           >
+            {gone && <option value={typed.era}>Removed</option>}
             {eras.map((era) => (
               <option key={era.id} value={era.id}>
                 {era.label}, {era.name}

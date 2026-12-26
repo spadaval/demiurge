@@ -617,6 +617,10 @@ const SHOTS: readonly Shot[] = [
   ),
   timeline("eras-edit", press("Eras…")),
   timeline("loop", "", LOOPED_WORLD),
+  timeline(
+    "reference",
+    press("The sluice at Low Gate gives way inside The lower town floods"),
+  ),
   // The narrowest a page gets on the Fold.
   timeline("beside", `${UNFOLD} ${BESIDE}`),
   {

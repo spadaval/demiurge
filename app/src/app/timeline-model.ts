@@ -5,6 +5,7 @@
  */
 
 import { err, ok, type Result } from "neverthrow";
+import { writeWhen } from "~/story/calendar";
 import type { StoryCommand } from "~/story/commands";
 import type { Contradiction } from "~/story/contradictions";
 import {
@@ -17,7 +18,7 @@ import {
   writeEraWhen,
 } from "~/story/eras";
 import { eventsInStoryOrder } from "~/story/order";
-import { describePosition } from "~/story/render";
+import { describePosition, gapText } from "~/story/render";
 import type { Story } from "~/story/story";
 import { refLabel } from "~/story/touches";
 import {
@@ -50,6 +51,19 @@ export interface TimelineNode {
   readonly nested: readonly TimelineNode[];
 }
 
+/** Where an event stands inside another whose group isn't its own: said in its
+ * own group too, with the way there. The event itself is only listed once. */
+export interface TimelineReference {
+  readonly row: EventRow;
+  /** What it is inside of, the outermost first. */
+  readonly within: readonly EventId[];
+}
+
+export type SpineEntry = TimelineNode | TimelineReference;
+
+export const isReference = (entry: SpineEntry): entry is TimelineReference =>
+  "within" in entry;
+
 /** The events of one era, or those with a date in none, or with no date. */
 export type TimelineGroup<T> = { readonly key: string; readonly items: T[] } & (
   | { readonly kind: "era"; readonly era: Era }
@@ -60,8 +74,9 @@ export type TimelineGroup<T> = { readonly key: string; readonly items: T[] } & (
 
 export interface WorldTimeline {
   /** Events that are part of nothing, by their own dates, each with what is
-   * inside it. */
-  readonly spine: readonly TimelineGroup<TimelineNode>[];
+   * inside it, and references to the dated ones inside that no one would find
+   * by looking under their own era. */
+  readonly spine: readonly TimelineGroup<SpineEntry>[];
   /** Every event by its own date, nested or not. Worked out when asked for:
    * comparing every two events costs as much again as the spine. */
   readonly table: () => readonly TimelineGroup<EventRow>[];
@@ -85,9 +100,17 @@ export function worldTimeline(
     row,
     nested: rowsOf(hierarchy.children.get(row.event.id) ?? []).map(node),
   });
-  const spine = groupIds(story, rootsOf(story, hierarchy)).map((group) => ({
+  const roots = new Set(rootsOf(story, hierarchy));
+  const away = strays(story, hierarchy);
+  const spine = groupIds(story, [...roots, ...away.keys()]).map((group) => ({
     ...group,
-    items: rowsOf(group.items).map(node),
+    items: withReferences(
+      rowsOf(group.items.filter((id) => roots.has(id))).map(node),
+      rowsOf(group.items.filter((id) => away.has(id))).map((row) => ({
+        row,
+        within: away.get(row.event.id) ?? [],
+      })),
+    ),
   }));
   const table = () => {
     const down = ({ row, nested }: TimelineNode): EventId[] => [
@@ -101,7 +124,9 @@ export function worldTimeline(
     const flat = eventOrder(
       story,
       spine
-        .flatMap(({ items }) => items.flatMap(down))
+        .flatMap(({ items }) =>
+          items.flatMap((entry) => (isReference(entry) ? [] : down(entry))),
+        )
         .sort((a, b) => start(a) - start(b)),
     );
     return groupIds(story, [...rows.keys()]).map((group) => ({
@@ -124,6 +149,61 @@ const positionsOf = (story: Story): ReadonlyMap<EventId, Position> =>
       .map((p) => [p.event, p]),
   );
 
+/** The key of the group an event's own date puts it in. */
+function groupKeys(story: Story): (id: EventId) => string {
+  const eras = erasOf(story);
+  const positions = positionsOf(story);
+  return (id) => {
+    const start = positions.get(id)?.start;
+    if (start === undefined) return "unplaced";
+    const era = eraAt(start, eras);
+    return era ? `era:${era.id}` : "outside";
+  };
+}
+
+/**
+ * The dated events with nothing above them in their own group, each with what
+ * it is inside of: a day in 12 BT of a war with no date, or a truce in 2 AT of
+ * a war that began in BT. An undated one has no era to be missing from.
+ */
+function strays(
+  story: Story,
+  { parents }: EventHierarchy,
+): ReadonlyMap<EventId, readonly EventId[]> {
+  const key = groupKeys(story);
+  const found = new Map<EventId, readonly EventId[]>();
+  for (const id of parents.keys()) {
+    const own = key(id);
+    if (own === "unplaced") continue;
+    const within: EventId[] = [];
+    for (
+      let at = parents.get(id);
+      at !== undefined && key(at) !== own;
+      at = parents.get(at)
+    )
+      within.unshift(at);
+    const top = within[0];
+    if (top !== undefined && !parents.has(top)) found.set(id, within);
+  }
+  return found;
+}
+
+/** The references among the events of their group, by date. The events keep
+ * the order they are moved in. */
+function withReferences(
+  nodes: readonly TimelineNode[],
+  references: readonly TimelineReference[],
+): SpineEntry[] {
+  const start = ({ row }: SpineEntry) =>
+    row.position?.start ?? Number.POSITIVE_INFINITY;
+  const entries: SpineEntry[] = [...nodes];
+  for (const reference of references) {
+    const later = entries.findIndex((entry) => start(entry) > start(reference));
+    entries.splice(later === -1 ? entries.length : later, 0, reference);
+  }
+  return entries;
+}
+
 /** The events by the era their own date starts in, the eras as time has them. */
 function groupIds(
   story: Story,
@@ -131,6 +211,7 @@ function groupIds(
 ): TimelineGroup<EventId>[] {
   const eras = erasOf(story);
   const positions = positionsOf(story);
+  const keyOf = groupKeys(story);
   const groups = new Map<
     string,
     { group: TimelineGroup<EventId>; at: number }
@@ -139,11 +220,7 @@ function groupIds(
     const start = positions.get(id)?.start;
     const era = start === undefined ? undefined : eraAt(start, eras);
     const at = start ?? Number.POSITIVE_INFINITY;
-    const key = era
-      ? `era:${era.id}`
-      : start === undefined
-        ? "unplaced"
-        : "outside";
+    const key = keyOf(id);
     const known = groups.get(key);
     if (known) {
       known.group.items.push(id);
@@ -176,11 +253,22 @@ const pairOf = ({ relation, a, b }: Constraint) =>
 const known = (chronology: Chronology, a: EventId, b: EventId) =>
   compareEvents(chronology, a, b) === "before";
 
+/** Rounds of settling the list, for links that lead on to others. More only
+ * matter to links that go in a circle, which nothing settles. */
+const ROUNDS = 5;
+
 /**
  * How a list of events stands: by what is known of their order, and where
- * nothing is, by date, by cause and then by name. An event set right after
- * another stands right after it, so that a row dropped between two others is
- * found there, although what the rest have between them is unknown.
+ * nothing is, by date, by cause and then by name.
+ *
+ * A "before" or "after" that this alone gets wrong moves the event it was set
+ * on, `a`, to right beside the other. So a row dragged past others is found
+ * where it was dropped, although nothing is known between it and those, and
+ * the list says so only here: no link is saved for it. "A after E" takes A
+ * down to E and "E before A" takes E up to A, though they mean the same.
+ *
+ * It goes by the links themselves and never by their place in the story, which
+ * storage doesn't keep.
  */
 function eventOrder(
   story: Story,
@@ -198,26 +286,26 @@ function eventOrder(
       ...plain.filter((id) => !positions.has(id)),
     ].map((id, i) => [id, i]),
   );
-  const next = new Map<EventId, EventId[]>();
-  for (const constraint of story.timeline.constraints) {
-    const pair = pairOf(constraint);
-    if (pair) next.set(pair[0], [...(next.get(pair[0]) ?? []), pair[1]]);
-  }
+  const own = (id: EventId) => rank.get(id) ?? rank.size;
+  const links = story.timeline.constraints
+    .filter((constraint) => pairOf(constraint) && constraint.a !== constraint.b)
+    .sort((x, y) => own(x.a) - own(y.a) || own(x.b) - own(y.b));
   return (ids) => {
-    const own = (id: EventId) => rank.get(id) ?? ids.length;
     const among = new Set(ids);
-    // One with no place of its own stands just before what it comes before.
-    const place = new Map(
-      ids.map((id) => [
-        id,
-        Math.min(
-          own(id),
-          ...(next.get(id) ?? []).filter((b) => among.has(b)).map(own),
-        ),
-      ]),
-    );
-    const by = (a: EventId, b: EventId) =>
-      (place.get(a) ?? 0) - (place.get(b) ?? 0) || own(a) - own(b);
+    const here = links.filter(({ a, b }) => among.has(a) && among.has(b));
+    const left = [...ids].sort((a, b) => own(a) - own(b));
+    for (let round = 0; round < ROUNDS; round++) {
+      let settled = true;
+      for (const { a, relation, b } of here) {
+        const after = relation === "after";
+        if (left.indexOf(a) > left.indexOf(b) === after) continue;
+        settled = false;
+        left.splice(left.indexOf(a), 1);
+        left.splice(left.indexOf(b) + Number(after), 0, a);
+      }
+      if (settled) break;
+    }
+    // What follows from several links, or from dates, has the last word.
     const waiting = new Map(
       ids.map((id) => [
         id,
@@ -225,16 +313,10 @@ function eventOrder(
           .length,
       ]),
     );
-    const left = [...ids].sort(by);
     const order: EventId[] = [];
     while (left.length > 0) {
-      const after = next.get(order.at(-1) ?? "") ?? [];
-      const free = (id: EventId) => waiting.get(id) === 0;
-      const at = [
-        left.findIndex((id) => free(id) && after.includes(id)),
-        left.findIndex(free),
-      ].find((i) => i !== -1);
-      const [id] = left.splice(at ?? 0, 1);
+      const at = left.findIndex((id) => waiting.get(id) === 0);
+      const [id] = left.splice(Math.max(at, 0), 1);
       if (id === undefined) break;
       order.push(id);
       for (const other of left)
@@ -265,9 +347,9 @@ const named = (story: Story, id: EventId) =>
  * What puts `event` right before or after `beside`, among the events it
  * stands with. It says that `event` comes after the one now before it and
  * before the one now after it, and takes back what said otherwise. The two it
- * stood between keep the order they had through it. What a date already says
- * isn't said again, and a date is never changed: a place it rules out is
- * refused, with why.
+ * stood between keep the order they had through it. Nothing is said of any
+ * other two, and what is known already isn't said again. A date or a gap the
+ * writer set is never changed: a place one rules out is refused, with why.
  */
 export function moveEvent(
   story: Story,
@@ -296,17 +378,48 @@ export function moveEvent(
     );
 
   const { timeline } = story;
+  // What the new place says isn't so.
+  const contrary = timeline.constraints.filter((constraint) => {
+    const pair = pairOf(constraint);
+    return (
+      pair?.includes(event) &&
+      pair.every((id) => place.has(id)) &&
+      at(pair[0]) > at(pair[1])
+    );
+  });
+  // Turned round, a gap would be lost with the link that has it.
+  for (const constraint of contrary) {
+    const [first, second] = pairOf(constraint) ?? [];
+    if (constraint.duration === null || !first || !second) continue;
+    const [side, other] =
+      first === event ? ["before", second] : ["after", first];
+    return err(
+      `${named(story, event)} is set to happen ${gapText(story, constraint.duration)} ${side} ${named(story, other)}. Remove that to move it past`,
+    );
+  }
+
   let { constraints } = timeline;
   const compiled = (now = constraints) =>
     compileChronology({ ...timeline, constraints: now }, []);
-  const say = (a: EventId | undefined, b: EventId | undefined) => {
-    if (a === undefined || b === undefined || known(compiled(), a, b)) return;
+  const shown = (now: readonly Constraint[]) =>
+    eventOrder({ ...story, timeline: { ...timeline, constraints: [...now] } })(
+      wanted,
+    );
+  /** Set on the event that moves, which is how the list tells which did. */
+  const say = (
+    a: EventId | undefined,
+    relation: "before" | "after",
+    b: EventId | undefined,
+  ) => {
+    if (a === undefined || b === undefined) return;
+    const [first, second] = relation === "before" ? [a, b] : [b, a];
+    if (known(compiled(), first, second)) return;
     constraints = [
       ...constraints,
       {
         id: newId(),
         a,
-        relation: "before",
+        relation,
         b,
         duration: null,
         authority: { level: "asserted" },
@@ -314,32 +427,23 @@ export function moveEvent(
     ];
   };
 
-  // What the new place says isn't so.
-  const before = compiled();
-  constraints = constraints.filter((constraint) => {
-    const pair = pairOf(constraint);
-    return (
-      !pair?.includes(event) ||
-      !pair.every((id) => place.has(id)) ||
-      at(pair[0]) < at(pair[1])
-    );
-  });
-  const now = compiled();
-  others.forEach((id, i) => {
-    const last = others[i - 1];
-    if (last !== undefined && known(before, last, id) && !known(now, last, id))
-      say(last, id);
-  });
-  const [last, next] = [wanted[index - 1], wanted[index + 1]];
-  say(last, event);
-  say(event, next);
-
-  // What stood between the old neighbours, and between the new ones, now
-  // follows from the rest. One with a gap says more than the order.
   const from = order.indexOf(event);
+  const [above, below] = [order[from - 1], order[from + 1]];
+  const joined =
+    above !== undefined &&
+    below !== undefined &&
+    known(compiled(), above, below);
+  constraints = constraints.filter((c) => !contrary.includes(c));
+  if (joined) say(above, "before", below);
+  const [last, next] = [wanted[index - 1], wanted[index + 1]];
+  say(event, "after", last);
+  say(event, "before", next);
+
+  // What stood between the old neighbours, and between the new ones, may now
+  // follow from the rest. One with a gap says more than the order.
   const spliced = [
-    [order[from - 1], event],
-    [event, order[from + 1]],
+    [above, event],
+    [event, below],
     [last, next],
   ];
   for (const constraint of timeline.constraints) {
@@ -347,23 +451,15 @@ export function moveEvent(
     if (
       !pair ||
       constraint.duration !== null ||
+      !constraints.includes(constraint) ||
       !spliced.some(([a, b]) => a === pair[0] && b === pair[1])
     )
       continue;
-    const without = constraints.filter(({ id }) => id !== constraint.id);
-    if (known(compiled(without), ...pair)) constraints = without;
-  }
-
-  // Where that isn't enough for the list to stand as it was left, the event
-  // that would slip ahead is held after the one above it.
-  for (const _ of wanted) {
-    const shown = eventOrder({
-      ...story,
-      timeline: { ...timeline, constraints },
-    })(wanted);
-    const slipped = shown.find((id, i) => id !== wanted[i]);
-    if (slipped === undefined) break;
-    say(wanted[at(slipped) - 1], slipped);
+    const without = constraints.filter((c) => c !== constraint);
+    if (!known(compiled(without), ...pair)) continue;
+    const stands = shown(constraints);
+    if (shown(without).every((id, i) => id === stands[i]))
+      constraints = without;
   }
 
   const were = new Set(timeline.constraints);
@@ -464,22 +560,56 @@ export function typedWhen(
   /** The era a new date starts in. */
   era = "",
 ): TypedWhen {
-  if (position === undefined) return { start: "", era, end: "", precision: "" };
   const eras = erasOf(story);
+  if (position === undefined)
+    return {
+      start: "",
+      era: eras.some(({ id }) => id === era) ? era : "",
+      end: "",
+      precision: "",
+    };
+  const precision = position.precision ?? "";
+  if (!inYears(story)) {
+    const { start, end } = position;
+    return {
+      start: `${start}`,
+      era: "",
+      end: start === end ? "" : `${end}`,
+      precision,
+    };
+  }
   const { start, end } = writeEraWhen(position, eras);
   const from = eraIn(start, eras);
   const to = end === undefined ? undefined : eraIn(end, eras);
+  // An end no era can say would be read in the start's, so both are said in
+  // the calendar's own years.
+  if (from && end !== undefined && !to) {
+    const plain = writeWhen(position);
+    return { start: plain.start, era: "", end: plain.end ?? "", precision };
+  }
   return {
     start: from?.rest ?? start,
     era: from?.era.id ?? "",
     end: (to && to.era === from?.era ? to.rest : end) ?? "",
-    precision: position.precision ?? "",
+    precision,
   };
 }
 
 export type WhenProblem = {
   readonly field: "start" | "end";
   readonly message: string;
+};
+
+/** A clock that doesn't count years has only its numbers, as its rows say them:
+ * "day 3 to 6" is from 3 to 6, and "day 3" is that moment. */
+const readNumber = (
+  text: string,
+  unit: string,
+): Result<{ start: number; end: number }, string> => {
+  const at = Number(text);
+  return text === "" || !Number.isFinite(at)
+    ? err(`“${text}” is not a number of ${unit}s`)
+    : ok({ start: at, end: at });
 };
 
 /** The span the form's words mean, or which of them says none. */
@@ -489,16 +619,20 @@ export function readWhen(
 ): Result<{ start: number; end: number; precision?: string }, WhenProblem> {
   const eras = erasOf(story);
   const era = eras.find(({ id }) => id === typed.era);
+  // Its years would be read as the calendar's.
+  if (inYears(story) && typed.era !== "" && !era)
+    return err({
+      field: "start",
+      message: "The era this was in has been removed. Choose another",
+    });
   const read = (field: "start" | "end") => {
     const text = typed[field].trim();
-    // Dates are only for a clock that counts years.
-    const span =
-      !inYears(story) && !Number.isFinite(Number(text))
-        ? err(`“${text}” is not a number of ${story.timeline.worldUnit}s`)
-        : parseEraWhen(
-            era && !eraIn(text, eras) ? `${text} ${era.label}` : text,
-            eras,
-          );
+    const span = inYears(story)
+      ? parseEraWhen(
+          era && !eraIn(text, eras) ? `${text} ${era.label}` : text,
+          eras,
+        )
+      : readNumber(text, story.timeline.worldUnit);
     return span.mapErr((message): WhenProblem => ({ field, message }));
   };
   const precision = typed.precision.trim();

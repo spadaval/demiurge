@@ -55,11 +55,14 @@ import {
   coordinate,
   eraSpan,
   eventRelations,
+  isReference,
   moment,
   moveEvent,
   RELATION_WORDS,
+  type SpineEntry,
   type TimelineGroup,
   type TimelineNode,
+  type TimelineReference,
   worldTimeline,
 } from "./timeline-model";
 import type { TimelineView } from "./timeline-view";
@@ -88,6 +91,8 @@ interface Rows {
   /** The event last opened by hand, which is the one that moves. */
   readonly unfolded: string | null;
   fold(event: string): void;
+  /** Opens what an event is inside of and goes to its row. */
+  find(reference: TimelineReference): void;
   readonly open: ReadonlySet<string>;
   readonly dnd: ReturnType<typeof useRowDrag<string>>;
   move(event: string, beside: string, after: boolean): void;
@@ -126,6 +131,17 @@ export function TimelinePage() {
     held.current = null;
   }, [timeline]);
 
+  // The row is in the page once what it is inside of is open.
+  const [sought, setSought] = useState<{ readonly id: string } | null>(null);
+  useLayoutEffect(() => {
+    if (!sought) return;
+    const row = document.querySelector<HTMLElement>(
+      `.spine-item[data-event="${CSS.escape(sought.id)}"] .row-link`,
+    );
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView?.({ block: "center" });
+  }, [sought]);
+
   const rows: Rows = {
     forms,
     date(id) {
@@ -141,6 +157,11 @@ export function TimelinePage() {
     fold(id) {
       setUnfolded(open.has(id) ? null : id);
       timelineView.toggle(id);
+    },
+    find({ row, within }) {
+      setUnfolded(null);
+      timelineView.unfold(within);
+      setSought({ id: row.event.id });
     },
     open,
     dnd,
@@ -290,14 +311,14 @@ function useHeaded(group: TimelineGroup<unknown>): boolean {
 
 // ── The spine ────────────────────────────────────────────────────────────
 
-const rowOf = ({ row }: TimelineNode) => row;
+const rowOf = ({ row }: SpineEntry) => row;
 
-function SpineGroup({ group }: { group: TimelineGroup<TimelineNode> }) {
+function SpineGroup({ group }: { group: TimelineGroup<SpineEntry> }) {
   const { story } = useInspector();
   const id = useId();
   const era = group.kind === "era" ? group.era.id : undefined;
   if (!useHeaded(group))
-    return <SpineList nodes={group.items} label="Events in order" />;
+    return <SpineList entries={group.items} label="Events in order" />;
   const span =
     group.kind === "unplaced" ? null : eraSpan(story, group.items.map(rowOf));
   return (
@@ -306,19 +327,19 @@ function SpineGroup({ group }: { group: TimelineGroup<TimelineNode> }) {
         {titleOf(group)}
         {span && <span className="tabular time"> {span}</span>}
       </h2>
-      <SpineList nodes={group.items} era={era} />
+      <SpineList entries={group.items} era={era} />
     </section>
   );
 }
 
 function SpineList({
-  nodes,
+  entries,
   depth = 0,
   era,
   label,
   id,
 }: {
-  nodes: readonly TimelineNode[];
+  entries: readonly SpineEntry[];
   /** How many events these are inside of. */
   depth?: number;
   /** The era of what they are inside of, for a first date. */
@@ -326,7 +347,9 @@ function SpineList({
   label?: string;
   id?: string;
 }) {
-  const siblings = nodes.map(({ row }) => row.event.id);
+  const siblings = entries.flatMap((entry) =>
+    isReference(entry) ? [] : entry.row.event.id,
+  );
   return (
     <ol
       id={id}
@@ -335,16 +358,56 @@ function SpineList({
       style={{ "--depth": Math.min(depth, DEEPEST) } as CSSProperties}
       data-nested={depth > 0 || undefined}
     >
-      {nodes.map((node) => (
-        <SpineItem
-          key={node.row.event.id}
-          node={node}
-          siblings={siblings}
-          depth={depth}
-          era={era}
-        />
-      ))}
+      {entries.map((entry) =>
+        isReference(entry) ? (
+          <SpineReference key={entry.row.event.id} reference={entry} />
+        ) : (
+          <SpineItem
+            key={entry.row.event.id}
+            node={entry}
+            siblings={siblings}
+            depth={depth}
+            era={era}
+          />
+        ),
+      )}
     </ol>
+  );
+}
+
+/** An event of this era that stands inside one of another. Its own row is
+ * there, so this only has its date and the way to it. */
+function SpineReference({ reference }: { reference: TimelineReference }) {
+  const { story } = useInspector();
+  const rows = useRows();
+  const { row, within } = reference;
+  const name = refLabel(story, event(row.event.id));
+  const parent = within.at(-1);
+  return (
+    <li className="spine-reference">
+      <div className="record-row spine-row">
+        <span className="event-when">
+          {row.position && (
+            <span className="tabular time">
+              {coordinate(story, row.position)}
+            </span>
+          )}
+        </span>
+        <div className="row-body">
+          <button
+            type="button"
+            className="spine-find"
+            title="Show it there"
+            onClick={() => rows.find(reference)}
+          >
+            {name}
+            {parent !== undefined && (
+              <span> inside {refLabel(story, event(parent))}</span>
+            )}
+          </button>
+        </div>
+      </div>
+    </li>
   );
 }
 
@@ -411,7 +474,7 @@ function SpineItem({
           },
     );
   return (
-    <li className="spine-item" {...landing}>
+    <li className="spine-item" data-event={id} {...landing}>
       <ActionRow
         as="div"
         name={name}
@@ -446,7 +509,7 @@ function SpineItem({
         >
           <SpineList
             id={inside}
-            nodes={nested}
+            entries={nested}
             depth={depth + 1}
             era={eraOf(story, row) ?? era}
             label={`Inside ${name}`}

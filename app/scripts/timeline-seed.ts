@@ -107,6 +107,12 @@ const EVENTS: readonly Entry[] = [
   { id: "letter", label: "A letter arrives in Senna’s hand", who: ["tamsin"] },
   { id: "plate", label: "The unfired plate goes missing" },
   { id: "flood", label: "The lower town floods" },
+  {
+    id: "sluice",
+    label: "The sluice at Low Gate gives way",
+    at: [231],
+    in: "flood",
+  },
 ];
 
 const people = {

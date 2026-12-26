@@ -19,6 +19,8 @@ export interface TimelineViewState {
 export interface TimelineViewStore extends Store<TimelineViewState> {
   show(view: TimelineView): void;
   toggle(event: string): void;
+  /** Opens these, whichever were open. */
+  unfold(events: readonly string[]): void;
 }
 
 // Under the old product name, like every key beside it.
@@ -64,6 +66,11 @@ export function createTimelineViewStore(
       const open = new Set(store.get().open);
       if (!open.delete(event)) open.add(event);
       set({ ...store.get(), open });
+    },
+    unfold(events) {
+      const { open } = store.get();
+      if (events.some((event) => !open.has(event)))
+        set({ ...store.get(), open: new Set([...open, ...events]) });
     },
   };
 }

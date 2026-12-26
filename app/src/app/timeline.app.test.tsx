@@ -276,6 +276,54 @@ describe("the spine", () => {
     expect(outline(view)).toHaveLength(8);
   });
 
+  test("an event of another era than what it is inside of is found from its own", async () => {
+    const story = applyStoryCommands(base, [
+      event("exile", "The exile"),
+      event("return", "The return"),
+      inside("return", "exile"),
+      date("return", 7),
+      date("war", -14, 6),
+      date("truce", 2),
+    ])._unsafeUnwrap().story;
+    const { view } = await show(story);
+    const references = () =>
+      [...view.querySelectorAll(".spine-reference")].map((e) => e.textContent);
+    expect(references()).toEqual([
+      "2 ATThe truce inside The war",
+      "7 ATThe return inside The exile",
+    ]);
+    const under = (name: string) =>
+      [...view.querySelectorAll(".spine-era")].find((e) =>
+        e.querySelector(".era-title")?.textContent?.startsWith(name),
+      );
+    expect(
+      under("After Tide")?.querySelectorAll(".spine-reference"),
+    ).toHaveLength(2);
+    expect(under("After Tide")?.querySelector(".era-title")?.textContent).toBe(
+      "After Tide 2 to 7 AT",
+    );
+    for (const [name, within] of [
+      ["The truce", "The war"],
+      ["The return", "The exile"],
+    ] as const) {
+      await click(button(view, `${name} inside ${within}`));
+      expect(document.activeElement).toBe(
+        item(view, name).querySelector(".row-link"),
+      );
+      expect(item(view, within).contains(document.activeElement)).toBe(true);
+      // One row to change it on, and the reference stays.
+      expect(
+        buttons(view).filter((b) =>
+          b.getAttribute("aria-label")?.endsWith(`when “${name}” happens`),
+        ),
+      ).toHaveLength(1);
+      expect(references()).toHaveLength(2);
+    }
+    // Pressed again with everything open, it still goes there.
+    await click(button(view, "The truce inside The war"));
+    expect(document.activeElement?.textContent).toBe("The truce");
+  });
+
   test("events two devices put inside each other are all shown, with a way out", async () => {
     const looped: Story = {
       ...base,
@@ -477,7 +525,7 @@ describe("the order", () => {
     expect(undated(view)).toEqual(["The flood", "The plate", "The letter"]);
     expect(document.activeElement?.textContent).toBe("The plate");
     expect((await links()).sort()).toEqual([
-      "flood before plate",
+      "plate after flood",
       "plate before letter",
     ]);
   });
@@ -506,6 +554,28 @@ describe("the order", () => {
     );
     await until(() => undated(view)[0] === "The plate");
     expect(await links()).toEqual(["plate before flood"]);
+  });
+
+  test("a pair with a gap between them stays as it is, and says which gap", async () => {
+    const story = applyStoryCommands(base, [
+      {
+        type: "constrain",
+        id: "gap",
+        a: "letter",
+        relation: "before",
+        b: "plate",
+        duration: { amount: 3, frame: WORLD_FRAME },
+      },
+    ])._unsafeUnwrap().story;
+    const { view } = await show(story);
+    await drag(handle(view, "The plate"), item(view, "The flood"));
+    const why =
+      "“The plate” is set to happen 3 years after “The letter”. Remove that to move it past";
+    await until(() => view.textContent?.includes(why) ?? false);
+    expect(undated(view)).toEqual(["The flood", "The letter", "The plate"]);
+    expect((await saved()).timeline.constraints).toEqual(
+      story.timeline.constraints,
+    );
   });
 
   test("a row of another era takes no drop", async () => {
