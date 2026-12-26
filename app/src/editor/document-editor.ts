@@ -18,7 +18,10 @@ import {
   ElementApi,
   NodeApi,
   PathApi,
+  PointApi,
+  RangeApi,
   type SlateEditor,
+  type TRange,
   type Value,
 } from "platejs";
 import { createPlateEditor, createPlatePlugin } from "platejs/react";
@@ -48,42 +51,67 @@ export const AiSegmentPlugin = createPlatePlugin({
 /**
  * A placeholder is a hint the writer replaces by typing or pasting into it:
  * the block becomes an empty paragraph (keeping its ID) and the input lands
- * there.
+ * there. A selection across blocks replaces the hint at either end of it the
+ * same way, also when it is deleted before the input comes, as an input
+ * method does.
  */
 export const PlaceholderPlugin = createPlatePlugin({
   key: "placeholder",
   node: { isElement: true, component: PlaceholderElement },
-}).overrideEditor(({ editor, tf: { insertText, insertData } }) => ({
-  transforms: {
-    insertText(text, options) {
-      if (!options?.at) replacePlaceholder(editor);
-      insertText(text, options);
+}).overrideEditor(
+  ({ editor, tf: { insertText, insertData, deleteFragment } }) => ({
+    transforms: {
+      insertText(text, options) {
+        if (!options?.at) replacePlaceholders(editor);
+        insertText(text, options);
+      },
+      insertData(data) {
+        replacePlaceholders(editor);
+        insertData(data);
+      },
+      deleteFragment(options) {
+        // Deleting inside one hint edits the hint.
+        if (editor.api.isAt({ blocks: true })) replacePlaceholders(editor);
+        deleteFragment(options);
+      },
     },
-    insertData(data) {
-      replacePlaceholder(editor);
-      insertData(data);
-    },
-  },
-}));
+  }),
+);
 
-function replacePlaceholder(editor: SlateEditor): void {
-  const entry = editor.api.block();
-  if (!entry || !editor.selection) return;
-  const [node, path] = entry;
-  if (!ElementApi.isElement(node) || node.type !== "placeholder") return;
-  const end = editor.api.end(path);
-  const focusInside = editor.api.above({
-    at: editor.selection.focus,
-    match: (n) => n === node,
-  });
-  if (!end || !focusInside) return;
+/**
+ * Makes the placeholder at each end of the selection an empty paragraph.
+ * This has to come before the selection is deleted: Slate then joins the
+ * blocks at its ends, which would put writing in a placeholder, where the
+ * next key clears it, or what is left of a hint in the writing.
+ */
+function replacePlaceholders(editor: SlateEditor): void {
+  if (!editor.selection) return;
+  const [start, end] = RangeApi.edges(replacedRange(editor, editor.selection));
   editor.tf.withoutNormalizing(() => {
-    editor.tf.setNodes({ type: "p" }, { at: path });
-    editor.tf.insertText("", {
-      at: { anchor: { path: [...path, 0], offset: 0 }, focus: end },
-    });
-    editor.tf.select({ path: [...path, 0], offset: 0 });
+    for (const at of [start.path, end.path]) {
+      const entry = editor.api.above({
+        at,
+        match: (node) =>
+          ElementApi.isElement(node) && node.type === "placeholder",
+      });
+      if (!entry) continue;
+      const [, path] = entry;
+      editor.tf.setNodes({ type: "p" }, { at: path });
+      const hint = editor.api.range(path);
+      if (hint && RangeApi.isExpanded(hint)) editor.tf.delete({ at: hint });
+    }
   });
+}
+
+/**
+ * What Slate deletes for input over `selection`: one that only reaches the
+ * start of a block leaves that block alone, except at the document's end.
+ */
+function replacedRange(editor: SlateEditor, selection: TRange): TRange {
+  const last = editor.api.end([]);
+  return last && PointApi.equals(RangeApi.end(selection), last)
+    ? selection
+    : (editor.api.unhangRange(selection) ?? selection);
 }
 
 /**
