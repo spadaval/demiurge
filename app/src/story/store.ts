@@ -1317,8 +1317,7 @@ export function freeArticleDocumentId(
   ref: ArticleRef,
   attempt = 1,
 ): ResultAsync<string, StorageError> {
-  const base = articleDocumentId(ref);
-  const id = attempt === 1 ? base : `${base}:${attempt}`;
+  const id = articleDocumentId(ref, attempt);
   return storage.documents
     .load(id)
     .map(() => false)

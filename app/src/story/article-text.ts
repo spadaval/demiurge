@@ -12,8 +12,10 @@ import type { ContentDocument, Paragraph } from "../content/schema";
 import type { ArticleRef, StoryCommand } from "./commands";
 import type { Story } from "./story";
 
-export const articleDocumentId = ({ kind, id }: ArticleRef) =>
-  `doc:article:${kind}:${id}`;
+export const articleDocumentId = ({ kind, id }: ArticleRef, attempt = 1) =>
+  attempt === 1
+    ? `doc:article:${kind}:${id}`
+    : `doc:article:${attempt}:${kind}:${id}`;
 
 /**
  * A block ID holds letters, digits, `_` and `-` (`BLOCK_ID_CHARS`), and builds

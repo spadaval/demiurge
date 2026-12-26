@@ -2302,6 +2302,82 @@ describe.each([
         );
       }
     });
+
+    test("a second biography for one actor never collides with another actor whose ID ends in :2", async () => {
+      const { a, b, agree } = await beginNotes();
+      await convert(a, (text) => text);
+      await command(a, {
+        type: "setArticleDocument",
+        ref: REF,
+        documentId: null,
+      });
+      await command(a, {
+        type: "updateActor",
+        id: "mara",
+        notes: "Mara's second biography.",
+      });
+      await command(a, {
+        type: "addActor",
+        id: "mara:2",
+        name: "Mara Two",
+        kind: "person",
+        notes: "Other actor's biography.",
+      });
+      await agree(a, b);
+
+      const convertRef = async (
+        { storage }: Device,
+        ref: { kind: "actor"; id: string },
+        title: string,
+      ) => {
+        const id = await value(freeArticleDocumentId(storage, ref));
+        const notes = articleNotes(await value(loadStory(storage)), ref);
+        const content = notesDocument(id, notes) as unknown as JsonValue;
+        const at = ++clock;
+        await value(
+          addArticleDocument(
+            recordedAs(storage, {
+              who: "writer",
+              label: "addArticle",
+              change: `change-${at}`,
+            }),
+            ref,
+            { id, title, content, updatedAt: at },
+            at,
+            notes,
+          ),
+        );
+      };
+
+      await convertRef(a, REF, "Mara");
+      await convertRef(b, { kind: "actor", id: "mara:2" }, "Mara Two");
+      await a.sync();
+      await b.sync();
+      const fresh = await agree(a, b);
+
+      for (const device of [a, b, fresh]) {
+        const story = await value(loadStory(device.storage));
+        const mara = story.actors.find(({ id }) => id === "mara");
+        const maraTwo = story.actors.find(({ id }) => id === "mara:2");
+        expect(mara?.documentId).toBe("doc:article:2:actor:mara");
+        expect(mara?.notes).toBe("");
+        expect(maraTwo?.documentId).toBe("doc:article:actor:mara:2");
+        expect(maraTwo?.notes).toBe("");
+        const { documents } = await textOf(device);
+        const byId = new Map(documents.map(({ id, text }) => [id, text]));
+        expect(byId.get(ID)).toEqual([
+          "Mara keeps the light.",
+          "She counts the boats.",
+        ]);
+        expect(byId.get("doc:article:2:actor:mara")).toEqual([
+          "Mara's second biography.",
+        ]);
+        expect(byId.get("doc:article:actor:mara:2")).toEqual([
+          "Other actor's biography.",
+        ]);
+        expect(await device.listed()).toEqual([]);
+      }
+    });
   });
 
   test.each([

@@ -42,17 +42,28 @@ test("every block ID is one a build from before this could save", () => {
     );
 });
 
-test("no two paragraphs of any articles share a block ID", () => {
-  const ids = ["a", "a:2", "a-2", "a_2", "a_3a_2", "a.2", "a-2-0", "a_5f_2"];
-  const blocks = ids.flatMap((id) => {
-    const base = articleDocumentId({ kind: "actor", id });
-    return [base, `${base}:2`].flatMap((document) =>
-      [0, 1, 20].map((index) => [document, articleBlockId(document, index)]),
-    );
-  });
-  // `a:2` is also what a second text of `a` is called.
-  const documents = new Set(blocks.map(([document]) => document));
-  expect(new Set(blocks.map(([, block]) => block)).size).toBe(
-    documents.size * 3,
+test("no two articles or retries share a document ID or block ID", () => {
+  const ids = [
+    "a",
+    "a:2",
+    "2:a",
+    "a-2",
+    "a_2",
+    "a_3a_2",
+    "a.2",
+    "a-2-0",
+    "a_5f_2",
+  ];
+  const documents = ids.flatMap((id) => [
+    articleDocumentId({ kind: "actor", id }, 1),
+    articleDocumentId({ kind: "actor", id }, 2),
+  ]);
+  expect(new Set(documents).size).toBe(ids.length * 2);
+  expect(articleDocumentId({ kind: "actor", id: "mara" }, 2)).toBe(
+    "doc:article:2:actor:mara",
   );
+  const blocks = documents.flatMap((document) =>
+    [0, 1, 20].map((index) => articleBlockId(document, index)),
+  );
+  expect(new Set(blocks).size).toBe(documents.length * 3);
 });

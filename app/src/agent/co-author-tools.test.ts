@@ -582,12 +582,12 @@ describe("an article's first text, written with its record", () => {
     )._unsafeUnwrap();
     await write("Second.");
     const quay = (await story()).entities.find(({ id }) => id === "quay");
-    expect(quay?.documentId).toBe("doc:article:entity:quay:2");
+    expect(quay?.documentId).toBe("doc:article:2:entity:quay");
     expect(JSON.stringify(await blocksOf("doc:article:entity:quay"))).toContain(
       "First.",
     );
     expect(
-      JSON.stringify(await blocksOf("doc:article:entity:quay:2")),
+      JSON.stringify(await blocksOf("doc:article:2:entity:quay")),
     ).toContain("Second.");
   });
 });
