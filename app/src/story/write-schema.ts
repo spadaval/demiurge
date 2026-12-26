@@ -9,7 +9,7 @@
  * empty string, or null, clears a field that can be cleared.
  */
 
-import { err, ok } from "neverthrow";
+import { err, ok, type Result } from "neverthrow";
 import type { JsonObject, JsonValue } from "../llm/types";
 import { ERA_DIRECTIONS } from "./eras";
 import { ARTICLE_KINDS } from "./metadata";
@@ -38,10 +38,11 @@ import {
   string,
 } from "./tool-schema";
 import { checkWhen, gapFrom } from "./when";
+import { isWorldKind, type WorldKind } from "./world-refs";
 
 /** What `write` names besides the records a `Ref` does. */
 export type ContainerKind = "book" | "chapter" | "folder";
-export type WriteKind = RefKind | ContainerKind;
+export type WriteKind = RefKind | ContainerKind | WorldKind;
 
 const CONTAINERS = ["book", "chapter", "folder"] as const;
 export const isContainer = (kind: string): kind is ContainerKind =>
@@ -49,7 +50,7 @@ export const isContainer = (kind: string): kind is ContainerKind =>
 
 /** `actor`, `open-question`: a kind as a ref writes it. */
 export const kindName = (kind: WriteKind): string =>
-  isContainer(kind) ? kind : KIND_NAMES[kind];
+  isContainer(kind) || isWorldKind(kind) ? kind : KIND_NAMES[kind];
 
 /** The ref of a record or a container, as text. */
 export const nameOf = (kind: WriteKind, id: string) =>
@@ -290,6 +291,51 @@ export const WRITE_FIELDS = {
       },
     ),
   ),
+  relationships: array(
+    object(
+      { ref: idOf("relationship") },
+      {
+        from: anyRef,
+        to: anyRef,
+        kind: text,
+        inverseKind: clearableText,
+        note: text,
+        ...during,
+      },
+    ),
+  ),
+  entityStates: array(
+    object(
+      {
+        subject: anyRef,
+        attribute: text,
+        value: either(
+          convert(
+            string("ref or text"),
+            (value): Result<string | Ref, string> =>
+              /^[a-z-]+:\S+$/.test(value) ? parseRef(value) : ok(value),
+          ),
+          convert(object({ text }), (literal) => ok(literal.text)),
+        ),
+      },
+      { id: text, event: clearable(event), note: clearableText },
+    ),
+  ),
+  etudes: array(
+    object(
+      { ref: idOf("etude") },
+      {
+        title: text,
+        summary: text,
+        scope: oneOf(["world", "story"]),
+        ...during,
+        outcome: clearable(oneOf(["resolved", "abandoned"])),
+      },
+    ),
+  ),
+  etudeLinks: array(
+    object({ etude: idOf("etude"), target: anyRef }, { remove: boolean() }),
+  ),
   facts: array(object({ ref: idOf("fact") }, { text, about: refs })),
   versions: array(
     object({ ref: idOf("version") }, { event, text, by: actors }),
@@ -311,6 +357,7 @@ export const WRITE_FIELDS = {
       {
         label: text,
         notes: text,
+        about: refs,
         total: nullable(number()),
         of: clearable(idOf("count")),
         threshold: nullable(threshold),

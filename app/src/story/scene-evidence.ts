@@ -1,0 +1,105 @@
+/** Render only resolved values. A snapshot also contains candidates, history
+ * and eventual outcomes, so never serialize a whole record into a prose slip. */
+import { compileChronology } from "../time/chronology";
+import { describe, formatRef } from "./refs";
+import type { Ref, Scene, Story } from "./story";
+import { type SceneWorldContext, sceneWorldContext } from "./world-state";
+
+export const projectScene = (story: Story, id: string) =>
+  sceneWorldContext(story, compileChronology(story.timeline, []), id);
+
+export function sceneEvidence(
+  story: Story,
+  scene: Scene,
+  context: SceneWorldContext,
+) {
+  const visible = (r: Ref) => !context.hidden.has(formatRef(r));
+  const name = (r: Ref) => describe(story, r);
+  const actor = (id: string): Ref => ({ kind: "actor", id });
+  const cards = new Map<string, string[]>();
+  const add = (key: string, line: string) => {
+    if (context.hidden.has(key)) return;
+    const lines = cards.get(key) ?? [];
+    lines.push(line);
+    cards.set(key, lines);
+  };
+  for (const [subject, fields] of context.entityStates) {
+    for (const [key, state] of fields) {
+      if (state.status !== "holds") continue;
+      const { value } = state.value;
+      if (typeof value !== "string" && !visible(value)) continue;
+      add(
+        subject,
+        `${key}: ${typeof value === "string" ? value : name(value)}`,
+      );
+      if (
+        key === "heldBy" &&
+        typeof value !== "string" &&
+        visible(state.value.subject)
+      )
+        add(formatRef(value), `Inventory: ${name(state.value.subject)}`);
+    }
+  }
+  for (const { membership: m, state } of context.memberships) {
+    if (
+      state.status !== "holds" ||
+      !visible(actor(m.member)) ||
+      !visible(actor(m.group))
+    )
+      continue;
+    add(`actor:${m.member}`, `Member of ${name(actor(m.group))}`);
+    add(`actor:${m.group}`, `Member: ${name(actor(m.member))}`);
+  }
+  for (const { relationship: r, state } of context.relationships) {
+    if (state.status !== "holds" || !visible(r.from) || !visible(r.to))
+      continue;
+    add(formatRef(r.from), `${r.kind} ${name(r.to)}`);
+    add(formatRef(r.to), `${r.inverseKind ?? r.kind} ${name(r.from)}`);
+  }
+  const lines: string[] = [];
+  if (context.placementHint) lines.push(context.placementHint.message);
+  for (const { count, state } of context.counts) {
+    if (state.status !== "holds" || context.hidden.has(`count:${count.id}`))
+      continue;
+    const line = `${count.label}: ${state.value}`;
+    lines.push(line);
+    for (const ref of count.about ?? []) add(formatRef(ref), line);
+  }
+  for (const { etude, status } of [
+    ...context.worldEtudes,
+    ...context.storyEtudes,
+  ]) {
+    if (status !== "active") continue;
+    const line = `Active ${etude.scope} Etude: ${etude.title}`;
+    lines.push(line);
+    for (const link of story.etudeLinks)
+      if (link.etudeId === etude.id) add(formatRef(link.target), line);
+  }
+  for (const { record, state } of context.knowledge) {
+    if (
+      state.status === "holds" &&
+      visible(actor(record.actor)) &&
+      !context.hidden.has(`knowledge:${record.id}`)
+    )
+      add(`actor:${record.actor}`, `${record.how} ${name(record.what)}`);
+  }
+  const drives = context.drives.flatMap(({ drive, state }) =>
+    state.status === "holds" && !context.hidden.has(`drive:${drive.id}`)
+      ? [drive]
+      : [],
+  );
+  const people = new Set([
+    ...scene.actors,
+    ...(scene.viewpoint ? [scene.viewpoint] : []),
+  ]);
+  const peopleLines = story.actors
+    .filter((a) => people.has(a.id) && visible(actor(a.id)))
+    .flatMap((a) => [
+      name(actor(a.id)),
+      a.notes,
+      ...(cards.get(`actor:${a.id}`) ?? []),
+      ...drives.filter((d) => d.actorId === a.id).map((d) => d.want),
+    ])
+    .filter(Boolean);
+  return { cards, lines, peopleLines, drives, visible };
+}

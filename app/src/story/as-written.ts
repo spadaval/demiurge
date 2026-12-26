@@ -26,6 +26,7 @@ import {
 } from "./story";
 import { activeStory } from "./trash";
 import { gapFrom } from "./when";
+import { linkId, stateId } from "./world-refs";
 import { nameOf, type WriteArgs, type WriteKind } from "./write-schema";
 
 export type AsWritten = {
@@ -223,9 +224,62 @@ export function asWritten(
         what: formatRef(known.what),
         ...during(known),
       }));
+    case "relationship":
+      return made("relationships", byId(story.relationships), (r) => ({
+        from: formatRef(r.from),
+        to: formatRef(r.to),
+        kind: r.kind,
+        inverseKind: r.inverseKind ?? null,
+        note: r.note,
+        ...during(r),
+      }));
+    case "etude":
+      return made("etudes", byId(story.etudes), (e) => ({
+        title: e.title,
+        scope: e.scope,
+        summary: e.summary,
+        outcome: e.outcome ?? null,
+        ...during(e),
+      }));
+    case "entity-state": {
+      const s = story.entityStates.find((s) => stateId(s) === target.id);
+      return (
+        s && {
+          list: "entityStates",
+          record: {
+            id: s.id,
+            subject: formatRef(s.subject),
+            attribute: s.attribute,
+            event: refOrNull("event", s.event),
+            // A literal may itself look like a ref. Preserve its type on replay.
+            value:
+              typeof s.value !== "string"
+                ? formatRef(s.value)
+                : /^[a-z-]+:\S+$/.test(s.value)
+                  ? { text: s.value }
+                  : s.value,
+            note: s.note ?? null,
+          },
+        }
+      );
+    }
+    case "etude-link": {
+      const l = story.etudeLinks.find((l) => linkId(l) === target.id);
+      return (
+        l && {
+          list: "etudeLinks",
+          record: {
+            etude: nameOf("etude", l.etudeId),
+            target: formatRef(l.target),
+            remove: false,
+          },
+        }
+      );
+    }
     case "count":
       return made("counts", byId(story.counts), (count) => ({
         label: count.label,
+        about: texts(count.about ?? []),
         notes: count.notes,
         total: count.total ?? null,
         of: refOrNull("count", count.of),

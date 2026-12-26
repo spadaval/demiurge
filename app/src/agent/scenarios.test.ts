@@ -20,7 +20,6 @@ import type {
   WorldRecords,
 } from "../storage/types";
 import documentsFile from "../story/fixtures/lighthouse.documents.json";
-import { readerOrderQuery } from "../story/queries";
 import { loadStory, saveStory } from "../story/store";
 import { parseStory, type Story } from "../story/story";
 import { buildContextPacket, packetText } from "./context";
@@ -432,27 +431,25 @@ describe("a prose turn on one scene", () => {
       content: defaultSystemPrompt("prose"),
     });
 
-    // The context: the scene, what the reader knows before it with the
-    // viewpoint and the counts as it opens, its events, people and prose.
+    // The prose profile sees the opening, without planning backlinks or
+    // the count that will change during the storm.
     const text = userText(request);
-    const story = await value(loadStory(storage));
-    const told = readerOrderQuery(story, "arrival")._unsafeUnwrap().lines;
-    expect(text).toContain(
-      `## What the reader has been told before it\n\n${told.join("\n")}`,
-    );
-    expect(text).toContain("through the eyes of Mara");
-    expect(text).toContain("Counts as the scene opens");
-    expect(text).toContain(
-      '- count:oil ("Barrels of oil"): none yet; then 9 of 12, reaching 2 at event:storm',
-    );
+    expect(text).toContain("## What the reader has been told before it");
+    expect(text).toContain('Viewpoint: actor:mara ("Mara")');
+    expect(text).not.toContain("9 of 12");
+    expect(text).not.toContain("He owes the guild a ship.");
     expect(text).toContain("## Events it depicts\n\nevent:storm\n");
-    expect(text).toContain("## People in it\n\nactor:ivo\n");
+    expect(text).toContain('## People in it\n\nactor:ivo ("Ivo")');
     expect(text).toContain(
       "## Its prose so far\n\n## Arrival\n\nIvo rowed in at dusk",
     );
     expect(text.endsWith("# The writer says\n\nDraft the scene.")).toBe(true);
     const packet = await value(
-      buildContextPacket(storage, { kind: "scene", scene: "arrival" }),
+      buildContextPacket(
+        storage,
+        { kind: "scene", scene: "arrival" },
+        { forProse: true },
+      ),
     );
     expect(text.startsWith(packetText(packet))).toBe(true);
 

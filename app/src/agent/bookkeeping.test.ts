@@ -294,6 +294,19 @@ describe("Pi agent bookkeeping", () => {
     };
     const prose =
       "Mara Vance stepped off the ferry into Silt Harbor, checking her brass compass against the red fog bell.";
+    (
+      await runStoryCommand(
+        storage,
+        {
+          type: "setEntityState",
+          id: "fog",
+          subject: { kind: "entity", id: "harbor" },
+          attribute: "status",
+          value: "closed for fog",
+        },
+        1003,
+      )
+    )._unsafeUnwrap();
     const before = await review(sceneDocId, prose);
     const after = await review(sceneDocId, `${prose} The needle spun.`);
     const article = await review(articleDocId, "Mara tends the outer beacon.");
@@ -301,6 +314,18 @@ describe("Pi agent bookkeeping", () => {
     expect(article[0]?.content).toContain("actor:mara");
     const rules = before[0]?.content.split("You are reviewing")[0] ?? "";
     expect(rules).toContain("propose_discrepancy");
+    for (const kind of [
+      "EntityState",
+      "Relationship",
+      "Membership",
+      "Count",
+      "Knowledge",
+      "Etude",
+    ])
+      expect(rules).toContain(kind);
+    expect(before[1]?.content).toContain(
+      "entity:harbor status: closed for fog",
+    );
     expect(article[0]?.content).toStartWith(rules);
     expect(before[1]?.content).toContain(prose);
     expect(after[1]?.content).toStartWith(

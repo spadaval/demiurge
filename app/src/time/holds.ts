@@ -186,12 +186,29 @@ export function sceneContext(
   chronology: Chronology,
   entries: readonly StoredFacts[],
   scene: string,
+  forProse = false,
 ): Result<SceneContext, TimeQueryError> {
   return holdsAt(chronology, entries, scene).andThen(({ event, facts }) =>
     revealedBy(chronology, scene).map((revealedBefore) => {
       const shown = new Set(
         revealedBefore.map((r) => revealKey(r.entry, r.fact, r.since)),
       );
+      // Legacy author-only fields still provide context. A scheduled reveal,
+      // though, must stay out of prose until the scene that tells it.
+      const later = new Set<string>();
+      if (forProse) {
+        const order = chronology.scenes.find(
+          (s) => s.documentId === scene,
+        )?.order;
+        const future = new Set(
+          chronology.scenes
+            .filter((s) => order !== undefined && s.order > order)
+            .map((s) => s.documentId),
+        );
+        for (const reveal of chronology.timeline.reveals)
+          if (future.has(reveal.scene))
+            later.add(revealKey(reveal.entry, reveal.fact, reveal.since));
+      }
       const context: SceneContext = {
         scene,
         event,
@@ -206,7 +223,8 @@ export function sceneContext(
         const { state } = at;
         if (state.status === "holds") {
           const key = revealKey(at.entry, at.fact, state.since);
-          (shown.has(key) ? context.revealed : context.unrevealed).push(at);
+          if (shown.has(key)) context.revealed.push(at);
+          else if (!later.has(key)) context.unrevealed.push(at);
         } else if (state.status === "uncertain") {
           context.uncertain.push({
             ...at,
@@ -250,13 +268,74 @@ const AT_OR_BEFORE: readonly PointOrder[] = [
 /** `at` is no earlier than the point it is compared with. */
 const AT_OR_AFTER: readonly PointOrder[] = ["after", "same_or_after", "same"];
 
-/** The state of one fact at the start of `event` (point `at`). */
+export type ValueChange<T> = { event: EventId; value: T | null };
+export type ValueState<T> =
+  | { status: "holds"; value: T; since: EventId | null }
+  | { status: "absent"; since: EventId | null }
+  | {
+      status: "uncertain";
+      candidates: { value: T | null; since: EventId | null }[];
+      reasons: Uncertainty[];
+    };
+
+/** Legacy facts keep their provenance, even on a change that clears a field. */
 function stateAt<T extends FactValueAt>(
   chronology: Chronology,
   fact: Fact<T>,
   event: EventId,
   at: number | undefined,
 ): FactState {
+  const state = valueAt(
+    chronology,
+    event,
+    fact.base?.value ?? null,
+    fact.changes,
+    [],
+    at,
+  );
+  if (state.status === "absent") return state;
+  if (state.status === "uncertain") {
+    // Preserve the first source when identical changes coalesce. Index once
+    // so a large unordered history doesn't take a scan per candidate.
+    const sources = new Map<string, Authority>();
+    for (const change of fact.changes) {
+      const key = JSON.stringify([change.event, change.value]);
+      if (!sources.has(key)) sources.set(key, change.authority);
+    }
+    return {
+      ...state,
+      candidates: state.candidates.map((c) => ({
+        ...c,
+        authority:
+          (c.since === null
+            ? fact.base?.authority
+            : sources.get(JSON.stringify([c.since, c.value]))) ?? null,
+      })),
+    };
+  }
+  const source =
+    state.since === null
+      ? fact.base?.authority
+      : fact.changes.find(
+          (c) => c.event === state.since && c.value === state.value,
+        )?.authority;
+  if (!source) throw new Error("Missing authority for a holding fact");
+  return { ...state, authority: source };
+}
+
+/**
+ * One evaluation for legacy fields, ties and value histories. By default read
+ * at the opening instant. For a scene covering several events, a value must
+ * also survive through all of them to be safe to state throughout the scene.
+ */
+export function valueAt<T>(
+  chronology: Chronology,
+  event: EventId,
+  base: T | null,
+  changes: readonly ValueChange<T>[],
+  through: readonly EventId[] = [],
+  at = chronology.point(event, "start"),
+): ValueState<T> {
   const unknownEvents = new Set<EventId>();
   /** Open changes whose order relative to `event` is unknown. */
   const unordered = new Set<EventId>();
@@ -264,11 +343,10 @@ function stateAt<T extends FactValueAt>(
   const during = new Set<EventId>();
   const contradictory = new Set<EventId>();
   /** Changes known to take effect before `at`. */
-  const before: { change: Fact<T>["changes"][number]; end: number }[] = [];
+  const before: { change: ValueChange<T>; end: number }[] = [];
   /** Changes that might take effect before `at`. */
-  let open: { change: Fact<T>["changes"][number]; end: number | undefined }[] =
-    [];
-  for (const change of fact.changes) {
+  let open: { change: ValueChange<T>; end: number | undefined }[] = [];
+  for (const change of changes) {
     const end = chronology.point(change.event, "end");
     if (end === undefined || at === undefined) {
       open.push({ change, end });
@@ -287,7 +365,20 @@ function stateAt<T extends FactValueAt>(
       open.push({ change, end });
       contradictory.add(change.event).add(event);
     } else if (AT_OR_BEFORE.includes(toStart)) {
-      // Not started yet as `event` starts: not in effect.
+      // A change still ahead at opening can fall inside the depicted span.
+      const ends = through.map((id) => {
+        const edge = chronology.point(id, "end");
+        return edge === undefined
+          ? "unordered"
+          : chronology.comparePoints(edge, start);
+      });
+      if (ends.every((order) => order === "before")) continue;
+      open.push({ change, end });
+      if (ends.includes("contradictory"))
+        contradictory.add(change.event).add(event);
+      else if (ends.some((order) => AT_OR_AFTER.includes(order)))
+        during.add(change.event);
+      else unordered.add(change.event);
     } else if (AT_OR_AFTER.includes(toStart) && AT_OR_BEFORE.includes(toEnd)) {
       open.push({ change, end });
       during.add(change.event);
@@ -323,9 +414,10 @@ function stateAt<T extends FactValueAt>(
       end === undefined || !latest.some((m) => strictlyBefore(end, m.end)),
   );
 
-  const candidates: Candidate[] = [];
+  type Possible = { value: T | null; since: EventId | null };
+  const candidates: Possible[] = [];
   const seen = new Set<string>();
-  const add = (candidate: Candidate) => {
+  const add = (candidate: Possible) => {
     const key = JSON.stringify([candidate.since, candidate.value]);
     if (seen.has(key)) return;
     seen.add(key);
@@ -333,28 +425,25 @@ function stateAt<T extends FactValueAt>(
   };
   if (latest.length === 0) {
     add({
-      value: fact.base?.value ?? null,
+      value: base,
       since: null,
-      authority: fact.base?.authority ?? null,
     });
   }
   for (const { change } of [...latest, ...open]) {
     add({
       value: change.value,
       since: change.event,
-      authority: change.authority,
     });
   }
 
   const [only] = candidates;
   if (candidates.length === 1 && only !== undefined) {
-    return only.value === null || only.authority === null
+    return only.value === null
       ? { status: "absent", since: only.since }
       : {
           status: "holds",
           value: only.value,
           since: only.since,
-          authority: only.authority,
         };
   }
   const relevant = new Set(candidates.map((c) => c.since));

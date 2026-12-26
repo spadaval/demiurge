@@ -579,7 +579,9 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       const given = run.context;
       let packet: ContextPacket;
       if (given === undefined) {
-        const built = await buildContextPacket(storage, session.scope);
+        const built = await buildContextPacket(storage, session.scope, {
+          forProse: session.role === "prose",
+        });
         if (built.isErr()) return err(built.error);
         packet = built.value;
       } else {

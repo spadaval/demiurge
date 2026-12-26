@@ -10,6 +10,7 @@
  */
 
 import { fold } from "../find/text";
+import { asWritten as writeRecord } from "./as-written";
 import { containersInOrder } from "./containers";
 import { storyContradictions } from "./contradictions";
 import { describeEra } from "./eras";
@@ -27,20 +28,30 @@ import {
   traceQuery,
   wikiQuery,
 } from "./queries";
-import { describe, formatRef, gapName, refKey } from "./refs";
+import { describe, formatRef, gapName, parseRef, refKey } from "./refs";
 import { type Ref, refExists, type Story } from "./story";
 import type { Prose, Suspect } from "./trace";
 import { activeStory } from "./trash";
+import {
+  isWorldKind,
+  linkId,
+  stateId,
+  WORLD_KINDS,
+  type WorldTarget,
+} from "./world-refs";
 import { type ContainerKind, isContainer, nameOf } from "./write-schema";
 
 /** A record, a book, a chapter, a folder, or the world itself. */
 export type Readable =
+  | WorldTarget
   | Ref
   | { kind: ContainerKind; id: string }
   | { kind: "world" };
 
 export const isRecord = (target: Readable): target is Ref =>
-  target.kind !== "world" && !isContainer(target.kind);
+  target.kind !== "world" &&
+  !isContainer(target.kind) &&
+  !isWorldKind(target.kind);
 
 export const readableText = (target: Readable): string =>
   target.kind === "world"
@@ -62,7 +73,7 @@ export const isThere = (story: Story, target: Readable): boolean =>
   target.kind === "world" ||
   (isRecord(target)
     ? refExists(activeStory(story), target)
-    : containerOf(activeStory(story), target.kind, target.id) !== undefined);
+    : writeRecord(story, target) !== undefined);
 
 /** `chapter:one ("The Lamp")`. */
 function describeContainer(story: Story, kind: ContainerKind, id: string) {
@@ -214,7 +225,18 @@ export function readLines(whole: Story, target: Readable): string[] {
       ...craftLines(story),
       ...(story.eraConfig?.eras ?? []).map((era) => `era: ${describeEra(era)}`),
     ];
-  if (!isRecord(target)) return containerLines(story, target.kind, target.id);
+  if (!isRecord(target)) {
+    if (isContainer(target.kind))
+      return containerLines(story, target.kind, target.id);
+    return [
+      headOf(story, target),
+      ...(target.kind === "etude"
+        ? story.etudeLinks
+            .filter((l) => l.etudeId === target.id)
+            .map((l) => `etude-link:${linkId(l)} ${describe(story, l.target)}`)
+        : []),
+    ];
+  }
   const shown = showQuery(story, target, UNDER_THE_RECORD).match(
     ({ lines }) =>
       lines
@@ -258,6 +280,7 @@ export const toldLines = (story: Story, before: string | null): string[] =>
 // ---------------------------------------------------------------- Searching
 
 export const SEARCH_KINDS = [
+  ...WORLD_KINDS,
   "actor",
   "drive",
   "event",
@@ -279,6 +302,7 @@ export type SearchKind = (typeof SEARCH_KINDS)[number];
 
 const listed = (whole: Story, kind: SearchKind): string[] => {
   const story = activeStory(whole);
+  if (isWorldKind(kind)) return allOf(story, kind).map((t) => headOf(story, t));
   switch (kind) {
     case "book":
     case "chapter":
@@ -328,6 +352,14 @@ export function allOf(whole: Story, kind?: SearchKind): Readable[] {
     items: readonly { id: string }[],
   ) => items.map(({ id }): Readable => ({ kind: of, id }) as Readable);
   switch (kind) {
+    case "relationship":
+      return story.relationships.map(({ id }) => ({ kind, id }));
+    case "etude":
+      return story.etudes.map(({ id }) => ({ kind, id }));
+    case "entity-state":
+      return story.entityStates.map((s) => ({ kind, id: stateId(s) }));
+    case "etude-link":
+      return story.etudeLinks.map((l) => ({ kind, id: linkId(l) }));
     case "actor":
       return refs("actor", story.actors);
     case "drive":
@@ -378,7 +410,9 @@ export const headOf = (story: Story, target: Readable): string =>
     ? "world"
     : isRecord(target)
       ? describe(story, target)
-      : describeContainer(story, target.kind, target.id);
+      : isContainer(target.kind)
+        ? describeContainer(story, target.kind, target.id)
+        : `${readableText(target)} ${JSON.stringify(writeRecord(story, target)?.record)}`;
 
 /** Prose to search: a scene's or an article's, by its record. */
 export type SearchedProse = { of: Ref; text: string };
@@ -431,6 +465,48 @@ export function searchRecords(
   };
   const wanted = (each: string) => kind === undefined || kind === each;
   const named = (ref: Ref) => formatRef(ref).split(":")[0] ?? "";
+  for (const kind of WORLD_KINDS) {
+    if (!wanted(kind)) continue;
+    for (const target of allOf(story, kind)) {
+      const row = writeRecord(story, target);
+      if (row)
+        for (const [key, value] of Object.entries(row.record)) {
+          if (typeof value === "string") {
+            const linked = [
+              "from",
+              "to",
+              "subject",
+              "target",
+              "event",
+              "since",
+              "until",
+              "value",
+            ].includes(key)
+              ? parseRef(value).unwrapOr(undefined)
+              : undefined;
+            add(target, key, linked ? describe(story, linked) : value);
+          } else if (
+            value &&
+            typeof value === "object" &&
+            !Array.isArray(value) &&
+            typeof value.text === "string"
+          ) {
+            add(target, key, value.text);
+          }
+        }
+    }
+  }
+  if (wanted("actor"))
+    for (const m of story.memberships)
+      add(
+        { kind: "actor", id: m.member },
+        "memberOf",
+        describe(story, { kind: "actor", id: m.group }),
+      );
+  if (wanted("count"))
+    for (const count of story.counts)
+      for (const ref of count.about ?? [])
+        add({ kind: "count", id: count.id }, "about", describe(story, ref));
   for (const { ref, field: name, value } of storyTexts(story))
     if (wanted(named(ref))) add(ref, name, value);
   for (const [of, articles] of [

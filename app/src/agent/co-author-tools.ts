@@ -57,6 +57,7 @@ import {
   suspectData,
 } from "../story/tools";
 import { activeStory } from "../story/trash";
+import { isWorldKind } from "../story/world-refs";
 import {
   planRemove,
   planWrite,
@@ -86,13 +87,19 @@ const readable: Schema<Readable> = convert(
   (text): Result<Readable, string> => {
     if (text === "world") return ok({ kind: "world" });
     const kind = text.slice(0, text.indexOf(":"));
-    if (!isContainer(kind)) return parseRef(text);
+    if (!isContainer(kind) && !isWorldKind(kind)) return parseRef(text);
     const id = idOf(kind).parse(text, "");
     return id.isOk() ? ok({ kind, id: id.value }) : err(`must be ${kind}:id`);
   },
 );
 const removable: Schema<Removable> = convert(readable, (target) =>
-  target.kind === "world" ? err("can't be the world") : ok(target),
+  target.kind === "world"
+    ? err("can't be the world")
+    : isRecord(target)
+      ? ok(target)
+      : isContainer(target.kind)
+        ? ok({ kind: target.kind, id: target.id })
+        : err("Use write to change world links"),
 );
 const record: Schema<Ref> = convert(readable, (target) =>
   isRecord(target) ? ok(target) : err(`must be a record, not ${target.kind}`),
@@ -172,7 +179,8 @@ export const CO_AUTHOR_TOOLS: readonly CoAuthorTool[] = [
     "write",
     "edit",
     `Save connected records together in ONE call, all or none. Links take refs, including forward refs in this call. Use kind:id (actor:mara, open-question:why, reader-question:who). Invent short IDs to create, reuse to update. Omitted fields stay. Lists replace, so read first. Clear text or refs with "", lists with [], nullable fields with null.
-In field hints ! marks required keys, bare fields are strings, [] lists, | alternatives. Use the exact keys without !. A candidate ref includes its open question ID. For deliberateGaps use a gap name from check.`,
+In field hints ! marks required keys, bare fields are strings, [] lists, | alternatives. Use the exact keys without !. A candidate ref includes its open question ID. For deliberateGaps use a gap name from check.
+Give each detail one home. Use actors.memberOf for group ties, relationships for other enduring bonds (relationship:id, from kind to, symmetric unless inverseKind). Use entityStates for mutable location, status or heldBy (object to actor ref), one resulting value per subject and attribute at event, omit event for baseline. Numeric ranks, reputations and supplies go in counts with about refs. Arcs go in etudes (etude:id): world uses since/until events, story spans linked scenes. Add etudeLinks to scenes, events, actors, objects, entities, drives or open questions (remove:true to unlink). Reserve facts for discrete secrets, truths or rules. Bios go in notes and occurrences in events.`,
     { ...WRITE, json: compactWriteSchema() },
     (input, args) => edit(input, [], (story) => planWrite(story, args)),
   ),

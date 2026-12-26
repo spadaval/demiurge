@@ -9,7 +9,7 @@
  * - `Known to the author, not yet revealed to the reader:` facts that hold at
  *   the scene but no earlier scene has shown;
  * - `Uncertain at this point in the story (do not state as fact):` facts whose
- *   value at the scene isn't settled, with every value they might have.
+ *   value at the scene isn't settled, without disclosing candidates.
  * Facts with no value at the scene (never set, cleared, a relation that has
  * ended) are left out. Values the reader was shown earlier but that no longer
  * hold are not rendered.
@@ -165,10 +165,7 @@ function sceneLine(
     if (at.entry !== owner) return null;
     if (state.status === "holds") return `- ${fact.name}: ${state.value}`;
     if (state.status === "absent") return null;
-    const values = state.candidates.map((c) =>
-      c.value === null ? "not set" : String(c.value),
-    );
-    return `- ${fact.name}: ${values.join(" or ")}`;
+    return `- ${fact.name}: uncertain`;
   }
   const other =
     at.entry === owner

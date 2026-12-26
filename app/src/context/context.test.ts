@@ -80,7 +80,7 @@ const aldricAtS3 = [
 const harrowAtS3 = [
   "Harrow (Place)",
   "Uncertain at this point in the story (do not state as fact):",
-  "- border: the river or the mountains",
+  "- border: uncertain",
 ].join("\n");
 
 for (const [name, open] of [
@@ -466,6 +466,23 @@ for (const [name, open] of [
         limit: 20,
         unit: "characters",
       });
+    });
+
+    test("a scheduled legacy reveal and uncertain border stay off the outgoing slip", async () => {
+      (
+        await time.execute({
+          type: "recordReveal",
+          id: "secret-later",
+          scene: "s4",
+          entry: "aldric",
+          fact: { kind: "field", name: "secret" },
+          since: null,
+        })
+      )._unsafeUnwrap();
+      const request = await built("s3", { pins: ["aldric", "harrow"] });
+      expect(JSON.stringify(request.request.body)).not.toMatch(
+        /changeling|mountains/,
+      );
     });
 
     test("cards are rendered at the scene's story position", async () => {

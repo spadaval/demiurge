@@ -99,7 +99,7 @@ These are what the tools reason about.
 - **Open questions**: what the story's makers haven't decided, such as "why did he leave?". An open question holds candidate answers and what each would connect to, and it can also record a conflict someone has noticed. When its chosen answer is replaced or withdrawn, the old answer stays on the question as superseded, with what replaced it, so a rework keeps its history; the readable form leaves that history out. These aren't the questions above, which are what the reader is waiting for.
 - **Events**: what happens, with a summary, placed in story time. An event can be recorded as the cause of another; an effect placed before its cause, or a circle of causes, is reported as a contradiction and kept.
 - **Scenes**: units of the telling, where drives collide and questions move. A scene records which actors are in it.
-- **World facts**: as in `story-time.md`, changing at events.
+- **World facts** record discrete secrets, truths and rules. The article’s mutable attributes live in `EntityState`.
 - **Deliberate gaps**: a gap the team has judged fine, such as a drive that comes from temperament and no event, or a story-wide one such as having no reader question yet. Each mark names the gap, the record it's about (or the whole story) and a reason, and the story keeps the marks in one list of their own; the gap report stops listing a marked gap.
 
 ## Lenses
@@ -137,7 +137,17 @@ Decision worldcrafter-ddha settled how the primitives are stored:
 - Beats are optional, inside scenes. A passage anchors to a beat if there is one, otherwise to its scene.
 - A scene is a telling unit that depicts one or more events. `depicts` is descriptive: the scene's own event, placed in story time, alone says when the scene happens. A flashback is placed earlier, and also depicts the earlier events it shows.
 
-In the headless version's file, actors and scenes are plain records and not documents, a scene has no place in story time beyond the events it depicts, and facts don't change at events (decision worldcrafter-2y4g).
+The headless file keeps actors and scenes as records (decision worldcrafter-2y4g). A `Fact` is a discrete truth, rule or secret worth tracking through a disclosure. Biography belongs in article notes, a one-off occurrence in an event, and belief in `Knowledge`. Existing facts remain readable.
+
+### What holds in a scene
+
+`worldStateAt` in `app/src/story/world-state.ts` reads story time as an event opens. Legacy fields and new records use the same comparison in `time/holds.ts`. A change takes effect after its event ends. A value may hold, be absent or be uncertain. Uncertainty retains the possible values and their sources so a reader of the data can distinguish a transfer in progress from missing or contradictory ordering.
+
+- `EntityState` records a resulting value for a subject and normalized attribute, either initially or at one event. A baseline and an event named `baseline` have distinct keys. Use `location`, `status` and `heldBy` for those attributes. Inventory is the inverse of the item’s `heldBy` reference. For a migrated article a typed history supersedes the matching legacy field, even when the value is absent or uncertain. Other legacy fields remain in use.
+- `Relationship` records a bond from one subject to another. Its predicate reads both ways unless it gives an inverse role. Group ties still use `Membership` and the co-author writes them in `actors.memberOf`. Both use optional start and end events. `Count.about` links numeric ranks, reputations and supplies to their subjects. Each measurement gives a value at an event.
+- A World `Etude` follows a situation between optional start and end events. Its status is dormant, active, ended or uncertain. A Story `Etude` spans the first through last scenes attached by `EtudeLink` in manuscript order. Moving those scenes changes the arc. Neither status is stored.
+
+`sceneWorldContext` anchors the scene at `sceneEventId(documentId)`. A saved placement wins. Otherwise the scene can open with a depicted event only when the chronology establishes that it starts no later than every other depicted event. With no known opening the scene carries a placement hint. A change inside a span of depicted events makes the value uncertain for that span. Prose requests omit candidate values and secrets marked for a later reveal. They use earlier reader disclosures in telling order, so two tellings can share the same world state and give the reader different information.
 
 The unification rule of mission worldcrafter-r7vd (approved by Sumeet on 2026-11-22) takes the file's side for the app, superseding ddha's entry-document split. Mission worldcrafter-ux8o finished it, and the boundary it draws is:
 

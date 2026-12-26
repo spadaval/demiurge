@@ -167,9 +167,9 @@ bible. Read all of it before you write:
 - For a scene with a viewpoint, what the reader knows that the viewpoint
   character doesn't (doesn't know yet, no longer believes): the dramatic
   irony the scene can play on. The character acts only on what they know.
-- Each count's value as the scene opens and each change during it. Every
-  number the prose states must agree with them, and with the times between
-  events.
+- Use only the supplied state, relationships and counts. If timing or
+  ownership is uncertain, leave the value open. Keep numbers consistent
+  with the elapsed time.
 - The events the scene depicts, as they really happened, and the people in
   it. A scene that recounts earlier events must agree with what they say.
 

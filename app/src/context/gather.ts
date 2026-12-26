@@ -18,6 +18,7 @@ import { type ContentDocument, validateDocument } from "../content/schema";
 import type { StorageAdapter, StorageError } from "../storage/types";
 import { drivesAt } from "../story/learning";
 import { formatRef } from "../story/refs";
+import { projectScene, sceneEvidence } from "../story/scene-evidence";
 import { isScratchpadId } from "../story/scratchpad-id";
 import {
   assertActiveDocument,
@@ -25,6 +26,7 @@ import {
   type StoryStoreError,
 } from "../story/store";
 import {
+  normalizeStateAttribute,
   type Ref,
   resolveRef,
   SCENE_LINK_KINDS,
@@ -121,7 +123,7 @@ export function gatherWorldContext(
   if (isScratchpadId(documentId))
     return okAsync({ entries: [], position: { kind: "none" } });
   const position = timeline
-    .sceneContext(documentId)
+    .sceneContext(documentId, true)
     .map((context): StoryPosition => ({ kind: "scene", context }))
     .orElse((error) =>
       error.kind === "not_a_scene" && error.documentId === documentId
@@ -245,6 +247,19 @@ function enrichWithStory(
 ): ResultAsync<WorldContext, TimelineStoreError> {
   const sceneIndex = story.scenes.findIndex((s) => s.documentId === documentId);
   const scene = sceneIndex === -1 ? undefined : story.scenes[sceneIndex];
+  const projected = scene && projectScene(story, scene.id);
+  const evidence = scene && projected && sceneEvidence(story, scene, projected);
+  const articles = storyArticles(story).filter(
+    (article) =>
+      article.documentId !== documentId && !isScratchpadId(article.documentId),
+  );
+  const byDocument = new Map(
+    articles.map((a) => [a.documentId, formatRef(a.ref)]),
+  );
+  const shadowed = (doc: string, field: string) =>
+    projected?.entityStates
+      .get(byDocument.get(doc) ?? "")
+      ?.has(normalizeStateAttribute(field));
   const excluded = trashedDocuments(story);
   if (base.position.kind === "scene") {
     const ctx = base.position.context;
@@ -253,6 +268,7 @@ function enrichWithStory(
       fact: import("../world/facts").FactRef;
     }) =>
       !excluded.has(f.entry) &&
+      !(f.fact.kind === "field" && shadowed(f.entry, f.fact.name)) &&
       !(f.fact.kind === "relation" && excluded.has(f.fact.target));
     const revealedBefore = ctx.revealedBefore.filter(
       (f) => activeFact(f) && !excluded.has(f.scene),
@@ -300,10 +316,6 @@ function enrichWithStory(
         ? { kind: "bible_scene", scene: scene.id }
         : { kind: "none" };
 
-  const articles = storyArticles(story).filter(
-    (article) =>
-      article.documentId !== documentId && !isScratchpadId(article.documentId),
-  );
   const docIds = [
     ...new Set(
       articles.flatMap((article) =>
@@ -314,108 +326,115 @@ function enrichWithStory(
 
   return loadArticleProse(storage, docIds)
     .map((proseByDoc): WorldContext => {
-      const wants = drivesAt(story, sceneIndex);
+      const wants = evidence?.drives ?? drivesAt(story, sceneIndex);
       const legacyByDoc = new Map(base.entries.map((e) => [e.documentId, e]));
       const coveredLegacy = new Set<string>();
-      const revealedFactIds = collectRevealedFacts(story, sceneIndex);
-      const withheldFactIds = collectWithheldFacts(story, sceneIndex);
+
       const linkedRefs =
         scene === undefined ? new Set<string>() : sceneLinkedRefs(story, scene);
 
-      const unified: ContextEntry[] = articles.map((article) => {
-        const legacy =
-          article.documentId === undefined
-            ? undefined
-            : legacyByDoc.get(article.documentId);
-        if (legacy !== undefined) coveredLegacy.add(legacy.documentId);
+      const unified: ContextEntry[] = articles
+        .filter((a) => !projected?.hidden.has(formatRef(a.ref)))
+        .map((article) => {
+          const legacy =
+            article.documentId === undefined
+              ? undefined
+              : legacyByDoc.get(article.documentId);
+          if (legacy !== undefined) coveredLegacy.add(legacy.documentId);
 
-        const refText = formatRef(article.ref);
-        const aboutFacts = story.facts.filter((fact) =>
-          fact.about.some((target) => {
-            const resolved = resolveRef(story, target);
-            return (
-              resolved.kind === article.ref.kind &&
-              resolved.id === article.ref.id
-            );
-          }),
-        );
-        const revealedFacts: string[] = [];
-        const withheldFacts: string[] = [];
-        const plainFacts: string[] = [];
-        for (const fact of aboutFacts) {
-          const text = fact.text.trim();
-          if (text === "") continue;
-          if (revealedFactIds.has(fact.id)) {
-            revealedFacts.push(text);
-          } else if (withheldFactIds.has(fact.id)) {
-            withheldFacts.push(text);
-          } else {
-            plainFacts.push(text);
+          const refText = formatRef(article.ref);
+          const aboutFacts = story.facts.filter(
+            (fact) =>
+              !projected?.hidden.has(`fact:${fact.id}`) &&
+              fact.about.some((target) => {
+                const resolved = resolveRef(story, target);
+                return (
+                  resolved.kind === article.ref.kind &&
+                  resolved.id === article.ref.id
+                );
+              }),
+          );
+          const revealedFacts: string[] = [];
+          const plainFacts: string[] = [
+            ...(evidence?.cards.get(refText) ?? []),
+          ];
+          for (const fact of aboutFacts) {
+            const text = fact.text.trim();
+            if (text === "") continue;
+            if (projected?.known.has(`fact:${fact.id}`)) {
+              revealedFacts.push(text);
+            } else {
+              plainFacts.push(text);
+            }
           }
-        }
 
-        const drives =
-          article.ref.kind === "actor"
-            ? wants
-                .filter((d) => d.actorId === article.ref.id)
-                .map((d) => {
-                  const want = d.want.trim();
-                  const stakes = d.stakes.trim();
-                  return stakes !== "" ? `${want} (stakes: ${stakes})` : want;
-                })
-                .filter((line) => line !== "")
-            : [];
+          const drives =
+            article.ref.kind === "actor"
+              ? wants
+                  .filter((d) => d.actorId === article.ref.id)
+                  .map((d) => {
+                    const want = d.want.trim();
+                    const stakes = d.stakes.trim();
+                    return stakes !== "" ? `${want} (stakes: ${stakes})` : want;
+                  })
+                  .filter((line) => line !== "")
+              : [];
 
-        const rawProse =
-          article.documentId === undefined
-            ? ""
-            : (proseByDoc.get(article.documentId) ?? "");
-        const aliases = mergeAliases(
-          [...(legacy?.aliases ?? []), ...article.aliases],
-          extractAliases(
-            [article.notes, ...aboutFacts.map((f) => f.text), rawProse],
+          const rawProse =
+            article.documentId === undefined
+              ? ""
+              : (proseByDoc.get(article.documentId) ?? "");
+          const aliases = mergeAliases(
+            [...(legacy?.aliases ?? []), ...article.aliases],
+            extractAliases(
+              [article.notes, ...aboutFacts.map((f) => f.text), rawProse],
+              article.name,
+            ),
             article.name,
-          ),
-          article.name,
-        );
+          );
 
-        const entryId = article.documentId ?? refText;
-        const entry: ContextEntry = {
-          documentId: entryId,
-          title: article.name.trim() || legacy?.title || article.ref.id,
-          version: FACTS_VERSION,
-          kind: legacy?.kind ?? article.entryKind,
-          template: legacy?.template ?? null,
-          canonicalName:
-            legacy?.canonicalName ??
-            canonicalizeName(article.name || article.ref.id),
-          formerNames: legacy?.formerNames ?? [],
-          aliases,
-          tags: [...new Set([...(legacy?.tags ?? []), ...article.tags])],
-          fields: legacy?.fields ?? {},
-          relations: (legacy?.relations ?? []).filter(
-            (r) => !excluded.has(r.target),
-          ),
-          wiki: {
-            ref: refText,
-            kindLabel: article.kindLabel,
-            summary: article.summary.trim(),
-            notes: article.notes.trim(),
-            facts: plainFacts,
-            revealedFacts,
-            withheldFacts,
-            drives,
-            prose: truncateProse(rawProse, MAX_ARTICLE_PROSE_CHARS),
-            linkedToScene: linkedRefs.has(refText),
-          },
-        };
-        return entry;
-      });
+          const entryId = article.documentId ?? refText;
+          const entry: ContextEntry = {
+            documentId: entryId,
+            title: article.name.trim() || legacy?.title || article.ref.id,
+            version: FACTS_VERSION,
+            kind: legacy?.kind ?? article.entryKind,
+            template: legacy?.template ?? null,
+            canonicalName:
+              legacy?.canonicalName ??
+              canonicalizeName(article.name || article.ref.id),
+            formerNames: legacy?.formerNames ?? [],
+            aliases,
+            tags: [...new Set([...(legacy?.tags ?? []), ...article.tags])],
+            fields: Object.fromEntries(
+              Object.entries(legacy?.fields ?? {}).filter(
+                ([key]) => !shadowed(entryId, key),
+              ),
+            ),
+            relations: (legacy?.relations ?? []).filter(
+              (r) => !excluded.has(r.target),
+            ),
+            wiki: {
+              ref: refText,
+              kindLabel: article.kindLabel,
+              summary: article.summary.trim(),
+              notes: article.notes.trim(),
+              facts: plainFacts,
+              revealedFacts,
+              withheldFacts: [],
+              drives,
+              prose: truncateProse(rawProse, MAX_ARTICLE_PROSE_CHARS),
+              linkedToScene: linkedRefs.has(refText),
+            },
+          };
+          return entry;
+        });
 
       // Preserve unmigrated legacy entries in old worlds.
       const remainingLegacy = base.entries.filter(
         (entry) =>
           !coveredLegacy.has(entry.documentId) &&
+          !projected?.hidden.has(byDocument.get(entry.documentId) ?? "") &&
           entry.documentId !== documentId &&
           entry.kind !== "scene",
       );
@@ -508,28 +527,6 @@ function truncateProse(prose: string, limit: number): string {
   return `${cut.trimEnd()}…`;
 }
 
-function collectRevealedFacts(story: Story, sceneIndex: number): Set<string> {
-  const ids = new Set<string>();
-  if (sceneIndex <= 0) return ids;
-  for (const earlier of story.scenes.slice(0, sceneIndex)) {
-    for (const ref of earlier.reveals) {
-      if (ref.kind === "fact") ids.add(ref.id);
-    }
-  }
-  return ids;
-}
-
-function collectWithheldFacts(story: Story, sceneIndex: number): Set<string> {
-  const ids = new Set<string>();
-  if (sceneIndex < 0) return ids;
-  for (const upTo of story.scenes.slice(0, sceneIndex + 1)) {
-    for (const ref of upTo.withholds) {
-      if (ref.kind === "fact") ids.add(ref.id);
-    }
-  }
-  return ids;
-}
-
 function sceneLinkedRefs(story: Story, scene: Scene): Set<string> {
   const refs = new Set<string>();
   const add = (ref: Ref) => {
@@ -576,7 +573,7 @@ export function gatherBibleContext(
         : buildContextPacket(
             storage,
             { kind: "scene", scene: scene.id },
-            { prose: false, touches: false, endedDrives: false },
+            { prose: false, touches: false, forProse: true },
           );
     });
 }

@@ -19,8 +19,11 @@ import {
   addArticleDocument,
   addSceneWithDocument,
   executeStoryCommand,
+  saveStory,
 } from "~/story/store";
+import { newStory, type Story } from "~/story/story";
 import { createTimelineStore, type TimelineStore } from "~/time/store";
+import { emptyTimeline } from "~/time/timeline";
 import {
   createWorldStore,
   directRenameDocument,
@@ -307,7 +310,7 @@ describe("unified story-bible scene context (worldcrafter-t4nh)", () => {
     expect(ardeliaCard).toContain("She wore wool dyed in madder.");
     expect(ardeliaCard).not.toContain("secret cousin");
 
-    // Saltcombe's card splits revealed, general, and withheld facts properly.
+    // Saltcombe's card includes known and general facts but omits withheld secrets.
     const saltcombeCard = byTitle.get("Saltcombe")?.text ?? "";
     expect(saltcombeCard).toContain("Facts (known to the reader):");
     expect(saltcombeCard).toContain("- Its fog bell rings at low water.");
@@ -315,11 +318,8 @@ describe("unified story-bible scene context (worldcrafter-t4nh)", () => {
     expect(saltcombeCard).toContain(
       "- Built on basalt cliffs above the marsh.",
     );
-    expect(saltcombeCard).toContain(
-      "Known to the author, not yet revealed to the reader:",
-    );
-    expect(saltcombeCard).toContain(
-      "- A smugglers' tunnel runs beneath the quay.",
+    expect(JSON.stringify(assembled.request.body)).not.toContain(
+      "smugglers' tunnel",
     );
 
     // Requests round-trip through RequestStore and render in ContextViewer without "Not a scene".
@@ -507,5 +507,190 @@ describe("unified story-bible scene context (worldcrafter-t4nh)", () => {
     expect(cardText).toContain("- rank: captain");
     expect(cardText).toContain("Notes: Keeps the logbook.");
     expect(cardText).toContain("Raised at sea.");
+
+    // This same legacy document now has a corresponding story scene.
+    for (const command of [
+      { type: "addScene", id: "deck", title: "Deck", summary: "" },
+      { type: "setSceneDocument", id: "deck", documentId: "old-scene" },
+      {
+        type: "setEntityState",
+        id: "new",
+        subject: { kind: "actor", id: "aldric" },
+        attribute: " RANK ",
+        value: "admiral",
+      },
+    ] as const)
+      (await executeStoryCommand(storage, command))._unsafeUnwrap();
+    (
+      await world.execute({
+        name: "setField",
+        payload: { documentId: "doc-aldric", field: "coat", value: "green" },
+      })
+    )._unsafeUnwrap();
+    const merged = (
+      await gatherWorldContext(world, timeline, "old-scene", storage)
+    )._unsafeUnwrap();
+    const updated = buildContext({
+      ...merged,
+      documentId: "old-scene",
+      content: [p("op1", { text: "Aldric waited." })],
+      cursor: null,
+      pins: [],
+      instruction: null,
+      profile: PROFILE,
+      layout: "chat",
+      stream: true,
+      budget: { limit: 16000 },
+    })._unsafeUnwrap();
+    const sent = JSON.stringify(updated.request.body);
+    expect(sent).toContain("rank: admiral");
+    expect(sent).not.toContain("rank: captain");
+    expect(sent).toContain("coat: green");
   });
+});
+
+test("outgoing slips separate a retelling from a reveal, a loose scene and a transfer", async () => {
+  const subject = { kind: "actor", id: "juno" } as const;
+  const secret = { kind: "fact", id: "mask" } as const;
+  const scene = (id: string, depicts: string[]) => ({
+    id,
+    documentId: `doc-${id}`,
+    title: id,
+    summary: "",
+    actors: [subject.id],
+    depicts,
+    pressures: [],
+    implies: [],
+    reveals: id === "reveal" ? [secret] : [],
+    withholds: id === "early" ? [secret] : [],
+    plants: [],
+    paysOff: [],
+  });
+  const scenes = [
+    scene("early", ["start"]),
+    scene("loose", []),
+    scene("crossing", ["finish", "start"]),
+    scene("reveal", ["finish"]),
+    scene("retold", ["start"]),
+  ];
+  const story: Story = {
+    ...newStory(""),
+    scenes,
+    actors: [{ id: subject.id, name: "Juno", kind: "person", notes: "" }],
+    timeline: {
+      ...emptyTimeline,
+      events: ["start", "pass", "finish"].map((id) => ({
+        id,
+        label: id,
+        summary: "",
+      })),
+      constraints: [
+        ["start", "pass"],
+        ["pass", "finish"],
+      ].map(([a, b], i) => ({
+        id: String(i),
+        a: a ?? "",
+        b: b ?? "",
+        relation: "before",
+        duration: null,
+        authority: { level: "asserted" },
+      })),
+    },
+    facts: [
+      { id: secret.id, text: "Aliases: The Drowned Heir", about: [subject] },
+    ],
+    knowledge: [
+      { id: "secret", actor: subject.id, what: secret, how: "knows" },
+    ],
+    etudes: [
+      { id: "flight", scope: "story", title: "The escape", summary: "" },
+    ],
+    etudeLinks: ["reveal", "retold"].map((id) => ({
+      etudeId: "flight",
+      target: { kind: "scene", id },
+    })),
+    entityStates: [
+      { id: "west", subject, attribute: "location", value: "West Quay" },
+      {
+        id: "east",
+        subject,
+        attribute: "location",
+        event: "pass",
+        value: "East Citadel",
+      },
+    ],
+    counts: [
+      {
+        id: "coins",
+        label: "Tokens",
+        about: [subject],
+        notes: "",
+        values: [{ at: "pass", value: 9876, note: "" }],
+      },
+    ],
+    relationships: [
+      {
+        id: "bond",
+        from: subject,
+        to: { kind: "actor", id: "other" },
+        kind: "sworn ally",
+        note: "",
+        since: "pass",
+      },
+    ],
+  };
+  story.actors.push({ id: "other", name: "Iris", notes: "", kind: "person" });
+  for (const s of scenes)
+    (
+      await storage.documents.save({
+        id: s.documentId,
+        title: s.id,
+        content: [p("first", { text: "Juno waited." })],
+        updatedAt: 1,
+      })
+    )._unsafeUnwrap();
+  (await saveStory(storage, story))._unsafeUnwrap();
+  const slip = async (id: string) => {
+    const documentId = `doc-${id}`;
+    const gathered = (
+      await gatherWorldContext(world, timeline, documentId, storage)
+    )._unsafeUnwrap();
+    const packet = (
+      await gatherBibleContext(storage, documentId)
+    )._unsafeUnwrap();
+    if (!packet) throw Error("missing scene packet");
+    const assembled = buildContext({
+      ...gathered,
+      documentId,
+      content: [p("first", { text: "Juno waited." })],
+      cursor: null,
+      pins: [],
+      bible: { packet, selection: { pinned: [], excluded: [] } },
+      profile: PROFILE,
+      instruction: null,
+      layout: "chat",
+      stream: true,
+      budget: { limit: 16000 },
+    })._unsafeUnwrap();
+    expect(
+      assembled.breakdown.cards.some((c) => c.included && c.title === "Juno"),
+    ).toBe(true);
+    return JSON.stringify(assembled.request.body);
+  };
+  const early = await slip("early"),
+    loose = await slip("loose"),
+    crossing = await slip("crossing"),
+    retold = await slip("retold");
+  expect(early).toContain("West Quay");
+  expect(retold).toContain("West Quay");
+  expect(retold).toContain("The Drowned Heir");
+  expect(retold).toContain("The escape");
+  for (const text of [early, loose, crossing])
+    expect(text).not.toMatch(/Drowned Heir|The escape/);
+  for (const text of [early, loose, crossing, retold])
+    expect(text).not.toMatch(/East Citadel|sworn ally|9876/);
+  expect(loose).toContain("no known opening");
+  expect(crossing).toContain("several events");
+  for (const text of [loose, crossing]) expect(text).not.toContain("West Quay");
+  expect(await slip("reveal")).toContain("East Citadel");
 });
