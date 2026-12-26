@@ -61,15 +61,15 @@ Command run from `app/` at commit `7269fc90` (`DEMIURGE_EVAL_BASE_URL=https://ap
 
 `bun scripts/eval-coauthor.ts --trials 5 --cap 5 --input-price 1.5 --output-price 5 --out /tmp/coauthor-baseline-4c92`
 
-Total mission spend: **`$0.28945` of `$5.00`** (`$0.05723` primary + `$0.23222` secondary).
+Total mission spend: **`$0.30534` of `$5.00`** (`$0.28945` full 10-case N=5 run + `$0.01589` `atomic` N=5 rerun after `1-bps0.1` scorer fix).
 
 - **Primary (`deepseek/deepseek-v4.1-flash-1214-uncensored`):** Mean **90.00%** (Min 90.00%, Max 90.00%).
   - `dating`: 5/5 (40/40 dates on all 5 trials)
-  - `atomic`: 0/5
+  - `atomic`: 0/5 (rerun 0/5 with bare-ID-tolerant scorer; full refs 0/5) — **exact cause recorded from `writes`:** in all 5/5 trials, DeepSeek issued a single valid atomic `write` creating `actor:tosk`, `event:tally` (`who: actor:tosk`), and `drive:count` (`actor: actor:tosk`, `origins: [event:tally]`), and set `memberOf: [{ group: "actor:bench" }]`, omitting only `since: "event:tally"` on `memberOf`. Note for `worldcrafter-kv1y`: because `atomic` starts at 0/5 on this model, `knowledge` (5/5 on both models, also creating 4 interdependent records in one `write`) provides the live non-regression floor for atomic forward-ref writes, while `atomic` tracks whether schema compaction improves `memberOf.since` adoption.
   - `knowledge`: 5/5, `counts`: 5/5, `versions`: 5/5, `candidates`: 5/5, `readerQuestions`: 5/5, `deliberateGaps`: 5/5, `containers`: 5/5, `prose`: 5/5
-- **Secondary (`openai/gpt-5.4-mini`):** Mean **86.00%** (Min 80.00%, Max 90.00%).
+- **Secondary (`openai/gpt-5.4-mini`):** Mean **84.00%** (Min 80.00%, Max 90.00%, using the post-`1-bps0.1` `atomic` rerun; `86.00%` on the initial run where trial 1 passed `atomic`).
   - `dating`: 5/5 (40/40 dates on all 5 trials)
-  - `atomic`: 1/5
+  - `atomic`: 0/5 on rerun (1/5 on initial run; full refs 0/5) — **exact cause recorded from `writes`:** in all 5/5 rerun trials, `gpt-5.4-mini` issued a single valid atomic `write` for `actor:tosk`, `event:tally`, and `drive:count`, but omitted `memberOf` and placed `actor:bench` in `event.who` as a participant instead.
   - `knowledge`: 5/5, `counts`: 4/5, `versions`: 5/5, `candidates`: 5/5, `readerQuestions`: 3/5, `deliberateGaps`: 5/5, `containers`: 5/5, `prose`: 5/5
 
 Full baseline table is also recorded in `docs/rebuild/coauthor-eval.md`.

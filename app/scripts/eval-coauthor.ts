@@ -84,6 +84,7 @@ export async function trial(
         name: call.function.name,
         args: call.function.arguments,
         ok: result.ok,
+        ...(result.ok ? {} : { error: JSON.stringify(result.error) }),
       })),
     );
     const result = await score(test, storage, calls);
@@ -92,10 +93,16 @@ export async function trial(
       error && !error.ok
         ? [error.error.kind, error.error.status].filter(Boolean).join(" ")
         : undefined;
+    const status = run.session.stopped ?? run.status;
+    const reasons = [
+      ...(run.status === "done" ? [] : [`run_status:${status}`]),
+      ...(result.reasons ?? []),
+    ];
     return {
       ...result,
+      ...(reasons.length ? { reasons } : {}),
       pass: run.status === "done" && result.pass,
-      status: run.session.stopped ?? run.status,
+      status,
       models: [
         ...new Set(
           run.steps.flatMap(({ response }) =>
@@ -213,6 +220,7 @@ async function main() {
       "measure-only": { type: "boolean" },
       "dry-run": { type: "boolean" },
       trials: { type: "string", default: "5" },
+      cases: { type: "string" },
       out: { type: "string" },
       cap: { type: "string", default: "5" },
       "input-price": { type: "string", default: "1" },
@@ -229,6 +237,19 @@ async function main() {
     prompt: positive(values["input-price"]),
     completion: positive(values["output-price"]),
   };
+  const selected = values.cases
+    ? values.cases
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : null;
+  const activeCases = selected
+    ? cases.filter((c) => selected.includes(c.name))
+    : cases;
+  if (selected && activeCases.length !== selected.length)
+    throw new Error(
+      `Unknown case name in --cases. Valid: ${cases.map((c) => c.name).join(", ")}.`,
+    );
   const sizes = measure();
   const fixture = await validate();
   const runs: Run[] = [];
@@ -236,7 +257,7 @@ async function main() {
     mode: dry ? "measure-only" : "live",
     sizes,
     fixture,
-    cases: cases.map((c) => c.name),
+    cases: activeCases.map((c) => c.name),
     trials,
     cap,
     prices,
@@ -279,7 +300,7 @@ async function main() {
       runs.push(run);
       const section = [`\n## ${run.profile} (${run.model})`];
       rounds: for (let n = 1; n <= trials; n++)
-        for (const test of cases) {
+        for (const test of activeCases) {
           const { spent, requests } = meter;
           const result = await trial(test, profile, meter.fetch);
           run.rows.push({
@@ -291,8 +312,11 @@ async function main() {
             requests: meter.requests - requests,
           });
           report.missionUSD = budget.total();
+          const detail = result.reasons?.length
+            ? ` [${result.reasons.join(", ")}]`
+            : "";
           console.log(
-            `${profile.name} ${n}/${trials} ${test.name} ${result.pass ? "pass" : "fail"} ($${report.missionUSD.toFixed(5)} mission spend)`,
+            `${profile.name} ${n}/${trials} ${test.name} ${result.pass ? "pass" : "fail"}${detail} ($${report.missionUSD.toFixed(5)} mission spend)`,
           );
           if (result.problem || meter.problem) {
             run.error = meter.problem ?? result.problem ?? "Model error";
@@ -312,14 +336,28 @@ async function main() {
         const summary = summarize(run.rows);
         run.summary = summary;
         const pct = (n: number) => `${(n * 100).toFixed(2)}%`;
+        const atomicRows = run.rows.filter((r) => r.name === "atomic");
+        const dateRows = run.rows.flatMap((r) =>
+          r.dates ? [r.dates.correct] : [],
+        );
         section.push(
           `Mean ${pct(summary.mean)}. Min ${pct(summary.min)}. Max ${pct(summary.max)} across rounds.`,
           "",
           ...Object.entries(summary.perCase).map(
             ([name, count]) => `- ${name} ${count}/${trials}`,
           ),
-          "",
-          `Correct dates by trial out of ${dates.length} were ${run.rows.flatMap((r) => (r.dates ? [r.dates.correct] : [])).join(", ")}.`,
+          ...(atomicRows.length
+            ? [
+                "",
+                `Atomic full kind:id spelling ${atomicRows.filter((r) => r.fullRefs).length}/${atomicRows.length}.`,
+              ]
+            : []),
+          ...(dateRows.length
+            ? [
+                "",
+                `Correct dates by trial out of ${dates.length} were ${dateRows.join(", ")}.`,
+              ]
+            : []),
         );
       }
       lines.push(...section);

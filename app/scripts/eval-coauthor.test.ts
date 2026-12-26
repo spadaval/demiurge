@@ -222,14 +222,20 @@ test("each scorer recognizes the saved result and measurements match the runner"
 test("a claim or multiple successful writes cannot pass the atomic case", async () => {
   const item = cases.find((c) => c.name === "atomic");
   if (!item) throw new Error("Missing atomic case");
-  for (const queue of [
+  const expectedReasons = [
+    ["missing_tools", "no_write", "wrong_state"],
+    ["multiple_writes"],
+  ];
+  const queues = [
     [reply("Done")],
     [
       write({ actors: atomic.actors, events: atomic.events }),
       write({ drives: atomic.drives }),
       reply("Done"),
     ],
-  ]) {
+  ];
+  for (let i = 0; i < queues.length; i++) {
+    const queue = [...(queues[i] ?? [])];
     const result = await trial(item, profile, async () => {
       const next = queue.shift();
       if (!next) throw new Error();
@@ -237,7 +243,54 @@ test("a claim or multiple successful writes cannot pass the atomic case", async 
     });
     expect(result.status).toBe("done");
     expect(result.pass).toBe(false);
+    expect(result.reasons).toEqual(expectedReasons[i]);
     expect(result.calls.every((c) => c.ok)).toBe(true);
+  }
+});
+
+test("atomic passes with accepted bare IDs and tracks full kind:id spelling separately", async () => {
+  const item = cases.find((c) => c.name === "atomic");
+  if (!item) throw new Error("Missing atomic case");
+  const bare = {
+    actors: [
+      {
+        ref: "tosk",
+        name: "Tosk",
+        kind: "person",
+        memberOf: [{ group: "bench", since: "tally" }],
+      },
+    ],
+    events: [
+      {
+        ref: "tally",
+        label: "The tally",
+        who: [{ ref: "actor:tosk", role: "clerk" }],
+      },
+    ],
+    drives: [
+      {
+        ref: "count",
+        want: "Count the beaks",
+        actor: "tosk",
+        origins: ["tally"],
+      },
+    ],
+  };
+  for (const [payload, expectedFull] of [
+    [atomic, true],
+    [bare, false],
+  ] as const) {
+    const queue = [write(payload), reply("Done")];
+    const result = await trial(item, profile, async () => {
+      const next = queue.shift();
+      if (!next) throw new Error();
+      return next({});
+    });
+    expect(result.pass).toBe(true);
+    expect(result.fullRefs).toBe(expectedFull);
+    expect(result.reasons).toBeUndefined();
+    expect(result.writes).toHaveLength(1);
+    expect(result.writes[0]?.ok).toBe(true);
   }
 });
 

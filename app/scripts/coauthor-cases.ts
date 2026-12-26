@@ -270,6 +270,7 @@ export interface Attempt {
   name: string;
   ok: boolean;
   args: string;
+  error?: string;
 }
 
 export async function score(
@@ -296,46 +297,110 @@ export async function score(
     return index !== -1;
   });
   const writes = successful.filter((c) => c.name === "write");
+  const reasons: string[] = [];
+  if (!used) reasons.push("missing_tools");
   // The membership points at the event and the event points back at the
-  // actor. With full refs one of those links is necessarily forward.
-  const atomic =
-    test.name !== "atomic" ||
-    (writes.length === 1 &&
-      writes[0] !== undefined &&
-      forwardRefs(JSON.parse(writes[0].args)));
+  // actor. One of those links is necessarily forward regardless of ref spelling.
+  let atomicOk = true;
+  let fullRefs: boolean | undefined;
+  if (test.name === "atomic") {
+    if (writes.length === 0) {
+      atomicOk = false;
+      reasons.push("no_write");
+      fullRefs = false;
+    } else if (writes.length > 1) {
+      atomicOk = false;
+      reasons.push("multiple_writes");
+      fullRefs = false;
+    } else {
+      const parsed: unknown = JSON.parse(writes[0]?.args ?? "null");
+      const check = inspectAtomicWrite(parsed);
+      atomicOk = check.forwardRef;
+      fullRefs = check.fullRefs;
+      if (!atomicOk) reasons.push("no_forward_ref");
+    }
+  }
+  const stateOk = await test.check(story, storage);
+  if (!stateOk) reasons.push("wrong_state");
   return {
-    pass: used && atomic && (await test.check(story, storage)),
+    pass: used && atomicOk && stateOk,
+    ...(reasons.length ? { reasons } : {}),
+    ...(fullRefs !== undefined ? { fullRefs } : {}),
     ...(test.name === "dating" ? { dates: dateScore(story) } : {}),
-    calls: calls.map(({ name, ok }) => ({ name, ok })),
+    calls: calls.map(({ name, ok, error }) => ({
+      name,
+      ok,
+      ...(error ? { error } : {}),
+    })),
+    writes: calls
+      .filter((c) => c.name === "write")
+      .map(({ ok, args, error }) => ({
+        ok,
+        args,
+        ...(error ? { error } : {}),
+      })),
   };
 }
 
-function forwardRefs(args: unknown) {
+function matchesId(value: unknown, kind: string, id: string): boolean {
+  return value === `${kind}:${id}` || value === id;
+}
+
+function inspectAtomicWrite(args: unknown): {
+  forwardRef: boolean;
+  fullRefs: boolean;
+} {
   if (
     !isRecord(args) ||
     !Array.isArray(args.actors) ||
     !Array.isArray(args.events)
   )
-    return false;
-  return (
-    args.actors.some(
-      (actor: unknown) =>
-        isRecord(actor) &&
-        actor.ref === "actor:tosk" &&
-        Array.isArray(actor.memberOf) &&
-        actor.memberOf.some(
+    return { forwardRef: false, fullRefs: false };
+  const actor = args.actors.find(
+    (entry: unknown) =>
+      isRecord(entry) && matchesId(entry.ref, "actor", "tosk"),
+  );
+  const membership =
+    isRecord(actor) && Array.isArray(actor.memberOf)
+      ? actor.memberOf.find(
           (m: unknown) =>
             isRecord(m) &&
-            m.since === "event:tally" &&
-            m.group === "actor:bench",
-        ),
-    ) &&
-    args.events.some(
-      (event: unknown) =>
-        isRecord(event) &&
-        event.ref === "event:tally" &&
-        Array.isArray(event.who) &&
-        event.who.some((p: unknown) => isRecord(p) && p.ref === "actor:tosk"),
-    )
+            matchesId(m.since, "event", "tally") &&
+            matchesId(m.group, "actor", "bench"),
+        )
+      : undefined;
+  const event = args.events.find(
+    (entry: unknown) =>
+      isRecord(entry) && matchesId(entry.ref, "event", "tally"),
   );
+  const participant =
+    isRecord(event) && Array.isArray(event.who)
+      ? event.who.find(
+          (p: unknown) => isRecord(p) && matchesId(p.ref, "actor", "tosk"),
+        )
+      : undefined;
+  const forwardRef = Boolean(actor && membership && event && participant);
+  const drive = Array.isArray(args.drives)
+    ? args.drives.find(
+        (entry: unknown) =>
+          isRecord(entry) && matchesId(entry.ref, "drive", "count"),
+      )
+    : undefined;
+  const fullRefs =
+    forwardRef &&
+    isRecord(actor) &&
+    actor.ref === "actor:tosk" &&
+    isRecord(membership) &&
+    membership.group === "actor:bench" &&
+    membership.since === "event:tally" &&
+    isRecord(event) &&
+    event.ref === "event:tally" &&
+    isRecord(participant) &&
+    participant.ref === "actor:tosk" &&
+    isRecord(drive) &&
+    drive.ref === "drive:count" &&
+    drive.actor === "actor:tosk" &&
+    Array.isArray(drive.origins) &&
+    drive.origins.includes("event:tally");
+  return { forwardRef, fullRefs };
 }
