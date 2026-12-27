@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-b722
 title: Point AGENTS.md at atelier guide, since the Agent Factory skill is being retired
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
