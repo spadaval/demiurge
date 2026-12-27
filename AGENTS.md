@@ -12,7 +12,9 @@ reviews beside them, and the rules in `config.toml`.
 - Run `atelier status` first; Claude Code and Codex run it at session start
   through `.claude/settings.json` and `.codex/hooks.json`. It says what you
   hold and the next command, and `atelier <command> --help` says what each
-  does. Agent Factory, loaded as `/agent-factory`, says how to decide.
+  does. `atelier guide` lists the guidance on how to decide, and `atelier
+  guide role/<name>` prints your role's; read it before you start.
+- Start a fresh agent for each handoff Atelier assigns to another thread.
 - An item, in order: `atelier start <id>`, implement, tick every Done when
   line and write the `## Report`, `atelier submit`. A reviewer, in a thread
   that did not write the change, runs `atelier review <id>` and `atelier

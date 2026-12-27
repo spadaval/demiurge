@@ -18,6 +18,23 @@ created_at: 2026-12-27T00:54:02.015Z
 
 ## Goal
 
+`AGENTS.md` sends agents to an installed skill, `/agent-factory`, that is
+being removed from the host. `atelier guide` now prints the same guidance.
+Point agents there. The skill was also what let a Codex agent start the
+reviewer `atelier submit` names, so say that in `AGENTS.md` too.
+
 ## Ready for review
 
+- [x] No line of `AGENTS.md` names the skill.
+- [x] The commands it names in the skill's place work in this repository.
+
 ## Scope
+
+`AGENTS.md` only.
+
+## Report
+
+`git grep -n 'agent-factory' AGENTS.md` finds nothing. `atelier guide`,
+`atelier guide role/implementer` and `atelier guide role/reviewer` print the
+guidance here with the installed `atelier`. An older `atelier` 0.13.0 has
+the first two as well, with longer role texts.
