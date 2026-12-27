@@ -168,15 +168,6 @@ function useScratchpadSelection(editor: DocumentEditor | null) {
     const element = field.current;
     if (!editor || !element) return;
     const reconcile = (event: Event) => {
-      // Slate moves a plain horizontal arrow from its own selection. The
-      // browser may just have moved to Home/End. Leave extensions to it.
-      if (
-        event instanceof KeyboardEvent &&
-        (event.isComposing ||
-          event.shiftKey ||
-          (event.key !== "ArrowLeft" && event.key !== "ArrowRight"))
-      )
-        return;
       if (
         event instanceof InputEvent &&
         (event.isComposing ||
@@ -203,11 +194,9 @@ function useScratchpadSelection(editor: DocumentEditor | null) {
         editor.tf.select(current);
     };
     element.addEventListener("beforeinput", reconcile, true);
-    element.addEventListener("keydown", reconcile, true);
     element.addEventListener("blur", reconcile, true);
     return () => {
       element.removeEventListener("beforeinput", reconcile, true);
-      element.removeEventListener("keydown", reconcile, true);
       element.removeEventListener("blur", reconcile, true);
     };
   }, [editor]);

@@ -125,16 +125,24 @@ hooks skip Android, leaving its input manager in charge. Already-composing
 input, different replacement targets and other input types stay with Slate.
 
 The editor can also be ahead of the browser. When a second event arrives
-before React renders the previous edit, the DOM still shows the old text
-and caret. Both hooks leave Slate’s selection alone while its node map is
-dirty. Keep the direct `slate-dom` dependency aligned with Plate so the
+before React renders the previous edit or arrow, the DOM still shows the old
+text and caret. Every hook leaves Slate’s selection alone while its node map
+is dirty, which a move of the caret makes it too. Keep the direct `slate-dom` dependency aligned with Plate so the
 hooks read the same `IS_NODE_MAP_DIRTY` map that Slate updates.
+
+Slate moves an arrow from its own selection, which can be up to 100 ms
+behind a click, Home or End. The plugin's keydown hook syncs first, only for
+the arrows Slate moves itself: left and right, by character, word or line.
+The browser moves the caret for every other key, and rendering a sync after
+that would put it back. It runs on Android too, except while the input
+manager holds text that Slate has not taken. `bun run check:arrows` tries the
+keys in Chrome, in a scene and in the Scratchpad.
 
 The isolated input fixture withholds `selectionchange` and uses Slate’s
 installed listener. It supplies the DOM mutation for native insertion and
 checks the caret, composition, subsequent typing, Undo, Redo and links.
 Separate controls disable each hook and reproduce the stale selection.
-The Android fixture checks that neither hook changes its selection.
+The Android fixture checks that neither input hook changes its selection.
 To exercise the opposite event order, the fixture sends consecutive digits,
 punctuation, Backspace and typing, and Enter followed by typing or composition
 within a single React batch. Check both the resulting text and the caret.
