@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-plnj
 title: Keep the caret at the new line position when an arrow follows Home or End
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: high
