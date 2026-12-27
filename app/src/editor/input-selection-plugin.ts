@@ -1,14 +1,29 @@
 import { IS_ANDROID, RangeApi, type SlateEditor } from "platejs";
 import { createPlatePlugin } from "platejs/react";
-import { IS_NODE_MAP_DIRTY } from "slate-dom";
+import { EDITOR_TO_PENDING_DIFFS, Hotkeys, IS_NODE_MAP_DIRTY } from "slate-dom";
 
-/** Home/End can move the browser caret before selectionchange reaches Slate.
- * Slate then inserts at the input target but restores its old selection. Sync
- * ordinary typing before Slate captures that old range. A different target is
- * intentional (spellcheck/replacement), so leave it and composition to Slate. */
+/** A click, Home or End can move the browser caret up to 100 ms before Slate
+ * reads it. Slate then moves an arrow from its old selection, and inserts at
+ * the input target but restores that old selection. Sync before either. A
+ * different target is intentional (spellcheck/replacement), so leave it and
+ * composition to Slate. */
 export const InputSelectionPlugin = createPlatePlugin({
   key: "inputSelection",
   handlers: {
+    onKeyDown: ({ editor, event }) => {
+      const key = event.nativeEvent;
+      if (
+        event.defaultPrevented ||
+        key.isComposing ||
+        editor.api.isComposing() ||
+        !movedBySlate(key) ||
+        // Android's input manager has typed text that Slate has not.
+        EDITOR_TO_PENDING_DIFFS.get(slateKey(editor))?.length
+      )
+        return;
+      const selection = currentSelection(editor);
+      if (selection) syncSelection(editor, selection);
+    },
     onDOMBeforeInput: ({ editor, event }) => {
       const input = "nativeEvent" in event ? event.nativeEvent : event;
       if (
@@ -53,12 +68,25 @@ export const InputSelectionPlugin = createPlatePlugin({
   },
 });
 
+/** The arrows Slate moves itself. The browser moves the caret for the others,
+ * and rendering a sync after that would put it back. */
+const movedBySlate = (event: KeyboardEvent) =>
+  Hotkeys.isMoveBackward(event) ||
+  Hotkeys.isMoveForward(event) ||
+  Hotkeys.isMoveWordBackward(event) ||
+  Hotkeys.isMoveWordForward(event) ||
+  Hotkeys.isMoveLineBackward(event) ||
+  Hotkeys.isMoveLineForward(event);
+
+/** Plate wraps the editor type but uses the same object as Slate's map key. */
+const slateKey = (editor: SlateEditor) =>
+  editor as unknown as Parameters<typeof IS_NODE_MAP_DIRTY.get>[0];
+
 function currentSelection(editor: SlateEditor) {
-  // Until React renders Slate's last edit, the DOM still points at the
-  // previous text and caret. Use Slate's own guard for both input paths.
-  // Plate wraps the editor type but uses the same object as Slate's map key.
-  const key = editor as unknown as Parameters<typeof IS_NODE_MAP_DIRTY.get>[0];
-  if (IS_NODE_MAP_DIRTY.get(key)) return;
+  // Until React renders Slate's last edit or move, the DOM still points at the
+  // previous text and caret, as while an arrow is held down. Use Slate's own
+  // guard for every path; despite its name, a move of the caret sets it too.
+  if (IS_NODE_MAP_DIRTY.get(slateKey(editor))) return;
   const selection = editor.api.getWindow()?.getSelection();
   return selection?.rangeCount === 1 &&
     editor.api.hasEditableTarget(selection.anchorNode) &&

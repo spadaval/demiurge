@@ -52,6 +52,14 @@ if (process.argv.includes("--composition-baseline")) {
   assert(plugin);
   plugin.handlers.onCompositionStart = () => {};
 }
+if (process.argv.includes("--arrow-baseline")) {
+  const { InputSelectionPlugin } = await import("../input-selection-plugin");
+  const plugin = editor.meta.pluginList.find(
+    (p) => p.key === InputSelectionPlugin.key,
+  );
+  assert(plugin);
+  plugin.handlers.onKeyDown = () => {};
+}
 const view = document.createElement("div");
 document.body.append(view);
 const root = createRoot(view);
@@ -117,6 +125,24 @@ function composition(type: string, data = "") {
   // happy-dom's CompositionEvent constructor omits its data property.
   Object.defineProperty(event, "data", { value: data });
   field.dispatchEvent(event);
+}
+const WHICH: Readonly<Record<string, number>> = {
+  Home: 36,
+  ArrowLeft: 37,
+  ArrowRight: 39,
+  ArrowDown: 40,
+};
+function press(key: string, init: KeyboardEventInit = {}) {
+  const event = new KeyboardEvent("keydown", {
+    key,
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+  // Slate matches its hotkeys by this code, which happy-dom leaves out.
+  Object.defineProperty(event, "which", { value: WHICH[key] });
+  field.dispatchEvent(event);
+  return event;
 }
 function type(data: string) {
   const event = input(data);
@@ -256,6 +282,73 @@ try {
       NodeApi.string(editor),
       `${original.slice(0, start)}XY${original.slice(end)}`,
     );
+  }
+
+  // The browser has moved the caret (Home, End, Ctrl+Home, Ctrl+End, or a
+  // selection) and Slate has not read it when the arrow comes. The next two
+  // characters go where the arrow then leads.
+  for (const [anchor, focus, key, ctrlKey, end] of [
+    [0, 0, "ArrowRight", false, 1],
+    [18, 18, "ArrowLeft", false, 17],
+    [0, 0, "ArrowRight", true, 6],
+    [18, 18, "ArrowLeft", true, 13],
+    [5, 18, "ArrowLeft", false, 5],
+    [5, 0, "ArrowRight", false, 5],
+  ] as const) {
+    await reset();
+    await act(async () => {
+      domSelect(anchor, focus);
+      assert(press(key, { ctrlKey }).defaultPrevented);
+      assert.deepEqual(editor.selection?.focus, point(end), `${key} to ${end}`);
+    });
+    assert(RangeApi.isCollapsed(editor.selection));
+    assert.equal(selection.anchorOffset, end, "the browser caret follows");
+    await act(async () => type("X"));
+    await act(async () => type("Y"));
+    assert.equal(
+      NodeApi.string(editor),
+      `${original.slice(0, end)}XY${original.slice(end)}`,
+    );
+    await act(async () => editor.tf.undo());
+    assert.equal(NodeApi.string(editor), original);
+  }
+
+  // Arrows pressed before React renders the first one, as when one is held
+  // down: the browser caret still stands where the first one started.
+  await reset();
+  await act(async () => {
+    domSelect(0);
+    press("ArrowRight");
+    press("ArrowRight");
+    press("ArrowRight");
+  });
+  assert.deepEqual(editor.selection?.anchor, point(3));
+  assert.equal(selection.anchorOffset, 3);
+
+  // An arrow right after typing goes on from the typed text.
+  await reset();
+  await act(async () => {
+    domSelect(0);
+    type("1");
+    press("ArrowRight");
+  });
+  assert.deepEqual(editor.selection?.anchor, point(2));
+
+  // The browser moves the caret itself for these, and composition owns it.
+  for (const [key, init] of [
+    ["ArrowRight", { shiftKey: true }],
+    ["ArrowDown", {}],
+    ["Home", {}],
+    ["ArrowRight", { isComposing: true }],
+  ] as const) {
+    await reset();
+    await act(async () => {
+      composing("isComposing" in init);
+      domSelect(0);
+      press(key, init);
+      assert.equal(editor.selection?.anchor.offset, 7, key);
+      composing(false);
+    });
   }
 
   // One React batch keeps the DOM at the previous edit until act returns.

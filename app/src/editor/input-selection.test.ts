@@ -49,6 +49,20 @@ test(
     ]);
     expect(compositionCode).toBe(1);
     expect(compositionError).toContain("composition start keeps browser caret");
+    const arrowBaseline = Bun.spawn(
+      [
+        process.execPath,
+        "./src/editor/fixtures/input-selection.tsx",
+        "--arrow-baseline",
+      ],
+      { cwd: `${import.meta.dir}/../..`, stdout: "pipe", stderr: "pipe" },
+    );
+    const [arrowError, arrowCode] = await Promise.all([
+      new Response(arrowBaseline.stderr).text(),
+      arrowBaseline.exited,
+    ]);
+    expect(arrowCode).toBe(1);
+    expect(arrowError).toContain("ArrowRight to 1");
   },
   SPAWN_TIMEOUT_MS,
 );

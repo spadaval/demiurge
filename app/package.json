@@ -19,6 +19,7 @@
     "measure:layers": "bun scripts/measure-layers.ts",
     "check:first-prose": "bun scripts/first-prose.ts",
     "check:regenerate": "bun scripts/regenerate-trial.ts",
+    "check:arrows": "bun scripts/arrow-caret.ts",
     "check:settings": "bun scripts/settings-caret.ts",
     "check:story-trees": "bun scripts/story-tree-trial.ts",
     "check:co-author": "bun scripts/co-author-trial.ts",

@@ -773,25 +773,19 @@ test("an arrow immediately after Home uses the current browser caret", async () 
   await act(async () => {
     field.focus();
     editor.tf.select({ path: [0, 0], offset: 9 });
+  });
+  await act(async () => {
+    // The browser has moved its caret but Slate still holds the old one.
     document.getSelection()?.collapse(text, 0);
-    let start: number | undefined;
-    // Read the position at the start of the bubble phase, before Slate
-    // handles the arrow in React's delegated keydown handler.
-    field.addEventListener(
-      "keydown",
-      () => {
-        start = editor.selection?.focus.offset;
-      },
-      { once: true },
-    );
-    field.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "ArrowRight",
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    expect(start).toBe(0);
+    const event = new KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      bubbles: true,
+      cancelable: true,
+    });
+    // Slate matches its hotkeys by this code, which happy-dom leaves out.
+    Object.defineProperty(event, "which", { value: 39 });
+    field.dispatchEvent(event);
+    expect(editor.selection?.focus.offset).toBe(1);
   });
 });
 
