@@ -5,7 +5,7 @@
 import type { JsonValue } from "../src/storage/types";
 import { SCRATCHPAD_ID, SCRATCHPAD_PURPOSE } from "../src/story/scratchpad-id";
 import { addScratchpadDocument, loadScratchpad } from "../src/story/store";
-import { seed, withStorage } from "./trial-world";
+import { seed, seedBeats, withStorage } from "./trial-world";
 
 const SCENE = "doc-arrival";
 const p = (id: string, ...children: JsonValue[]) => ({
@@ -25,9 +25,15 @@ const content = [
 ];
 
 const trial = {
-  /** The story, with a Scratchpad. */
+  /** The story, with a Scratchpad, and beats above the scene's paragraphs. */
   seed: async () => {
     await seed();
+    await seedBeats(SCENE, [
+      { id: "bells", name: "The bells ring.", blocks: ["p1"] },
+      { id: "waits", name: "She waits, and nobody has written it." },
+      { id: "lamp", name: "The lamp burns low.", blocks: ["p2"] },
+      { id: "tide", name: "The tide turns.", blocks: ["p3"] },
+    ]);
     return withStorage(async (storage) => {
       (
         await addScratchpadDocument(storage, {

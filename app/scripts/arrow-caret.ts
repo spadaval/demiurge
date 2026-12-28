@@ -1,8 +1,9 @@
 /**
  * Checks that an arrow goes on from where Home or End put the caret, and that
  * typing goes on from there (worldcrafter-plnj). In headless Chrome, against
- * the built app, at 320, 860 and 1,400 pixels: it presses each sequence in a
- * scene and in the Scratchpad, all at once and with two frames between keys,
+ * the built app, at 320 pixels and on the two screens it is made for: it
+ * presses each sequence in a scene with a beat's header above each paragraph
+ * and in the Scratchpad, all at once and with two frames between keys,
  * types two letters, and takes them back with Ctrl+Z. Then it saves and
  * reloads. happy-dom moves no caret for Home or End, so the tests can't see
  * the browser's part of this.
@@ -209,6 +210,11 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     for (const place of PLACES) {
       const where = `${width}px, ${place.name}`;
       await open(place.hash, TEXT);
+      if (place.stored === "scene")
+        await page.until(
+          `document.querySelectorAll(".beat").length === 4`,
+          "the headers",
+        );
       for (const spaced of [false, true])
         for (const one of CASES) await tryCase(where, one, spaced);
       // What was typed is what is saved, and what a reload shows.
@@ -236,7 +242,7 @@ const origin = `http://127.0.0.1:${server.port}`;
 let problems: string[];
 try {
   problems = (
-    await Promise.all([320, 860, 1400].map((width) => tryAt(origin, width)))
+    await Promise.all([320, 875, 3840].map((width) => tryAt(origin, width)))
   ).flat();
 } finally {
   server.stop(true);

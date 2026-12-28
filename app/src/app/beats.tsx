@@ -1,15 +1,15 @@
 /**
- * A scene's beats, in the left margin beside the text each one is about. A
- * beat says what happens; its text is a draft of that. The model can write
- * the draft, a note asks it for another, and every earlier one stays a step
- * away.
+ * A scene's beats, each a header above the text it is about. A beat says what
+ * happens; its text is a draft of that. The model can write the draft, a note
+ * asks it for another, and every earlier one stays a step away.
  *
- * Nothing here is in the prose's flow. A beat with text hangs beside its
- * first line. One without text needs a place on the page, so room for it is
- * kept after the paragraph it follows; so is every beat's where the page is
- * too narrow for a margin. That room depends on the plan, never on what is
- * focused, so working on a beat in the margin moves no text.
+ * The headers are not among the editable paragraphs. They are drawn over room
+ * those paragraphs keep below them, so the caret, a selection, Backspace, a
+ * copy and a phone's keyboard meet nothing but text, and a page that shows the
+ * text alone has no trace of them. A folded beat's paragraphs are hidden by
+ * CSS and stay in the document (`beat-folding.ts`).
  */
+
 import {
   ArrowDown,
   ArrowUp,
@@ -17,6 +17,8 @@ import {
   ChevronLeft,
   ChevronRight,
   FileText,
+  GripVertical,
+  History,
   Trash2,
   X,
 } from "lucide-react";
@@ -24,12 +26,17 @@ import { ElementApi } from "platejs";
 import { useEditorSelector } from "platejs/react";
 import {
   type KeyboardEvent,
+  type FocusEvent as ReactFocusEvent,
   type ReactNode,
+  type PointerEvent as ReactPointerEvent,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
+import type { StoryCommand } from "~/story/commands";
+import { sceneOfDocument } from "~/story/scenes";
 import type { DocumentSession } from "~/workspace/document-session";
 import {
   canMatch,
@@ -47,6 +54,8 @@ import {
   unwrittenBeats,
   wronglyMarked,
 } from "./beat-drafting";
+import { useFolding } from "./beat-folding";
+import { BeatLinks } from "./beat-links";
 import {
   dropSuggestions,
   keepSuggestions,
@@ -56,6 +65,8 @@ import {
 } from "./beat-suggestions";
 import { settleTold, tellingSlot } from "./beat-telling";
 import { beatChanged, beatDraft, beatPatch, beatSlot } from "./beat-work";
+import { useStoryNow } from "./co-author-parts";
+import { describeRefusal } from "./environment";
 import { useServices, useStore } from "./hooks";
 import { MenuButton, type MenuItem, menuItems, SEPARATOR } from "./menu";
 import { OnPageFrame } from "./page-frame";
@@ -64,14 +75,23 @@ import {
   getPassagesController,
   type PassagesState,
 } from "./passages-controller";
-import { type Beat, describePassageError } from "./passages-model";
+import {
+  type Beat,
+  describePassageError,
+  topBlockText,
+} from "./passages-model";
+import { proseMoved, useProseMoves } from "./prose-moves";
 import { beatBrief, hasText, updateWriting } from "./writing-work";
 import "./beats.css";
 
 /** Between a paragraph and what follows it (document.css). */
 const PARAGRAPH_GAP = 20;
-/** Between two beats that would otherwise touch. */
-const BEAT_GAP = 12;
+/** Added to it above a header, so that a header is nearer to its own text. */
+const ABOVE = 12;
+/** From a header to its text, with room for a speaker's cue between them. */
+const BELOW = 22;
+/** From a header with no text in sight to the next. */
+const BETWEEN = 8;
 
 type Item =
   | { readonly kind: "beat"; readonly id: string; readonly beat: Beat }
@@ -87,8 +107,19 @@ interface Placed {
   /** Room kept after a top-level block, or at the top for "". */
   readonly room: ReadonlyMap<string, number>;
 }
+/** How near the page's edge a drag scrolls it. */
+const EDGE = 56;
+/** Fields whose own Ctrl+Z is left to the browser. */
+const OWN_UNDO = ".beat-note, .beat-picker, .beat-field";
 /** Where the page ends, among the beats' places. */
 const END = "end";
+/** What was just done, and how the writer takes it back. */
+interface Done {
+  readonly said: string;
+  readonly undo: () => void;
+  /** It goes by itself, as a move's does: Ctrl+Z takes that back as well. */
+  readonly brief?: true;
+}
 const NOWHERE: Placed = { tops: new Map(), room: new Map() };
 
 const sameNumbers = (
@@ -103,10 +134,10 @@ export function Beats({
 }: {
   session: DocumentSession;
   readOnly: boolean;
-  /** Beside the text, or alone. */
+  /** Above their text, or as cards with the text folded away. */
   view: "both" | "beats";
 }) {
-  const { documentWork, generation, pageView } = useServices();
+  const { bible, documentWork, generation, pageView } = useServices();
   const { documentId, editor } = session;
   const controller = getPassagesController(session);
   const state = useStore(controller.state);
@@ -122,15 +153,13 @@ export function Beats({
   const running = useStore(generation.active(documentId));
   const [focused, setFocused] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [undo, setUndo] = useState<{
-    readonly beat: Beat;
-    readonly index: number;
-    readonly blocks: readonly string[];
-  } | null>(null);
+  const [undo, setUndo] = useState<Done | null>(null);
+  const story = useStoryNow();
+  const scene = story && sceneOfDocument(story, documentId);
+  const folding = useFolding(session, state, view);
+  const { hidden } = folding;
   const root = useRef<HTMLDivElement>(null);
   const [placed, setPlaced] = useState(NOWHERE);
-  /** Whether the page has a margin for them. */
-  const [beside, setBeside] = useState(true);
 
   const caretBlock = useEditorSelector((current) => {
     const top = current.children[current.selection?.focus.path[0] ?? -1];
@@ -138,9 +167,9 @@ export function Beats({
   }, []);
   const caretBeat =
     caretBlock === null ? null : (state.anchors[caretBlock] ?? null);
-  // Above its text a beat opens only when pressed: opened by the caret, it
-  // would push the line just tapped away from the finger.
-  const active = focused ?? (beside ? caretBeat : null);
+  // A header opens only when pressed: opened by the caret, it would push the
+  // line just pressed away from the pointer.
+  const active = focused;
 
   // One whose save was refused is among the beats already, and still being
   // written: what was typed and why it isn't saved stay with it.
@@ -176,6 +205,24 @@ export function Beats({
     const blocks = beatAnchoredBlocks(state, item.id);
     return hasText(blocks) ? blocks.map((b) => b.id) : [];
   };
+  /** The empty line a beat without text has, where its text will go. */
+  const lineOf = (item: Item): string | null => {
+    if (item.kind !== "beat" || textOf(item).length > 0) return null;
+    const own = beatAnchoredBlocks(state, item.id).find(
+      ({ id }) => !hidden.has(id),
+    );
+    if (own) return own.id;
+    // A page's only line is the first beat's, until one has it.
+    const [only, more] = state.liveBlocks;
+    return only &&
+      !more &&
+      !hidden.has(only.id) &&
+      (state.anchors[only.id] ?? null) === null &&
+      !hasText([only]) &&
+      items.find(({ kind }) => kind === "beat") === item
+      ? only.id
+      : null;
+  };
   /** The block an item without text follows, as its draft will. */
   const follows = (item: Item): string | null => {
     if (item.kind === "beat") return placeOfBeat(state, item.id);
@@ -197,41 +244,31 @@ export function Beats({
       void controller.updateBeat(beat.id, { outdated: !beat.outdated });
   }, [work, state, controller, readOnly]);
 
-  /** Each beat's height while nothing in it is open. */
-  const resting = useRef(new Map<string, number>());
   const measure = useRef(() => {});
   measure.current = () => {
     const box = root.current;
-    if (!box || view === "beats") return;
+    if (!box) return;
     const base = box.getBoundingClientRect().top;
-    const beside =
-      getComputedStyle(box).getPropertyValue("--beats-beside").trim() === "1";
-    setBeside(beside);
-    const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-    const elementOf = (id: string) => {
-      const node = editor.children.find((block) => block.id === id);
+    const { children } = editor;
+    const indexes = new Map(children.map(({ id }, i) => [String(id), i]));
+    const tops = new Map<string, number>();
+    const room = new Map<string, number>();
+    /** The paragraphs a header already follows. */
+    const followed = new Set<string>();
+    const elementOf = (index: number) => {
+      const node = children[index];
       try {
         return (node && editor.api.toDOMNode(node)) ?? null;
       } catch {
-        // Not rendered (yet).
+        // Put in from outside the editor and not drawn yet.
         return null;
       }
     };
-    const tops = new Map<string, number>();
-    const room = new Map<string, number>();
-    let clear = Number.NEGATIVE_INFINITY;
-    /**
-     * Where each beat above ends while nothing is open, and the paragraph it
-     * stands by: what the text's own places go by.
-     */
-    const rested: { readonly by: number; readonly end: number }[] = [];
-    /** Below the beats that room kept after a paragraph doesn't push down. */
-    const restingClear = (by: number) =>
-      Math.max(
-        Number.NEGATIVE_INFINITY,
-        ...rested.filter((beat) => beat.by <= by).map(({ end }) => end),
-      );
-    for (const item of items) {
+    const single =
+      children.length === 1
+        ? items.findIndex((item) => lineOf(item) !== null)
+        : -1;
+    for (const [i, item] of items.entries()) {
       const card = box.querySelector<HTMLElement>(
         `[data-beat="${CSS.escape(item.id)}"]`,
       );
@@ -239,84 +276,64 @@ export function Beats({
       const slotted = box.querySelector<HTMLElement>(
         `[data-ghost="${CSS.escape(item.id)}"]`,
       );
-      // Controls that wait for the pointer show over what is below. A menu
-      // alone is beside the sentence, and has no line to leave out.
-      const waiting =
-        item.id !== active &&
-        !coarse &&
-        card.hasAttribute("data-written") &&
-        !card.hasAttribute("data-bare")
-          ? (card.querySelector<HTMLElement>(
-              ".beat-controls:not(:has(.beat-progress))",
-            )?.offsetHeight ?? 0)
-          : 0;
-      const now = card.offsetHeight - waiting;
-      if (item.id !== active || !resting.current.has(item.id))
-        resting.current.set(item.id, now);
-      const quiet = resting.current.get(item.id) ?? now;
-      const [first] = textOf(item);
-      const element = first === undefined ? null : elementOf(first);
-      let top: number;
-      /** The paragraph it stands by, or goes after: -1 before them all. */
-      let by = editor.children.findIndex((block) => block.id === first);
-      if (element && beside) {
-        top = Math.round(element.getBoundingClientRect().top - base);
-      } else {
-        // Above its text, or where its text will be.
-        const before =
-          first === undefined
-            ? follows(item)
-            : ((editor.children[by - 1]?.id as string | undefined) ?? null);
-        by = editor.children.findIndex((block) => block.id === before);
-        const previous = before === null ? null : elementOf(before);
-        // Put in from outside the editor and not drawn yet. It is measured
-        // again once it is, and until then there is no place to give.
-        if (before !== null && previous === null) return;
-        const key = previous && before !== null ? before : "";
-        const taken = room.get(key) ?? 0;
-        // An empty line of its own is where its text goes, as is the only
-        // line of a page with nothing on it.
-        const over =
-          previous !== null &&
-          !room.has(key) &&
-          (editor.children.length === 1 || state.anchors[key] === item.id) &&
-          !hasText(state.liveBlocks.filter((block) => block.id === key))
-            ? previous.offsetHeight + PARAGRAPH_GAP
-            : 0;
-        top =
-          (previous
-            ? Math.round(previous.getBoundingClientRect().bottom - base) +
-              PARAGRAPH_GAP -
-              over
-            : 0) + taken;
-        // Below the beat before it, and its text's place with it. Not below
-        // one whose text that place would push down: it would never end.
-        const lower = beside ? Math.max(0, restingClear(by) - top) : 0;
-        top += lower;
-        const height = beside
-          ? Math.max(quiet, slotted?.offsetHeight ?? 0) + PARAGRAPH_GAP
-          : now +
-            (slotted?.offsetHeight ?? 0) +
-            (first === undefined ? 16 : PARAGRAPH_GAP + 8);
-        room.set(key, Math.max(0, taken + lower + height - over));
-        if (slotted) tops.set(`ghost:${item.id}`, beside ? top : top + now);
-      }
-      const rests = beside ? Math.max(top, restingClear(by)) : top;
-      rested.push({ by, end: rests + quiet + BEAT_GAP });
-      const at = beside ? Math.max(top, clear) : top;
-      clear = at + now + BEAT_GAP;
-      tops.set(item.id, at);
+      const line = lineOf(item);
+      const first = textOf(item)[0] ?? line ?? undefined;
+      // The paragraph in sight that it comes after: -1 before them all.
+      const after = first === undefined ? follows(item) : null;
+      let by =
+        first !== undefined
+          ? (indexes.get(first) ?? 0) - 1
+          : i < single
+            ? -1
+            : after === null
+              ? -1
+              : (indexes.get(after) ?? -1);
+      while (hidden.has(String(children[by]?.id))) by--;
+      const node = children[by];
+      const previous = elementOf(by);
+      // It is measured again once it is, and until then there is no place.
+      if (node && !previous) return;
+      const key = previous ? String(node?.id) : "";
+      const taken = room.get(key) ?? 0;
+      const above = previous && !followed.has(key) ? ABOVE : 0;
+      followed.add(key);
+      const top =
+        (previous
+          ? Math.round(previous.getBoundingClientRect().bottom - base) +
+            PARAGRAPH_GAP
+          : 0) +
+        taken +
+        above;
+      const { offsetHeight } = card;
+      const shown = first !== undefined && !hidden.has(first);
+      const slot = slotted?.offsetHeight ?? 0;
+      room.set(
+        key,
+        taken +
+          above +
+          offsetHeight +
+          (line === null ? slot : 0) +
+          (shown
+            ? BELOW
+            : slotted || (first !== undefined && view === "both")
+              ? PARAGRAPH_GAP
+              : BETWEEN),
+      );
+      tops.set(item.id, top);
+      if (!slotted) continue;
+      // The prompt lies on the beat's own empty line, and the caret blinks
+      // in it. A draft that arrives there can be taller than the line.
+      tops.set(
+        `ghost:${item.id}`,
+        top + offsetHeight + (line === null ? 0 : BELOW),
+      );
+      const own = line === null ? undefined : indexes.get(line);
+      const more = slot - (elementOf(own ?? -1)?.offsetHeight ?? slot);
+      if (line !== null && more > 0) room.set(line, more);
     }
     const prose = box.parentElement?.querySelector(".prose");
-    if (prose) {
-      // The room its last paragraph keeps is not on the page yet.
-      const last = editor.children.at(-1)?.id;
-      const kept = typeof last === "string" ? (room.get(last) ?? 0) : 0;
-      const now = typeof last === "string" ? (placed.room.get(last) ?? 0) : 0;
-      const end =
-        Math.round(prose.getBoundingClientRect().bottom - base) + kept - now;
-      tops.set(END, beside ? Math.max(end, clear) : end);
-    }
+    if (prose)
+      tops.set(END, Math.round(prose.getBoundingClientRect().bottom - base));
     setPlaced((before) =>
       sameNumbers(before.tops, tops) && sameNumbers(before.room, room)
         ? before
@@ -325,17 +342,7 @@ export function Beats({
   };
   // Before paint: a beat is never seen anywhere but in its place.
   useLayoutEffect(() => measure.current());
-  useEffect(() => {
-    const box = root.current;
-    const sheet = box?.closest(".sheet");
-    if (!box || !sheet || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => measure.current());
-    observer.observe(sheet);
-    const prose = sheet.querySelector(".prose");
-    if (prose) observer.observe(prose);
-    void document.fonts?.ready.then(() => measure.current());
-    return () => observer.disconnect();
-  }, []);
+  useProseMoves(root, () => measure.current());
 
   const run = async (
     command: () => ReturnType<typeof controller.deleteBeat>,
@@ -345,10 +352,12 @@ export function Beats({
     if (result.isErr()) setProblem(describePassageError(result.error));
     return result.isOk();
   };
-  const focusBeat = (id: string) =>
+  const focusBeat = (id: string, control = ".beat-name") =>
     requestAnimationFrame(() =>
       root.current
-        ?.querySelector<HTMLElement>(`[data-beat="${CSS.escape(id)}"] textarea`)
+        ?.querySelector<HTMLElement>(
+          `[data-beat="${CSS.escape(id)}"] ${control}`,
+        )
         ?.focus(),
     );
 
@@ -466,20 +475,71 @@ export function Beats({
     if (slot.state.get().editing?.id === beat.id)
       slot.state.set({ ...slot.state.get(), editing: null });
     if (await run(() => controller.deleteBeat(beat.id))) {
-      setUndo({ beat, index, blocks });
+      setUndo({
+        said: `Removed “${beat.name}”.`,
+        undo: () => void run(() => controller.restoreBeat(beat, index, blocks)),
+      });
       const near = state.beats[index - 1] ?? state.beats[index + 1];
       if (near && root.current?.contains(document.activeElement))
         focusBeat(near.id);
     }
   };
-  const move = async (beat: Beat, by: "up" | "down") => {
+  /**
+   * Puts the beat at a place among the others, with its text. `from` is the
+   * control it was done with, which keeps focus.
+   */
+  const moveTo = async (beat: Beat, index: number, from = ".beat-name") => {
     if (!(await saveEdit(false))) return;
-    if (!(await run(() => controller.moveBeat(beat.id, by)))) return;
+    const before = controller.state.get().beats.map(({ id }) => id);
+    const order = before.filter((id) => id !== beat.id);
+    order.splice(index, 0, beat.id);
+    if (order.join() === before.join()) return;
+    if (!(await run(() => controller.reorderBeats(order)))) return;
+    const step = editor.history.undos.at(-1);
     if (hasText(beatAnchoredBlocks(controller.state.get(), beat.id))) {
       setPlan(drafting, controller.state.get(), beat.id, null);
       await controller.updateBeat(beat.id, { outdated: true });
     }
-    focusBeat(beat.id);
+    setUndo({
+      said: `Moved “${beat.name}”`,
+      brief: true,
+      undo: () =>
+        // The same step Ctrl+Z takes back, unless more was written since.
+        editor.history.undos.at(-1) === step
+          ? editor.tf.undo()
+          : void run(() => controller.reorderBeats(before)),
+    });
+    focusBeat(beat.id, from);
+  };
+  const move = (beat: Beat, by: "up" | "down", from?: string) => {
+    const { beats } = controller.state.get();
+    const at = beats.findIndex(({ id }) => id === beat.id);
+    const to = by === "up" ? at - 1 : at + 1;
+    return to < 0 || to >= beats.length
+      ? Promise.resolve()
+      : moveTo(beat, to, from);
+  };
+  /** Links or unlinks a record, through the story's own commands. */
+  const editLinks = async (command: StoryCommand, undo?: StoryCommand) => {
+    setProblem(null);
+    // A beat the editor has only just made is stored first.
+    await controller.flush();
+    const saved = await bible.edit(command);
+    const wrong = saved.isErr()
+      ? describeRefusal(saved.error)
+      : saved.value.ok
+        ? null
+        : saved.value.error.message;
+    if (wrong !== null) {
+      setProblem(`The link wasn’t saved. ${wrong}`);
+      return false;
+    }
+    setUndo(
+      undo
+        ? { said: "Unlinked.", undo: () => void editLinks(undo), brief: true }
+        : null,
+    );
+    return true;
   };
   const draft = async (beatId: string, asked = "") => {
     if (!(await saveEdit(false))) return;
@@ -494,14 +554,16 @@ export function Beats({
   };
   /** The caret in an unwritten beat's own empty paragraph. */
   const typeIn = async (beat: Beat) => {
-    const after = placeOfBeat(controller.state.get(), beat.id);
+    const line = lineOf(
+      items.find(({ id }) => id === beat.id) ?? {
+        kind: "beat",
+        id: beat.id,
+        beat,
+      },
+    );
+    const after = line ?? placeOfBeat(controller.state.get(), beat.id);
     const at = editor.children.findIndex((block) => block.id === after);
-    const there = editor.children[at];
-    const blank =
-      there?.type === "p" &&
-      editor.api.string([at]) === "" &&
-      (editor.children.length === 1 ||
-        state.anchors[String(there.id)] === beat.id);
+    const blank = line !== null && at !== -1;
     const index = blank ? at : at + 1;
     if (!blank)
       editor.tf.insertNodes(
@@ -513,6 +575,13 @@ export function Beats({
     const { id } = block;
     editor.tf.focus({ at: editor.api.start([index]) ?? [index, 0] });
     await run(() => controller.anchorBlocks([id], beat.id));
+    // The room for it is made only now, and can push it out of sight.
+    requestAnimationFrame(() =>
+      root.current
+        ?.closest(".sheet")
+        ?.querySelector(`.prose > [data-block-id="${CSS.escape(id)}"]`)
+        ?.scrollIntoView?.({ block: "nearest" }),
+    );
   };
 
   const busy = work.pending !== null || running !== null;
@@ -548,6 +617,17 @@ export function Beats({
         run: () => void move(beat, "down"),
       },
       SEPARATOR,
+      scene != null && {
+        label: beat.flashback ? "Not a flashback" : "Mark as a flashback",
+        icon: History,
+        run: () =>
+          void editLinks({
+            type: "setBeat",
+            sceneId: scene.id,
+            id: beat.id,
+            flashback: !beat.flashback,
+          }),
+      },
       {
         label: blocks.length > 0 ? "Remove the beat, keep its text" : "Remove",
         icon: Trash2,
@@ -604,6 +684,203 @@ export function Beats({
         if (near) focusBeat(near.id);
       }
     };
+
+  /**
+   * Ctrl+Z in a header with nothing unsaved in it takes back the last change
+   * to the scene, which after a move from there is the move.
+   */
+  const undoKeys = (item: Item) => (event: KeyboardEvent<HTMLElement>) => {
+    const { key, target } = event;
+    const redo = (key.toLowerCase() === "z" && event.shiftKey) || key === "y";
+    if (
+      readOnly ||
+      event.altKey ||
+      !(event.ctrlKey || event.metaKey) ||
+      (key.toLowerCase() !== "z" && !redo) ||
+      item.kind !== "beat" ||
+      slot.state.get().editing?.id === item.id ||
+      (target instanceof HTMLElement && target.closest(OWN_UNDO))
+    )
+      return;
+    event.preventDefault();
+    const from =
+      target instanceof HTMLElement && target.matches(".beat-grip")
+        ? ".beat-grip"
+        : ".beat-name";
+    if (redo) editor.tf.redo();
+    else editor.tf.undo();
+    setUndo(null);
+    focusBeat(item.id, from);
+  };
+
+  /** A drag of a beat: which one, and the place it would go to. */
+  const [drag, setDrag] = useState<{
+    readonly id: string;
+    readonly to: number;
+    readonly top: number;
+  } | null>(null);
+  const dragging = useRef<(() => void) | null>(null);
+  /** Finds the place under the pointer again. */
+  const placing = useRef<(() => void) | null>(null);
+  useEffect(() => () => dragging.current?.(), []);
+  const startDrag =
+    (beat: Beat) => (event: ReactPointerEvent<HTMLButtonElement>) => {
+      if (event.button !== 0 || !event.isPrimary || dragging.current) return;
+      // No words are selected under it, and focus stays where it is.
+      event.preventDefault();
+      const grip = event.currentTarget;
+      const page = grip.closest<HTMLElement>(".page");
+      const { pointerId, clientY: from } = event;
+      let y = from;
+      let moved = false;
+      let to: number | null = null;
+      let frame = 0;
+      const place = () => {
+        const box = root.current;
+        if (!box) return;
+        const base = box.getBoundingClientRect().top;
+        const cards = controller.state.get().beats.flatMap(({ id }) => {
+          const found = box.querySelector(`[data-beat="${CSS.escape(id)}"]`);
+          return found ? [{ id, at: found.getBoundingClientRect() }] : [];
+        });
+        const end = box
+          .closest(".sheet")
+          ?.querySelector(".prose")
+          ?.getBoundingClientRect().bottom;
+        // Before each header, and after the last beat's text.
+        const places = [
+          ...cards.map(({ at }) => at.top - 8),
+          Math.max(cards.at(-1)?.at.bottom ?? 0, (end ?? 0) - 10),
+        ];
+        let near = 0;
+        places.forEach((at, i) => {
+          if (Math.abs(at - y) < Math.abs((places[near] ?? 0) - y)) near = i;
+        });
+        const own = cards.findIndex(({ id }) => id === beat.id);
+        to = near > own ? near - 1 : near;
+        setDrag({
+          id: beat.id,
+          to,
+          top: Math.round((places[near] ?? 0) - base),
+        });
+      };
+      /** Near the page's edge it scrolls, for as long as the pointer stays. */
+      const scroll = () => {
+        frame = requestAnimationFrame(scroll);
+        if (!page || !moved) return;
+        const { top, bottom } = page.getBoundingClientRect();
+        const by =
+          y < top + EDGE
+            ? y - top - EDGE
+            : y > bottom - EDGE
+              ? y - bottom + EDGE
+              : 0;
+        if (by === 0) return;
+        page.scrollTop += Math.max(-1, Math.min(1, by / EDGE)) * 16;
+        place();
+      };
+      const over = (event: PointerEvent) => {
+        if (event.pointerId !== pointerId) return;
+        y = event.clientY;
+        if (!moved && Math.abs(y - from) < 4) return;
+        moved = true;
+        placing.current = place;
+        place();
+      };
+      const stop = () => {
+        cancelAnimationFrame(frame);
+        grip.removeEventListener("pointermove", over);
+        grip.removeEventListener("pointerup", drop);
+        grip.removeEventListener("pointercancel", stop);
+        document.removeEventListener("keydown", giveUp, true);
+        dragging.current = null;
+        placing.current = null;
+        setDrag(null);
+      };
+      const drop = (event: PointerEvent) => {
+        if (event.pointerId !== pointerId) return;
+        stop();
+        if (moved && to !== null) void moveTo(beat, to, ".beat-grip");
+      };
+      const giveUp = (event: globalThis.KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        stop();
+      };
+      grip.setPointerCapture?.(pointerId);
+      grip.addEventListener("pointermove", over);
+      grip.addEventListener("pointerup", drop);
+      grip.addEventListener("pointercancel", stop);
+      document.addEventListener("keydown", giveUp, true);
+      dragging.current = stop;
+      frame = requestAnimationFrame(scroll);
+    };
+
+  /**
+   * Leaving a header closes it, which moves the text under it. After a press
+   * in that text it waits for the press to end, and then scrolls the page by
+   * as much, so the line that was pressed is still under the pointer.
+   */
+  const pressed = useRef<{ line: Element | null; down: boolean } | null>(null);
+  useEffect(() => {
+    const down = (event: PointerEvent) => {
+      const { target } = event;
+      const line =
+        target instanceof Element ? target.closest(".prose > *") : null;
+      pressed.current = { line, down: true };
+    };
+    const up = () => {
+      const press = pressed.current;
+      if (press) press.down = false;
+      // A finger's press moves focus only after it is lifted.
+      setTimeout(() => {
+        if (pressed.current === press) pressed.current = null;
+      }, 300);
+    };
+    document.addEventListener("pointerdown", down, true);
+    document.addEventListener("pointerup", up, true);
+    document.addEventListener("pointercancel", up, true);
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      document.removeEventListener("pointerup", up, true);
+      document.removeEventListener("pointercancel", up, true);
+    };
+  }, []);
+  const leave = (item: Item) => (event: ReactFocusEvent<HTMLDivElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    const close = () => {
+      setFocused((now) => (now === item.id ? null : now));
+      // Another window, not another place on the page.
+      if (!document.hasFocus()) return;
+      void (item.kind === "new" ? saveNew() : saveEdit());
+    };
+    const press = pressed.current;
+    if (!press?.line) return close();
+    const { line } = press;
+    const ended = () =>
+      setTimeout(() => {
+        const before = line.getBoundingClientRect().top;
+        flushSync(close);
+        const page = line.closest(".page");
+        if (page && line.isConnected)
+          page.scrollTop += line.getBoundingClientRect().top - before;
+      });
+    if (press.down)
+      document.addEventListener("pointerup", ended, { once: true });
+    else ended();
+  };
+
+  /** The notice stays while the pointer or focus is on it. */
+  const [noticed, setNoticed] = useState(false);
+  useEffect(() => {
+    if (!undo?.brief || noticed) return;
+    const over = setTimeout(
+      () => setUndo((now) => (now === undo ? null : now)),
+      8000,
+    );
+    return () => clearTimeout(over);
+  }, [undo, noticed]);
 
   const card = (item: Item): ReactNode => {
     if (item.kind === "suggested")
@@ -663,9 +940,13 @@ export function Beats({
     // Changed again since, it is the writer's own.
     const told =
       telling && saved && telling.to === beatBrief(saved) ? telling : null;
-    /** Nothing but the menu is left to stand under its sentence. */
-    const bare =
-      written && !writing && !told && (branch?.versions.length ?? 0) < 2;
+    const folded = written && folding.isFolded(item.id);
+    const words =
+      folded || (written && view === "beats")
+        ? countWords(
+            beatAnchoredBlocks(state, item.id).map(topBlockText).join(" "),
+          )
+        : null;
     const replaced = branch && work.matched[branch.activeVersionId];
     const seen = () => {
       if (!branch) return;
@@ -704,7 +985,8 @@ export function Beats({
         data-on={on || undefined}
         data-near={caretBeat === item.id || undefined}
         data-written={written || undefined}
-        data-bare={bare || undefined}
+        data-folded={folded || undefined}
+        data-dragged={drag?.id === item.id || undefined}
         data-work={
           [open && "beat", work.beatId === item.id && "drafting"]
             .filter(Boolean)
@@ -712,15 +994,50 @@ export function Beats({
         }
         tabIndex={-1}
         style={{ top: placed.tops.get(item.id) ?? 0 }}
-        onFocus={() => setFocused(item.id)}
-        onBlur={(event) => {
-          if (event.currentTarget.contains(event.relatedTarget)) return;
-          setFocused((now) => (now === item.id ? null : now));
-          // Another window, not another place on the page.
-          if (!document.hasFocus()) return;
-          void (isNew ? saveNew() : saveEdit());
+        onFocus={({ target }) => {
+          // What moves or folds a beat doesn't open it.
+          if (!target.closest(".beat-lead")) setFocused(item.id);
         }}
+        onBlur={leave(item)}
+        onKeyDown={undoKeys(item)}
       >
+        {saved && (
+          <div className="beat-lead">
+            {!readOnly && (
+              <button
+                type="button"
+                className="icon-button beat-grip"
+                aria-label={`Move ${saved.name}`}
+                title="Drag to move (Alt ↑ ↓)"
+                onPointerDown={startDrag(saved)}
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowUp" && event.key !== "ArrowDown")
+                    return;
+                  event.preventDefault();
+                  void move(
+                    saved,
+                    event.key === "ArrowUp" ? "up" : "down",
+                    ".beat-grip",
+                  );
+                }}
+              >
+                <GripVertical size={16} aria-hidden="true" />
+              </button>
+            )}
+            {written && (
+              <button
+                type="button"
+                className="icon-button beat-fold"
+                aria-label={`${folded ? "Show" : "Hide"} the text of ${saved.name}`}
+                title={folded ? "Show the text" : "Hide the text"}
+                aria-expanded={!folded}
+                onClick={() => folding.toggle(item.id)}
+              >
+                <ChevronRight size={16} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
         <textarea
           className="beat-name"
           aria-label="What happens"
@@ -735,6 +1052,113 @@ export function Beats({
           }
           onKeyDown={(event) => void keys(item)(event)}
         />
+        {saved && (
+          <div className="beat-controls">
+            {words !== null && (
+              <span className="beat-count">
+                {words} {words === 1 ? "word" : "words"}
+              </span>
+            )}
+            {told && !writing && !readOnly && (
+              <span className="beat-told">
+                <span>Updated</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const { id: _, ...from } = told.from;
+                    settleTold(documentWork, documentId, item.id);
+                    void controller.updateBeat(item.id, from);
+                  }}
+                >
+                  Put it back
+                </button>
+                <button
+                  type="button"
+                  onClick={() => settleTold(documentWork, documentId, item.id)}
+                >
+                  Keep
+                </button>
+              </span>
+            )}
+            {branch &&
+              branch.versions.length > 1 &&
+              !writing &&
+              !told &&
+              !readOnly && (
+                <span className="beat-drafts">
+                  <button
+                    type="button"
+                    aria-label="Previous draft"
+                    title="Previous draft"
+                    aria-disabled={version <= 0 || busy}
+                    onClick={() => !busy && step(-1)}
+                  >
+                    <ChevronLeft size={14} aria-hidden="true" />
+                  </button>
+                  <span aria-live="polite">
+                    {version + 1} of {branch.versions.length}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Next draft"
+                    title="Next draft"
+                    aria-disabled={
+                      version >= branch.versions.length - 1 || busy
+                    }
+                    onClick={() => !busy && step(1)}
+                  >
+                    <ChevronRight size={14} aria-hidden="true" />
+                  </button>
+                </span>
+              )}
+            {writing ? (
+              <>
+                <span className="beat-progress">
+                  {work.was !== null
+                    ? "Changing the text to match…"
+                    : work.pending === ""
+                      ? "Drafting…"
+                      : `Drafting… ${countWords(work.pending ?? "")} words`}
+                </span>
+                <button type="button" onClick={() => work.stop?.()}>
+                  Stop
+                </button>
+              </>
+            ) : told || written || readOnly ? null : (
+              <button
+                type="button"
+                className="beat-draft"
+                aria-disabled={busy}
+                title={busy ? "Other text is being written" : undefined}
+                onClick={() => !busy && void draft(item.id)}
+              >
+                Draft
+              </button>
+            )}
+            {!readOnly && (
+              <MenuButton
+                label={`Actions for ${values.name}`}
+                items={() => beatMenu(saved)}
+              />
+            )}
+          </div>
+        )}
+        {view === "beats" && !on && saved?.summary && (
+          <p className="beat-summary">{saved.summary}</p>
+        )}
+        {saved && story && scene && (
+          <BeatLinks
+            beat={saved}
+            story={story}
+            sceneId={scene.id}
+            on={on}
+            edit={
+              readOnly || bible.state.get().kind !== "ready"
+                ? undefined
+                : editLinks
+            }
+          />
+        )}
         {field("holdsBack", "Keep hidden", "nothing yet")}
         {field("summary", "Detail", "")}
         {field("purpose", "Purpose", "")}
@@ -796,84 +1220,6 @@ export function Beats({
               Keep
             </button>
           </p>
-        )}
-        {saved && !readOnly && (
-          <div className="beat-controls">
-            {told && !writing && (
-              <span className="beat-told">
-                <span>Updated</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const { id: _, ...from } = told.from;
-                    settleTold(documentWork, documentId, item.id);
-                    void controller.updateBeat(item.id, from);
-                  }}
-                >
-                  Put it back
-                </button>
-                <button
-                  type="button"
-                  onClick={() => settleTold(documentWork, documentId, item.id)}
-                >
-                  Keep
-                </button>
-              </span>
-            )}
-            {branch && branch.versions.length > 1 && !writing && !told && (
-              <span className="beat-drafts">
-                <button
-                  type="button"
-                  aria-label="Previous draft"
-                  title="Previous draft"
-                  aria-disabled={version <= 0 || busy}
-                  onClick={() => !busy && step(-1)}
-                >
-                  <ChevronLeft size={14} aria-hidden="true" />
-                </button>
-                <span aria-live="polite">
-                  {version + 1} of {branch.versions.length}
-                </span>
-                <button
-                  type="button"
-                  aria-label="Next draft"
-                  title="Next draft"
-                  aria-disabled={version >= branch.versions.length - 1 || busy}
-                  onClick={() => !busy && step(1)}
-                >
-                  <ChevronRight size={14} aria-hidden="true" />
-                </button>
-              </span>
-            )}
-            {writing ? (
-              <>
-                <span className="beat-progress">
-                  {work.was !== null
-                    ? "Changing the text to match…"
-                    : work.pending === ""
-                      ? "Drafting…"
-                      : `Drafting… ${countWords(work.pending ?? "")} words`}
-                </span>
-                <button type="button" onClick={() => work.stop?.()}>
-                  Stop
-                </button>
-              </>
-            ) : told || written ? null : (
-              <button
-                type="button"
-                className="beat-draft"
-                aria-disabled={busy}
-                title={busy ? "Other text is being written" : undefined}
-                onClick={() => !busy && void draft(item.id)}
-              >
-                Draft
-              </button>
-            )}
-            <MenuButton
-              label={`Actions for ${values.name}`}
-              items={() => beatMenu(saved)}
-            />
-          </div>
         )}
         {trouble !== "" && !kept?.applying && (
           <div className="beat-problem" role="alert">
@@ -960,6 +1306,21 @@ export function Beats({
       ? `.sheet > .prose { padding-top: ${height}px }`
       : `.sheet > .prose > [data-block-id="${CSS.escape(id)}"][data-block-id] { margin-bottom: ${height + PARAGRAPH_GAP}px }`,
   );
+  if (hidden.size > 0)
+    rules.push(
+      `${[...hidden].map((id) => `.sheet > .prose > [data-block-id="${CSS.escape(id)}"][data-block-id]`).join()} { display: none }`,
+    );
+  // Chrome gives an editor with nothing in sight the height of one line.
+  if (hidden.size > 0 && state.liveBlocks.every(({ id }) => hidden.has(id)))
+    rules.push(".sheet > .prose { line-height: 0 }");
+  const layout = rules.join("\n");
+  const heldRule = held.length > 0 ? heldText(`:is(${held.join()})`) : "";
+  // Once these are in force, for all else that lies over the text.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the rules are what move the paragraphs
+  useLayoutEffect(() => {
+    proseMoved(root.current?.closest(".sheet"));
+    placing.current?.();
+  }, [layout, heldRule]);
   const unwritten = readOnly ? [] : unwrittenBeats(state);
   const anyText = hasText(state.liveBlocks);
   const loaded = state.status === "ready";
@@ -970,12 +1331,10 @@ export function Beats({
       ref={root}
       data-active={active ?? undefined}
     >
-      {view === "both" && (
-        <style>
-          {`${rules.join("\n")}
-${held.length > 0 ? heldText(`:is(${held.join()})`) : ""}`}
-        </style>
-      )}
+      <style>
+        {`${layout}
+${heldRule}`}
+      </style>
       <div className="beats-head">
         {state.unreadable !== null && (
           <div className="beat-problem" role="alert">
@@ -1098,22 +1457,27 @@ ${held.length > 0 ? heldText(`:is(${held.join()})`) : ""}`}
           onAdd={(before, blocks) => add(before, blocks)}
         />
       )}
+      {drag && <div className="beats-drop" style={{ top: drag.top }} />}
       {(problem || undo) && (
         <OnPageFrame>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: it only waits while it is being read */}
           <div
             className="toast page-toast beats-notice"
             role={problem ? "alert" : "status"}
+            onPointerEnter={() => setNoticed(true)}
+            onPointerLeave={() => setNoticed(false)}
+            onFocus={() => setNoticed(true)}
+            onBlur={() => setNoticed(false)}
           >
-            <p>{problem ?? `Removed “${undo?.beat.name}”.`}</p>
+            <p>{problem ?? undo?.said}</p>
             {undo && !problem && (
               <button
                 type="button"
                 className="button button-small button-ghost"
                 onClick={() => {
                   setUndo(null);
-                  void run(() =>
-                    controller.restoreBeat(undo.beat, undo.index, undo.blocks),
-                  );
+                  setNoticed(false);
+                  undo.undo();
                 }}
               >
                 Undo
@@ -1127,6 +1491,7 @@ ${held.length > 0 ? heldText(`:is(${held.join()})`) : ""}`}
               onClick={() => {
                 setProblem(null);
                 setUndo(null);
+                setNoticed(false);
               }}
             >
               <X size={16} aria-hidden="true" />
@@ -1151,7 +1516,8 @@ ${held.length > 0 ? heldText(`:is(${held.join()})`) : ""}`}
   );
 }
 
-/** How a beat's AI text looks where its beat stands beside it. */
+/** How a beat's AI text looks under its header: an edge, and its actions in
+ * the gap below it. A narrow page keeps the plate, whose foot can be pressed. */
 const heldText = (segment: string) => `@container pane (min-width: 1080px) {
   .sheet > .prose > ${segment} {
     margin-top: 0;
@@ -1240,8 +1606,25 @@ function BeatHere({
     if (place) onAdd(place.before, place.blocks);
     setAt(null);
   };
-  const now = useRef({ starts, start });
-  now.current = { starts, start };
+  /** Beside a paragraph, unless it is out of sight or gone. */
+  const placeOf = (block: string) => {
+    const element = anchor.current
+      ?.closest(".sheet")
+      ?.querySelector(`.prose > [data-block-id="${CSS.escape(block)}"]`);
+    if (!element || element.checkVisibility?.() === false) return null;
+    const base = anchor.current?.getBoundingClientRect().top ?? 0;
+    return {
+      block,
+      top: Math.round(element.getBoundingClientRect().top - base),
+    };
+  };
+  useProseMoves(anchor, () => {
+    if (!at) return;
+    const next = placeOf(at.block);
+    if (next?.top !== at.top) setAt(next);
+  });
+  const now = useRef({ starts, start, placeOf });
+  now.current = { starts, start, placeOf };
   useEffect(() => {
     const prose = anchor.current
       ?.closest(".sheet")
@@ -1255,15 +1638,7 @@ function BeatHere({
         element = element.parentElement;
       const block = element?.getAttribute("data-block-id");
       if (!element || !block || element.textContent?.trim() === "") return;
-      const base = anchor.current?.getBoundingClientRect().top ?? 0;
-      setAt(
-        now.current.starts(block)
-          ? null
-          : {
-              block,
-              top: Math.round(element.getBoundingClientRect().top - base),
-            },
-      );
+      setAt(now.current.starts(block) ? null : now.current.placeOf(block));
     };
     const typing = () => setAt(null);
     prose.addEventListener("pointerover", over);

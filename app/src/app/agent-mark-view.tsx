@@ -19,6 +19,7 @@ import { textBlocks } from "~/editor/layer-plugin";
 import { type AgentMark, markKey, marksOn } from "~/undo/agent-marks";
 import type { MarkRequest } from "./agent-marks";
 import { useServices, useStore } from "./hooks";
+import { useProseMoves } from "./prose-moves";
 import "./agent-marks.css";
 
 interface Place {
@@ -86,9 +87,18 @@ export function AgentMarks({ documentId }: { documentId: string }) {
     const next = new Map<string, Place>();
     for (const { block } of marks) {
       const element = elementOf(editor, block);
-      if (!element) continue;
+      // In a folded beat it is out of sight, and so is its mark.
+      if (!element || element.checkVisibility?.() === false) continue;
       const rect = element.getBoundingClientRect();
-      const above = element.previousElementSibling?.getBoundingClientRect();
+      // From the paragraph in sight before it, or the page's top: a beat's
+      // header can stand in between, and takes its own room.
+      let before = element.previousElementSibling;
+      while (before?.checkVisibility?.() === false)
+        before = before.previousElementSibling;
+      const above =
+        before?.getBoundingClientRect().bottom ??
+        element.parentElement?.getBoundingClientRect().top ??
+        rect.top;
       const cue = element.querySelector<HTMLElement>(".cue");
       next.set(block, {
         top: Math.round(rect.top - base.top),
@@ -96,7 +106,7 @@ export function AgentMarks({ documentId }: { documentId: string }) {
         height: Math.round(rect.height),
         width: Math.round(rect.width),
         cue: cue ? cue.offsetWidth + 12 : 0,
-        tight: above === undefined || rect.top - above.bottom < LINE_ABOVE,
+        tight: rect.top - above < LINE_ABOVE,
       });
     }
     setPlaces((before) =>
@@ -111,14 +121,8 @@ export function AgentMarks({ documentId }: { documentId: string }) {
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: these are what move the paragraphs
   useLayoutEffect(() => measure.current(), [marks, version]);
+  useProseMoves(barRef, () => measure.current());
   const any = marks.length > 0;
-  useEffect(() => {
-    const page = barRef.current?.parentElement;
-    if (!page || !any) return;
-    const observer = new ResizeObserver(() => measure.current());
-    observer.observe(page);
-    return () => observer.disconnect();
-  }, [any]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: as for `marks`
   const words = useMemo(

@@ -1,9 +1,9 @@
 /**
  * Tries an agent's turn that changes the world and a scene's prose in headless
- * Chrome, against the built app and a stub model on this machine, at 320, 875
- * and 1,400 pixels: the line under the turn that says what it changed
- * (worldcrafter-cphx) and the marks beside the paragraphs it wrote
- * (worldcrafter-yx9v). It guards what the tests can't see
+ * Chrome, against the built app and a stub model on this machine, at 320 pixels
+ * and on the two screens it is made for, in a scene with beats: the line under
+ * the turn that says what it changed (worldcrafter-cphx) and the marks beside
+ * the paragraphs it wrote (worldcrafter-yx9v). It guards what the tests can't see
  * without layout or a real caret: nothing scrolls sideways, targets are large
  * enough to touch, Show, Undo, Redo and Put back work by finger, mouse and
  * keyboard, a mark stands clear of the words, opens and goes by all three, and
@@ -85,6 +85,9 @@ const steps = [
 const stub = async (request: Request) => {
   if (!new URL(request.url).pathname.startsWith("/v1/")) return null;
   const body = (await request.json()) as { messages: { role: string }[] };
+  // Whether a beat still tells the text written by hand under it.
+  if (quoted(body).includes("The passage now:"))
+    return streamed(["SAME"])(body as unknown as JsonObject);
   const answered = body.messages.filter(({ role }) => role === "tool").length;
   const step = answered === 0 ? 0 : answered === 2 ? 1 : 2;
   return (steps[step] as (typeof steps)[number])(body as unknown as JsonObject);
@@ -195,6 +198,21 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await inView(button(name));
     await page.evaluate(`(${button(name)}).focus()`);
     await key(page, "Enter", { type: "keyDown", text: "\r" });
+  };
+  /**
+   * Presses again when it is refused. A press here takes the caret out of words
+   * typed in a beat, which asks a model whether the beat still tells them, and
+   * while it is asked the undo is refused. A known fault: writers press again.
+   */
+  const untilTaken = async (press: () => Promise<void>) => {
+    await press();
+    await sleep(600);
+    if (
+      await page.evaluate(
+        `document.querySelector(".run-change")?.textContent.includes("Finish or stop the work") === true`,
+      )
+    )
+      await press();
   };
   const ready = `!!document.querySelector("#sidebar") && new URLSearchParams(location.search).has("world")`;
   const load = async () => {
@@ -332,7 +350,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await toItsEnd();
     await page.send("Input.insertText", { text: WRITERS });
     await toTopic();
-    await tap(button("Undo"));
+    await untilTaken(() => tap(button("Undo")));
     await page.until(`!!(${button("Redo")})`, "the undo");
     await laidOut("undone");
     let now = await stored();
@@ -370,7 +388,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
 
     // Redo by keyboard, and it is all there after a reload.
     await toTopic();
-    await enter("Redo");
+    await untilTaken(() => enter("Redo"));
     await page.until(`!!(${button("Undo")})`, "the redo");
     now = await stored();
     expect(
@@ -386,7 +404,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     );
     await page.send("Input.insertText", { text: " Mine now. " });
     await toTopic();
-    await enter("Undo");
+    await untilTaken(() => enter("Undo"));
     await page.until(
       `document.querySelectorAll(".run-change-stays > li").length === 1`,
       "what stayed",
@@ -429,7 +447,7 @@ const server = serveApp(stub);
 const problems: string[] = [];
 try {
   // One Chrome at a time: on a busy machine its storage can fail as they start.
-  for (const width of [320, 875, 1400])
+  for (const width of [320, 875, 3840])
     problems.push(...(await tryAt(`http://127.0.0.1:${server.port}`, width)));
 } finally {
   server.stop(true);

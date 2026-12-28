@@ -31,6 +31,7 @@ import {
   type PassageHooks,
   PassagePlugin,
   type PassageTransition,
+  pushUndoStep,
   tagLastUndoBatch,
   withVersionReplacement,
 } from "~/editor/passage-plugin";
@@ -1787,15 +1788,18 @@ function createPassagesController(
             }
           });
         });
-        if (moved) {
-          tagLastUndoBatch(session.editor, {
-            kind: "reorder",
-            before: prevOrder,
-            after: [...newOrder],
-          });
-          session.editor.tf.setSplittingOnce(true);
-        }
       }
+      const transition = {
+        kind: "reorder",
+        before: prevOrder,
+        after: [...newOrder],
+      } as const;
+      if (moved) tagLastUndoBatch(session.editor, transition);
+      // Beats without text have nothing to move, and it is a step all the same.
+      else if (!sameStringArray(prevOrder, newOrder))
+        pushUndoStep(session.editor, transition);
+      else return done();
+      session.editor.tf.setSplittingOnce(true);
 
       const byId = new Map(beatsData.beats.map((b) => [b.id, b]));
       const nextBeats = newOrder

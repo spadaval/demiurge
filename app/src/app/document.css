@@ -43,14 +43,6 @@
 /* The text is in the middle of the page: what is planned hangs on its left,
    what it is checked against opens on its right. */
 .sheet {
-  --beat-width: min(
-    260px,
-    50cqw -
-    var(--prose-width) /
-    2 -
-    var(--beat-gap) -
-    16px
-  );
   display: grid;
   grid-template-columns:
     minmax(0, 1fr) minmax(0, var(--prose-width))
@@ -271,6 +263,8 @@ textarea.title-field:focus-visible {
 .prose {
   grid-column: 2;
   grid-row: 2;
+  /* It ends where its text does, however tall the notes beside it are. */
+  align-self: start;
   font: 400 var(--text-prose) / 1.7 var(--font-prose);
   color: var(--ink);
   white-space: pre-wrap;

@@ -23,6 +23,7 @@ import type { AppAgentMarks } from "./agent-marks";
 import type { AppUpdate } from "./app-update";
 import type { ArticleDrafts } from "./article-drafts";
 import type { Articles } from "./articles";
+import type { BeatFolds } from "./beat-folding";
 import type { Bible } from "./bible";
 import type { CoAuthor } from "./co-author";
 import type { DocumentWork } from "./document-work";
@@ -81,6 +82,7 @@ export interface AppServices {
   readonly manuscript: Manuscript;
   readonly layers: LayerStore;
   readonly pageView: PageViewStore;
+  readonly beatFolds: BeatFolds;
   readonly timelineView: TimelineViewStore;
   readonly storageNotice: StorageNoticeStore;
   /** The sidebar's folds and collapse, per world. */

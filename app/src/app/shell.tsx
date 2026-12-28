@@ -458,7 +458,10 @@ function PageArea({
     if (
       tab === OVERVIEW_TAB ||
       !(target instanceof Element) ||
-      target.closest("a[href]")
+      target.closest("a[href]") ||
+      // Its change keeps the tab. See `onChange` below.
+      (event.type === "click" &&
+        target.matches("input[type=radio], input[type=checkbox]"))
     )
       return;
     if (

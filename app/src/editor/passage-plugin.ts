@@ -107,6 +107,22 @@ export function tagLastUndoBatch(
   batch[TRANSITION_KEY] = transition;
 }
 
+/**
+ * An undo step for a change that moved no block, such as the order of two
+ * beats without text, so that it is taken back in its turn like any other.
+ */
+export function pushUndoStep(
+  editor: SlateEditor,
+  transition: PassageTransition,
+): void {
+  editor.history.undos.push({
+    operations: [],
+    selectionBefore: editor.selection,
+  });
+  editor.history.redos = [];
+  tagLastUndoBatch(editor, transition);
+}
+
 function readBatchTransition(batch: unknown): PassageTransition | undefined {
   if (typeof batch !== "object" || batch === null) return undefined;
   return (batch as TaggedBatch)[TRANSITION_KEY];

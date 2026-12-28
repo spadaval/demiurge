@@ -51,6 +51,7 @@ import { InlineGenerate, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
 import type { NoteResolution } from "./layers";
 import { WhatNext } from "./next-scene";
+import { proseMoved, useProseMoves } from "./prose-moves";
 import { entryNames } from "./world";
 
 const NO_BIBLE_NOTES: readonly BibleNote[] = [];
@@ -224,6 +225,11 @@ export function Sheet({
   }, [manuscript, documentId, idle]);
 
   const sheetRef = useRef<HTMLDivElement>(null);
+  // The beats' room in the text comes and goes with them.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the view is what moves it
+  useLayoutEffect(() => {
+    proseMoved(sheetRef.current);
+  }, [view]);
   /** With its beats, the text also shows the names in it; alone, only text. */
   const marksNames = scene && view === "both";
   /** A name marked in the text opens its article beside it. */
@@ -355,7 +361,9 @@ function Gloss({
     const placements = [];
     // Notes about the whole scene follow its last line, so the notes on
     // words keep their places beside them.
-    const last = sheet.querySelector(".prose")?.lastElementChild;
+    let last = sheet.querySelector(".prose")?.lastElementChild;
+    while (last?.checkVisibility?.() === false)
+      last = last.previousElementSibling;
     const end = last
       ? Math.round(last.getBoundingClientRect().bottom - base)
       : 0;
@@ -367,7 +375,8 @@ function Gloss({
         const anchor = sheet.querySelector(
           `[data-anchor="${CSS.escape(note.id)}"]`,
         );
-        if (!anchor) continue;
+        // In a folded beat its words are out of sight, and so is the note.
+        if (!anchor || anchor.checkVisibility?.() === false) continue;
         const rects = anchor.getClientRects();
         const line = rects[rects.length - 1] ?? anchor.getBoundingClientRect();
         top = Math.round(line.top - base);
@@ -408,14 +417,7 @@ function Gloss({
     return () => cancelAnimationFrame(frame);
   }, [version]);
 
-  useEffect(() => {
-    const sheet = sheetRef.current;
-    if (!sheet) return;
-    const observer = new ResizeObserver(() => measure.current());
-    observer.observe(sheet);
-    void document.fonts?.ready.then(() => measure.current());
-    return () => observer.disconnect();
-  }, [sheetRef]);
+  useProseMoves(glossRef, () => measure.current());
 
   return (
     <aside
