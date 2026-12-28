@@ -1,0 +1,266 @@
+/*
+ * World rules (rules-page.tsx) and what running them came to on Continuity
+ * (planning-continuity.tsx). A rule is a row of the page's list; an open one
+ * has its code under its name, on the same edge.
+ */
+
+.rule {
+  --rule-indent: 32px;
+}
+
+.rule > .rule-head {
+  align-items: flex-start;
+  gap: 0;
+}
+
+/* The whole row opens a rule. Once it is open its name can be written, and
+   only the arrow closes it. */
+.rule-open {
+  display: grid;
+  flex: none;
+  place-items: center start;
+  width: var(--rule-indent);
+  height: calc(1.5 * var(--text-base));
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  outline: none;
+  cursor: pointer;
+}
+
+.rule-open::after {
+  content: "";
+  position: absolute;
+  inset: 0 -12px;
+  border-radius: var(--radius);
+}
+
+.rule[data-open] .rule-open::after {
+  inset: 4px auto auto -8px;
+  width: 32px;
+  height: calc(1.5 * var(--text-base) + 8px);
+}
+
+.rule-open:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.rule-open > svg {
+  transition: transform var(--fade) var(--ease-out);
+}
+
+.rule-open[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
+
+.rule-name {
+  font-size: var(--text-base);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.rule textarea.rule-name {
+  font-weight: 500;
+  color: var(--ink);
+  min-height: 0;
+  margin-block: -5px;
+  line-height: 1.5;
+}
+
+/* Its switch says whether a rule is on, so it never hides. */
+.rule > .rule-head > .row-actions {
+  z-index: 1;
+  gap: 4px;
+  height: calc(1.5 * var(--text-base));
+  margin-left: 16px;
+  opacity: 1;
+}
+
+.rule-switch {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: var(--control-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  cursor: pointer;
+}
+
+.rule-switch:disabled {
+  cursor: default;
+}
+
+.rule-switch::after {
+  content: "";
+  width: 28px;
+  height: 16px;
+  border-radius: 8px;
+  background:
+    radial-gradient(circle at 8px 8px, var(--ink-3) 5px, #0000 5.5px),
+    var(--field);
+  box-shadow: inset 0 0 0 1px var(--field-rule);
+}
+
+.rule-switch[aria-checked="true"]::after {
+  background:
+    radial-gradient(circle at 20px 8px, var(--rail) 5px, #0000 5.5px),
+    var(--ink);
+  box-shadow: none;
+}
+
+.rule-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  margin-top: 2px;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.rule-status[data-status="findings"] > span:first-of-type {
+  color: var(--ink);
+}
+
+.rule-status[data-status="error"] > :is(svg, span:first-of-type) {
+  color: var(--warn);
+}
+
+/* ── An open rule ─────────────────────────────────────────────────────── */
+
+.rule-body {
+  padding: 0 0 24px var(--rule-indent);
+}
+
+.rule-description {
+  max-width: calc(var(--prose-width) + 18px);
+  margin-bottom: 8px;
+}
+
+.rule-code {
+  min-height: min(calc(12lh + 26px), calc(100dvh - 260px));
+  /* What is left of the window under the tabs, with Run in sight below it,
+     also over a keyboard on the screen. */
+  max-height: min(36lh, calc(100dvh - 260px));
+  padding: 12px;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* The foot stands over the page's edge, not over the last line. */
+  scroll-margin-block: 16px 72px;
+}
+
+.rule-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-block: 12px;
+  background: var(--ground);
+}
+
+.rule-foot .rule-status {
+  margin-top: 0;
+}
+
+.rule-found[data-stale] {
+  opacity: 0.6;
+}
+
+.rule-found .rule-failure {
+  padding-block: 8px;
+}
+
+/* ── What a run came to ───────────────────────────────────────────────── */
+
+.finding {
+  font-size: var(--text-base);
+  color: var(--ink);
+}
+
+.rule-failure > .finding {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.rule-failure > .finding > svg {
+  align-self: center;
+  color: var(--warn);
+}
+
+.rule-failure > .row-line {
+  padding-left: 24px;
+}
+
+.section-link {
+  font-weight: 600;
+}
+
+.section-note {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.rule-failures + .findings {
+  border-top: 1px solid var(--rule);
+}
+
+.pacing {
+  margin-top: 32px;
+}
+
+.pacing > summary {
+  min-height: var(--control-sm);
+  /* Its arrow stands on the text's edge. */
+  margin-left: -4px;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+@media (pointer: coarse) {
+  .rule {
+    --rule-indent: 36px;
+  }
+
+  .rule-code {
+    /* Below 16px, iOS zooms the page when a field takes focus. */
+    font-size: 16px;
+  }
+
+  .rule-switch,
+  :is([data-view="rules"], [data-view="contradictions"]) .add-row {
+    height: 44px;
+  }
+
+  /* A word in a line, with a finger's height around it. */
+  .rule-found .text-action,
+  .continuity-rules .section-link {
+    position: relative;
+  }
+
+  :is(.rule-found .text-action, .continuity-rules .section-link)::after {
+    content: "";
+    position: absolute;
+    inset: -12px -8px;
+  }
+
+  .rule[data-open] .rule-open::after {
+    inset: -2px auto auto -8px;
+    width: 44px;
+    height: 44px;
+  }
+}

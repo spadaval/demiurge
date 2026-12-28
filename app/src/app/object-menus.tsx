@@ -46,7 +46,7 @@ export interface ObjectMenuOptions {
 
 /** The tab a thing opens in: a written scene opens its prose. */
 export function objectTab(
-  target: Exclude<ObjectTarget, { readonly kind: "topic" }>,
+  target: Exclude<ObjectTarget, { readonly kind: "topic" | "rule" }>,
   story: Story | null,
 ): string {
   switch (target.kind) {
@@ -187,18 +187,19 @@ export function useObjectMenu(): (
           icon: Archive,
           run: () => void talk.setStatus(topic.id, "archived"),
         },
-      target.kind !== "topic" && {
-        label:
-          target.kind === "book" ||
-          target.kind === "chapter" ||
-          target.kind === "folder"
-            ? `Delete ${target.kind}…`
-            : "Move to Trash",
-        icon: Trash2,
-        ...shortcut(DELETE),
-        danger: true,
-        run: () => void objects.remove(target),
-      },
+      target.kind !== "topic" &&
+        target.kind !== "rule" && {
+          label:
+            target.kind === "book" ||
+            target.kind === "chapter" ||
+            target.kind === "folder"
+              ? `Delete ${target.kind}…`
+              : "Move to Trash",
+          icon: Trash2,
+          ...shortcut(DELETE),
+          danger: true,
+          run: () => void objects.remove(target),
+        },
     );
   };
 }

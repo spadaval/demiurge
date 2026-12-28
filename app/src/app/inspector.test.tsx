@@ -220,7 +220,8 @@ describe("the World inspector", () => {
     expect(planning()).toEqual([
       ["Timeline", undefined],
       ["Etudes", undefined],
-      ["Contradictions", "1"],
+      ["Continuity", "1"],
+      ["World rules", undefined],
     ]);
     expect(
       view.querySelector("#sidebar-plan [aria-current='page']")?.textContent,
@@ -453,7 +454,7 @@ describe("the World inspector", () => {
       await setup(story),
       "/world?at=contradictions",
     );
-    expect(title(view)).toBe("Contradictions");
+    expect(title(view)).toBe("Continuity");
     const kept = [...view.querySelectorAll(".contradictions > li")].map(
       (row) => row.textContent,
     );
@@ -468,7 +469,7 @@ describe("the World inspector", () => {
     await follow(view, "Timeline", ".rail");
     expect(rows(view, "Events in order")[0]).toContain("1 contradiction");
     await follow(view, "1 contradiction");
-    expect(title(view)).toBe("Contradictions");
+    expect(title(view)).toBe("Continuity");
   });
 
   test("a removed record reads as removed, and the World tab closes", async () => {
@@ -1019,7 +1020,7 @@ describe("direct edits in the World inspector", () => {
     expect(report(view)).toContain(
       'Count: "Barrels of oil" rises from 1 at "The wreck" to 5 at "The spring tide", though it only falls.',
     );
-    expect(rail(view, "Contradictions")).toBe("2");
+    expect(rail(view, "Continuity")).toBe("2");
     // The field is cleared for the next value.
     expect(field<HTMLInputElement>(view, "Value").value).toBe("");
   });

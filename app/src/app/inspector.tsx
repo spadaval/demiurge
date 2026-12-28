@@ -21,11 +21,13 @@ import {
 } from "./inspector-model";
 import { recordName } from "./inspector-parts";
 import { peopleTab } from "./motivations";
+import { ContinuityPage } from "./planning-continuity";
 import { EtudesPage } from "./planning-etudes";
-import { ContradictionsPage, QuestionsPage } from "./planning-questions";
+import { QuestionsPage } from "./planning-questions";
 import { SceneOrderPage } from "./planning-scene-order";
 import { TimelinePage } from "./planning-timeline";
 import { NoticePage, RecordPage } from "./record-page";
+import { RuleAddress, RulesPage } from "./rules-page";
 import { StorySheet } from "./story-sheet";
 
 export { articleKindLabel, ViewLink } from "./inspector-parts";
@@ -92,7 +94,8 @@ const planning = {
   timeline: TimelinePage,
   "reader-order": SceneOrderPage,
   questions: QuestionsPage,
-  contradictions: ContradictionsPage,
+  contradictions: ContinuityPage,
+  rules: RulesPage,
   etudes: EtudesPage,
 } satisfies Record<InspectorView, () => ReactNode>;
 
@@ -177,10 +180,10 @@ function Page({ story, at }: { story: Story; at: InspectorAt }) {
   if (at.kind === "view") {
     const View = planning[at.view];
     return (
-      // Only Scene order has columns to fill the wider page.
+      // Scene order has columns to fill the wider page, and a rule its code.
       <div
         className={
-          at.view === "reader-order"
+          at.view === "reader-order" || at.view === "rules"
             ? "page-sheet page-sheet-wide"
             : "page-sheet"
         }
@@ -192,6 +195,8 @@ function Page({ story, at }: { story: Story; at: InspectorAt }) {
   }
   if (isArticleSubject(at.ref) && refExists(story, at.ref))
     return <ArticlePage subject={at.ref} />;
+  if (at.ref.kind === "rule" && refExists(story, at.ref))
+    return <RuleAddress id={at.ref.id} tab={worldTab(atText(at))} />;
   // Keyed, so nothing half written carries to the next record.
   const key = formatRef(at.ref);
   return at.ref.kind === "scene" ? (

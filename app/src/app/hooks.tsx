@@ -38,6 +38,9 @@ import type { ManuscriptPages } from "./manuscript-pages";
 import type { Objects } from "./objects";
 import type { PageViewStore } from "./page-view";
 import type { RecordDrafts } from "./record-drafts";
+import type { RuleChecks } from "./rule-checks";
+import type { RuleEdits } from "./rule-edits";
+import type { RulesViewStore } from "./rules-view";
 import type { createScratchpad } from "./scratchpad";
 import type { createScratchpadProcess } from "./scratchpad-process";
 import type { SidebarStore } from "./sidebar";
@@ -110,6 +113,10 @@ export interface AppServices {
   readonly bible: Bible;
   /** Runs the world's rules, and holds what the last run found. */
   readonly rules: WorldRulesService;
+  /** When they run, and what is known about each. */
+  readonly ruleChecks: RuleChecks;
+  readonly ruleEdits: RuleEdits;
+  readonly rulesView: RulesViewStore;
   /** Its storage for showing what was sent, which may be on another device. */
   readonly behindText: StorageAdapter;
   /** Story trees: ideas that aren't canon, and the nodes being written. */

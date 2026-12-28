@@ -7,7 +7,7 @@ import { createProviderStore } from "~/generate/providers";
 import { createSharedSettings } from "~/generate/shared-settings";
 import { createLayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
-import { createWorldRules } from "~/story/rules";
+import { createWorldRules, type WorldRulesService } from "~/story/rules";
 import { registerTrashGuard, watchBeats } from "~/story/store";
 import { trashedDocuments } from "~/story/trash";
 import { prepareWiki } from "~/story/wiki";
@@ -41,6 +41,9 @@ import { createObjects, objectOfKey, storedName } from "./objects";
 import { createPageViewStore } from "./page-view";
 import { createRecordDrafts } from "./record-drafts";
 import { createRenames } from "./renames";
+import { createRuleChecks } from "./rule-checks";
+import { createRuleEdits } from "./rule-edits";
+import { createRulesViewStore } from "./rules-view";
 import { createScratchpad } from "./scratchpad";
 import { createScratchpadProcess } from "./scratchpad-process";
 import { createSidebarStore } from "./sidebar";
@@ -82,6 +85,8 @@ export interface AppServicesInput {
   readonly worlds?: WorldManagement;
   /** Who is signed in. Defaults to a site without accounts. */
   readonly account?: Account;
+  /** Runs the world's rules. Defaults to the browser's sandbox. */
+  readonly rules?: WorldRulesService;
   /** Reaches the server worlds sync with. Without it nothing here syncs. */
   readonly transport?: SyncTransport;
 }
@@ -135,7 +140,11 @@ export async function createAppServices(
   const defaults = createAgentDefaultsStore(keyValue, workspace.worldId);
   // Talk turns write the bible through the bible service's storage, so what
   // the model changes shows in open scenes and the World inspector at once.
-  const rules = createWorldRules({ sandbox: createRuleSandbox() });
+  const ruleChecks = createRuleChecks({
+    bible,
+    service: input.rules ?? createWorldRules({ sandbox: createRuleSandbox() }),
+  });
+  const rules = ruleChecks.service;
   const talk = createAppTalk({
     storage: bible.storage,
     behindText,
@@ -373,6 +382,14 @@ export async function createAppServices(
   const records = createRecordDrafts(bible, (text) =>
     objects.notice.set({ text, error: true }),
   );
+  const rulesView = createRulesViewStore(keyValue, workspace.worldId);
+  const ruleEdits = createRuleEdits({
+    bible,
+    objects,
+    records,
+    checks: ruleChecks,
+    view: rulesView,
+  });
   const whatNext = createWhatNext({
     documentWork,
     workspace,
@@ -452,6 +469,9 @@ export async function createAppServices(
     trees,
     talk,
     rules,
+    ruleChecks,
+    ruleEdits,
+    rulesView,
     coAuthor,
     titleDrafts,
     worldFile: createWorldFile({

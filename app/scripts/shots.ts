@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type Chrome, openChrome, serveApp, sleep } from "./chrome";
 import { seedDossier } from "./dossier-seed";
+import { RULES_WORLD, RUNNING_WORLD } from "./rules-seed";
 import { seedTree } from "./story-tree-seed";
 import { ERAS_WORLD, LOOPED_WORLD } from "./timeline-seed";
 
@@ -245,6 +246,27 @@ const until = (test: string, what: string) =>
 const ALL_CONVERSATIONS = `await press(document.querySelector(".thread-head") ? "Back to all conversations" : "All conversations", "click");`;
 const conversation = (title: string) =>
   `if (!document.querySelector(".conversations")) { ${ALL_CONVERSATIONS} } { const row = [...document.querySelectorAll(".conversation-open")].find((b) => b.textContent.startsWith(${JSON.stringify(title)})); if (!row) throw new Error("not listed: " + ${JSON.stringify(title)}); row.click(); } await wait(400);`;
+/** The world's own rules, once they have run. */
+const RAN = until(
+  `!document.querySelector('[data-status="running"]') && [...document.querySelectorAll(".section-note")].every((note) => note.textContent !== "Running")`,
+  "the end of the run",
+);
+/** The line under the caret and Run are in sight, also over a keyboard. */
+const WRITE_RULE = `${press("Tidecraft always")} {
+  const code = document.querySelector(".rule-code");
+  code.focus();
+  code.setSelectionRange(170, 170);
+  await wait(300);
+  const seen = (el) => { const b = el.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; };
+  if (!seen(code) || !seen(document.querySelector(".rule-foot button"))) throw new Error("the code or Run is out of sight");
+}`;
+const rules = (name: string, act: string, seed = RULES_WORLD): Shot => ({
+  name: `rules${name && `-${name}`}`,
+  at: "/world?at=rules",
+  empty: true,
+  seed,
+  act,
+});
 const DONE = until(
   `document.querySelector(".changed-things") && !document.querySelector(".doing")`,
   "what the turn changed",
@@ -280,6 +302,10 @@ const CHANGES_SHOW = `
 
 /** The co-author beside a page: closed is every other shot. */
 const CO_AUTHOR: readonly Shot[] = [
+  {
+    ...rules("beside", `${RAN} ${press("Every scene has")} ${BESIDE}`),
+    everywhere: true,
+  },
   { name: "co-author-closed", at: BEATS, everywhere: true },
   { ...beside("following", BEATS, ""), keepsLine: true },
   beside(
@@ -688,6 +714,29 @@ const SHOTS: readonly Shot[] = [
   { name: "timeline", at: "/world?at=timeline" },
   { name: "questions", at: "/world?at=questions" },
   { name: "contradictions", at: "/world?at=contradictions" },
+  rules("", RAN),
+  // While a rule that never ends still has its two seconds.
+  rules(
+    "running",
+    until(`document.querySelector('[data-status="running"]')`, "a run"),
+    RUNNING_WORLD,
+  ),
+  rules("add", RAN + press("Add rule")),
+  rules("finding", RAN + press("Every scene has")),
+  rules("error", RAN + press("Tidecraft always")),
+  // Someone writes in the code, with the keyboard up where there is one.
+  { ...rules("writing", RAN + WRITE_RULE), everywhere: true },
+  rules(
+    "removed",
+    `${RAN} ${press("More actions for Tidecraft")} ${press("Remove rule")}`,
+  ),
+  { ...rules("", RAN), name: "continuity", at: "/world?at=contradictions" },
+  {
+    ...rules("", ""),
+    name: "continuity-pacing",
+    at: "/world?at=contradictions",
+    act: `${RAN} ${press("Pacing")} document.querySelector(".pacing").scrollIntoView({ block: "end" }); await wait(200);`,
+  },
   { name: "scene-order", at: "/world?at=reader-order" },
   { name: "article", at: "/world?at=actor:ardelia" },
   // A written scene's record: its page, with Details open.
@@ -840,7 +889,14 @@ const SHOTS: readonly Shot[] = [
   { name: "quantity", at: "/world?at=count:lamps" },
   { name: "question", at: "/world?at=open-question:who-lit-lamps" },
   { name: "record-gone", at: "/world?at=drive:gone" },
-  ...["timeline", "etudes", "questions", "contradictions", "reader-order"].map(
+  ...[
+    "timeline",
+    "etudes",
+    "questions",
+    "contradictions",
+    "reader-order",
+    "rules",
+  ].map(
     (view): Shot => ({
       name: `empty-${view}`,
       at: `/world?at=${view}`,

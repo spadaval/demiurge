@@ -27,6 +27,7 @@ import { InSidebar } from "./object-menus";
 import { ObjectsHost } from "./objects-host";
 import { LENSES, placeOfTab } from "./rail-place";
 import { AddButton } from "./rail-tree";
+import { ruleFindings } from "./rule-checks";
 import { Segmented } from "./segmented";
 import type { SidebarMode } from "./sidebar";
 import { StoryTreeList, useStoryTreeRows } from "./story-tree-sidebar";
@@ -275,13 +276,21 @@ const COUNTED: ReadonlySet<InspectorView> = new Set([
 
 /** The half's planning pages, which stay in sight under its list. */
 function Lenses({ mode }: { mode: SidebarMode }) {
-  const { bible } = useServices();
+  const { bible, ruleChecks } = useServices();
   const state = useStore(bible.state);
+  const checks = useStore(ruleChecks.state);
   const counts = useMemo(() => {
     if (state.kind !== "ready") return null;
     const story = activeStory(state.story);
     return inspectorCounts(story, storyContradictions(story));
   }, [state]);
+  // What the rules last found. No run is waited for, and none is begun here.
+  const broken =
+    state.kind === "ready" ? ruleFindings(checks, state.story).length : 0;
+  const countOf = (id: InspectorView) =>
+    COUNTED.has(id)
+      ? (counts?.[id] ?? 0) + (id === "contradictions" ? broken : 0)
+      : 0;
   return (
     <ul className="rail-places" id="sidebar-plan">
       {LENSES[mode].map((id) => (
@@ -290,7 +299,7 @@ function Lenses({ mode }: { mode: SidebarMode }) {
           tab={worldTab(id)}
           icon={viewIcons[id]}
           label={viewTitle(id)}
-          count={COUNTED.has(id) ? (counts?.[id] ?? 0) : 0}
+          count={countOf(id)}
         />
       ))}
       {mode === "manuscript" && (

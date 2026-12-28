@@ -1,6 +1,6 @@
 /**
  * The frame of the World's planning pages (Scene order, Timeline, Etudes, Open
- * questions, Contradictions): a title, one line of counts, the list with the
+ * questions, Continuity, World rules): a title, one line of counts, the list with the
  * way to add to it at its end, and a drawing with a prompt while there is
  * nothing to list.
  */
@@ -37,6 +37,10 @@ const pages = {
     empty: "Nothing in your world disagrees with itself.",
     action: "Add contradiction",
   },
+  rules: {
+    empty: "What has to hold in your world, checked against your story.",
+    action: "Add rule",
+  },
 } satisfies Record<InspectorView, { empty: string; action: string }>;
 
 const fields = {
@@ -48,12 +52,16 @@ const fields = {
   },
 };
 
+const isWritten = (view: InspectorView): view is keyof typeof fields =>
+  Object.hasOwn(fields, view);
+
 export function PlanningPage({
   view,
   empty,
   meta,
   tools,
   adds = true,
+  add,
   addForm,
   children,
   after,
@@ -66,6 +74,8 @@ export function PlanningPage({
   tools?: ReactNode;
   /** Whether a new one would show in the list as it is. */
   adds?: boolean;
+  /** Its own way to add one, where a button and a form aren't it. */
+  add?: (empty: boolean) => ReactNode;
   /** The form that adds one, where a line of text isn't enough. */
   addForm?: (form: OpenForm) => ReactNode;
   /** The list a new one joins, which ends with the way to add it. */
@@ -99,7 +109,7 @@ export function PlanningPage({
       <span>{page.action}</span>
     </button>
   );
-  const line = view !== "reader-order" && view !== "etudes" && adding && (
+  const line = isWritten(view) && adding && (
     <TextForm
       {...fields[view]}
       name={page.action}
@@ -120,6 +130,7 @@ export function PlanningPage({
     />
   );
   const form = adding && addForm ? addForm(adding) : line;
+  const adder = add ? add(empty) : form || action;
   const title = <h1 className="page-title sheet-title">{viewTitle(view)}</h1>;
   if (empty)
     return (
@@ -127,7 +138,7 @@ export function PlanningPage({
         <EmptySky view={view} />
         {title}
         <p>{page.empty}</p>
-        {form || action}
+        {adder}
       </div>
     );
   return (
@@ -138,7 +149,7 @@ export function PlanningPage({
         <p className="page-meta report-summary">{meta}</p>
       </header>
       {children}
-      {form || action}
+      {adder}
       {after}
     </>
   );

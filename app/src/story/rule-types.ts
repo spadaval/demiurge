@@ -22,29 +22,28 @@ const strip = (code: string) =>
     disableESTransforms: true,
   }).code;
 
-function mistakeIn(code: string): string | null {
+/** The code without its types, or why it can't be read. */
+function read(code: string): { readonly js: string } | { readonly no: string } {
   try {
-    strip(code);
-    return null;
+    return { js: strip(code) };
   } catch (cause) {
-    return cause instanceof Error ? cause.message : String(cause);
+    return { no: cause instanceof Error ? cause.message : String(cause) };
   }
 }
 
 /** The code as JavaScript, on the lines it was on, or what is wrong with it. */
 export function readRule(code: string): string | RuleMistake {
-  const mistake = mistakeIn(code);
-  if (mistake === null)
-    return strip(code).slice(START.length).replace(/\n;$/, "");
+  const first = read(code);
+  if ("js" in first) return first.js.slice(START.length).replace(/\n;$/, "");
   // It gives up on an arrow function at its first line, wherever the mistake
   // is. The same body in a plain function shows the place.
-  const text =
-    mistakeIn(
-      code.replace(
-        ARROW,
-        (head) => `function (world)${head.replace(/[^\n]/g, "")}`,
-      ),
-    ) ?? mistake;
+  const again = read(
+    code.replace(
+      ARROW,
+      (head) => `function (world)${head.replace(/[^\n]/g, "")}`,
+    ),
+  );
+  const text = "no" in again ? again.no : first.no;
   // `Unexpected token (3:5)`, the lines as the code has them.
   const line = /\((\d+):\d+\)/.exec(text)?.[1];
   return {

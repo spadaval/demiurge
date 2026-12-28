@@ -21,6 +21,8 @@ Its code can come from the model, from another device or from a file somebody se
 - Outside a browser there is none, so rules aren't run there. The CLI's `contradictions` and a co-author without a sandbox name the rules that are on as "not executed outside browser sandbox". `script-in-place.ts` keeps nothing in, and is for tests on rules they wrote themselves. The co-author's `rules` is apart from its `scripts` for that reason.
 - A rule can take hold of the port its worker answers through, and send what it likes. That gains it nothing: whatever arrives is read as data, and only plain text and refs are kept of it. The first message that isn't an answer ends the run, since one that never stops sending would keep the page busy.
 - What it returns is never run, shown as HTML or stored.
+- A rule's code has at most 50,000 characters, also in a file or a record from another device, which no command went over. What the types' worker sends back is held to the same length, or it isn't run.
+- `sourceMappingURL` and `sourceURL` comments are unmarked before the code runs, since the browser's tools would fetch the first.
 
 `bun run check:script` tries each of these in Chrome.
 
@@ -42,6 +44,20 @@ Four rules run at a time, so one that never ends doesn't hold up the others.
 
 `WorldRulesService` holds the last run in memory, by a digest of the story and of the rules that are on. The same story isn't run twice, and nothing about a run is stored. `run` is for the world as it is. `test` runs given rules, on or off, and leaves the last run alone: it is for trying one rule, and for a story that may never be saved.
 
+One run is under way at a time. A `run` of another story, or of other rules, stops it: its workers end, and whoever asked for it is told that each of its rules is `not_run`, which nobody may take for a pass. A story that is back at the last run's stops it too, and has its answer already.
+
+## When rules run
+
+`app/src/app/rule-checks.ts` decides, over the service. They run:
+
+- as World rules or Continuity opens, unless the last run was of the same story and rules;
+- one second after the story or a rule was last saved, while one of those pages is open. Several saves in a row are one run, and the timer goes with the page;
+- when the writer presses Run (that rule alone, on or off) or Run again (all that are on), or the co-author checks the world.
+
+They never run on a key, because what is typed isn't stored before its field is left, and never by themselves with neither page open.
+
+What each rule was found to do is kept there with the code it ran as. The pages and the sidebar's count take a result only while the rule is written the same, so a rule that was changed isn't shown as passing. `bun run check:rules` times typing in a rule while the rules run on a book of 200 scenes.
+
 ## Types
 
 `sucrase` takes the types out (`app/src/story/rule-types.ts`). It is in a worker of its own (46 kB compressed), started when a rule is run and never before. That worker is there because code can be written to take hours to read: 40 nested `<T>(a = ` do. In a worker, reading ends with the rule's 2 seconds. It is no sandbox, and needs none, since reading code runs none of it. Nothing checks the types: a wrong name shows as a `runtime` error or as a rule that finds nothing.
@@ -52,5 +68,7 @@ Four rules run at a time, so one that never ends doesn't hold up the others.
 
 ## Known limits
 
+- What the rules found isn't stored, so after a reload the sidebar counts it once World rules or Continuity was opened.
+- A check the co-author makes of an older story can be stopped by the page's run of a newer one. It is told so.
 - A rule can still use a processor for its 2 seconds, and memory with it.
 - An ID written in a rule's code is only text. It isn't changed when that record is folded into another, and nothing says so but the rule finding less.

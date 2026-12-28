@@ -32,7 +32,9 @@ export const INSPECTOR_VIEWS = [
   { id: "timeline", title: "Timeline" },
   { id: "etudes", title: "Etudes" },
   { id: "reader-order", title: "Scene order" },
-  { id: "contradictions", title: "Contradictions" },
+  // The address is from when it held those alone.
+  { id: "contradictions", title: "Continuity" },
+  { id: "rules", title: "World rules" },
 ] as const;
 
 export type InspectorView = (typeof INSPECTOR_VIEWS)[number]["id"];
@@ -145,6 +147,7 @@ export function inspectorCounts(
     "reader-order": story.scenes.length,
     etudes: story.etudes.length,
     contradictions: contradictions.length,
+    rules: story.rules.length,
   };
 }
 

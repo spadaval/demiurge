@@ -13,6 +13,7 @@ import { createAppRouter } from "~/app/router";
 import { createAppServices } from "~/app/services";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
+import type { WorldRulesService } from "~/story/rules";
 import { loadStory, saveStory } from "~/story/store";
 import type { Story } from "~/story/story";
 import { createStorageConnection } from "~/workspace/connection";
@@ -36,6 +37,14 @@ export const resize = (width: number) =>
     pageWidth = width;
     for (const tell of [...resized]) tell();
   });
+
+/** Closes the page on show, which would otherwise go on taking focus and keys. */
+function close() {
+  act(() => root?.unmount());
+  container?.remove();
+  root = undefined;
+  container = undefined;
+}
 
 /** Lets a test file say how wide its pages are, and clears up after each. */
 export function worldPages() {
@@ -64,8 +73,7 @@ export function worldPages() {
     },
   });
   afterEach(() => {
-    act(() => root?.unmount());
-    container?.remove();
+    close();
     pageWidth = NARROW;
   });
   afterAll(() => {
@@ -88,13 +96,17 @@ export async function showWorld(
     at = "timeline",
     readOnly = false,
     kept: before = {},
+    rules,
   }: {
     at?: string;
     readOnly?: boolean;
     /** What an earlier visit left in the browser. */
     kept?: Readonly<Record<string, string>>;
+    /** What runs the world's rules: a test's browser has no sandbox. */
+    rules?: WorldRulesService;
   } = {},
 ) {
+  close();
   storage = createMemoryStorage();
   (await saveStory(storage, story, 1))._unsafeUnwrap();
   const kept = new Map<string, string>(Object.entries(before));
@@ -127,6 +139,7 @@ export async function showWorld(
       storage: "indexeddb",
       worldName: null,
     },
+    ...(rules ? { rules } : {}),
   });
   const router = createAppRouter(
     workspace,

@@ -34,7 +34,7 @@ import {
   type StoryStoreError,
   transactStory,
 } from "~/story/store";
-import type { Ref, Story, WikiFolder } from "~/story/story";
+import type { Ref, Story, StoryRule, WikiFolder } from "~/story/story";
 import {
   activeStory,
   canonicalStory,
@@ -70,6 +70,8 @@ export type ObjectTarget =
   | { readonly kind: "topic"; readonly id: string }
   /** A document that is no scene's prose and no article's. */
   | { readonly kind: "draft"; readonly id: string }
+  /** One of the world's rules, a row of the World rules page. */
+  | { readonly kind: "rule"; readonly id: string }
   | { readonly kind: "article"; readonly ref: Ref };
 
 /** What names a thing's row in the sidebar. */
@@ -100,6 +102,11 @@ export function objectOfKey(key: string): ObjectTarget | null {
       return null;
   }
 }
+
+export type RuleCommand = Extract<
+  StoryCommand,
+  { type: "addRule" | "updateRule" | "removeRule" }
+>;
 
 export interface ObjectNotice {
   readonly text: string;
@@ -214,12 +221,15 @@ function namedIn(story: Story, target: ObjectTarget): string | null {
   if (list) return list.find((x) => x.id === objectId(target))?.title ?? null;
   if (target.kind === "folder")
     return story.folders.find((f) => f.id === target.id)?.name ?? null;
+  if (target.kind === "rule") return ruleIn(story, target.id)?.name ?? null;
   if (target.kind !== "article") return null;
   const { ref } = target;
   return ref.kind === "actor" || ref.kind === "object" || ref.kind === "entity"
     ? (articleRecord(story, { kind: ref.kind, id: ref.id })?.name ?? null)
     : null;
 }
+const ruleIn = (story: Story, id: string) =>
+  story.rules.find((rule) => rule.id === id);
 const objectId = (target: ObjectTarget) =>
   target.kind === "article" ? target.ref.id : target.id;
 
@@ -281,6 +291,10 @@ export function objectName(
           : undefined;
       return record?.name.trim() || "Untitled";
     }
+    case "rule":
+      return (
+        (story && ruleIn(story, target.id)?.name.trim()) || "Untitled rule"
+      );
     case "tree": {
       const state = trees.state.get();
       const tree =
@@ -398,6 +412,43 @@ const MOVE_LABELS = {
   chapter: "moveChapter",
   scene: "moveScene",
 } as const satisfies Record<Unit["kind"], StoryCommand["type"]>;
+
+const RULE_GONE = "The rule is no longer here.";
+const RULE_CHANGED = "The rule was changed again since.";
+
+const ruleParts = ({
+  name,
+  description,
+  code,
+  enabled,
+  tags = [],
+}: StoryRule) => ({
+  name,
+  description,
+  code,
+  enabled,
+  tags,
+});
+type RuleParts = Partial<ReturnType<typeof ruleParts>>;
+/** Those of `from` that differ between the two others. */
+const changedParts = (
+  was: StoryRule,
+  made: StoryRule,
+  from: StoryRule = was,
+): RuleParts => {
+  const [a, b, parts] = [ruleParts(was), ruleParts(made), ruleParts(from)];
+  return Object.fromEntries(
+    Object.entries(parts).filter(
+      ([key]) =>
+        JSON.stringify(Reflect.get(a, key)) !==
+        JSON.stringify(Reflect.get(b, key)),
+    ),
+  );
+};
+const sameParts = (a: RuleParts, b: RuleParts) =>
+  JSON.stringify(a) === JSON.stringify(b);
+const sameRule = (a: StoryRule, b: StoryRule) =>
+  sameParts(ruleParts(a), ruleParts(b));
 
 export function createObjects(input: ObjectsInput) {
   const { bible, workspace, trash, trees, talk, sidebar } = input;
@@ -692,6 +743,77 @@ export function createObjects(input: ObjectsInput) {
     return null;
   };
 
+  /** The words on a rule's toast. */
+  const ruleSaid = (command: RuleCommand, was: StoryRule): string => {
+    const called = quoted(was.name.trim() || "Untitled rule");
+    if (command.type !== "updateRule")
+      return command.type === "addRule"
+        ? `Added ${called}.`
+        : `Removed ${called}.`;
+    if (command.name !== undefined)
+      return `Renamed ${called} to ${quoted(command.name)}.`;
+    if (command.enabled !== undefined)
+      return `Turned ${called} ${command.enabled ? "on" : "off"}.`;
+    return `Changed the ${command.code === undefined ? "description" : "code"} of ${called}.`;
+  };
+  /**
+   * Adds, changes or removes a rule, and offers the command that takes it
+   * back, for as long as the rule is what this made of it.
+   */
+  const changeRule = (command: RuleCommand): Promise<string | null> =>
+    inTurn(async () => {
+      if (workspace.readOnly) return "This tab is read-only.";
+      const { id } = command;
+      const done = await bible.edits.track(
+        executeStoryCommand(doing(command.type), command),
+      );
+      if (done.isErr()) return describe(done.error);
+      await bible.refresh();
+      const was = ruleIn(done.value.before, id);
+      const made = ruleIn(done.value.story, id);
+      const known = made ?? was;
+      if (!known || (was && made && sameRule(was, made))) return null;
+      const back: RuleCommand = !was
+        ? { type: "removeRule", id }
+        : !made
+          ? { ...ruleParts(was), type: "addRule", id }
+          : { ...changedParts(was, made), type: "updateRule", id };
+      canUndo({
+        target: { kind: "rule", id },
+        text: ruleSaid(command, was ?? known),
+        // Nothing else brings back a rule that is gone.
+        brief: made !== undefined,
+        ...(was && made
+          ? {}
+          : { still: () => gone({ kind: "rule", id }) === !made }),
+        undo: async () => {
+          const refused = await inTurn(() =>
+            settled(
+              executeStoryCommandIf(doing(back.type), back, (before) => {
+                const now = ruleIn(before, id);
+                if (!made) return null;
+                if (!now) return RULE_GONE;
+                return was
+                  ? sameParts(
+                      changedParts(was, made, now),
+                      changedParts(was, made, made),
+                    )
+                    ? null
+                    : RULE_CHANGED
+                  : sameRule(now, made)
+                    ? null
+                    : RULE_CHANGED;
+              }),
+            ),
+          );
+          return refused && [RULE_GONE, RULE_CHANGED].includes(refused.text)
+            ? { ...refused, final: true }
+            : refused;
+        },
+      });
+      return null;
+    });
+
   const removeContainer = (kind: "book" | "chapter", id: string) => {
     const title = name({ kind, id });
     return removeWith<RemovedContainer>(
@@ -983,6 +1105,7 @@ export function createObjects(input: ObjectsInput) {
     name,
 
     rename,
+    changeRule,
     /**
      * The same from a field over the name, which a refusal must be shown on:
      * the sidebar's, or one that says whether it is still `shown`. Without
@@ -1221,8 +1344,10 @@ export function createObjects(input: ObjectsInput) {
             });
           return;
         }
-        // A discussion is resolved or archived, never removed.
+        // A discussion is resolved or archived, never removed, and a rule
+        // goes from its own page (`rule-edits.ts`).
         case "topic":
+        case "rule":
           return;
       }
     },

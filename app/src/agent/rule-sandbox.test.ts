@@ -33,6 +33,7 @@ import {
   worldStateAt,
 } from "../story/world-state";
 import { compareEvents, compileChronology } from "../time/chronology";
+import type { Constraint, TimeEvent } from "../time/timeline";
 import { createRuleSandbox } from "./rule-sandbox";
 import { rulesInPlace } from "./rules-in-place";
 import { scriptInPlace } from "./script-in-place";
@@ -298,4 +299,70 @@ describe("the starter rules", () => {
           await runWorldRules(story, { sandbox, rules: [template] }),
         ).toEqual({ findings: [], errors: [] });
     });
+});
+
+test("a value since an event called null isn't one that always held", async () => {
+  const told = RULE_WORLDS["object-in-hand"]?.broken as Story;
+  const [event, later] = told.timeline.events as [TimeEvent, TimeEvent];
+  const [link] = told.timeline.constraints as [Constraint];
+  const member = (id: string, span: { since?: string; until?: string }) => ({
+    id,
+    member: "mara",
+    group: "harbour",
+    role: id,
+    ...span,
+  });
+  const story: Story = {
+    ...told,
+    timeline: {
+      ...told.timeline,
+      events: [{ ...event, id: "null" }, later],
+      constraints: [{ ...link, a: "null", b: later.id }],
+    },
+    participants: [],
+    entityStates: [],
+    memberships: [
+      member("always", {}),
+      member("joined", { since: "null" }),
+      member("not yet", { since: later.id }),
+      member("left", { until: "null" }),
+    ],
+  };
+  const world: RuleWorld = new Function(`return ${ruleWorldOf.toString()}`)()(
+    JSON.parse(JSON.stringify(await ruleWorldSnapshot(story))),
+  );
+  expect(
+    world
+      .stateAt(later.id)
+      ?.memberships.map(({ state }) => [
+        state.status,
+        state.status === "uncertain" ? undefined : state.since,
+      ]),
+  ).toEqual([
+    ["holds", null],
+    ["holds", "null"],
+    ["absent", null],
+    ["absent", "null"],
+  ]);
+});
+
+test("a worker isn't started for a run already stopped", async () => {
+  const had = globalThis.Worker;
+  let started = 0;
+  globalThis.Worker = class {
+    constructor() {
+      started++;
+    }
+  } as unknown as typeof Worker;
+  try {
+    const read = createRuleSandbox().read({
+      code: "() => []",
+      ms: 1000,
+      signal: AbortSignal.abort(),
+    });
+    expect(await read).toMatchObject({ kind: "failed", why: "stopped" });
+    expect(started).toBe(0);
+  } finally {
+    globalThis.Worker = had;
+  }
 });
