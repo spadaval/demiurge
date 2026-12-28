@@ -175,6 +175,7 @@ describe("what is known of a rule", () => {
     // Off, it is no part of what the story breaks.
     save({ rules: [rule("a", "one", false)] });
     expect(ruleFindings(checks.state.get(), story())).toEqual([]);
+    expect(known("a")).toBe("Off");
   });
 
   test("a run that breaks fails each rule rather than leaving its pass", async () => {

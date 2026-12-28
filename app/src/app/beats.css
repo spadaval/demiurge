@@ -89,7 +89,10 @@
 }
 
 .beat-grip {
-  touch-action: none;
+  /* A swipe scrolls. A finger that rests on it first drags (startDrag). */
+  touch-action: pan-y;
+  -webkit-touch-callout: none;
+  user-select: none;
   cursor: grab;
 }
 

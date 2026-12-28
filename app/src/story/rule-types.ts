@@ -13,8 +13,10 @@ export interface RuleMistake {
 
 const START = "const rule = ";
 
-/** `(world: RuleWorld): RuleFinding[] =>`, before a body in braces. */
-const ARROW = /^\s*\([^()]*\)\s*(?::[^=(){}]*)?=>(?=\s*\{)/;
+/** `(world: RuleWorld): RuleFinding[] =>`, before a body in braces, and any
+ * comments above it. */
+const ARROW =
+  /^(?:\s|\/\/[^\n]*\n|\/\*(?:(?!\*\/)[\s\S])*\*\/)*\([^()]*\)\s*(?::[^=(){}]*)?=>(?=\s*\{)/;
 
 const strip = (code: string) =>
   transform(`${START}${code}\n;`, {

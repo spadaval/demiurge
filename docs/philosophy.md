@@ -66,7 +66,7 @@ This was learned from use. The app used to report a person with no drive, and se
 
 The model doesn't parse prose for meaning. It records what is true and what each scene does with it, and subtext is the gap between the two.
 
-- **Authorial subtext** is what the model holds as true and the surface of the prose doesn't say. A scene's `implies` names a record the reader can infer, and `withholds` names one kept from the reader where they would expect it. If a subtext matters to no other scene, leave it in the prose.
+- **Authorial subtext** is what the model holds as true and the surface of the prose doesn't say. The `implies` of a scene or a beat names a record the reader can infer, and `withholds` names one kept from the reader where they would expect it. If a subtext matters to no other scene, leave it in the prose.
 - **Ambiguity meant for the reader stays open.** An open question marked `leftOpen` stays unanswered in the telling on purpose, whether or not the author knows the answer. Don't choose an answer to tidy the model.
 - **Characters who see one event differently** are modeled as competing accounts. The event's own summary is what really happened, each `Version` is one account of it, and a `Knowledge` record says which account someone believes and since when. Don't try to work this out from how the prose is worded.
 
@@ -79,7 +79,7 @@ A writer should be able to change the world upstream and see what follows, inste
 - **Contradictions.** `storyContradictions` finds a fixed set of problems, such as an effect placed before its cause, and Continuity lists them. `traceDependents` lists the records and prose that may still state the old version after a change.
 - **Typed beats.** A beat is a record in the story bible, with optional links to what it shows, reveals, hints at, holds back, plants, pays off, tests or relies on. The checks read those links as they read a scene's.
 - **World rules.** A writer or the co-author writes a world's own laws as small TypeScript functions, run in a sandbox. They are on the World rules page, and what they find is on Continuity.
-- **Pacing.** Continuity also notes stretches where nothing structural changes, folded away under Pacing. It is an observation and never a gap.
+- **Pacing.** Continuity also notes stretches where nothing structural changes, set-ups and questions left waiting unusually long, and threads that go quiet, folded away under Pacing. It is an observation and never a gap.
 - **What-if checks.** The app can say what a change would break, resolve or move before it is made. The co-author asks for it (`check`), and Simulate shows it for every change upstream that the Director suggests.
 
 **Simulating forward** is Simulate, in What happens next and on a scene's own tools ([Simulation](rebuild/simulation.md)):

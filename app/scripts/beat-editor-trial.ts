@@ -388,6 +388,43 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await sleep(100);
     await orderIs("Escape", [A, B, C, E, D].join("|"), text);
 
+    if (touch) {
+      step = "swiped on its grip";
+      await inSight(D);
+      const scrolled = () =>
+        page.evaluate(`document.querySelector(".page").scrollTop`);
+      const from = (await scrolled()) as number;
+      const at = (await page.evaluate(
+        `(${grip(D)}).getBoundingClientRect().top`,
+      )) as number;
+      let line: unknown;
+      const seen = async () => {
+        line = await page.evaluate(`!!document.querySelector(".beats-drop")`);
+      };
+      for (const by of [250, -250]) {
+        const before = (await scrolled()) as number;
+        const y = by < 0 ? at + by : at + by / 2;
+        await drag(page, grip(D), y, touch, seen, 0);
+        same("a swipe on a grip takes hold of a beat", line, false);
+        const moved = Math.abs(((await scrolled()) as number) - before);
+        if (moved < 50)
+          problems.push(`${width}px: a swipe on a grip scrolled ${moved}px`);
+      }
+      await orderIs("a swipe", [A, B, C, E, D].join("|"), text);
+      await page.evaluate(
+        `document.querySelector(".page").scrollTop = ${from}`,
+      );
+
+      step = "held and let go";
+      await inSight(D);
+      const middle = (await page.evaluate(
+        `(() => { const { top, height } = (${grip(D)}).getBoundingClientRect(); return top + height / 2; })()`,
+      )) as number;
+      await drag(page, grip(D), middle, touch, seen);
+      same("a finger that rests on a grip has hold", line, true);
+      await orderIs("letting go", [A, B, C, E, D].join("|"), text);
+    }
+
     step = "moved by keyboard";
     await page.evaluate(`(${card(B)}).querySelector(".beat-name").focus()`);
     await key(page, "ArrowUp", { modifiers: ALT });

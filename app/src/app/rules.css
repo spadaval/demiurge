@@ -258,6 +258,15 @@
     inset: -12px -8px;
   }
 
+  /* Names in a line, each as tall as a finger and clear of the next line's. */
+  :is(.findings, .contradictions, .rule-failures, .pacing)
+    .row-body
+    :is(.ref, .row-link, .text-action) {
+    display: inline-block;
+    max-width: 100%;
+    padding-block: calc((44px - 1lh) / 2);
+  }
+
   .rule[data-open] .rule-open::after {
     inset: -2px auto auto -8px;
     width: 44px;

@@ -19,12 +19,22 @@ const trial = {
   starter,
   /** A world that breaks the first starter rule, and has no rule yet. */
   broken: () => fill(RULE_WORLDS[starter.id]?.broken as Story),
-  /** A book of 200 scenes, with the starters and one rule that never ends. */
+  /**
+   * A book of 200 scenes, with the starters, a rule that finds a scene
+   * and one that never ends.
+   */
   long: () =>
     fill({
       ...longTypedStory(),
       rules: [
         ...RULE_TEMPLATES.map((rule) => ({ ...rule, enabled: true })),
+        {
+          id: "names-a-scene",
+          name: "Names a scene",
+          description: "",
+          enabled: true,
+          code: '({ story }) => [{ message: "Here.", refs: ["scene:" + story.scenes[0].id] }]',
+        },
         {
           id: "zz-forever",
           name: "Never ends",

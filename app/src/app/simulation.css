@@ -117,6 +117,13 @@
   min-height: var(--control);
 }
 
+/* What Run was pressed without, where a finger finds no tooltip. */
+.simulate[data-asked]
+:is([data-needed]:not(div), div[data-needed] [aria-haspopup]) {
+  outline: 2px solid var(--warn);
+  outline-offset: 2px;
+}
+
 .simulate-opens:is(div) {
   display: flex;
   flex-wrap: wrap;

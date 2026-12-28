@@ -182,6 +182,31 @@ describe("a rule that fails", () => {
     });
   });
 
+  test("the line is the one the writer sees, under blank lines and comments", async () => {
+    const body = (mistake: string) =>
+      `(world: RuleWorld): RuleFinding[] => {\n  const a: any = null;\n  ${mistake}\n  return [];\n}`;
+    for (const above of [
+      "",
+      "\n\n",
+      "// a law\n",
+      "/* (a)\n * law */\n\n// b\n",
+    ])
+      for (const [kind, mistake] of [
+        ["syntax", "const b = [;"],
+        ["runtime", "a.b;"],
+      ] as const)
+        expect(await errorOf(above + body(mistake))).toMatchObject({
+          kind,
+          line: above.split("\n").length + 2,
+        });
+    // Many comments before what is no function don't take long to give up on.
+    const from = performance.now();
+    expect(await errorOf(`${"/**/ ".repeat(2000)}nothing here`)).toMatchObject({
+      kind: "syntax",
+    });
+    expect(performance.now() - from).toBeLessThan(1000);
+  });
+
   test("whatever isn't a list of findings is refused", async () => {
     for (const returned of [
       "undefined",

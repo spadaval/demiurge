@@ -74,6 +74,12 @@ async function theScreen(width: number) {
     await page.evaluate(`${inPage}; ${stubModel(model)}; true`);
   };
   const reload = async (model: Parameters<typeof stubModel>[0] = {}) => {
+    // While a save is on its way the app asks before leaving. Headless Chrome
+    // shows that question to nobody, and the page then never answers again.
+    await page.until(
+      `window.dispatchEvent(new Event("beforeunload", { cancelable: true }))`,
+      "the app to have saved, and let the page go",
+    );
     await page.evaluate("globalThis.trial = undefined; location.reload()");
     await sleep(300);
     await ready(model);
@@ -159,15 +165,26 @@ async function theScreen(width: number) {
     for (const name of ["Ivo", "Mara"])
       if (await call(`!!(${control(`Take out ${name}`)})`))
         await tap(control(`Take out ${name}`));
-    expect(
-      "Run waits for a time and somebody",
-      await call(`${RUN}.getAttribute("aria-disabled") === "true"`),
-    );
+    // Run says what it needs by going there, where a finger has no tooltip.
+    const asksFor = async (what: string, element: string) => {
+      await tap(RUN);
+      await page
+        .until(
+          `(() => { const wanted = ${element}; const { top, bottom } = wanted.getBoundingClientRect(); return document.activeElement === wanted && getComputedStyle(wanted).outlineStyle === "solid" && top >= 0 && bottom <= innerHeight; })()`,
+          what,
+        )
+        .catch(() => expect(`Run goes to ${what}, and marks it`, false));
+    };
+    const EVENT = `document.querySelector('.simulate select[aria-label="Event"]')`;
+    await asksFor("when it opens", EVENT);
+    await shot("wanted");
+    await choose("wreck");
+    await asksFor("who is there", control("Add a character", ".simulate"));
+    same("a Run that needs something asks nobody", await world(), before);
     for (const name of ["Mara", "Ivo"]) {
       await tap(control("Add a character", ".simulate"));
       await tap(control(name, "[role=menu]"));
     }
-    await choose("wreck");
     await type(FIELD(0), SITUATION);
     await type(FIELD(1), SECRET);
     await sound("the strip, filled in,");
@@ -348,16 +365,14 @@ async function theScreen(width: number) {
       `!!(${control("Place the scene")})`,
       "the way to place the scene",
     );
-    expect(
-      "Run waits until the scene is placed",
-      await call(`${RUN}.getAttribute("aria-disabled") === "true"`),
-    );
     await shot("unplaced");
+    await asksFor("when the scene opens", EVENT);
     await choose("wreck");
+    await asksFor("the way to place it", control("Place the scene"));
     await tap(control("Place the scene"));
     await page.until(
-      `!(${control("Place the scene")}) && !${RUN}.hasAttribute("aria-disabled")`,
-      "Run, once it is placed",
+      `!(${control("Place the scene")}) && !document.querySelector(".simulate [data-needed]")`,
+      "nothing more to be needed, once it is placed",
     );
     // With the keyboard alone.
     await page.evaluate(`${stubModel({})}; ${FIELD(0)}.focus(); true`);

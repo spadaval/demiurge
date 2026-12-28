@@ -257,6 +257,8 @@ const titles = async () => (await now()).scenes.map(({ title }) => title);
 const beats = async (scene: string) =>
   beatsOfScene(await now(), scene).map(({ name }) => name);
 const active = () => workspace.tabs.get().active ?? "";
+const event = () =>
+  strip()?.querySelector<HTMLSelectElement>('[aria-label="Event"]') ?? null;
 const sims = () => services.simulations.all.get();
 const ended = () =>
   until(
@@ -606,29 +608,52 @@ test("a run goes on when its scene is left, and is stopped from there or on the 
 test("a scene with no place in story time is placed first, and not guessed", async () => {
   await render("/doc/two");
   await press("Simulate", view.querySelector(".document-ways"));
-  expect(button("Run")?.getAttribute("aria-disabled")).toBe("true");
+  // Run and Place go to what is missing, and mark it.
+  for (const name of ["Run", "Place the scene"]) {
+    button(name)?.focus();
+    await press(name);
+    expect(sims()).toEqual([]);
+    expect(document.activeElement).toBe(event());
+    expect(event()?.getAttribute("aria-invalid")).toBe("true");
+  }
+  expect(event()?.value).toBe("");
+  await choose("Event", "storm");
   await press("Run");
   expect(sims()).toEqual([]);
-  expect(
-    strip()?.querySelector<HTMLSelectElement>('[aria-label="Event"]')?.value,
-  ).toBe("");
-  await choose("Event", "storm");
+  expect(document.activeElement).toBe(button("Place the scene") ?? null);
   await press("Place the scene");
-  await until(
-    () => button("Run")?.getAttribute("aria-disabled") !== "true",
-    "Run",
-  );
+  await until(() => event() === null, "the scene to be placed");
   expect((await now()).scenes[1]?.depicts).toEqual(["storm"]);
   await press("Run");
   await ended();
   expect(await beats("two")).toHaveLength(3);
 });
 
-test("Run waits for an event to be chosen for the next scene too", async () => {
+test("Run goes to each thing the next scene still needs, and asks nobody", async () => {
   await render("/doc/two");
   await press("Simulate", view.querySelector(".what-next"));
-  expect(button("Run")?.getAttribute("aria-disabled")).toBe("true");
+  expect(strip()?.hasAttribute("data-asked")).toBe(false);
   await press("Run");
+  expect(document.activeElement).toBe(event());
+  expect(event()?.getAttribute("aria-invalid")).toBe("true");
+  await choose("Event", "storm");
+  expect(event()?.hasAttribute("aria-invalid")).toBe(false);
+  for (const each of [
+    ...(strip()?.querySelectorAll<HTMLElement>(".next-link") ?? []),
+  ])
+    await act(async () => each.click());
+  await press("Run");
+  expect(document.activeElement).toBe(button("Add a character") ?? null);
+  expect(sent).toEqual([]);
+});
+
+test("without a model, Run goes to where one is set up", async () => {
+  data.delete("worldcrafter:w1:backend-profile");
+  await render("/doc/two");
+  await press("Simulate", view.querySelector(".what-next"));
+  await choose("Event", "storm");
+  await press("Run");
+  expect(document.activeElement?.textContent).toBe("Set up a model");
   expect(sent).toEqual([]);
 });
 

@@ -273,6 +273,21 @@ describe("what a run came to", () => {
     expect(view.querySelectorAll(".findings > li")).toHaveLength(60);
   });
 
+  test("a rule switched off shows nothing it found while it was on", async () => {
+    const { view } = await show({ ...broken, rules: [rule()] }, "rules");
+    await click(button(view, TEMPLATE.name));
+    await until(() => status(view) === "1 finding");
+    expect(view.querySelector(".rule-found")).not.toBeNull();
+    const flip = () =>
+      view.querySelector<HTMLElement>('[role="switch"]') as HTMLElement;
+    await click(flip());
+    await until(() => status(view) === "Off");
+    expect(view.querySelector(".rule-found")).toBeNull();
+    await click(flip());
+    await until(() => status(view) === "1 finding");
+    expect(view.querySelector(".rule-found")).not.toBeNull();
+  });
+
   test("Run saves what is written and tries it, also with the rule off", async () => {
     const { view } = await show(
       { ...broken, rules: [rule({ enabled: false })] },

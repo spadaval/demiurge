@@ -25,6 +25,8 @@ export const SETTLE_MS = 1000;
 export interface RuleResult {
   readonly code: string;
   readonly at: number;
+  /** Whether the rule was on as it ran. */
+  readonly on: boolean;
   readonly findings: readonly WorldRuleFinding[];
   /** Why it said nothing about the story. */
   readonly error: RuleRunError | null;
@@ -36,12 +38,22 @@ export interface RuleChecksState {
   readonly trying: ReadonlySet<string>;
 }
 
-/** What is known about a rule as it is written now. */
-export const resultOf = (
+/** What its last run said, also of code changed since. A rule switched off says
+ * nothing of the story any more, until it is tried by itself while off. */
+export const lastResultOf = (
   { results }: RuleChecksState,
-  { id, code }: Pick<StoryRule, "id" | "code">,
+  { id, enabled }: Pick<StoryRule, "id" | "enabled">,
 ): RuleResult | undefined => {
   const result = results.get(id);
+  return enabled || !result?.on ? result : undefined;
+};
+
+/** What is known about a rule as it is written now. */
+export const resultOf = (
+  state: RuleChecksState,
+  { code, ...rule }: Pick<StoryRule, "id" | "code" | "enabled">,
+): RuleResult | undefined => {
+  const result = lastResultOf(state, rule);
   return result?.code === code ? result : undefined;
 };
 
@@ -86,12 +98,13 @@ export function createRuleChecks({
     at = now(),
   ) => {
     const results = new Map(state.get().results);
-    for (const { id, code } of rules) {
+    for (const { id, code, enabled } of rules) {
       if (turn < (known.get(id) ?? 0)) continue;
       known.set(id, turn);
       results.set(id, {
         code,
         at,
+        on: enabled,
         findings: findings.filter(({ ruleId }) => ruleId === id),
         error: errors.find(({ ruleId }) => ruleId === id) ?? null,
       });

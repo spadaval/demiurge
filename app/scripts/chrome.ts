@@ -220,7 +220,8 @@ export async function saveShot(
 
 /**
  * Drags from the middle of what `element` finds to `y`, with a finger or the
- * mouse. `before` runs with it still held.
+ * mouse. `before` runs with it still held, and `hold` is how long a finger
+ * rests before it moves.
  */
 export async function drag(
   page: Page,
@@ -228,6 +229,7 @@ export async function drag(
   y: number,
   touch: boolean,
   before?: () => Promise<unknown>,
+  hold = 400,
 ) {
   const at = (await page.evaluate(middle(element))) as {
     x: number;
@@ -238,8 +240,11 @@ export async function drag(
     x: at.x,
     y: at.y + ((y - at.y) * (i + 1)) / 6,
   }));
-  if (touch) await fingers(page, "touchStart", [at]);
-  else await mouse(page, "mousePressed", at.x, at.y, { buttons: 1 });
+  // A finger rests on a grip to take hold of it.
+  if (touch) {
+    await fingers(page, "touchStart", [at]);
+    await sleep(hold);
+  } else await mouse(page, "mousePressed", at.x, at.y, { buttons: 1 });
   for (const step of steps) {
     if (touch) await fingers(page, "touchMove", [step]);
     else await mouse(page, "mouseMoved", step.x, step.y, { buttons: 1 });
