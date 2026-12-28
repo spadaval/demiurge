@@ -2106,6 +2106,26 @@ test("only the beat in use looks it, with the caret left in another's text", asy
   expect(near()).toEqual(["It ends"]);
 });
 
+test("a press that is cancelled closes and saves the header it left", async () => {
+  const p = await openScene();
+  await act(async () => p.name("She waits")?.focus());
+  await p.type(p.here(), "She waits an hour");
+  const other = p.name("It ends");
+  await act(async () => {
+    other?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    other?.focus();
+  });
+  expect(p.card("She waits an hour").dataset.on).toBeDefined();
+  await act(async () => {
+    other?.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true }));
+  });
+  await p.until(
+    () => p.controller.state.get().beats[1]?.name === "She waits an hour",
+    "the save",
+  );
+  expect(p.card("She waits an hour").dataset.on).toBeUndefined();
+});
+
 // ------------------------------------------------------------------ Links
 
 test("a beat's links show and change on the beat alone, and unlinking can be undone", async () => {

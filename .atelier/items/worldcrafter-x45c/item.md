@@ -48,9 +48,9 @@ Ctrl+Z after a beat change now takes back that change and leaves the sentence ty
 
 ### Still open
 
-- **`check:arrows` failed once in 14 runs of this branch's build**, in the Scratchpad: "Shift+End Left, two frames apart" left the caret one letter too far left. The next 13 runs passed, and so did 9 runs of `master`'s build. The Scratchpad has no beats, and this change doesn't touch the arrow key code, so I think the check or that code is at times too fast for the browser. I haven't proved it.
+- **`check:arrows` failed once in 14 runs.** The review ran it 10 more times without a failure, and nothing in this item runs on the Scratchpad page where it failed. It is an older timing race between `arrow-caret.ts` and `InputSelectionPlugin`.
 - **Text typed and undone within a minute still doesn't show in History.** That is how History has always worked: typing in one open document is one row until a pause of a minute, and the row shows what changed from its start to its end (`docs/rebuild/history.md`, "A change"). The saves in between are in the log, but no page shows them. Text undone within 0.6 seconds of typing, before any save, isn't logged at all. I left this as it is. A sentence that is undone and redone does show, and a test covers it.
-- **References to a beat from other records, after it is removed and brought back, are untested.** The beat's own fields, links, place and paragraphs come back.
+- **Ctrl+Z after removing a beat doesn't bring back other records' references to it**, such as a fact that is about the beat. Knowledge of the beat is deleted with it and stays deleted. History's Undo brings both back. Only the co-author and the story CLI can make such references.
 - If a beat's sentence is changed and Draft is then pressed on another beat, the first beat may say "The text may not match this now" instead of being matched by itself.
 
 ### The cause
@@ -95,3 +95,17 @@ With one beat's header open, a press on "Type here" under another did nothing. T
 - `check:beats` and `check:undo`: PASS. `check:arrows`: 13 of 14 runs PASS, as above.
 - On the old build, `check:beats` fails both Ctrl+Z sequences at 3840 and 875. For the removal I had to take the focus off the open header first, because of the lost press.
 - `bun run shots`: 497 pictures, no failure. I looked at the scene and beat pictures on both screens, in `/home/supadava/beat-x45c/shots`. The steps of `check:beats` are in `/home/supadava/beat-x45c/trial`.
+
+### Round 2
+
+Pressing `⋯` on one beat while another beat's header was open closed the menu at once, or left it 66px below its button. Both are fixed, and so are the two other faults of the same mechanism.
+
+- **The cause (`1-tqva.1`):** the header closed just after the click, so the page scrolled under a menu that had already opened. `after-press.ts` now closes the header first, scrolls the page to keep what was pressed in place, waits two frames for the browser to report the scroll, and only then passes the click on. `menu.tsx` is unchanged.
+- **It covers everything on the page that can be pressed**, except the grip, which keeps the focus where it was.
+- **A menu also waits for the open header's sentence to be saved**, because the save adds a line above it. Draft still goes before that save, so a beat whose sentence was just changed may say "The text may not match this now" instead of being matched by itself.
+- **The fold arrow (`1-tqva.2`)** of another beat now works.
+- **A cancelled press (`1-tqva.3`)** now closes and saves the header it left. A test covers it.
+- **A later change from outside (`1-tqva.5`)** to a beat's sentence or another plain field now stays when the writer's own change is undone. That Ctrl+Z then does nothing visible. The "text may not match" mark is the exception, because the app keeps it in step by itself.
+- **`1-tqva.4`** stays deferred, as above.
+
+`check:beats` now presses these with another header open, at 3840 and 875, at the top and scrolled: the menu, the menu after an unsaved sentence, the fold arrow, a draft's arrow, another beat's sentence, the prose, "Type here", Draft, "+ Add a beat", the notice's Undo and a link's record. It also drags the grip. A link's remove button and `+` exist only on the beat in use, so they can't be pressed this way, and the check makes sure of that. Round 1's build fails on the menu and the fold arrow.

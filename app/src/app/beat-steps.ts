@@ -86,9 +86,13 @@ export function beatsStep(before: Outline, after: Outline): BeatsStep | null {
         const next = { ...beat };
         for (const field of (target && fields.get(beat.id)) ?? []) {
           const value = target?.[field];
-          const [a, b] = [old.get(beat.id)?.[field] ?? [], beat[field] ?? []];
+          const was = old.get(beat.id)?.[field];
+          const [a, b] = [was ?? [], beat[field] ?? []];
           const links =
             Array.isArray(a) && Array.isArray(b) && Array.isArray(value ?? []);
+          // Changed again since, by the co-author or another device.
+          if (!links && field !== "outdated" && !same(beat[field], was))
+            continue;
           Reflect.set(
             next,
             field,

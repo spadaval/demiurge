@@ -34,10 +34,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
 import { lastBeatsStep } from "~/editor/passage-plugin";
 import { sceneOfDocument } from "~/story/scenes";
 import type { DocumentSession } from "~/workspace/document-session";
+import { useAfterPress } from "./after-press";
 import {
   canMatch,
   draftBeat,
@@ -895,65 +895,17 @@ export function Beats({
       frame = requestAnimationFrame(scroll);
     };
 
-  /**
-   * Leaving a header closes it and going to one opens it, which moves what is
-   * under it. A press waits to end first, or it would end on something else
-   * and be no click. The page then scrolls by as much, so that what was
-   * pressed is still under the pointer.
-   */
-  const pressed = useRef<{ line: Element | null; down: boolean } | null>(null);
-  useEffect(() => {
-    const down = (event: PointerEvent) => {
-      const { target } = event;
-      const line =
-        target instanceof Element && !target.closest(".beat-lead")
-          ? target.closest(
-              ".prose > *, .beats :is(button, a, select, textarea)",
-            )
-          : null;
-      pressed.current = { line, down: true };
-    };
-    const up = () => {
-      const press = pressed.current;
-      if (press) press.down = false;
-      // A finger's press moves focus only after it is lifted.
-      setTimeout(() => {
-        if (pressed.current === press) pressed.current = null;
-      }, 300);
-    };
-    document.addEventListener("pointerdown", down, true);
-    document.addEventListener("pointerup", up, true);
-    document.addEventListener("pointercancel", up, true);
-    return () => {
-      document.removeEventListener("pointerdown", down, true);
-      document.removeEventListener("pointerup", up, true);
-      document.removeEventListener("pointercancel", up, true);
-    };
-  }, []);
-  const afterPress = (change: () => void) => {
-    const press = pressed.current;
-    if (!press?.line) return change();
-    const { line } = press;
-    const ended = () =>
-      setTimeout(() => {
-        const before = line.getBoundingClientRect().top;
-        flushSync(change);
-        const page = line.closest(".page");
-        if (page && line.isConnected)
-          page.scrollTop += line.getBoundingClientRect().top - before;
-      });
-    if (press.down)
-      document.addEventListener("pointerup", ended, { once: true });
-    else ended();
-  };
+  const afterPress = useAfterPress();
   const leave = (item: Item) => (event: ReactFocusEvent<HTMLDivElement>) => {
     if (event.currentTarget.contains(event.relatedTarget)) return;
-    afterPress(() => {
-      setFocused((now) => (now === item.id ? null : now));
-      // Another window, not another place on the page.
-      if (!document.hasFocus()) return;
-      void (item.kind === "new" ? saveNew() : saveEdit());
-    });
+    afterPress(
+      () => setFocused((now) => (now === item.id ? null : now)),
+      () => {
+        // Another window, not another place on the page.
+        if (!document.hasFocus()) return;
+        return item.kind === "new" ? saveNew() : saveEdit();
+      },
+    );
   };
 
   /** The notice stays while the pointer or focus is on it. */

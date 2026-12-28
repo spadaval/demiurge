@@ -80,3 +80,15 @@ test("a new beat reworded since is made again as it was last", () => {
   expect(again?.beats[1]?.name).toBe("later");
   expect(again?.anchors).toEqual({ p: "b" });
 });
+
+test("a sentence changed again since stays, and what else the step did goes", () => {
+  const step = beatsStep(
+    plan([beat("a")]),
+    plan([beat("a", { name: "mine", holdsBack: "who" })]),
+  );
+  const now = plan([beat("a", { name: "theirs", holdsBack: "who" })]);
+  expect(step?.replay(now, "undo").beats[0]).toMatchObject({
+    name: "theirs",
+    holdsBack: "",
+  });
+});
