@@ -113,3 +113,4 @@ Sumeet decided on 2026-12-28:
 ## Plan responses
 
 - 1-4kfa.1: fixed in 83b5f9d330120466387a19c740d410b93799591f
+- 1-4kfa.2: fixed in 83b5f9d330120466387a19c740d410b93799591f
