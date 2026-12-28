@@ -119,6 +119,8 @@ export function gatherWorldContext(
   timeline: TimelineStore,
   documentId: string,
   storage?: StorageAdapter,
+  /** The beat of the scene that is being written, if it is one. */
+  beat?: string,
 ): ResultAsync<WorldContext, TimelineStoreError> {
   if (isScratchpadId(documentId))
     return okAsync({ entries: [], position: { kind: "none" } });
@@ -150,12 +152,18 @@ export function gatherWorldContext(
     .andThen(() => legacy)
     .andThen((base) =>
       loadContextStory(storage).andThen((story) =>
-        enrichWithStory(storage, activeStory(story), documentId, {
-          ...base,
-          entries: base.entries.filter(
-            (e) => !trashedDocuments(story).has(e.documentId),
-          ),
-        }),
+        enrichWithStory(
+          storage,
+          activeStory(story),
+          documentId,
+          {
+            ...base,
+            entries: base.entries.filter(
+              (e) => !trashedDocuments(story).has(e.documentId),
+            ),
+          },
+          beat,
+        ),
       ),
     );
 }
@@ -244,11 +252,12 @@ function enrichWithStory(
   story: Story,
   documentId: string,
   base: WorldContext,
+  beat: string | undefined,
 ): ResultAsync<WorldContext, TimelineStoreError> {
   const sceneIndex = story.scenes.findIndex((s) => s.documentId === documentId);
   const scene = sceneIndex === -1 ? undefined : story.scenes[sceneIndex];
-  const projected = scene && projectScene(story, scene.id);
-  const evidence = scene && projected && sceneEvidence(story, scene, projected);
+  const projected = scene && projectScene(story, scene.id, beat);
+  const evidence = projected && sceneEvidence(story, projected);
   const articles = storyArticles(story).filter(
     (article) =>
       article.documentId !== documentId && !isScratchpadId(article.documentId),
@@ -331,7 +340,9 @@ function enrichWithStory(
       const coveredLegacy = new Set<string>();
 
       const linkedRefs =
-        scene === undefined ? new Set<string>() : sceneLinkedRefs(story, scene);
+        projected === undefined
+          ? new Set<string>()
+          : sceneLinkedRefs(story, projected.scene);
 
       const unified: ContextEntry[] = articles
         .filter((a) => !projected?.concealed.has(formatRef(a.ref)))
@@ -556,11 +567,13 @@ function sceneLinkedRefs(story: Story, scene: Scene): Set<string> {
  * prose request carries the text before the cursor itself, and without what
  * the scene touches, which is for planning. Null when no scene links to the
  * document. Should more than one scene name it (sync can make that happen),
- * the first in telling order is taken.
+ * the first in telling order is taken. For `beat`, it is what that beat of
+ * the scene may be written from.
  */
 export function gatherBibleContext(
   storage: StorageAdapter,
   documentId: string,
+  beat?: string,
 ): ResultAsync<ContextPacket | null, ContextError> {
   if (isScratchpadId(documentId)) return okAsync(null);
   return loadStory(storage)
@@ -573,7 +586,12 @@ export function gatherBibleContext(
         : buildContextPacket(
             storage,
             { kind: "scene", scene: scene.id },
-            { prose: false, touches: false, forProse: true },
+            {
+              prose: false,
+              touches: false,
+              forProse: true,
+              ...(beat === undefined ? {} : { beat }),
+            },
           );
     });
 }

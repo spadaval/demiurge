@@ -1,4 +1,5 @@
-import { activeStory, parseTrash } from "./trash";
+import { storyWithBeatLinks } from "./scene-links";
+import { parseTrash } from "./trash";
 /**
  * A story sketch held in one file a person can read and git can diff
  * (docs/rebuild/story-model.md, decision worldcrafter-2y4g), and the parser
@@ -463,7 +464,7 @@ export type QuestionState =
   | { state: "revealed"; scene: string };
 
 export function questionState(story: Story, q: OpenQuestion): QuestionState {
-  story = activeStory(story);
+  story = storyWithBeatLinks(story);
   if (isAnswered(q)) {
     const revealing = story.scenes.find((scene) =>
       scene.reveals.some(

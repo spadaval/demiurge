@@ -474,7 +474,7 @@ function buildUserPrompt(
     const scene = story.scenes.find((s) => s.id === subject.ref.id);
     if (scene) {
       const context = projectScene(story, scene.id);
-      const evidence = sceneEvidence(story, scene, context);
+      const evidence = sceneEvidence(story, context);
       headerLines.push(
         "Resolved scene state",
         ...evidence.lines,
@@ -488,10 +488,9 @@ function buildUserPrompt(
         "Withheld",
         ...[
           ...new Map(
-            [...context.reader.withheld, ...scene.withholds].map((ref) => [
-              formatRef(ref),
-              describe(story, ref),
-            ]),
+            [...context.reader.withheld, ...context.scene.withholds].map(
+              (ref) => [formatRef(ref), describe(story, ref)],
+            ),
           ).values(),
         ],
       );

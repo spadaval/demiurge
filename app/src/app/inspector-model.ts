@@ -9,6 +9,7 @@ import type { Contradiction } from "~/story/contradictions";
 import { eventsInStoryOrder } from "~/story/order";
 import { formatRef, parseRef } from "~/story/refs";
 import { describePosition } from "~/story/render";
+import { openingEvents, storyWithBeatLinks } from "~/story/scene-links";
 import {
   BEAT_LINK_KINDS,
   beatNamed,
@@ -90,7 +91,7 @@ export function scenePosition(
   story: Story,
   scene: Scene,
 ): Position | undefined {
-  return scene.depicts
+  return openingEvents(story, scene)
     .flatMap((event) => worldPosition(story, event) ?? [])
     .sort((a, b) => b.start - a.start)[0];
 }
@@ -210,9 +211,10 @@ export function eventRows(
   story: Story,
   contradictions: readonly Contradiction[],
 ): { placed: EventRow[]; unplaced: EventRow[] } {
+  const told = storyWithBeatLinks(story);
   const rows = eventsInStoryOrder(story).map(
     (event): EventRow => ({
-      ...linksOf(story, event),
+      ...linksOf(told, event),
       contradictions: contradictions.filter((c) =>
         contradictionRefs(story, c).some(
           (ref) => ref.kind === "event" && ref.id === event.id,

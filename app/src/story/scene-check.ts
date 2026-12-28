@@ -8,11 +8,11 @@ import {
 } from "./learning";
 import { eventsInStoryOrder } from "./order";
 import { refKey } from "./refs";
+import { openingEvents, storyWithBeatLinks } from "./scene-links";
 import { type Knowledge, type Ref, refExists, type Story } from "./story";
-import { activeStory } from "./trash";
 
 export function sceneCheck(source: Story, sceneId: string) {
-  const story = activeStory(source);
+  const story = storyWithBeatLinks(source);
   const index = story.scenes.findIndex((s) => s.id === sceneId);
   const scene = story.scenes[index];
   if (!scene) return undefined;
@@ -30,8 +30,9 @@ export function sceneCheck(source: Story, sceneId: string) {
   // Search all depicted events: display order cannot establish the opening.
   // A containing interval may start no later than a nested event without
   // establishing a strict start order (the `during` constraint).
-  const opens = scene.depicts.find((candidate) =>
-    scene.depicts.every((id) =>
+  const depicted = openingEvents(story, scene);
+  const opens = depicted.find((candidate) =>
+    depicted.every((id) =>
       ["before", "same", "same_or_before"].includes(startOrder(candidate, id)),
     ),
   );

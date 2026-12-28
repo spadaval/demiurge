@@ -5,6 +5,7 @@ import {
   describeEraWhen,
   erasOf,
 } from "./eras";
+import { storyWithBeatLinks } from "./scene-links";
 import { activeStory } from "./trash";
 /**
  * A whole story as text a person can read, with no IDs: names, wants and
@@ -421,8 +422,8 @@ function objectLines(story: Story): string[] {
   return story.objects.map((object) => {
     const ref: Ref = { kind: "object", id: object.id };
     const scenesWith = (how: "plants" | "paysOff") =>
-      story.scenes
-        .filter((scene) =>
+      storyWithBeatLinks(story)
+        .scenes.filter((scene) =>
           scene[how].some((r) => r.kind === "object" && r.id === object.id),
         )
         .map((scene) => `"${named(scene.title)}"`)

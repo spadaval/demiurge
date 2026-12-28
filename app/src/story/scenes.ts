@@ -1,4 +1,4 @@
-import { activeStory } from "./trash";
+import { storyWithBeatLinks } from "./scene-links";
 /**
  * The scenes that touch a record, in telling order: the scenes it is in or
  * told through the eyes of, that depict it or put it under pressure, that
@@ -28,7 +28,7 @@ export function scenesTouching(
   story: Story,
   ref: Ref,
 ): Result<SceneTouch[], UnknownRef> {
-  story = activeStory(story);
+  story = storyWithBeatLinks(story);
   if (!refExists(story, ref)) {
     return err({
       kind: "unknown_ref",
@@ -108,6 +108,6 @@ export function sceneOfDocument(
   story: Story,
   documentId: string,
 ): Scene | undefined {
-  story = activeStory(story);
+  story = storyWithBeatLinks(story);
   return story.scenes.find((scene) => scene.documentId === documentId);
 }

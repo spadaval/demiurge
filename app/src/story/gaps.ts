@@ -1,4 +1,5 @@
-import { activeStory, gapSuspended } from "./trash";
+import { storyWithBeatLinks } from "./scene-links";
+import { gapSuspended } from "./trash";
 /**
  * What isn't woven into a story yet. Blank squares are normal in a crossword,
  * so a gap is an optional prompt, not an error (docs/rebuild/story-model.md,
@@ -178,7 +179,7 @@ const markKey = (gap: Gap) =>
  * story marks as deliberate.
  */
 export function storyGaps(story: Story): Gap[] {
-  story = activeStory(story);
+  story = storyWithBeatLinks(story);
   const marked = new Set(
     story.deliberateGaps.map((mark) => JSON.stringify(GAP_MARK_KEY(mark))),
   );
@@ -189,7 +190,7 @@ export function storyGaps(story: Story): Gap[] {
 
 /** The gaps `storyGaps` leaves out because they're marked deliberate. */
 export function deliberateGaps(story: Story): { gap: Gap; reason: string }[] {
-  story = activeStory(story);
+  story = storyWithBeatLinks(story);
   const reasons = new Map(
     story.deliberateGaps.map((mark) => [
       JSON.stringify(GAP_MARK_KEY(mark)),

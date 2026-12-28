@@ -1,4 +1,3 @@
-import { activeStory } from "../story/trash";
 /**
  * The story bible's apparatus for one scene (`DESIGN.md`, Gloss Note): what
  * the bible knows about the scene whose prose is a document, as gloss notes
@@ -40,6 +39,7 @@ import {
 } from "~/story/learning";
 import { numberPattern, numberWordsPattern, terms } from "~/story/mentions";
 import { formatRef } from "~/story/refs";
+import { paidWithin, storyWithBeatLinks } from "~/story/scene-links";
 import type { Ref, Scene, Story } from "~/story/story";
 import { refLabel } from "~/story/touches";
 import { type Position, WORLD_FRAME } from "~/time/timeline";
@@ -99,7 +99,7 @@ export function bibleScene(
   story: Story,
   documentId: string,
 ): BibleScene | null {
-  story = activeStory(story);
+  story = storyWithBeatLinks(story);
   let byDocument = scenes.get(story);
   if (byDocument === undefined) {
     byDocument = new Map();
@@ -573,8 +573,9 @@ function plantNotes(story: Story, index: number): BibleNote[] {
       [
         named(story, ref),
         {
-          text:
-            later === -1
+          text: paidWithin(story, scene, ref)
+            ? " · pays off later in this scene."
+            : later === -1
               ? " · not paid off yet."
               : ` · pays off in ${where(later)}.`,
         },
@@ -594,8 +595,9 @@ function plantNotes(story: Story, index: number): BibleNote[] {
       [
         named(story, ref),
         {
-          text:
-            earlier === -1
+          text: paidWithin(story, scene, ref)
+            ? " · planted earlier in this scene."
+            : earlier === -1
               ? " · planted in no earlier scene."
               : ` · planted in ${where(earlier)}.`,
         },

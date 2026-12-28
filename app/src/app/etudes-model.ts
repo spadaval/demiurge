@@ -3,9 +3,11 @@
  * moment, when it runs, and what it is linked with. Pure functions of a
  * `Story`; `./planning-etudes.tsx` sets them.
  */
+
 import { etudeEnds, etudeTitle } from "~/story/event-changes";
 import { eventsInStoryOrder } from "~/story/order";
 import { formatRef } from "~/story/refs";
+import { storyWithBeatLinks } from "~/story/scene-links";
 import {
   type Etude,
   type Ref,
@@ -56,7 +58,9 @@ export const AT_THE_END = "";
 /** The moment the page opens on: where the writing has got to in the world,
  * which is the last scene that something happens in. */
 export const latestMoment = (story: Story): string =>
-  story.scenes.filter((s) => s.depicts.length > 0).at(-1)?.id ?? AT_THE_END;
+  storyWithBeatLinks(story)
+    .scenes.filter((s) => s.depicts.length > 0)
+    .at(-1)?.id ?? AT_THE_END;
 
 /** The timeline with one more event, later than every other. */
 function withEnd(timeline: Timeline): { timeline: Timeline; end: EventId } {

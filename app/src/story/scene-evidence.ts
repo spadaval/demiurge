@@ -2,11 +2,27 @@
  * and eventual outcomes, so never serialize a whole record into a prose slip. */
 import { compileChronology } from "../time/chronology";
 import { describe, formatRef } from "./refs";
-import { type Ref, SCENE_LINK_KINDS, type Scene, type Story } from "./story";
-import { type SceneWorldContext, sceneWorldContext } from "./world-state";
+import { type Ref, SCENE_LINK_KINDS, type Story } from "./story";
+import {
+  beatWorldContext,
+  type SceneWorldContext,
+  sceneWorldContext,
+} from "./world-state";
 
-export const projectScene = (story: Story, id: string) =>
-  sceneWorldContext(story, compileChronology(story.timeline, []), id);
+/** What the scene can be written from, or `beat` of it when that is given. */
+export function projectScene(
+  story: Story,
+  id: string,
+  beat?: string,
+): SceneWorldContext {
+  const chronology = compileChronology(story.timeline, []);
+  return (
+    (beat === undefined
+      ? undefined
+      : beatWorldContext(story, chronology, id, beat)) ??
+    sceneWorldContext(story, chronology, id)
+  );
+}
 
 /** A knowledge label expands its subject recursively. At the opening,
  * "Mara knows that Ivo knows" must not assert a belief Ivo gains later.
@@ -33,11 +49,8 @@ function openingKnowledge(context: SceneWorldContext) {
   );
 }
 
-export function sceneEvidence(
-  story: Story,
-  scene: Scene,
-  context: SceneWorldContext,
-) {
+export function sceneEvidence(story: Story, context: SceneWorldContext) {
+  const { scene } = context;
   const visible = (r: Ref) => !context.concealed.has(formatRef(r));
   const name = (r: Ref) => (visible(r) ? describe(story, r) : formatRef(r));
   const actor = (id: string): Ref => ({ kind: "actor", id });

@@ -18,6 +18,12 @@ const sources = new WeakMap<Story, Story>();
 export const canonicalStory = (story: Story): Story =>
   sources.get(story) ?? story;
 export const isActiveStory = (story: Story) => sources.has(story);
+/** `next`, made for reading from the active `story`, known as a projection
+ * too, so that nothing can store it. */
+export function projectionOf(story: Story, next: Story): Story {
+  sources.set(next, canonicalStory(story));
+  return next;
+}
 export const inTrash = (story: Story, target: { kind: string; id: string }) =>
   (story.trash ?? []).some((t) => t.kind === target.kind && t.id === target.id);
 
@@ -278,13 +284,22 @@ export function gapSuspended(
   switch (gap.kind) {
     case "scene_without_pressure":
       return (
-        source.scenes
+        (source.scenes
           .find((s) => s.id === ref.id)
-          ?.pressures.some(missingDrive) ?? false
+          ?.pressures.some(missingDrive) ??
+          false) ||
+        source.beats.some(
+          (b) => b.sceneId === ref.id && b.pressures?.some(missingDrive),
+        )
       );
     case "drive_without_scene":
-      return source.scenes.some(
-        (s) => missingScene(s.id) && s.pressures.includes(ref.id),
+      return (
+        source.scenes.some(
+          (s) => missingScene(s.id) && s.pressures.includes(ref.id),
+        ) ||
+        source.beats.some(
+          (b) => missingScene(b.sceneId) && b.pressures?.includes(ref.id),
+        )
       );
     case "drive_unopposed":
       return source.drives.some(
