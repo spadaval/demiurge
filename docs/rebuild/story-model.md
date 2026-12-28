@@ -138,8 +138,32 @@ Some of these exist, and some are still ideas. Each says which.
 - **What is left hanging** (`looseThreads`): questions, set-ups and wants still open as a scene ends. It feeds What happens next.
 - **Drafting a beat** (`beatWorldContext`): what prose for one beat may be written from. It is the scene as that beat finds it, so nothing that a later beat tells is in it, and what a later beat reveals is withheld.
 - **Playing an actor** (planned): "given what X wants and knows at this point, what would X do?", answered by a model that is given only what X knows.
-- **Pacing** (planned): questions open too long, set-ups with no payoff, and stretches where nothing structural changes.
+- **Pacing** (`analyzePacing`): what each scene turns, and four signals: a stretch of scenes that turns nothing, a set-up not named again, a question not answered, and a drive or Etude that goes quiet between scenes ([Pacing](#pacing)).
+- **What an edit would do** (`evaluateCounterfactual`): the contradictions and rule findings a supposed edit adds and resolves, the fixed events it touches, what the reader would be told elsewhere, and how the pacing would change ([Supposing an edit](#supposing-an-edit)).
 - **Collision map, seam check and weave grid** (ideas, in no current mission): drives that never meet on the page, transitions that a move has broken, and threads across scenes.
+
+### Pacing
+
+`story/pacing.ts` reads records only, never prose, and gives no score. What a scene turns is what the events it shows change, and what it and its beats reveal, imply, set up, pay off, open and answer.
+
+A signal says that something stands out beside the story's own pace, not that it is wrong. So each is measured against the same story, and stays silent where there is nothing to measure against:
+
+- **A quiet stretch** is three or more scenes in a row that turn nothing, in a story where most scenes with links turn something. A scene with no links is a sketch, not a quiet scene, and ends a stretch.
+- **An unpaid set-up** has gone five or more scenes without being named, and more than twice as long as the story usually takes to pay one off. A story that has paid nothing off yet gets none.
+- **An unanswered question** is measured the same way against the questions the story has answered. An open question left open on purpose gets none. A reader question can't be marked so.
+- **A thread that goes quiet** is a drive or a story-wide Etude seen in at least three scenes, with a gap of five or more scenes that is more than twice its usual one.
+
+### Supposing an edit
+
+`story/counterfactual.ts` applies an edit to a copy in memory, with the commands a real edit uses, and compares the two stories. It saves nothing. `evaluateStoryDiff` is the part that needs no rules, and is synchronous. `evaluateCounterfactual` also runs the world's rules on both stories.
+
+- **A rule that didn't run says nothing.** If it failed or never started on either side, or the edit rewrites it or turns it off, it is listed under `ruleErrors` or `skippedRules`, and none of its findings count as added or resolved.
+- **Resolved can mean gone.** Removing a record also removes what was wrong with it.
+- **Deciding is not fixing.** Choosing a candidate for an open question is reported under `decisions`, not as a resolved contradiction. No repair is proposed.
+- **Contradictions are compared by the records they are about**, not by their wording, so renaming something neither breaks nor fixes anything.
+- **An order that can't hold is compared by what clashes** (`time/clashes.ts`): the smallest set of dates, orders and part-of links that can't all be true. Any of the story's dates can lie on the same circle, so the circle can't tell one clash from another. Clashes over the same years are listed as one contradiction, which counts as resolved only when all of them are gone.
+
+`bun scripts/measure-diff.ts` times both on a story of 200 scenes with ten beats each.
 
 ## What a scene's beats tell
 

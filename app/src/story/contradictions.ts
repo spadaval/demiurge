@@ -16,7 +16,7 @@ import { eventCycleMessage } from "../time/hierarchy";
 import type { EventId } from "../time/timeline";
 import { beatContradictions } from "./beat-contradictions";
 import { describeMismatch } from "./calendar";
-import { countProblems } from "./counts";
+import { type CountProblem, countProblems } from "./counts";
 import { questionState, type Ref, type StoryView } from "./story";
 import { refLabel } from "./touches";
 
@@ -45,7 +45,13 @@ export type Contradiction =
   /** A membership that ends before it starts, as knowledge can. */
   | { source: "membership"; id: string; message: string }
   /** A count above its total or moving against its direction (`./counts.ts`). */
-  | { source: "count"; ref: Ref; at: EventId; message: string }
+  | {
+      source: "count";
+      kind: CountProblem["kind"];
+      ref: Ref;
+      at: EventId;
+      message: string;
+    }
   /**
    * A beat that works against the order of its scene's beats: `out_of_order`
    * shows `ref`, an event before what the earlier beat `other` shows, and isn't
@@ -165,8 +171,9 @@ export function storyContradictions(story: StoryView): Contradiction[] {
     ...knowledge,
     ...memberships,
     ...countProblems(story).map(
-      ({ count, at, message }): Contradiction => ({
+      ({ count, kind, at, message }): Contradiction => ({
         source: "count",
+        kind,
         ref: { kind: "count", id: count },
         at,
         message,

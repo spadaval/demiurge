@@ -476,6 +476,39 @@ test("writes a connected set in one call, with one report and one change", async
   ).not.toEqual([]);
 });
 
+test("weighs an edit and the pacing for the model, and changes nothing", async () => {
+  const r = await started({ id: "s", role: "plan", scope: world });
+  const before = await value(loadStory(storage));
+  stub.script(
+    toolCalls({ name: "check", args: { pacing: true } }),
+    toolCalls({
+      name: "check",
+      args: {
+        suppose: { events: [{ ref: "event:storm", causes: ["event:tide"] }] },
+      },
+    }),
+    reply("The tide can't cause the storm: it comes after."),
+  );
+  const outcome = await value(r.send("s", "What if the tide caused it?"));
+  expect(outcome.status).toBe("done");
+  const [pacing, supposed] = toolResults(stub.received[2]);
+  expect(pacing?.split("\n").slice(0, 2)).toEqual([
+    "Pacing, from what is recorded. A quiet stretch can be right, so nothing here has to be fixed:",
+    "Nothing stands out beside the story's own pace.",
+  ]);
+  expect(supposed).toBe(`Supposed only: nothing was saved.
+
+It would break:
+- "The storm" happens before "The spring tide", which is recorded as its cause.`);
+  expect(await value(loadStory(storage))).toEqual(before);
+  // The run recorded what was said, and no record of the story.
+  expect(
+    (await value(storage.history.entries("agent-run:s/1"))).flatMap(
+      ({ records }) => records.map(({ key }) => key.split("/")[0]),
+    ),
+  ).toEqual([]);
+});
+
 test("a call with one mistake saves nothing, and says how to put it right", async () => {
   const r = await started({ id: "s", role: "plan", scope: world });
   const before = await value(loadStory(storage));

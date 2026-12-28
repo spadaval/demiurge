@@ -366,6 +366,97 @@ describe("check", () => {
   });
 });
 
+describe("pacing and supposed edits", () => {
+  const backwards = {
+    events: [{ ref: "event:storm", causes: ["event:tide"] }],
+  };
+
+  test("pacing says what turns in each scene, and nothing of gaps", async () => {
+    const { said, result } = await run("check", { pacing: true });
+    expect(result).toMatchObject({ ok: true, kind: "query" });
+    expect(said).toStartWith("Pacing, from what is recorded.");
+    expect(said).toContain("- scene:confession (“Confession”): 1 revealed");
+    expect(said).not.toContain("[drive-unopposed");
+    // Asked of a record as well, both are answered.
+    const both = (await run("check", { pacing: true, refs: ["event:storm"] }))
+      .said;
+    expect(both).toContain("What may depend on event:storm");
+    expect(both).toContain("What turns in each scene");
+  });
+
+  test("an edit is weighed as write takes it, and saves nothing", async () => {
+    const before = await story();
+    const { said, result, changes } = await run("check", {
+      suppose: {
+        ...backwards,
+        scenes: [
+          { ref: "scene:arrival", plants: [] },
+          { ref: "scene:storm-night", plants: ["object:lamp"] },
+        ],
+      },
+    });
+    expect(result).toMatchObject({ ok: true, kind: "query" });
+    expect(said).toStartWith("Supposed only: nothing was saved.");
+    expect(said).toContain(
+      'It would break:\n- "The storm" happens before "The spring tide"',
+    );
+    expect(said).toContain(
+      '(plants): from scene:arrival ("Arrival") to scene:',
+    );
+    expect(changes).toEqual([]);
+    expect(batches).toBe(0);
+    expect(await story()).toEqual(before);
+  });
+
+  test("what would be removed is weighed too", async () => {
+    await run("write", { events: [{ ref: "event:wreck", canon: true }] });
+    const wrote = batches;
+    const before = await story();
+    const { said } = await run("check", {
+      suppose: { remove: ["event:wreck"] },
+    });
+    expect(said).toContain("Fixed events (canon) it touches:");
+    expect(batches).toBe(wrote);
+    expect(await story()).toEqual(before);
+  });
+
+  test("a mistake in it is named where it stands", async () => {
+    const { said, result } = await run("check", {
+      suppose: { actors: [{ ref: "actor:mara", memberOf: 7 }] },
+    });
+    expect(result.ok).toBe(false);
+    expect(said).toContain("suppose.actors[0].memberOf");
+    const gone = await run("check", { suppose: { remove: ["actor:marra"] } });
+    expect(gone.result.ok).toBe(false);
+    expect(gone.said).toContain("suppose.remove[0]");
+    expect(gone.said).toContain("actor:marra");
+    expect(batches).toBe(0);
+  });
+
+  test("the world's rules are weighed where they can run, and named where they can't", async () => {
+    await run("write", {
+      rules: [
+        {
+          ref: "rule:tall",
+          name: "Nobody is called Bo",
+          code: `(world) => world.story.actors.filter((a) => a.name === "Bo").map((a) => ({ message: "Bo again", refs: ["actor:" + a.id] }))`,
+        },
+      ],
+    });
+    const suppose = {
+      actors: [{ ref: "actor:bo", name: "Bo", kind: "person" }],
+    };
+    const rules = createWorldRules({ sandbox: rulesInPlace });
+    const { said } = await run("check", { suppose }, { rules });
+    expect(said).toContain("Bo again");
+    // It is no run of the world: what the pages show stays as it was.
+    expect(rules.state.get().status).toBe("idle");
+    const bare = (await run("check", { suppose })).said;
+    expect(bare).toContain("Nothing is known of what these rules would find:");
+    expect(bare).toContain("rule:tall");
+  });
+});
+
 describe("the world's rules", () => {
   /** Rules of this file alone run in this process. */
   const running = () => ({

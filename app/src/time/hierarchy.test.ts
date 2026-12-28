@@ -271,3 +271,35 @@ describe("the timeline with events inside events", () => {
     );
   });
 });
+
+test("a command says what it breaks where the same clock has a clash already", () => {
+  const at = (event: string, start: number) => ({
+    event,
+    frame: "world",
+    start,
+    end: start,
+    precision: null,
+    authority: { level: "asserted" as const },
+  });
+  const ids = ["a", "b", "c", "d"];
+  const order = (
+    id: string,
+    a: string,
+    relation: "before" | "during",
+    b: string,
+  ) => ({ type: "constrain", id, a, relation, b }) as const;
+  const problems = (timeline: Timeline, command: TimelineCommand) =>
+    applyTimelineCommandKeepingProblems(timeline, command, [])._unsafeUnwrap();
+  const dated: Timeline = {
+    ...emptyTimeline,
+    events: ids.map((id) => ({ id, label: id, summary: "" })),
+    positions: ids.map((id, i) => at(id, i * 10)),
+  };
+  const clash = problems(dated, order("1", "b", "before", "a")).timeline;
+  expect(
+    problems(clash, order("2", "c", "during", "d")).problems,
+  ).toMatchObject([{ kind: "contradiction", events: ["c", "d"] }]);
+  // A sound order within the years of a clash adds nothing.
+  const wide = problems(dated, order("1", "d", "before", "a")).timeline;
+  expect(problems(wide, order("2", "b", "before", "c")).problems).toEqual([]);
+});

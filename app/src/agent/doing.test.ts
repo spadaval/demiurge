@@ -80,6 +80,12 @@ const CALLS: readonly (readonly [string, unknown, string])[] = [
   ["remove", { restore: ["scene:arrival"] }, "Bringing back 1.1 Arrival"],
   ["check", {}, "Checking the world for contradictions"],
   ["check", { refs: ["actor:mara"] }, "Checking Mara for contradictions"],
+  ["check", { pacing: true }, "Checking the pacing"],
+  [
+    "check",
+    { suppose: { remove: ["actor:mara"] } },
+    "Working out what a change would do",
+  ],
   [
     "run",
     { code: "return await search({ kind: 'actor' })" },
@@ -195,7 +201,7 @@ test("what a turn looked at is one line after it", () => {
   expect(lookedLine(deeds.slice(0, 2))).toBe(
     "Looked for “tide” in the scenes. Looked through the questions for the reader.",
   );
-  expect(lookedLine(deeds)).toMatch(/ 7 more looks\.$/);
+  expect(lookedLine(deeds)).toMatch(/ 9 more looks\.$/);
   expect(lookedLine([])).toBe("");
 });
 

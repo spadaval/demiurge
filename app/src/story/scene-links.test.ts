@@ -333,7 +333,7 @@ describe("what a beat links counts for the scene", () => {
     });
     expect(unusedSetUps(paid, 1)).toEqual([]);
     expect(unusedSetUps(story({ a: { plants: [lamp] } }), 1)).toEqual([
-      { ref: lamp, title: "s" },
+      { ref: lamp, title: "s", scene: "s" },
     ]);
   });
 

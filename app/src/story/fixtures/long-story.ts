@@ -116,3 +116,75 @@ export function longStory(scenes = 200): Story {
     ),
   };
 }
+
+/**
+ * `longStory` with `each` typed beats in every scene, and everything else that
+ * is read of a story as a whole: counts, motivations, causes, set-ups and
+ * their payoffs, reader questions and fixed events.
+ */
+export function longTypedStory(scenes = 200, each = 10): Story {
+  const story = longStory(scenes);
+  const { events } = story.timeline;
+  const event = (i: number) => `e${i % events.length}`;
+  const fact = (i: number) => ({
+    kind: "fact" as const,
+    id: `f${i % events.length}`,
+  });
+  return {
+    ...story,
+    timeline: {
+      ...story.timeline,
+      events: events.map((e, i) => (i % 25 === 0 ? { ...e, canon: true } : e)),
+    },
+    causes: events
+      .slice(1)
+      .map(({ id }, i) => ({ cause: `e${i}`, effect: id })),
+    counts: Array.from({ length: 5 }, (_, n) => ({
+      id: `c${n}`,
+      label: `Count ${n}`,
+      notes: "",
+      values: Array.from({ length: 20 }, (_, i) => ({
+        at: event(n + i * 10),
+        value: i,
+        note: "",
+      })),
+    })),
+    drives: Array.from({ length: 30 }, (_, n) => ({
+      id: `d${n}`,
+      actorId: `p${n}`,
+      want: `Want ${n}`,
+      stakes: "",
+      method: "",
+      origins: [event(n)],
+      relations: [],
+      turns: [],
+    })),
+    readerQuestions: Array.from({ length: 40 }, (_, n) => ({
+      id: `q${n}`,
+      question: `What of ${n}?`,
+      opensAt: `s${(n * 4) % scenes}`,
+      ...(n % 5 === 0 ? {} : { answeredAt: `s${(n * 4 + 3) % scenes}` }),
+    })),
+    scenes: story.scenes.map((scene, i) => ({
+      ...scene,
+      beats: Array.from({ length: each }, (_, n) => `b${i * each + n}`),
+    })),
+    beats: story.scenes.flatMap(({ id: sceneId }, i) =>
+      Array.from({ length: each }, (_, n): Beat => {
+        const at = i * each + n;
+        return {
+          id: `b${at}`,
+          sceneId,
+          name: `Beat ${at}`,
+          summary: "A step of the scene.",
+          purpose: "",
+          depicts: [event(i)],
+          pressures: [`d${at % 30}`],
+          reveals: [fact(at)],
+          ...(n === 0 ? { plants: [fact(i + 7)] } : {}),
+          ...(n === each - 1 ? { paysOff: [fact(i + 5)] } : {}),
+        };
+      }),
+    ),
+  };
+}
