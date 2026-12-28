@@ -1919,10 +1919,8 @@ export function restoreMoment(
 }
 
 /** What a record of beats says apart from any beat or paragraph. */
-const isOutline = ([part, value]: readonly [string, JsonValue]) =>
-  part.startsWith("field:") ||
-  part.startsWith("data:") ||
-  (part === "beats" && Array.isArray(value) && value.length === 0);
+const isOutline = ([part]: readonly [string, JsonValue]) =>
+  part.startsWith("field:") || part.startsWith("data:");
 
 /**
  * The paragraphs' beats as they are, with those of `blocks` as `then` had
@@ -1942,8 +1940,10 @@ function beatsBack(
   });
   if (back.length === 0) return now;
   // The record goes when no paragraph is on a beat; the beats stay, and are
-  // the scene's. So it comes back with no beats in it.
-  const record = now.size > 0 ? now : new Map([...then].filter(isOutline));
+  // the scene's. So it comes back with no beats in it, even as it was before
+  // they moved.
+  const record =
+    now.size > 0 ? now : new Map([...then].filter(isOutline)).set("beats", []);
   return new Map([...record, ...back]);
 }
 

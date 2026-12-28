@@ -137,13 +137,16 @@ function outlinesMoved(
   return [...legacy].flatMap((annotation) => {
     const scene = sceneOf(annotation);
     if (scene === undefined) return [];
-    // A world taken back to before the move holds them again, and its scene
-    // has none. Any others came after.
+    // A world taken back to before the move holds them again, and the scene
+    // linked to the document has none. Any others came after.
+    const documentId = annotation.slice(PREFIX.length);
     const isOlder =
       !agreed?.get(annotation)?.parts.has(OWNER) ||
       worlds.some(
         (world, at) =>
           !links[at]?.withBeats.has(scene) &&
+          sceneOfBeats({ scenes: links[at]?.scenes ?? [] }, documentId)?.id ===
+            scene &&
           !world.get(annotation)?.deleted &&
           beatsIn(world.get(annotation)?.parts).length > 0,
       );

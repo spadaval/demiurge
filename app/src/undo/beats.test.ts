@@ -322,6 +322,57 @@ describe.each([
     expect(await w.names()).toEqual(["x"]);
   });
 
+  test.each([
+    ["paragraph", { block: "a" }],
+    ["text", {}],
+  ])("a %s from before the move comes back on its beat after the annotation went", async (_, part) => {
+    const w = await world();
+    await w.scene("s", "b");
+    (
+      await w.as("old").batch([
+        {
+          kind: "saveDocument",
+          record: {
+            id: "s",
+            title: "s",
+            content: [p("a"), p("b")],
+            updatedAt: 50,
+          },
+        },
+        {
+          kind: "saveAnnotation",
+          record: {
+            id: beatsAnnotationId("s"),
+            documentId: "s",
+            kind: PASSAGE_BEATS_KIND,
+            data: { version: 1, beats: [x], anchors: { a: "x", b: null } },
+            updatedAt: 50,
+          },
+        },
+      ])
+    )._unsafeUnwrap();
+    const [entry] = (await w.storage.history.entries("old"))._unsafeUnwrap();
+    if (!entry) throw new Error("no entry");
+    const anchors = { a: "x", b: null };
+    const renamed = { ...x, name: "X" };
+    await w.edit("move", [x], [renamed], anchors, ["a", "b"]);
+    // Takes the paragraph out, and the annotation, which says nothing then.
+    await w.undo("old");
+    expect(await w.blocks()).toEqual(["b"]);
+    const kept = await w.storage.annotations.load(beatsAnnotationId("s"));
+    expect(kept._unsafeUnwrapErr().kind).toBe("not_found");
+    const back = await restoreMoment(w.storage, {
+      document: "s",
+      entry,
+      ...part,
+    });
+    back._unsafeUnwrap();
+    expect(await w.blocks()).toEqual(["a", "b"]);
+    expect(await w.kept()).toMatchObject({ beats: [], anchors: { a: "x" } });
+    expect(await w.names()).toEqual(["X"]);
+    expect(await w.rows()).toHaveLength(1);
+  });
+
   test("Undo puts no paragraph back on a beat that is gone, and says so", async () => {
     const w = await world();
     await w.scene("s", "a", "b", "c");

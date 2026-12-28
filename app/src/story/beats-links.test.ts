@@ -7,7 +7,6 @@ import { describe, expect, test } from "bun:test";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
 import { recordedAs } from "../storage/origin";
 import {
-  add,
   beat,
   began,
   change,
@@ -176,14 +175,9 @@ describe("on two devices", () => {
     }
   });
 
-  test("a beat added to the document the scene left stays there", async () => {
-    const { a, b, meet } = await apart();
-    await now(change("x", { name: "X" }))(a);
-    await link("t")(a);
-    await meet(a, b);
-    // The document is a loose draft now, open in an editor.
-    const storage = await opened(a.world);
-    const loose = add("n")({ beats: [], anchors: {} });
+  /** Adds beat `n` in an editor of `s`, a loose draft by then. */
+  const addLoose = async (device: ModelDevice) => {
+    const storage = await opened(device.world);
     (
       await saveActiveDocumentWrites(
         storage,
@@ -200,10 +194,18 @@ describe("on two devices", () => {
             },
           },
         ],
-        { base: [], outline: loose.beats },
+        { base: [], outline: [beat("n")] },
       )
     )._unsafeUnwrap();
-    a.save(await states(storage), 900);
+    device.save(await states(storage), 900);
+  };
+
+  test("a beat added to the document the scene left stays there", async () => {
+    const { a, b, meet } = await apart();
+    await now(change("x", { name: "X" }))(a);
+    await link("t")(a);
+    await meet(a, b);
+    await addLoose(a);
     await now(change("z", { name: "Z" }))(b);
     const after = await meet(a, b);
     expect(await names(after, "s")).toEqual(["n"]);
@@ -213,5 +215,30 @@ describe("on two devices", () => {
       "y",
       "z",
     ]);
+  });
+
+  test("and also when the scene has no beats left", async () => {
+    for (const otherFirst of [true, false]) {
+      const { a, b, meet } = await apart();
+      for (const id of ["x", "y", "z"]) await now(remove(id))(a);
+      await link("t")(a);
+      await meet(a, b);
+      await addLoose(a);
+      const other = await opened(b.world);
+      (
+        await executeStoryCommand(other, {
+          type: "addFact",
+          id: "lamp",
+          text: "It was out.",
+          about: [],
+        })
+      )._unsafeUnwrap();
+      b.save(await states(other), 901);
+      const after = await meet(
+        ...(otherFirst ? ([b, a] as const) : ([a, b] as const)),
+      );
+      expect(await names(after, "s")).toEqual(["n"]);
+      expect(await names(after, "t")).toEqual([]);
+    }
   });
 });
