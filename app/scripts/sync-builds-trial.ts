@@ -17,8 +17,12 @@
  *
  * - 405ec020 can't read nested events, eras, count subjects or world state.
  * - d2b622d0 reads those, and can't read an event's tags, location or canon,
- *   what a scene relies on, or an Etude's trajectory. With it the trial also
+ *   what a scene relies on, beats, or an Etude's trajectory. With it the trial also
  *   makes a Scratchpad review with this build, and takes it in with that one.
+ *
+ * - Both read beats only where they were before they were records: with the
+ *   anchors of the scene's document. The world begins with one there, which
+ *   has to stay there until this build changes a beat of that scene.
  *
  * To build the other commit, copy its `app/` somewhere (`git archive <commit>
  * app | tar -x -C <folder>`), and run `bun install` and `bunx vite build`
@@ -117,14 +121,46 @@ const wreck = (details: {
   canon?: boolean | null;
 }): StoryCommand => ({ type: "setEventDetails", id: "wreck", ...details });
 
+/** Adding one moves the scene's older beat, `knock`, in the same write. */
+const BEATS: Boundary = {
+  name: "beats as records",
+  commands: [
+    {
+      type: "addBeat",
+      sceneId: "arrival",
+      id: "dusk",
+      name: "Dusk",
+      summary: "The light goes out.",
+      purpose: "",
+    },
+  ],
+  markers: [
+    "beat/arrival/knock",
+    "beat/arrival/dusk",
+    '"beats":["knock","dusk"]',
+  ],
+  clear: ["dusk", "knock"].map((id) => ({
+    type: "removeBeat",
+    sceneId: "arrival",
+    id,
+  })),
+};
+
 const NEWEST_FIELDS = {
   event: ["tags", "location", "canon"],
-  scene: ["reliesOn"],
+  scene: ["reliesOn", "beats"],
   etude: ["trajectory"],
 };
 const READERS: Readonly<Record<string, Reader>> = {
   "405ec020": {
-    kinds: ["eraConfig", "relationship", "entityState", "etude", "etudeLink"],
+    kinds: [
+      "beat",
+      "eraConfig",
+      "relationship",
+      "entityState",
+      "etude",
+      "etudeLink",
+    ],
     fields: {
       ...NEWEST_FIELDS,
       event: ["parentEventId", ...NEWEST_FIELDS.event],
@@ -132,6 +168,7 @@ const READERS: Readonly<Record<string, Reader>> = {
     },
     reviews: false,
     boundaries: [
+      BEATS,
       {
         name: "nesting an event",
         commands: [NEST],
@@ -192,10 +229,11 @@ const READERS: Readonly<Record<string, Reader>> = {
     ],
   },
   d2b622d0: {
-    kinds: [],
+    kinds: ["beat"],
     fields: NEWEST_FIELDS,
     reviews: true,
     boundaries: [
+      BEATS,
       {
         name: "tagging an event",
         commands: [wreck({ tags: ["loss", "sea"] })],
@@ -280,7 +318,9 @@ const PAGE = `(document.querySelector(".co-author, .topic-page")?.innerText ?? "
 async function begin() {
   const now = await device(`${ours}/?worlds`);
   await now.create(ours ?? "", "Lighthouse");
-  await now.page.evaluate(`${inPage}; trial.seed()`);
+  await now.page.evaluate(
+    `${inPage}; trial.seed().then(() => trial.oldBeat("arrival", "knock"))`,
+  );
   await now.page.evaluate(
     `localStorage.setItem(${MODELS}, ${quoted(
       quoted({

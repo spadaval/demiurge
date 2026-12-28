@@ -19,7 +19,9 @@ import {
   saveActiveDocumentWrites,
 } from "~/story/store";
 import { beatsOfScene } from "~/story/story";
+import { versionsOf } from "~/test/versions";
 import { describeChange, type Names } from "./describe";
+import { mergeVersion } from "./merge";
 import { restoreMoment, type Undone, undoChange } from "./undo";
 
 const p = (id: string, text = id) => ({ type: "p", id, children: [{ text }] });
@@ -45,7 +47,7 @@ describe.each([
         await openIndexedDbStorage({ name: "beats", factory: new IDBFactory() })
       )._unsafeUnwrap(),
   ],
-] as const)("beats in %s", (_, open) => {
+] as const)("beats in %s", (where, open) => {
   const world = async () => {
     const storage: StorageAdapter = await open();
     let at = 10;
@@ -301,6 +303,66 @@ describe.each([
     expect(await w.names()).toEqual(["x"]);
     expect(await w.names("t")).toEqual(["y"]);
   });
+
+  test("a world taken back to before the move has the older beats, and its Undo the newer", async () => {
+    const w = await world();
+    await w.scene("s", "a", "b", "c");
+    await w.old("old", [x, y], on);
+    const versions = versionsOf(w.storage);
+    const before = await versions.now();
+    await w.edit("cut", [x, y], [z, x], { a: "x", b: null, c: "z" });
+    const { change } = await versions.restore(before);
+    expect(await w.names()).toEqual(["x", "y"]);
+    expect(await w.rows()).toEqual([]);
+    expect(await w.kept()).toMatchObject({ beats: [x, y], anchors: on });
+    // What was deleted before the restore is not deleted in what it brought.
+    await w.edit("again", [x, y], [y, x], on);
+    expect(await w.names()).toEqual(["y", "x"]);
+    await w.undo("again");
+    await w.undo(change as string);
+    expect(await w.names()).toEqual(["z", "x"]);
+    expect((await w.kept()).anchors).toEqual({ a: "x", b: null, c: "z" });
+  });
+
+  // A world in memory has one worldline.
+  test.skipIf(where === "memory")(
+    "worldlines that hold them in two forms merge into the records",
+    async () => {
+      const w = await world();
+      await w.scene("s", "a", "b", "c");
+      await w.old("old", [x, y], on);
+      const versions = versionsOf(w.storage);
+      const main = await versions.now();
+      const other = await versions.start("Other", main);
+      // Main moves them and deletes one, and the other still has both as before.
+      await w.edit("cut", [x, y], [x, z], { a: "x", b: null, c: "z" });
+      await versions.open(other);
+      const x2 = { ...x, summary: "From the other", updatedAt: 9 };
+      await w.old("edit", [x2, y], on);
+      await versions.open(main.version);
+      const { change } = (await mergeVersion(w.storage, other))._unsafeUnwrap();
+      expect(await w.names()).toEqual(["x", "z"]);
+      expect((await w.load())[0]?.summary).toBe("From the other");
+      expect(await w.kept()).toMatchObject({
+        beats: [],
+        anchors: { a: "x", b: null, c: "z" },
+      });
+      await w.undo(change as string);
+      expect((await w.load())[0]?.summary).toBe("About x");
+      expect(await w.names()).toEqual(["x", "z"]);
+      // And the other way, into the one that never moved them.
+      await versions.open(other);
+      (await mergeVersion(w.storage, main.version))._unsafeUnwrap();
+      expect(await w.names()).toEqual(["x", "z"]);
+      expect((await w.kept()).beats).toEqual([]);
+      // Main took that text back, so it is Main's in place, and this is listed.
+      expect((await w.load())[0]?.summary).toBe("About x");
+      const listed = (await w.storage.annotations.list())
+        ._unsafeUnwrap()
+        .filter(({ kind }) => kind === "sync_conflict");
+      expect(JSON.stringify(listed)).toContain("From the other");
+    },
+  );
 
   test("History says what was done to the beats, and nothing of the move", async () => {
     const w = await world();

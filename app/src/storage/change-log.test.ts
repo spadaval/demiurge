@@ -105,6 +105,23 @@ describe("a record's parts", () => {
       ["beats", "beat:b1", "anchor:p1", "data:version", "field:kind"],
     ],
     [
+      "the paragraphs of beats that are story records",
+      "annotations",
+      passages("passage_beats", { ...beats, beats: [] }),
+      ["beats", "anchor:p1", "data:version", "field:kind"],
+    ],
+    [
+      "a beat",
+      "storyRecords",
+      {
+        id: "beat/s/b1",
+        kind: "beat",
+        data: { id: "b1", sceneId: "s", name: "", reveals: [] },
+        updatedAt: 1,
+      },
+      ["data:id", "data:sceneId", "data:name", "data:reveals", "field:kind"],
+    ],
+    [
       "alternatives",
       "annotations",
       passages("passage_branches", branches),

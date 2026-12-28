@@ -4,6 +4,10 @@ import { createProposalService } from "../src/agent/proposals";
 import type { ScratchpadScope } from "../src/agent/scope";
 import type { Completion, ToolCall } from "../src/llm/types";
 import { canonicalJson } from "../src/storage/canonical";
+import {
+  beatsAnnotationId,
+  PASSAGE_BEATS_KIND,
+} from "../src/story/beats-migration";
 import type { StoryCommand } from "../src/story/commands";
 import { executeStoryCommands } from "../src/story/store";
 import { loadTopic, type TopicScope } from "../src/talk/records";
@@ -127,16 +131,47 @@ const stage = (id: string, calls: readonly { name: string; args: object }[]) =>
     );
   });
 
-/** Every story record and document here as stored, in one order, as text. */
+/** Gives a scene a beat as builds wrote it before beats were records. */
+const oldBeat = (scene: string, id: string) =>
+  withStorage(async (storage) => {
+    const documentId = `doc-${scene}`;
+    const document = (await storage.documents.load(documentId))._unsafeUnwrap();
+    const [first] = document.content as readonly { id?: unknown }[];
+    const text = { summary: "", purpose: "", learns: "", holdsBack: "" };
+    const beat = { id, name: "A knock", ...text, createdAt: 1, updatedAt: 1 };
+    const anchors = { [String(first?.id)]: id };
+    (
+      await storage.annotations.save({
+        id: beatsAnnotationId(documentId),
+        documentId,
+        kind: PASSAGE_BEATS_KIND,
+        data: { version: 1, beats: [beat], anchors },
+        updatedAt: 1000,
+      })
+    )._unsafeUnwrap();
+    return true;
+  });
+
+/**
+ * Every story record and document here as stored, and which paragraph has
+ * which beat, in one order, as text.
+ */
 const stored = () =>
   withStorage(async (storage) => {
     const byId = (a: { id: string }, b: { id: string }) =>
       a.id < b.id ? -1 : 1;
     const records = (await storage.storyRecords.list())._unsafeUnwrap();
     const documents = (await storage.documents.list())._unsafeUnwrap();
-    return canonicalJson([[...records].sort(byId), [...documents].sort(byId)]);
+    const anchors = (
+      await storage.annotations.load(beatsAnnotationId("doc-arrival"))
+    )._unsafeUnwrap();
+    return canonicalJson([
+      [...records].sort(byId),
+      [...documents].sort(byId),
+      anchors.data,
+    ]);
   });
 
 Object.assign(globalThis, {
-  trial: { seed, say, abouts, run, stage, stored },
+  trial: { seed, oldBeat, say, abouts, run, stage, stored },
 });
