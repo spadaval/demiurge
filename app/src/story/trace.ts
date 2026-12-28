@@ -47,7 +47,7 @@ import {
   refOwner,
   SCENE_LINK_KINDS,
   SCENE_LINK_WORDS,
-  type Story,
+  type StoryView,
 } from "./story";
 import { TOUCH_KINDS, type UnknownRef, whatThisTouches } from "./touches";
 
@@ -195,7 +195,7 @@ const refKey = (ref: Ref) => JSON.stringify([ref.kind, refOwner(ref), ref.id]);
 const sameRef = (a: Ref, b: Ref) => refKey(a) === refKey(b);
 
 /** The text a record states, from `story`: what dependents would echo. */
-function sourceText(story: Story, ref: Ref): string {
+function sourceText(story: StoryView, ref: Ref): string {
   const own = storyTexts(story)
     .filter((t) => sameRef(t.ref, ref))
     .map((t) => t.value);
@@ -266,8 +266,8 @@ const NUMBER_WORDS: Record<string, number> = {
  * wreck and The letter arrives`. A span the change left true isn't stale.
  */
 function gapStated(
-  story: Story,
-  after: Story,
+  story: StoryView,
+  after: StoryView,
   event: string,
   phrase: string,
 ): string | undefined {
@@ -278,7 +278,7 @@ function gapStated(
     ? Number(word)
     : NUMBER_WORDS[word];
   if (count === undefined) return undefined;
-  const holds = (s: Story, other: string) => {
+  const holds = (s: StoryView, other: string) => {
     const at = (id: string) =>
       s.timeline.positions.find((p) => p.event === id && p.frame === "world")
         ?.start;
@@ -308,7 +308,10 @@ function gapStated(
  * or for an event an account of it, or knowledge of either. A beat asked about
  * is there too, with nothing said, for the paragraphs written for it.
  */
-function beatsLinking(story: Story, ref: Ref): [Beat, string | undefined][] {
+function beatsLinking(
+  story: StoryView,
+  ref: Ref,
+): [Beat, string | undefined][] {
   const versions = story.versions.filter(
     (v) => ref.kind === "event" && v.event === ref.id,
   );
@@ -366,19 +369,19 @@ const targetKey = (target: SuspectTarget) =>
  * isn't stale. Without it, everything the record states is looked for.
  */
 export function traceDependents(
-  story: Story,
+  story: StoryView,
   ref: Ref,
-  { was, prose = [] }: { was?: Story; prose?: readonly Prose[] } = {},
+  { was, prose = [] }: { was?: StoryView; prose?: readonly Prose[] } = {},
 ): Result<Suspect[], UnknownRef> {
   story = activeStory(story);
   const before = was ?? story;
   // Text is matched whatever its capitals, so a change of those is none.
-  const termKey = (s: Story) =>
+  const termKey = (s: StoryView) =>
     JSON.stringify(
       terms(s, ref).map((t) => [t.pattern.source, t.how]),
     ).toLowerCase();
   const nameChanged = was === undefined || termKey(was) !== termKey(story);
-  const position = (s: Story) =>
+  const position = (s: StoryView) =>
     JSON.stringify(
       s.timeline.positions.find(
         (p) => p.event === ref.id && p.frame === "world",

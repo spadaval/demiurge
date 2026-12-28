@@ -20,7 +20,7 @@ import {
   type Ref,
   refExists,
   refOwner,
-  type Story,
+  type StoryView,
 } from "./story";
 import {
   refLabel,
@@ -76,9 +76,9 @@ export type Term = {
  * also looked for rounded (`terms`).
  */
 export function whatMentions(
-  story: Story,
+  story: StoryView,
   ref: Ref,
-  was: Story = story,
+  was: StoryView = story,
   approximate = false,
 ): Result<Mention[], UnknownRef> {
   story = activeStory(story);
@@ -175,7 +175,7 @@ const articleTexts = (article: {
   notes: article.notes,
 });
 
-export function storyTexts(story: Story): Text[] {
+export function storyTexts(story: StoryView): Text[] {
   story = activeStory(story);
   const texts: Text[] = [];
   const add = (ref: Ref, fields: Record<string, string>) => {
@@ -250,7 +250,7 @@ export function storyTexts(story: Story): Text[] {
 }
 
 /** The field that names a record, and its text. */
-function nameOf(story: Story, ref: Ref): { field: string; value: string } {
+function nameOf(story: StoryView, ref: Ref): { field: string; value: string } {
   const find = <T extends { id: string }>(items: readonly T[]) =>
     items.find((item) => item.id === ref.id);
   switch (ref.kind) {
@@ -416,7 +416,7 @@ function roundings(value: number): number[] {
  * What names `ref` in `story`. With `approximate`, a count's values are also
  * looked for rounded, since text often states a number roughly.
  */
-export function terms(story: Story, ref: Ref, approximate = false): Term[] {
+export function terms(story: StoryView, ref: Ref, approximate = false): Term[] {
   story = activeStory(story);
   const name = nameOf(story, ref);
   const found: Term[] = [];

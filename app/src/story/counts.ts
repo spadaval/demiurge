@@ -15,7 +15,7 @@ import { compareEvents, compileChronology } from "../time/chronology";
 import type { EventId } from "../time/timeline";
 import { statedNumber } from "./mentions";
 import { eventsInStoryOrder } from "./order";
-import type { Count, Story } from "./story";
+import type { Count, Story, StoryView } from "./story";
 
 /** One value of a count, with the total and threshold in effect then. */
 export type CountStep = {
@@ -28,7 +28,7 @@ export type CountStep = {
 };
 
 /** Where each event falls in story order, for sorting values. */
-function storyIndex(story: Story): (event: EventId) => number {
+function storyIndex(story: StoryView): (event: EventId) => number {
   const index = new Map(eventsInStoryOrder(story).map((e, i) => [e.id, i]));
   return (event) => index.get(event) ?? Number.POSITIVE_INFINITY;
 }
@@ -42,7 +42,7 @@ function ordered(count: Count, at: (e: EventId) => number) {
 export const moreThanHalf = (total: number) => Math.floor(total / 2) + 1;
 
 /** The count's values in story order, each with its total and threshold. */
-export function countSeries(story: Story, count: Count): CountStep[] {
+export function countSeries(story: StoryView, count: Count): CountStep[] {
   const at = storyIndex(story);
   const of = story.counts.find((c) => c.id === count.of);
   const totals = of === undefined ? [] : ordered(of, at);
@@ -119,7 +119,7 @@ export function seriesTexts(count: Count, series: CountStep[]): string[] {
  * in story order.
  */
 export function stepAt(
-  story: Story,
+  story: StoryView,
   series: CountStep[],
   event: EventId,
 ): CountStep | undefined {
@@ -134,7 +134,7 @@ export function stepAt(
  * the changes the scene spans.
  */
 export function stepsAround(
-  story: Story,
+  story: StoryView,
   series: CountStep[],
   events: readonly EventId[],
 ): { entering?: CountStep; during: CountStep[] } {
@@ -152,7 +152,7 @@ export function stepsAround(
 export type CountProblem = { count: string; at: EventId; message: string };
 
 /** Values above their total, and declared directions broken; see the top. */
-export function countProblems(story: Story): CountProblem[] {
+export function countProblems(story: StoryView): CountProblem[] {
   const chronology = compileChronology(story.timeline, []);
   const label = (id: string) =>
     story.timeline.events.find((e) => e.id === id)?.label ?? id;

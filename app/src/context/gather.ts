@@ -31,6 +31,7 @@ import {
   type Ref,
   resolveRef,
   type Scene,
+  type SceneView,
   type Story,
   WORLD_ENTITY_KIND_WORDS,
 } from "../story/story";
@@ -538,7 +539,7 @@ function truncateProse(prose: string, limit: number): string {
   return `${cut.trimEnd()}…`;
 }
 
-function sceneLinkedRefs(story: Story, scene: Scene): Set<string> {
+function sceneLinkedRefs(story: Story, scene: SceneView): Set<string> {
   const refs = new Set<string>();
   const add = (ref: Ref) => {
     const resolved = resolveRef(story, ref);

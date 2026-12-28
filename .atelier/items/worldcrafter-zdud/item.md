@@ -127,3 +127,39 @@ My first version took 62 ms with constraints, because it walked the order graph 
 - A beat order the editor hasn't saved yet isn't in the brief.
 - What happens later in the scene still goes into a draft brief as the beats' names, as before. A name that gives a secret away is sent.
 - Each beat that goes back in time is its own finding, so one misplaced beat can raise several.
+
+### Round 2
+
+All three findings held.
+
+- **`1-ykjl.1`, beat links saved onto the scene.** Linking or unlinking an article in Details did write the beats' links into the scene. `sceneOfDocument` returns the stored scene again, as it did before this item. So that it can't come back, the roll-up now has its own types: `storyWithBeatLinks` returns a `StoryView` of `SceneView`s, whose lists are read-only. A `Scene` can be passed where a `SceneView` is wanted, but not the reverse. With the types in and the bug still there, `tsc` failed on the bug's own line. Most of this round's diff is functions that only read taking the wider type, with no change in what they do.
+- **`1-ykjl.2`, `set_up_late` missed when someone in the scene knows the secret.** The later beat is now looked for first, whatever holds in story time. The same mistake was there once more: someone in the scene's cast counted as known from the start, which hid a beat that relies on them before a later beat introduces them. That is fixed too. The other two checks don't have it. `out_of_order` compares only events. A scene's own `reliesOn` has no beat order to be late in, so an actor who knows the record still meets it.
+- **`1-ykjl.3`, a beat's own `reliesOn` missing from its view.** It was as small as it looked. `beatView` now has it by the same rules as the other links, so it reaches `beatWorldContext`, `sceneEvidence` and `gatherWorldContext`. Relying on what a later beat reveals gives the brief that record's ref and not its words.
+
+Tests, each seen to fail with its fix taken out:
+
+- `app/scene-writes.test.ts` runs the link and unlink commands of Details, the co-author's `write` and the commands for a scene's other fields on a scene whose beat has a link of each kind, and compares the scene's stored links.
+- `app/sources.app.test.tsx` and `app/event-editor.app.test.tsx` do it through the page.
+- `story/scene-links.test.ts` fails to compile if a `SceneView` can be passed as a `Scene`, and has the test for `1-ykjl.3` with `context/unified-context.test.tsx`.
+- `story/beat-contradictions.test.ts` has the ones for `1-ykjl.2`.
+
+Who gets a scene with its beats' links, and whether anything downstream writes a scene from it:
+
+| Function | Who calls it | Writes a scene from it |
+|---|---|---|
+| `sceneOfDocument` | `scene-details.tsx` | **Yes, the bug.** Gets the stored scene now |
+| `sceneOfDocument` | `manuscript.ts` `rename` | A title, by the scene's ID. Gets the stored scene now |
+| `sceneOfDocument` | `names.ts`, `writing-count.tsx`, `world-home-page.tsx`, `what-next.ts`, `pages.tsx`, `document-tools.tsx` | No: the ID, the title, or whether there is one |
+| `eventRows` | `timeline-model.ts` and the Timeline, `inspector-edits.tsx` | No: links to scenes, and the list of events |
+| `eventRow` | `event-editor.tsx` | Yes, `setSceneEvents`. Never had the beats' links, and reads the scene's own list again as it saves |
+| `event-model.ts` touches, `etudes-model.ts` | event and Etude pages | No: refs, words and the first and last scene's titles |
+| `scenesTouching` | `queries.ts`, `trace.ts` | No: query results |
+| `learning.ts`, `threads.ts`, `gaps.ts`, `questionState` | gaps, reader order, questions, `render.ts` | No: what the reader knows, and prompts |
+| `sceneCheck` | `app/scene-check.tsx` | No: labels |
+| `sceneWorldContext`, `beatWorldContext`, `sceneEvidence` | `gather.ts`, `agent/context.ts`, `layers/bible.ts`, `etudes-model.ts`, `agent/bookkeeping.ts` | No: model context. Bookkeeping then writes only a summary, by the scene's ID |
+| `render.ts`, `queries.ts`, `trace.ts` | printed story, co-author and CLI reads | No: text |
+| `edit-report.ts` | after each edit | No: it compares stored scenes, and asks `storyContradictions` for the rest |
+
+What writes a scene's lists from what it had: `linkArticleCommand` and `unlinkArticleCommands` in `sources-model.ts` (which take a `Scene`, so a rolled-up one doesn't compile), the event editor, and the co-author's `write` in `story/write.ts`, which reads the active story's stored lists. The CLI and the agent's older tools send the lists they are given.
+
+Checks, run again: `bun run check` 6776 pass, 1 skip, 0 fail, 6777 tests in 280 files. `bun run build` "built in 1.16s". The prompt and tools are as in round 1 (14,293 characters). `storyContradictions` takes 0.27, 0.12, 4.54, 10.34, 6.50 and 6.15 ms on the stories in the table above.

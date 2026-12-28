@@ -9,7 +9,7 @@ import {
   compileChronology,
 } from "../time/chronology";
 import type { TimeEvent } from "../time/timeline";
-import type { Membership, Story } from "./story";
+import type { Membership, StoryView } from "./story";
 
 /** As render names a blank label, so blank labels sort the same. */
 const named = (label: string) => (label.trim() === "" ? "(unnamed)" : label);
@@ -20,7 +20,7 @@ const named = (label: string) => (label.trim() === "" ? "(unnamed)" : label);
  * by label. Unordered events fall where that puts them.
  */
 export function eventsInStoryOrder(
-  story: Story,
+  story: StoryView,
   chronology: Chronology = compileChronology(story.timeline, []),
 ): TimeEvent[] {
   const { events, positions } = story.timeline;
@@ -49,7 +49,7 @@ export function eventsInStoryOrder(
  * The story's memberships by when they start in story order, those held
  * from the start first.
  */
-export function membershipsInStoryOrder(story: Story): Membership[] {
+export function membershipsInStoryOrder(story: StoryView): Membership[] {
   const order = new Map(eventsInStoryOrder(story).map((e, i) => [e.id, i]));
   const place = (id: string | undefined) =>
     id === undefined ? -1 : (order.get(id) ?? Number.POSITIVE_INFINITY);
@@ -60,7 +60,7 @@ export function membershipsInStoryOrder(story: Story): Membership[] {
  * How long the longest chain of causes leading to each event is, so a cause
  * sorts before its effects. A cycle is cut where it closes.
  */
-function causeDepths(story: Story): (id: string) => number {
+function causeDepths(story: StoryView): (id: string) => number {
   const depths = new Map<string, number>();
   const visiting = new Set<string>();
   const depth = (id: string): number => {

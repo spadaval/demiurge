@@ -23,7 +23,7 @@ import {
   type GapKind,
   questionState,
   type Ref,
-  type Story,
+  type StoryView,
 } from "./story";
 import { refLabel } from "./touches";
 
@@ -33,7 +33,7 @@ export type { GapKind };
 export type Gap = { kind: GapKind; ref: Ref | null; message: string };
 
 type Found = { ref: Ref | null; message: string };
-type GapRule = { kind: GapKind; find: (story: Story) => Found[] };
+type GapRule = { kind: GapKind; find: (story: StoryView) => Found[] };
 
 const has = (items: readonly { id: string }[], id: string) =>
   items.some((item) => item.id === id);
@@ -159,13 +159,13 @@ const GAP_RULES: readonly GapRule[] = [
  * isn't, and a decided question nobody has revealed rests where it is:
  * unclosed threads are normal.
  */
-const unanswered = (story: Story) =>
+const unanswered = (story: StoryView) =>
   story.openQuestions.filter(
     (q) => questionState(story, q).state === "undecided",
   );
 
 /** Every gap found, marked deliberate or not, in `GAP_RULES` order. */
-function foundGaps(story: Story): Gap[] {
+function foundGaps(story: StoryView): Gap[] {
   return GAP_RULES.flatMap(({ kind, find }) =>
     find(story).map(({ ref, message }) => ({ kind, ref, message })),
   );
@@ -178,7 +178,7 @@ const markKey = (gap: Gap) =>
  * What isn't woven in yet, in `GAP_RULES` order, leaving out the gaps the
  * story marks as deliberate.
  */
-export function storyGaps(story: Story): Gap[] {
+export function storyGaps(story: StoryView): Gap[] {
   story = storyWithBeatLinks(story);
   const marked = new Set(
     story.deliberateGaps.map((mark) => JSON.stringify(GAP_MARK_KEY(mark))),
@@ -189,7 +189,9 @@ export function storyGaps(story: Story): Gap[] {
 }
 
 /** The gaps `storyGaps` leaves out because they're marked deliberate. */
-export function deliberateGaps(story: Story): { gap: Gap; reason: string }[] {
+export function deliberateGaps(
+  story: StoryView,
+): { gap: Gap; reason: string }[] {
   story = storyWithBeatLinks(story);
   const reasons = new Map(
     story.deliberateGaps.map((mark) => [

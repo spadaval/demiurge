@@ -2,7 +2,7 @@
  * and eventual outcomes, so never serialize a whole record into a prose slip. */
 import { compileChronology } from "../time/chronology";
 import { describe, formatRef } from "./refs";
-import { BEAT_LINK_KINDS, type Ref, type Story } from "./story";
+import { BEAT_LINK_KINDS, type Ref, type StoryView } from "./story";
 import {
   beatWorldContext,
   type SceneWorldContext,
@@ -11,7 +11,7 @@ import {
 
 /** What the scene can be written from, or `beat` of it when that is given. */
 export function projectScene(
-  story: Story,
+  story: StoryView,
   id: string,
   beat?: string,
 ): SceneWorldContext {
@@ -49,7 +49,7 @@ function openingKnowledge(context: SceneWorldContext) {
   );
 }
 
-export function sceneEvidence(story: Story, context: SceneWorldContext) {
+export function sceneEvidence(story: StoryView, context: SceneWorldContext) {
   const { scene } = context;
   const visible = (r: Ref) => !context.concealed.has(formatRef(r));
   const name = (r: Ref) => (visible(r) ? describe(story, r) : formatRef(r));

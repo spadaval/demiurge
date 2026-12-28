@@ -22,6 +22,7 @@ import {
 } from "./scene-links";
 import {
   type Beat,
+  type BeatLinkKind,
   type Count,
   type Drive,
   type EntityState,
@@ -32,10 +33,10 @@ import {
   type Ref,
   type Relationship,
   resolveRef,
-  type Scene,
-  type SceneLinkKind,
-  type Story,
+  type SceneView,
+  type StoryView,
   sameRef,
+  withReliesOn,
 } from "./story";
 import { activeStory } from "./trash";
 
@@ -66,7 +67,7 @@ export interface WorldStateSnapshot {
 }
 
 export function worldStateAt(
-  story: Story,
+  story: StoryView,
   chronology: Chronology,
   eventId: EventId,
 ): WorldStateSnapshot {
@@ -74,7 +75,7 @@ export function worldStateAt(
 }
 
 function snapshot(
-  story: Story,
+  story: StoryView,
   chronology: Chronology,
   eventId: EventId,
   through: readonly EventId[],
@@ -196,7 +197,7 @@ function snapshot(
 
 // Only document identity and telling order enter chronology. Planned scenes
 // use their scene ID until a prose document exists.
-const sceneRef = (scene: Scene, order: number) => ({
+const sceneRef = (scene: SceneView, order: number) => ({
   documentId: scene.documentId ?? scene.id,
   order,
   bookId: scene.bookId ?? "",
@@ -227,7 +228,7 @@ export const firstOf = (chronology: Chronology, events: readonly EventId[]) =>
  * flashback. This transient placement is never written to the timeline. */
 function anchor(
   chronology: Chronology,
-  scene: Scene,
+  scene: SceneView,
   index: number,
   depicts: readonly EventId[],
 ) {
@@ -292,7 +293,7 @@ function anchor(
 
 /** The story as it reads beside one scene: what holds, and what may be named. */
 export function sceneWorldContext(
-  source: Story,
+  source: StoryView,
   order: Chronology,
   sceneId: string,
 ) {
@@ -315,7 +316,7 @@ export function sceneWorldContext(
  * beats link nothing, which reads as `sceneWorldContext` has it.
  */
 export function beatWorldContext(
-  source: Story,
+  source: StoryView,
   order: Chronology,
   sceneId: string,
   beatId: string,
@@ -370,12 +371,12 @@ type Discloses = (refs: readonly Ref[]) => ReadonlySet<string>;
  * beat or one ahead of it tells it.
  */
 function beatView(
-  story: Story,
-  scene: Scene,
+  story: StoryView,
+  scene: SceneView,
   beats: readonly Beat[],
   beat: Beat,
   at: number,
-): Scene {
+): SceneView {
   const others = beats.filter((_, i) => i !== at);
   const told = beats.slice(0, at + 1);
   const disclosure = disclosureOf(story);
@@ -387,14 +388,14 @@ function beatView(
   );
   const safe = (ref: Ref) =>
     ![...disclosure([ref])].some((key) => kept.has(key));
-  const links = (how: SceneLinkKind) => {
+  const links = (how: BeatLinkKind) => {
     const taken = new Set(
       others.flatMap((b) => (b[how] ?? []).map((ref) => refKey(ref))),
     );
     const mine = beat[how] ?? [];
     return [
       ...mine,
-      ...scene[how].filter(
+      ...(scene[how] ?? []).filter(
         (ref) =>
           !taken.has(refKey(ref)) &&
           !mine.some((r) => sameRef(r, ref)) &&
@@ -414,22 +415,25 @@ function beatView(
       ),
     ];
   };
-  return {
-    ...scene,
-    depicts: ids("depicts", "event"),
-    pressures: ids("pressures", "drive"),
-    actors: scene.actors.filter((id) => safe({ kind: "actor", id })),
-    reveals: links("reveals"),
-    implies: links("implies"),
-    withholds: links("withholds"),
-    plants: links("plants"),
-    paysOff: links("paysOff"),
-  };
+  return withReliesOn(
+    {
+      ...scene,
+      depicts: ids("depicts", "event"),
+      pressures: ids("pressures", "drive"),
+      actors: scene.actors.filter((id) => safe({ kind: "actor", id })),
+      reveals: links("reveals"),
+      implies: links("implies"),
+      withholds: links("withholds"),
+      plants: links("plants"),
+      paysOff: links("paysOff"),
+    },
+    links("reliesOn"),
+  );
 }
 
 function contextOf(
-  story: Story,
-  scene: Scene,
+  story: StoryView,
+  scene: SceneView,
   index: number,
   { chronology, eventId, placementHint }: ReturnType<typeof anchor>,
   reader: ReturnType<typeof toldBefore>,
@@ -488,7 +492,7 @@ function contextOf(
 export type SceneWorldContext = ReturnType<typeof sceneWorldContext>;
 
 /** The record a ref stands for, once an alias is followed. */
-export const keyIn = (story: Story) => (ref: Ref) =>
+export const keyIn = (story: StoryView) => (ref: Ref) =>
   formatRef(
     story.aliases.length &&
       (ref.kind === "actor" || ref.kind === "entity" || ref.kind === "object")
@@ -499,7 +503,7 @@ export const keyIn = (story: Story) => (ref: Ref) =>
 /** What telling the reader of one record tells them of besides. A revelation
  * discloses the content of knowledge, including nested knowledge, and either
  * half of a settled question discloses the other. */
-function disclosedBy(story: Story): ReadonlyMap<string, string> {
+function disclosedBy(story: StoryView): ReadonlyMap<string, string> {
   const keyOf = keyIn(story);
   const discloses = new Map<string, string>();
   for (const q of story.openQuestions) {
@@ -518,7 +522,7 @@ function disclosedBy(story: Story): ReadonlyMap<string, string> {
   return discloses;
 }
 
-export function disclosureOf(story: Story): Discloses {
+export function disclosureOf(story: StoryView): Discloses {
   const discloses = disclosedBy(story);
   return (refs) => {
     // Set iteration visits each newly added key once, even in a cycle.
@@ -534,8 +538,8 @@ export function disclosureOf(story: Story): Discloses {
 /** Telling order decides what may be named. Only the evidence renderer
  * needs to know which of those records hold at the scene's opening. */
 function sceneVisibility(
-  story: Story,
-  scene: Scene,
+  story: StoryView,
+  scene: SceneView,
   reader: ReturnType<typeof toldBefore>,
 ) {
   const keyOf = keyIn(story);

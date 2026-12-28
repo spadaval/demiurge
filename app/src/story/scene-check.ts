@@ -9,9 +9,9 @@ import {
 import { eventsInStoryOrder } from "./order";
 import { refKey } from "./refs";
 import { openingEvents, storyWithBeatLinks } from "./scene-links";
-import { type Knowledge, type Ref, refExists, type Story } from "./story";
+import { type Knowledge, type Ref, refExists, type StoryView } from "./story";
 
-export function sceneCheck(source: Story, sceneId: string) {
+export function sceneCheck(source: StoryView, sceneId: string) {
   const story = storyWithBeatLinks(source);
   const index = story.scenes.findIndex((s) => s.id === sceneId);
   const scene = story.scenes[index];

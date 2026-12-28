@@ -6,7 +6,7 @@
 import { drivesAt } from "./learning";
 import { formatRef } from "./refs";
 import { storyWithBeatLinks } from "./scene-links";
-import { questionState, type Ref, type Story } from "./story";
+import { questionState, type Ref, type StoryView } from "./story";
 import { refLabel } from "./touches";
 
 /** Of each kind, the newest few: a long list would crowd out the story. */
@@ -14,7 +14,7 @@ const OF_EACH = 4;
 
 /** What the scenes up to `scene` planted and none has paid off, oldest first. */
 export function unusedSetUps(
-  story: Story,
+  story: StoryView,
   scene: number,
 ): { ref: Ref; title: string }[] {
   const told = storyWithBeatLinks(story).scenes.slice(0, scene + 1);
@@ -28,7 +28,7 @@ export function unusedSetUps(
 }
 
 /** The threads left open after the scene at `scene` in telling order. */
-export function looseThreads(story: Story, scene: number): string[] {
+export function looseThreads(story: StoryView, scene: number): string[] {
   story = storyWithBeatLinks(story);
   const told = story.scenes.slice(0, scene + 1);
   const placeOf = (id: string | undefined) =>

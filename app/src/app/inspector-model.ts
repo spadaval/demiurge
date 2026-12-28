@@ -18,7 +18,9 @@ import {
   type Ref,
   refExists,
   type Scene,
+  type SceneView,
   type Story,
+  type StoryView,
 } from "~/story/story";
 import { TOUCH_KINDS, type Touch, whatThisTouches } from "~/story/touches";
 import { resolveEventHierarchy } from "~/time/hierarchy";
@@ -76,7 +78,7 @@ export const viewTitle = (view: InspectorView): string =>
 // ── Time ─────────────────────────────────────────────────────────────────
 
 export const worldPosition = (
-  story: Story,
+  story: StoryView,
   event: string,
 ): Position | undefined =>
   story.timeline.positions.find(
@@ -180,14 +182,14 @@ export function reach(story: Story, ref: Ref): number {
 export type EventRow = {
   readonly event: TimeEvent;
   readonly position: Position | undefined;
-  readonly depictedBy: readonly Scene[];
+  readonly depictedBy: readonly SceneView[];
   readonly causes: readonly string[];
   readonly contradictions: number;
 };
 
 export type EventLinks = Omit<EventRow, "contradictions">;
 
-const linksOf = (story: Story, event: TimeEvent): EventLinks => ({
+const linksOf = (story: StoryView, event: TimeEvent): EventLinks => ({
   event,
   position: worldPosition(story, event.id),
   depictedBy: story.scenes.filter((s) => s.depicts.includes(event.id)),

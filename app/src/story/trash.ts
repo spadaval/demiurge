@@ -7,27 +7,32 @@ import {
   BEAT_LINK_KINDS,
   type Ref,
   type Story,
+  type StoryView,
   trimBeat,
   withReliesOn,
 } from "./story";
 
 export { parseTrash, type TrashTarget } from "./trash-record";
 
-const sources = new WeakMap<Story, Story>();
+const sources = new WeakMap<StoryView, Story>();
 /** The whole story behind an active one, with what is in Trash. */
-export const canonicalStory = (story: Story): Story =>
-  sources.get(story) ?? story;
-export const isActiveStory = (story: Story) => sources.has(story);
+export const canonicalStory = (story: StoryView): Story =>
+  // Only a projection has scenes that aren't stored ones, and it is known.
+  sources.get(story) ?? (story as Story);
+export const isActiveStory = (story: StoryView) => sources.has(story);
 /** `next`, made for reading from the active `story`, known as a projection
  * too, so that nothing can store it. */
-export function projectionOf(story: Story, next: Story): Story {
+export function projectionOf(story: StoryView, next: StoryView): StoryView {
   sources.set(next, canonicalStory(story));
   return next;
 }
-export const inTrash = (story: Story, target: { kind: string; id: string }) =>
+export const inTrash = (
+  story: Pick<Story, "trash">,
+  target: { kind: string; id: string },
+) =>
   (story.trash ?? []).some((t) => t.kind === target.kind && t.id === target.id);
 
-export function ownedDocuments(story: Story): Set<string> {
+export function ownedDocuments(story: StoryView): Set<string> {
   story = sources.get(story) ?? story;
   return new Set(
     [
@@ -40,7 +45,7 @@ export function ownedDocuments(story: Story): Set<string> {
 }
 
 /** The name of the record that has a document, whether or not it is in Trash. */
-export function ownerName(story: Story, documentId: string) {
+export function ownerName(story: StoryView, documentId: string) {
   story = sources.get(story) ?? story;
   return (
     story.scenes.find((s) => s.documentId === documentId)?.title ??
@@ -50,7 +55,7 @@ export function ownerName(story: Story, documentId: string) {
   );
 }
 
-export function trashedDocuments(story: Story): Set<string> {
+export function trashedDocuments(story: StoryView): Set<string> {
   story = sources.get(story) ?? story;
   return new Set(
     (story.trash ?? []).flatMap((target) => {
@@ -91,8 +96,14 @@ function withoutHidden(story: Story, shown: ReadonlySet<string>): Story {
   return layout;
 }
 
-export function activeStory(story: Story): Story {
-  if (sources.has(story)) return story;
+export function activeStory<S extends StoryView>(source: S): S {
+  // A projection is given back as it is, and a stored story as a `Story`.
+  if (sources.has(source)) return source;
+  const story: StoryView = active(canonicalStory(source));
+  return story as S;
+}
+
+function active(story: Story): Story {
   const etudes = new Set(story.etudes.map((e) => e.id));
   const links = story.etudeLinks.filter((l) => etudes.has(l.etudeId));
   if (!story.trash?.length) {
@@ -273,7 +284,7 @@ export function trashMessage(
 
 /** Removing a dependency suspends its continuity prompts instead of creating new gaps. */
 export function gapSuspended(
-  story: Story,
+  story: StoryView,
   gap: { kind: string; ref: Ref | null },
 ): boolean {
   const source = sources.get(story);

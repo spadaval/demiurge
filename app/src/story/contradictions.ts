@@ -17,7 +17,7 @@ import type { EventId } from "../time/timeline";
 import { beatContradictions } from "./beat-contradictions";
 import { describeMismatch } from "./calendar";
 import { countProblems } from "./counts";
-import { questionState, type Ref, type Story } from "./story";
+import { questionState, type Ref, type StoryView } from "./story";
 import { refLabel } from "./touches";
 
 export type Contradiction =
@@ -70,7 +70,7 @@ export type Contradiction =
  * events that are part of each other by their labels.
  */
 export function timelineProblemMessage(
-  story: Story,
+  story: StoryView,
   problem: TimelineProblem,
 ): string {
   story = activeStory(story);
@@ -106,7 +106,7 @@ export function timelineProblemMessage(
  * against their direction, then beats out of order and unmet `reliesOn`, then
  * the open conflicts.
  */
-export function storyContradictions(story: Story): Contradiction[] {
+export function storyContradictions(story: StoryView): Contradiction[] {
   story = activeStory(story);
   // Story scenes aren't in the timeline, as in `applyStoryCommand`.
   const chronology = compileChronology(story.timeline, []);
@@ -178,7 +178,7 @@ export function storyContradictions(story: Story): Contradiction[] {
 }
 
 function causeContradictions(
-  story: Story,
+  story: StoryView,
   chronology: Chronology,
 ): Contradiction[] {
   const events = new Set(story.timeline.events.map(({ id }) => id));

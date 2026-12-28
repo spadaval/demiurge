@@ -25,12 +25,14 @@ import { p } from "~/content/test-trees";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { exportWorld, importWorld } from "~/storage/world-file";
+import type { StoryCommand } from "~/story/commands";
 import {
   addArticleDocument,
   addSceneWithDocument,
   executeStoryCommand,
   loadStory,
 } from "~/story/store";
+import type { Ref } from "~/story/story";
 import { holdsOnlyStarterRecords } from "~/story/wiki";
 import { pickMenu } from "~/test/menu";
 import { createStorageConnection } from "~/workspace/connection";
@@ -336,6 +338,43 @@ describe("<SceneDetails /> scene → Wiki linking and suggestions", () => {
         ?.textContent,
     ).toContain("Ardelia Voss");
   });
+});
+
+test("linking and unlinking an article leaves a beat's links on the beat", async () => {
+  const lamp = { kind: "object" as const, id: "lamp" };
+  const beat = { sceneId: "ferry", id: "fog" };
+  const setUp: StoryCommand[] = [
+    { type: "addBeat", ...beat, name: "Fog", summary: "", purpose: "" },
+    { type: "setBeatLinks", ...beat, how: "plants", refs: [lamp] },
+  ];
+  for (const command of setUp)
+    (await executeStoryCommand(storage, command, 6))._unsafeUnwrap();
+  const session = (
+    await workspace.commands.openDocument("ferry")
+  )._unsafeUnwrap();
+  const view = await mountNode(<SceneDetails session={session} active />);
+  const plants = async () =>
+    (await loadStory(storage))._unsafeUnwrap().scenes[0]?.plants;
+  const linked = () =>
+    view.querySelector('[aria-label="World"] > .tool-list')?.textContent ?? "";
+
+  const saltcombe = { kind: "entity", id: "saltcombe" };
+  await clickButton(view, "Link an article");
+  setInput(
+    view.querySelector<HTMLSelectElement>('select[aria-label="Article"]'),
+    "entity:saltcombe",
+  );
+  setInput(
+    view.querySelector<HTMLSelectElement>('select[aria-label="Link kind"]'),
+    "plants",
+  );
+  await clickButton(view, "Link");
+  await until(() => linked().includes("Saltcombe"), "Saltcombe linked");
+  expect(await plants()).toEqual([saltcombe] as Ref[]);
+
+  await pickMenu(view, "Actions for Saltcombe", "Unlink");
+  await until(() => !linked().includes("Saltcombe"), "Saltcombe unlinked");
+  expect(await plants()).toEqual([]);
 });
 
 describe("<SceneDetails /> passage-attached citations", () => {

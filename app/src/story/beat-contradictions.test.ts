@@ -166,6 +166,54 @@ describe("a set-up that comes after its use", () => {
     ).toEqual(["set_up_late beat:s/a fact:secret beat:s/b"]);
   });
 
+  test("someone in the scene knowing it, or being it, doesn't make it in time", () => {
+    const knowledge = [
+      { id: "k", actor: "mara", how: "knows" as const, what: secret },
+    ];
+    const there = { actors: ["mara"], depicts: ["storm"] };
+    const relies = { reliesOn: [secret] };
+    const late = { a: relies, b: { reveals: [secret] } };
+    expect(found(story(late, { s: there }, { knowledge }))).toEqual([
+      "set_up_late beat:s/a fact:secret beat:s/b",
+    ]);
+    // With no later beat to tell it, her knowing it is enough.
+    expect(found(story({ a: relies }, { s: there }, { knowledge }))).toEqual(
+      [],
+    );
+    // An earlier scene or beat told the reader already.
+    expect(
+      found(
+        story(late, { first: { reveals: [secret] }, s: there }, { knowledge }),
+      ),
+    ).toEqual([]);
+    expect(
+      found(
+        story(
+          { zero: { implies: [secret] }, ...late },
+          { s: there },
+          { knowledge },
+        ),
+      ),
+    ).toEqual([]);
+    // What has happened by then, but that a later beat is the first to tell.
+    const storm = event("storm");
+    expect(
+      found(
+        story({
+          a: { depicts: ["wreck"], reliesOn: [storm] },
+          b: { reveals: [storm] },
+        }),
+      ),
+    ).toEqual(["set_up_late beat:s/a event:storm beat:s/b"]);
+    // Someone in the scene's cast whom a later beat introduces.
+    const mara: Ref = { kind: "actor", id: "mara" };
+    const who = { s: { actors: ["mara"] } };
+    expect(
+      found(story({ a: { reliesOn: [mara] }, b: { reveals: [mara] } }, who)),
+    ).toEqual(["set_up_late beat:s/a actor:mara beat:s/b"]);
+    expect(found(story({ a: { reliesOn: [mara] } }, who))).toEqual([]);
+  });
+
   test("is not reported when told before, by the same beat, or never planted", () => {
     for (const [beats, scenes] of [
       [{ a: { plants: [lamp] }, b: { paysOff: [lamp] } }, {}],

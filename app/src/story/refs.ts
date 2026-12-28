@@ -11,7 +11,7 @@ import {
   type RefKind,
   refExists,
   refParts,
-  type Story,
+  type StoryView,
 } from "./story";
 import { refLabel } from "./touches";
 
@@ -85,7 +85,7 @@ export function parseRef(text: string): Result<Ref, string> {
 export const gapName = (kind: GapKind) => kind.replaceAll("_", "-");
 
 /** `drive:find-sender ("Learn who wrote the letter")`. */
-export function describe(story: Story, ref: Ref): string {
+export function describe(story: StoryView, ref: Ref): string {
   if (!refExists(story, ref)) return `${formatRef(ref)} (missing)`;
   const label = refLabel(story, ref);
   return label === ref.id ? formatRef(ref) : `${formatRef(ref)} ("${label}")`;
@@ -100,7 +100,7 @@ export const excerpt = (text: string) =>
     : `${text.slice(0, EXCERPT_LENGTH).trimEnd()}…`;
 
 /** A ref with its label cut short: `fact:reef ("Nobody fishes the…")`. */
-export function shortDescribe(story: Story, ref: Ref): string {
+export function shortDescribe(story: StoryView, ref: Ref): string {
   const label = refLabel(story, ref);
   return label === ref.id
     ? formatRef(ref)

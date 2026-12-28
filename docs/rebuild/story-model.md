@@ -150,7 +150,7 @@ Some of these exist, and some are still ideas. Each says which.
 - **The scene's own time** leaves out events that only a flashback beat shows, so a memory doesn't move when the scene opens.
 - **`reliesOn`** of a beat counts for its scene unless an earlier beat of the scene told it.
 
-Only reading works this way. Editing a scene, and showing its record, use the links the scene itself has. A paragraph that belongs to no beat is written from the whole scene's view.
+Only reading works this way. Editing a scene, and showing its record, use the links the scene itself has. The types hold to it: `storyWithBeatLinks` gives a `StoryView` of `SceneView`s, which can't be passed where a `Story` or `Scene` is wanted, so a scene with its beats' links can't be saved as the scene's own. A function that hands back a scene to edit, such as `sceneOfDocument`, returns the stored `Scene`. A paragraph that belongs to no beat is written from the whole scene's view.
 
 ## How the plan changed
 

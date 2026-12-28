@@ -24,8 +24,8 @@ import {
   type BeatLinkKind,
   type Ref,
   SCENE_LINK_WORDS,
-  type Scene,
-  type Story,
+  type SceneView,
+  type StoryView,
 } from "./story";
 import { refLabel } from "./touches";
 import { disclosureOf, firstOf, keyIn } from "./world-state";
@@ -36,7 +36,7 @@ type Links = {
 } & { readonly [K in BeatLinkKind]?: readonly Ref[] };
 
 export function beatContradictions(
-  source: Story,
+  source: StoryView,
   chronology: Chronology,
 ): Contradiction[] {
   const story = storyWithOwnLinks(source);
@@ -82,7 +82,7 @@ export function beatContradictions(
     const own = tells(scene);
     const each = beats.map(tells);
     /** What the beats so far have told. */
-    const here = new Set(seen);
+    const here = new Set<string>();
     for (const [i, beat] of beats.entries()) {
       const its: Ref = { kind: "beat", sceneId: scene.id, id: beat.id };
       const early = tooEarly(beats, i, before);
@@ -101,14 +101,11 @@ export function beatContradictions(
           const key = keyOf(ref);
           if (known(key) || setsUp(beat, key, keyOf)) continue;
           const later = beats.slice(i + 1).find((b) => setsUp(b, key, keyOf));
-          // What the scene lists for itself, no beat says when it tells.
-          if (!later && (how === "paysOff" || own.has(key))) continue;
-          if (
-            how === "reliesOn" &&
-            (each[i]?.has(key) ||
-              holds(ref, scene, momentOf(beats, i) ?? opens()))
-          )
-            continue;
+          // What the beat tells itself is in time for what it relies on.
+          if (how === "reliesOn" && each[i]?.has(key)) continue;
+          // A later beat that tells it is late whatever holds in story time and
+          // whoever is there: someone in the scene mostly knows a secret that it
+          // reveals, and someone it introduces is in the scene's cast.
           if (later) {
             const other: Ref = {
               kind: "beat",
@@ -124,7 +121,13 @@ export function beatContradictions(
               ref,
               message: `In ${label(at)}, the beat ${label(its)} ${how === "reliesOn" ? "relies on" : SCENE_LINK_WORDS[how]} ${label(ref)} before the beat ${label(other)} ${SCENE_LINK_WORDS[plants ? "plants" : "reveals"]} it.`,
             });
-          } else {
+          } else if (
+            how === "reliesOn" &&
+            // What the scene lists for itself, no beat says when it tells.
+            !own.has(key) &&
+            !seen.has(key) &&
+            !holds(ref, scene, momentOf(beats, i) ?? opens())
+          ) {
             found.push({
               source: "reliesOn",
               at: its,
@@ -136,7 +139,7 @@ export function beatContradictions(
       for (const key of each[i] ?? []) here.add(key);
       here.add(keyOf(its));
     }
-    for (const keys of [here, own, [keyOf(at)]])
+    for (const keys of [seen, here, own, [keyOf(at)]])
       for (const key of keys) told.add(key);
     for (const question of story.readerQuestions)
       if (question.opensAt === scene.id)
@@ -199,7 +202,7 @@ const strictOrder =
 
 /** The keys of all that these links tell the reader of: each record, what it
  * discloses, the event an account is of, and who and what an event has in it. */
-function tellsIn(story: Story) {
+function tellsIn(story: StoryView) {
   const disclosure = disclosureOf(story);
   const events = new Map(story.versions.map((v) => [v.id, v.event]));
   const takingPart = new Map<EventId, Ref[]>();
@@ -229,9 +232,9 @@ const AT_OR_AFTER: readonly PointOrder[] = ["after", "same_or_after", "same"];
 /** Whether story time alone establishes a record as a scene or beat opens at
  * the first of `shows`: it has happened, it is so by then, or someone there
  * knows it. A plain fact has no time, so only the telling establishes it. */
-function holdsIn(story: Story, chronology: Chronology) {
+function holdsIn(story: StoryView, chronology: Chronology) {
   const keyOf = keyIn(story);
-  return (ref: Ref, scene: Scene, shows: readonly EventId[]): boolean => {
+  return (ref: Ref, scene: SceneView, shows: readonly EventId[]): boolean => {
     const opens = firstOf(chronology, shows) ?? "";
     const at = <T>(base: T | null, changes: readonly ValueChange<T>[]) =>
       valueAt(chronology, opens, base, changes).status === "holds";

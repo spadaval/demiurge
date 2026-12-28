@@ -49,14 +49,14 @@ import {
   type ReaderQuestion,
   type Ref,
   SCENE_LINK_KINDS,
-  type Story,
+  type StoryView,
 } from "./story";
 
 type Section = {
   /** What `render --section` takes. */
   name: string;
   title: string;
-  lines: (story: Story) => string[];
+  lines: (story: StoryView) => string[];
 };
 
 /**
@@ -194,7 +194,10 @@ export const RENDER_SECTION_NAMES = SECTIONS.map(({ name }) => name);
  * only the named ones. A named section with nothing in it says so, so asking
  * for it never prints nothing.
  */
-export function renderStory(story: Story, only?: readonly string[]): string {
+export function renderStory(
+  story: StoryView,
+  only?: readonly string[],
+): string {
   story = activeStory(story);
   const sections = SECTIONS.filter(
     ({ name }) => only === undefined || only.includes(name),
@@ -232,11 +235,11 @@ function sentence(text: string): string {
   return /[.!?…:]["'”’)\]]*$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
-function actorName(story: Story, id: string | null): string | undefined {
+function actorName(story: StoryView, id: string | null): string | undefined {
   return story.actors.find((actor) => actor.id === id)?.name;
 }
 
-function eventLabel(story: Story, id: string): string {
+function eventLabel(story: StoryView, id: string): string {
   return named(story.timeline.events.find((event) => event.id === id)?.label);
 }
 
@@ -256,7 +259,7 @@ function firstWords(text: string, count: number): string {
 }
 
 /** A drive's want in the fewest words, from five up to eight, that tell it apart. */
-function wantWords(story: Story, id: string): string {
+function wantWords(story: StoryView, id: string): string {
   const drive = story.drives.find((d) => d.id === id);
   if (drive === undefined) return UNNAMED;
   const want = named(drive.want);
@@ -276,7 +279,7 @@ function wantWords(story: Story, id: string): string {
  * A drive named by its actor and the first words of its want, `Joel: "Find
  * where he belongs"`: the want is printed in full only under its actor.
  */
-function driveName(story: Story, id: string): string {
+function driveName(story: StoryView, id: string): string {
   const drive = story.drives.find((d) => d.id === id);
   if (drive === undefined) return UNNAMED;
   const owner = actorName(story, drive.actorId);
@@ -284,7 +287,7 @@ function driveName(story: Story, id: string): string {
   return owner === undefined ? want : `${owner}: ${want}`;
 }
 
-function sceneTitle(story: Story, id: string): string {
+function sceneTitle(story: StoryView, id: string): string {
   return named(story.scenes.find((scene) => scene.id === id)?.title);
 }
 
@@ -293,7 +296,7 @@ const shortText = (text: string | undefined) =>
   firstWords(named(text), MAX_SHORT_WORDS);
 
 /** What a reference names, in words. */
-function refName(story: Story, ref: Ref): string {
+function refName(story: StoryView, ref: Ref): string {
   switch (ref.kind) {
     case "actor":
       return named(actorName(story, ref.id));
@@ -356,7 +359,7 @@ const RELATION_WORDS = {
 
 /** The drive's want, then its details, each prefixed. */
 function driveLines(
-  story: Story,
+  story: StoryView,
   id: string,
   head: string,
   indent: string,
@@ -407,7 +410,7 @@ const TURN_WORDS = {
 } as const;
 
 /** `Replaced by Danny: "Let it go" at The funeral: he lets her be.` */
-function turnText(story: Story, turn: DriveTurn): string {
+function turnText(story: StoryView, turn: DriveTurn): string {
   const into =
     turn.into === undefined
       ? ""
@@ -418,7 +421,7 @@ function turnText(story: Story, turn: DriveTurn): string {
 }
 
 /** `- **The knife**. Doran's. Planted in "The gift"; paid off in "The duel".` */
-function objectLines(story: Story): string[] {
+function objectLines(story: StoryView): string[] {
   return story.objects.map((object) => {
     const ref: Ref = { kind: "object", id: object.id };
     const scenesWith = (how: "plants" | "paysOff") =>
@@ -447,7 +450,7 @@ function objectLines(story: Story): string[] {
 }
 
 /** ` With Ama (the seller), the core.` after an event, or nothing. */
-function participantText(story: Story, event: string): string {
+function participantText(story: StoryView, event: string): string {
   const who = story.participants
     .filter((p) => p.event === event)
     .map(
@@ -458,7 +461,7 @@ function participantText(story: Story, event: string): string {
 }
 
 /** ` (from Signs on until The wreck)`, or nothing for always. */
-function spanText(story: Story, since?: string, until?: string): string {
+function spanText(story: StoryView, since?: string, until?: string): string {
   const parts = [
     since === undefined ? undefined : `from ${eventLabel(story, since)}`,
     until === undefined ? undefined : `until ${eventLabel(story, until)}`,
@@ -467,7 +470,7 @@ function spanText(story: Story, since?: string, until?: string): string {
 }
 
 /** `Member of The crew (from Signs on).` and `Members: Ivo; Mara.`, or nothing. */
-function membershipText(story: Story, actor: string): string[] {
+function membershipText(story: StoryView, actor: string): string[] {
   const of = membershipsInStoryOrder(story)
     .filter((m) => m.member === actor)
     .map(
@@ -486,7 +489,7 @@ function membershipText(story: Story, actor: string): string[] {
   ];
 }
 
-function actorLines(story: Story): string[] {
+function actorLines(story: StoryView): string[] {
   return story.actors.flatMap((actor) => [
     `- ${joined([
       `**${named(actor.name)}**${actor.kind === "organization" ? " (a group)" : ""}.`,
@@ -499,13 +502,16 @@ function actorLines(story: Story): string[] {
   ]);
 }
 
-function unheldDriveLines(story: Story): string[] {
+function unheldDriveLines(story: StoryView): string[] {
   return story.drives
     .filter((drive) => actorName(story, drive.actorId) === undefined)
     .flatMap((drive) => driveLines(story, drive.id, "- ", "    "));
 }
 
-function positionText(story: Story, position: Position | undefined): string {
+function positionText(
+  story: StoryView,
+  position: Position | undefined,
+): string {
   return position === undefined
     ? ""
     : ` (${describePosition(story, position)})`;
@@ -518,7 +524,7 @@ function positionText(story: Story, position: Position | undefined): string {
  * other (`day 3 to 6`), with the writer's note on how exact it is quoted
  * after it so it doesn't read as part of the position.
  */
-export function describePosition(story: Story, position: Position): string {
+export function describePosition(story: StoryView, position: Position): string {
   story = activeStory(story);
   const { worldUnit } = story.timeline;
   const precision =
@@ -534,7 +540,7 @@ export function describePosition(story: Story, position: Position): string {
 
 /** The time set between two events: `3 years (give or take 1 year)`. */
 export function gapText(
-  story: Story,
+  story: StoryView,
   { amount, tolerance }: Pick<Duration, "amount" | "tolerance">,
 ): string {
   const { worldUnit } = story.timeline;
@@ -547,7 +553,7 @@ export function gapText(
     : `${span} (give or take ${inYears ? describeYears(tolerance) : tolerance})`;
 }
 
-function constraintText(story: Story, c: Constraint): string {
+function constraintText(story: StoryView, c: Constraint): string {
   const other = eventLabel(story, c.b);
   const gap = c.duration === null ? "" : `${gapText(story, c.duration)} `;
   switch (c.relation) {
@@ -562,11 +568,11 @@ function constraintText(story: Story, c: Constraint): string {
   }
 }
 
-const worldPositionOf = (story: Story, id: string) =>
+const worldPositionOf = (story: StoryView, id: string) =>
   story.timeline.positions.find((p) => p.event === id && p.frame === "world");
 
 /** `year 30`, `year 1200 to 1210, spring`, or undefined if it has no place. */
-export function eventTime(story: Story, id: string): string | undefined {
+export function eventTime(story: StoryView, id: string): string | undefined {
   story = activeStory(story);
   const text = positionText(story, worldPositionOf(story, id));
   return text === "" ? undefined : text.slice(2, -1);
@@ -577,7 +583,7 @@ export function eventTime(story: Story, id: string): string | undefined {
  * value takes effect (its start) for an event longer than a day, since a
  * value holds from its event's start: `8 to 18 June 1131, from 8 June 1131`.
  */
-export function countTime(story: Story, id: string): string | undefined {
+export function countTime(story: StoryView, id: string): string | undefined {
   story = activeStory(story);
   const when = eventTime(story, id);
   const position = worldPositionOf(story, id);
@@ -593,7 +599,7 @@ export function countTime(story: Story, id: string): string | undefined {
 }
 
 /** Each count, then its values in story order, a line apiece. */
-function countLines(story: Story): string[] {
+function countLines(story: StoryView): string[] {
   return story.counts.flatMap((count) => {
     const of = story.counts.find((c) => c.id === count.of);
     const head = joined([
@@ -615,7 +621,7 @@ function countLines(story: Story): string[] {
   });
 }
 
-function eventLines(story: Story): string[] {
+function eventLines(story: StoryView): string[] {
   const { constraints } = story.timeline;
   const ordered = eventsInStoryOrder(story);
   const worldPosition = (id: string) => worldPositionOf(story, id);
@@ -648,7 +654,7 @@ function eventLines(story: Story): string[] {
 }
 
 /** `Lew`, `Lew and Ada`, `Lew, Ada and Tom`. */
-function tellers(story: Story, ids: readonly string[]): string {
+function tellers(story: StoryView, ids: readonly string[]): string {
   const names = ids.map((id) => named(actorName(story, id)));
   return names.length <= 1
     ? (names[0] ?? "")
@@ -656,7 +662,7 @@ function tellers(story: Story, ids: readonly string[]): string {
 }
 
 /** `Mara knows: The lamp was out, from The wreck until The trial.` */
-function knowledgeLines(story: Story): string[] {
+function knowledgeLines(story: StoryView): string[] {
   return [...story.knowledge]
     .sort((a, b) =>
       named(actorName(story, a.actor)).localeCompare(
@@ -683,7 +689,11 @@ const CAUSE_WORDS = MAX_SHORT_WORDS - 2;
  * ` Because of The wreck; The storm.` after a summary, `, because of …`
  * without one, or nothing for an event with no cause.
  */
-function becauseText(story: Story, id: string, afterSummary: boolean): string {
+function becauseText(
+  story: StoryView,
+  id: string,
+  afterSummary: boolean,
+): string {
   const causes = story.causes
     .filter(({ effect, cause }) => effect === id && cause !== id)
     .map(({ cause }) => cause)
@@ -783,7 +793,7 @@ const SCENE_LINK_HEADS = {
 } as const;
 
 /** A beat on one line: its name, then all it says of itself. */
-function beatText(story: Story, beat: Beat): string {
+function beatText(story: StoryView, beat: Beat): string {
   const refs = (head: string, names: readonly string[] | undefined) =>
     names?.length ? sentence(`${head}: ${names.join("; ")}`) : undefined;
   const words = (head: string, text: string | undefined) =>
@@ -816,7 +826,7 @@ function beatText(story: Story, beat: Beat): string {
   return `**${named(beat.name)}**. ${more}`;
 }
 
-function sceneLines(story: Story): string[] {
+function sceneLines(story: StoryView): string[] {
   return story.scenes.flatMap((scene, i) => {
     const details = [
       scene.viewpoint === undefined
@@ -861,7 +871,7 @@ function sceneLines(story: Story): string[] {
  * Reader questions in the order scenes raise them (those no scene raises
  * last), the ones still open first and then those a scene answers.
  */
-function readerLines(story: Story): string[] {
+function readerLines(story: StoryView): string[] {
   const sceneIndex = (id: string | undefined) => {
     const i = story.scenes.findIndex((scene) => scene.id === id);
     return i === -1 ? Number.POSITIVE_INFINITY : i;
@@ -907,7 +917,7 @@ function ruledOutLines(q: OpenQuestion): string[] {
  * Undecided questions, each with its candidates still in the running and
  * those ruled out, a line apiece; what a candidate touches stays in the file.
  */
-function openQuestionLines(story: Story): string[] {
+function openQuestionLines(story: StoryView): string[] {
   return story.openQuestions
     .filter((q) => questionState(story, q).state === "undecided")
     .flatMap((q) => {
@@ -927,7 +937,10 @@ function openQuestionLines(story: Story): string[] {
  * is revealed, and the candidates ruled out. What the question concerns
  * stays in the file.
  */
-function answeredLines(story: Story, state: "decided" | "revealed"): string[] {
+function answeredLines(
+  story: StoryView,
+  state: "decided" | "revealed",
+): string[] {
   return story.openQuestions.flatMap((q) => {
     const found = questionState(story, q);
     const chosen = q.candidates.find((c) => c.id === q.answer);
@@ -944,7 +957,7 @@ function answeredLines(story: Story, state: "decided" | "revealed"): string[] {
 }
 
 /** Questions the story leaves open for the reader, with why, and any answer. */
-function leftOpenLines(story: Story): string[] {
+function leftOpenLines(story: StoryView): string[] {
   return story.openQuestions.flatMap((q) => {
     const state = questionState(story, q);
     if (state.state !== "left_open") return [];
@@ -962,7 +975,7 @@ function leftOpenLines(story: Story): string[] {
   });
 }
 
-function concerns(story: Story, about: readonly Ref[]): string {
+function concerns(story: StoryView, about: readonly Ref[]): string {
   return about.length === 0
     ? ""
     : ` Concerns ${about.map((ref) => refName(story, ref)).join("; ")}.`;
@@ -972,7 +985,7 @@ function concerns(story: Story, about: readonly Ref[]): string {
  * Timeline, cause and knowledge problems in words; open conflicts are
  * already marked above.
  */
-function contradictionLines(story: Story): string[] {
+function contradictionLines(story: StoryView): string[] {
   return storyContradictions(story).flatMap((c) => {
     if (c.source === "openQuestion") return [];
     if (c.source === "count" || c.source === "beat" || c.source === "reliesOn")

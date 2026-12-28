@@ -19,7 +19,9 @@ import {
   questionState,
   type Ref,
   type Scene,
+  type SceneView,
   type Story,
+  type StoryView,
 } from "./story";
 import { unusedSetUps } from "./threads";
 import { activeStory, isActiveStory } from "./trash";
@@ -148,6 +150,19 @@ describe("a scene's links with its beats'", () => {
     }
   });
 
+  test("a scene with its beats' links can't be passed for a stored one", () => {
+    // `tsc` fails here if either becomes assignable.
+    type Fits<A, B> = [A] extends [B] ? true : false;
+    const fits: [
+      Fits<SceneView, Scene>,
+      Fits<StoryView, Story>,
+      Fits<ReturnType<typeof effectiveSceneLinks>, Scene>,
+      Fits<Scene, SceneView>,
+      Fits<Story, StoryView>,
+    ] = [false, false, false, true, true];
+    expect(fits).toHaveLength(5);
+  });
+
   test("the projection can't be stored, and gives its stored links back", () => {
     const s = story({ a: { reveals: [secret] } });
     const read = storyWithBeatLinks(s);
@@ -222,6 +237,27 @@ describe("what one beat may see", () => {
     expect(moved.context.concealed.has("fact:secret")).toBe(false);
     const before = brief(story(beats), "one");
     expect(before.context.concealed.has("fact:secret")).toBe(true);
+  });
+
+  test("it has what it relies on itself, not what another beat does", () => {
+    const s = story(
+      { one: { reliesOn: [lamp] }, two: { reliesOn: [secret] }, three: truth },
+      undefined,
+      { reliesOn: [{ kind: "fact", id: "other" }, lamp] },
+    );
+    const relies = (id: string) =>
+      brief(s, id).context.scene.reliesOn?.map(formatRef);
+    expect(relies("one")).toEqual(["object:lamp", "fact:other"]);
+    expect(relies("three")).toEqual(["fact:other"]);
+    const lines = (id: string) =>
+      sceneEvidence(s, projectScene(s, "s", id)).lines.filter((line) =>
+        line.startsWith("reliesOn: "),
+      );
+    expect(lines("one").join("\n")).toContain("The lamp");
+    // Relying on what a later beat reveals doesn't tell it.
+    expect(relies("two")).toEqual(["fact:secret", "fact:other"]);
+    expect(brief(s, "two").text).not.toContain("Mara put the lamp out");
+    expect(lines("three").join("\n")).not.toContain("lamp");
   });
 
   test("it sees its own event, and state as that event starts", () => {

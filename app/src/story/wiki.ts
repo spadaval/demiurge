@@ -53,6 +53,7 @@ import {
   resolveRef,
   type Story,
   type StoryObject,
+  type StoryView,
   type WikiFolder,
   WORLD_ENTITY_KINDS,
   type WorldEntity,
@@ -383,7 +384,7 @@ const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  * stays inside it), and so is an article
  * whose folder is missing, so nothing the bible holds is hidden.
  */
-export function wikiTree(story: Story): WikiTree {
+export function wikiTree(story: StoryView): WikiTree {
   story = activeStory(story);
   const byId = new Map(story.folders.map((f) => [f.id, f]));
   /** Whether the folder's parents lead back to it. */

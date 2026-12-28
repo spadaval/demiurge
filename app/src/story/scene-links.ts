@@ -2,7 +2,9 @@
  * What a scene links once its beats are counted. A beat's typed links say
  * which step of the scene shows, reveals or withholds a thing; to every other
  * scene, the scene did it. These projections are for reading. Editing and
- * showing the record itself use the lists as they are stored.
+ * showing the record itself use the lists as they are stored, which the types
+ * hold to: what this gives is a `StoryView` of `SceneView`s, and neither will
+ * do where a `Story` or a `Scene` is asked for.
  *
  * A story whose beats link nothing gets its own scenes back, the same
  * objects, so nothing that reads them changes for it.
@@ -14,7 +16,9 @@ import {
   type Beat,
   type Ref,
   type Scene,
+  type SceneView,
   type Story,
+  type StoryView,
   sameRef,
   withReliesOn,
 } from "./story";
@@ -56,7 +60,7 @@ export const isTyped = (beat: Beat): boolean =>
   Boolean(beat.depicts?.length || beat.pressures?.length) ||
   BEAT_LINK_KINDS.some((how) => Boolean(beat[how]?.length));
 
-const mergeIds = (own: string[], more: (string[] | undefined)[]) => [
+const mergeIds = (own: readonly string[], more: (string[] | undefined)[]) => [
   ...new Set([...own, ...more.flatMap((ids) => ids ?? [])]),
 ];
 
@@ -75,7 +79,11 @@ function mergeRefs(
 export const TELLS = ["reveals", "implies", "plants", "paysOff"] as const;
 
 /** Whether one beat of the scene plants `ref` and a later one pays it off. */
-export function paidWithin(story: WithBeats, scene: Scene, ref: Ref): boolean {
+export function paidWithin(
+  story: WithBeats,
+  scene: SceneView,
+  ref: Ref,
+): boolean {
   const beats = orderedBeats(story, scene);
   const at = (how: "plants" | "paysOff") =>
     beats.map((beat) => Boolean(beat[how]?.some((r) => sameRef(r, ref))));
@@ -93,7 +101,10 @@ export const beatTells = (beat: Beat, ref: Ref): boolean =>
  * first, then its beats' in order. What a beat relies on that an earlier beat
  * of the scene told is not something the scene relies on from before it.
  */
-export function effectiveSceneLinks(story: WithBeats, scene: Scene): Scene {
+export function effectiveSceneLinks(
+  story: WithBeats,
+  scene: SceneView,
+): SceneView {
   const beats = orderedBeats(story, scene);
   if (!beats.some(isTyped)) return scene;
   const refs = (how: (typeof BEAT_LINK_KINDS)[number]) =>
@@ -126,15 +137,15 @@ export function effectiveSceneLinks(story: WithBeats, scene: Scene): Scene {
   );
 }
 
-const withLinks = new WeakMap<Story, Story>();
-const withoutLinks = new WeakMap<Story, Story>();
+const withLinks = new WeakMap<StoryView, StoryView>();
+const withoutLinks = new WeakMap<StoryView, Story>();
 
 /**
  * The active story with `effectiveSceneLinks` applied to every scene, for
  * reading only (`activeStory`). It is the active story itself when no beat
  * links anything, and is worked out once for each story.
  */
-export function storyWithBeatLinks(source: Story): Story {
+export function storyWithBeatLinks(source: StoryView): StoryView {
   const story = activeStory(source);
   const known = withLinks.get(story);
   if (known !== undefined) return known;
@@ -145,16 +156,17 @@ export function storyWithBeatLinks(source: Story): Story {
       scenes: story.scenes.map((scene) => effectiveSceneLinks(story, scene)),
     });
     withLinks.set(next, next);
-    withoutLinks.set(next, story);
+    withoutLinks.set(next, storyWithOwnLinks(story));
   }
   withLinks.set(story, next);
   return next;
 }
 
 /** The active story with each scene's own links alone, as they are stored. */
-export function storyWithOwnLinks(source: Story): Story {
+export function storyWithOwnLinks(source: StoryView): Story {
   const story = activeStory(source);
-  return withoutLinks.get(story) ?? story;
+  // No other projection changes a scene's links, so any other is a `Story`.
+  return withoutLinks.get(story) ?? (story as Story);
 }
 
 /**
@@ -162,7 +174,10 @@ export function storyWithOwnLinks(source: Story): Story {
  * that only a flashback beat shows, unless it shows nothing else. `scene` may
  * be the stored scene or the projected one.
  */
-export function openingEvents(story: WithBeats, scene: Scene): EventId[] {
+export function openingEvents(
+  story: WithBeats,
+  scene: SceneView,
+): readonly EventId[] {
   const beats = orderedBeats(story, scene);
   const back = beats.filter((beat) => beat.flashback && beat.depicts?.length);
   if (back.length === 0) return effectiveSceneLinks(story, scene).depicts;
