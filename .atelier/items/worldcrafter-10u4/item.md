@@ -150,3 +150,7 @@ None of these loses text.
 - Changing beats in the editor doesn't stamp the scene's `updatedAt`.
 - `setBeatLinks` doesn't report links it dropped, and an edit report doesn't name beats.
 - A document that is no scene's keeps its beats in its annotation, so the story can't read them.
+
+### Responses
+
+- 1-g1k0.1: fixed in b74b3f75ef4cff99ba2b9146483c64cb242c6f76
