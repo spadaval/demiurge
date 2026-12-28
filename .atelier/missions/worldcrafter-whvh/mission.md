@@ -109,3 +109,7 @@ Sumeet decided on 2026-12-28:
 - Follow Sumeet's model-by-role rules: Claude Fable 5.2 leads Claude Opus 5.6 implementers; Gemini 4 Neon reviews (or GPT-6.3 Astra / fresh cross-lab reviewer when unavailable). Push `master` after `atelier merge` (`git push origin master`) when all checks pass.
 
 ## Result
+
+## Plan responses
+
+- 1-4kfa.1: fixed in 83b5f9d330120466387a19c740d410b93799591f
