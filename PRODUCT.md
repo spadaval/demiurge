@@ -16,7 +16,17 @@ Demiurge is for writers and worldbuilders equally. Some users mostly draft prose
 
 ## Product Purpose
 
-Demiurge exists to get to the best possible story. It makes that easier by making sure a story has what it needs to be interesting before final drafting begins. We use AI to assist and enhance the creative process, up to and including writing the story, because we think that's the best way to create compelling stories. We don't see AI-written work as inherently good or bad. Our hunch is that a story needs to be co-authored by a human and an AI to be good, which is a reasonable belief but an unverified one. What we don't want is a slop cannon: volume that nobody has judged (decision worldcrafter-45an). The current direction is Sumeet's of 2026-11-22, recorded in mission worldcrafter-k7uh: a story is a complex typed schema, so it lives in a typed store inside the app, not in plain files on disk. Demiurge combines three things: the story bible (`app/src/story/`), tested over five rounds of the World first mission; a story agent runtime the app owns, so the writer controls system prompts, tool schemas, context assembly, output formats and model and sampler routing, which coding harnesses obscure or fight; and a UI built around the prose (`DESIGN.md`).
+Demiurge exists to get to the best possible story. It makes that easier by making sure a story has what it needs to be interesting before final drafting begins. We use AI to assist and enhance the creative process, up to and including writing the story, because we think that's the best way to create compelling stories. We don't see AI-written work as inherently good or bad. Our hunch is that a story needs to be co-authored by a human and an AI to be good, which is a reasonable belief but an unverified one. What we don't want is a slop cannon: volume that nobody has judged (decision worldcrafter-45an).
+
+Sumeet's direction of 2026-11-22, recorded in mission worldcrafter-k7uh, still holds: a story is a complex typed schema, so it lives in a typed store inside the app, not in plain files on disk. Demiurge combines three things: the story bible (`app/src/story/`), tested over five rounds of the World first mission; a story agent runtime the app owns, so the writer controls system prompts, tool schemas, context assembly, output formats and model and sampler routing, which coding harnesses obscure or fight; and a UI built around the prose (`DESIGN.md`).
+
+On 2026-12-28 Sumeet set what the story model is for, recorded in mission worldcrafter-whvh. It is an executable specification of the story, "TLA+ for stories": neither a syntax tree of the prose nor a diagram that only people can read. It holds what scenes must agree on, and prose stays free within that. [Philosophy](docs/philosophy.md) explains the idea and where the line between model and prose falls. His words on what to build were:
+
+> So, we have a plan, then? This editor rework, make beats strongly typed, document the TLA+ concept.
+
+> Let's include the TS rules, and the D&D-style generation tools as well. Create a mission with all of this, get reviews, then spin up a Fable thread to implement.
+
+The mission plans typed beats and a scene editor built around them, world rules written in TypeScript, and simulation in which a model plays a character who knows only what that character knows, followed by a Narrative Director pass. None of these is in the app yet, and Capabilities below lists only what is. The mission's planner added pacing signals, what-if checks and a record of what a scene relies on. Those are the planner's reading of "all of this" and not something Sumeet asked for by name.
 
 How we got here, kept as record:
 
@@ -24,6 +34,7 @@ How we got here, kept as record:
 - **Notes first** followed, with plain markdown notes as the approach (`docs/strategies/notes-first.md`). It was superseded before any long run.
 - **World first** (decision worldcrafter-jeue, `docs/strategies/world-demo.md`) dropped head-to-head comparisons as a poor test for short stories, brought the typed model back as the author's bible, separate from the prose, and ran five rounds of a writer agent using the story CLI and its skill. Results are in `docs/rounds/README.md`.
 - **The 2026-11-22 direction** moves the bible from a JSON file driven by a CLI into the app, and replaces the dropped rebuild mission worldcrafter-3otd.
+- **The 2026-12-28 direction** keeps that store and says what it is for: a specification that code can check, with prose written freely within it.
 
 Writers develop a World and a narrative together. In a video essay, the World might describe a period of history and the narrative might reveal conflicting accounts of the same event. In a novel, a character might believe an account the reader knows is false. In either case the writer can cite the account, link it to a passage, and use a beat to decide when the reader learns which part.
 
@@ -123,14 +134,14 @@ The name is Demiurge (decision worldcrafter-cogw): Plato's craftsman, who shapes
 
 ## Evidence on Hand
 
-There are no users, testimonials or metrics yet. Don't invent any. The five World first rounds left their outlines, scenes and judges' scores in `docs/rounds/`. Design docs are in `docs/rebuild/` and the visual design in `DESIGN.md`. Past strategies are in `docs/strategies/`; the current direction is in mission worldcrafter-r7vd and its siblings under `.atelier/missions/`.
+There are no users, testimonials or metrics yet. Don't invent any. The five World first rounds left their outlines, scenes and judges' scores in `docs/rounds/`. Design docs are in `docs/rebuild/` and the visual design in `DESIGN.md`. Past strategies are in `docs/strategies/`; the current direction is in mission worldcrafter-whvh under `.atelier/missions/`, and builds on worldcrafter-r7vd and its siblings.
 
 ## Product Principles
 
 1. **The best story wins.** Whatever gets to the best story is what we build, whether that's a screen, a database or an agent. An independent panel of judges decides what's good, and Sumeet can overturn it (decision worldcrafter-zybl).
-2. **Stories stay fluid.** Anything can be reworked at any time, in any order, and unfinished or contradictory is a normal state for a story to be in.
-3. **Change things where they apply.** Work happens at the highest level where a change applies, so a change to a motive or an event is made there and followed through, not patched sentence by sentence.
-4. **The AI is an accountable teammate.** It can do the bookkeeping, drive a whole sketch or write the prose, and it signs its work. In the app it stays quiet and doesn't compete for attention.
+2. **Stories stay fluid.** Anything can be reworked at any time, in any order, and unfinished or contradictory is a normal state for a story to be in. Structure is added when something depends on it, and a complete model is not a goal.
+3. **Change things where they apply.** Work happens at the highest level where a change applies, so a change to a motive or an event is made there and followed through, not patched sentence by sentence. The story model holds what other scenes depend on. What matters only inside its own scene stays in the prose, which is anchored to the model and never compiled from it.
+4. **The AI is an accountable teammate.** It can do the bookkeeping, so that structured state is as easy to work with as plain text, drive a whole sketch or write the prose, and it signs its work. In the app it stays quiet and doesn't compete for attention.
 5. **The writer stays in control.** Context is visible and editable, AI changes are reversible, and the writer's corrections always win.
 6. **Results decide the form.** What holds the story (notes, a model, an app) is whatever judged runs show works best. The typed model lost two blind comparisons to plain notes (decision worldcrafter-03rp), then came back as the author's bible under World first (decision worldcrafter-jeue), and is now the app's typed store. World and story shape each other both ways.
 7. **Don't lose the writer's work.** Losing data is a bug, but this is a personal project: a schema version and a backup export are enough, and breaking changes are fine when they make the model better.
