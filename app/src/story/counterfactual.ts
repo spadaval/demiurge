@@ -19,12 +19,16 @@ import {
   type Chronology,
   compareEvents,
   compileChronology,
-  type Origin,
-  problemKeys,
 } from "../time/chronology";
+import { clashesOf, compareClashes, unpaired } from "../time/clashes";
+import { orderSaid, timelineProblemChanges } from "../time/commands";
 import { type EventId, type Timeline, WORLD_FRAME } from "../time/timeline";
 import { applyStoryCommands, type StoryCommand } from "./commands";
-import { type Contradiction, storyContradictions } from "./contradictions";
+import {
+  type Contradiction,
+  storyContradictions,
+  timelineProblemMessage,
+} from "./contradictions";
 import { allEventChanges } from "./event-changes";
 import { type TellingHow, tellingOrder, tellingWords } from "./learning";
 import {
@@ -213,73 +217,51 @@ export function evaluateStoryDiff(
 
 const key = (...parts: readonly unknown[]) => JSON.stringify(parts);
 
-/** An ordering by what it says, since writing an order again can give the
- * same one another ID. */
-function originKey({ constraints }: Timeline, origin: Origin): string {
-  const said =
-    origin.kind === "constraint"
-      ? constraints.find(({ id }) => id === origin.id)
-      : undefined;
-  if (said === undefined) return key(origin);
-  const { a, relation, b } = said;
-  return relation === "after"
-    ? key("before", b, a)
-    : relation === "simultaneous"
-      ? key(relation, ...[a, b].sort())
-      : key(relation, a, b);
-}
-
 /**
- * What a contradiction is, whatever its message calls the records. One with
- * several keys is added when any of them is new, and resolved only when none
- * is left: a circle that grows is worse, and one that shrinks is still there
- * (`problemKeys`).
+ * What a contradiction is, whatever its message calls the records: its kind,
+ * and the records it is about. Those of the timeline and the circles of causes
+ * are told apart by what clashes instead (`../time/clashes.ts`).
  */
-function contradictionKeys(story: StoryView, c: Contradiction): string[] {
+function contradictionKey(
+  c: Exclude<Contradiction, { source: "timeline" } | Cycle>,
+): string {
   switch (c.source) {
-    case "timeline":
-      return c.problem.kind === "contradiction"
-        ? c.problem.conflicting.map((o) => originKey(story.timeline, o))
-        : c.problem.kind === "inconsistent_duration"
-          ? [key("duration", ...[...c.problem.events].sort())]
-          : problemKeys(c.problem);
     case "cause":
-      return c.kind === "cycle"
-        ? c.events.map((id) => key(c.source, c.kind, id))
-        : [key(c.source, c.kind, c.cause, c.effect)];
+      return key(c.source, c.kind, c.cause, c.effect);
     case "membership":
-      return [key(c.source, c.id)];
+      return key(c.source, c.id);
     case "count":
-      return [key(c.source, c.kind, refKey(c.ref), c.at)];
+      return key(c.source, c.kind, refKey(c.ref), c.at);
     case "beat":
-      // Only the first event a beat shows too early is ever named.
-      return [
-        key(
-          c.source,
-          c.kind,
-          refKey(c.beat),
-          c.kind === "set_up_late" ? refKey(c.ref) : "",
-        ),
-      ];
+      // A beat is out of order once, whichever of its events is named.
+      return c.kind === "out_of_order"
+        ? key(c.source, c.kind, refKey(c.beat))
+        : key(c.source, c.kind, refKey(c.beat), refKey(c.ref));
     case "reliesOn":
-      return [key(c.source, refKey(c.at), refKey(c.ref))];
-    default:
-      return [key(c.source, refKey(c.ref))];
+      return key(c.source, refKey(c.at), refKey(c.ref));
+    case "knowledge":
+    case "openQuestion":
+      return key(c.source, refKey(c.ref));
   }
 }
+
+type Cycle = Extract<Contradiction, { kind: "cycle" }>;
+const isCycle = (c: Contradiction): c is Cycle =>
+  c.source === "cause" && c.kind === "cycle";
 
 function contradictionDiff(
   was: StoryView,
   now: StoryView,
 ): Pick<StoryDiff, "addedContradictions" | "resolvedContradictions"> {
-  const keyed = (story: StoryView) =>
-    storyContradictions(story).map((each) => ({
-      each,
-      keys: contradictionKeys(story, each),
-    }));
-  const [old, next] = [keyed(was), keyed(now)];
-  const all = (list: typeof old) => new Set(list.flatMap(({ keys }) => keys));
-  const [oldKeys, nextKeys] = [all(old), all(next)];
+  const [old, next] = [storyContradictions(was), storyContradictions(now)];
+  const plain = (list: readonly Contradiction[]) =>
+    list.flatMap((each) =>
+      each.source === "timeline" || isCycle(each) ? [] : [each],
+    );
+  const [gone, added] = unpaired(plain(old), plain(next), contradictionKey);
+  const others = { gone, added };
+  const timeline = timelineChanges(was, now, [...old, ...next]);
+  const cycles = cycleChanges(was, now, old, next);
   /** A conflict still marked as one, that an answer alone took off the list
    * or put back. It is among the decisions. */
   const decided = (c: Contradiction) =>
@@ -287,12 +269,91 @@ function contradictionDiff(
     [was, now].every((story) =>
       story.openQuestions.some((q) => q.id === c.ref.id && q.conflict),
     );
+  const told = (
+    side: "added" | "gone",
+    list: readonly Contradiction[],
+  ): Contradiction[] => {
+    const found = new Set<Contradiction>([...others[side], ...cycles[side]]);
+    return [
+      ...timeline[side],
+      ...list.filter((each) => found.has(each) && !decided(each)),
+    ];
+  };
   return {
-    addedContradictions: next.flatMap(({ each, keys }) =>
-      keys.some((k) => !oldKeys.has(k)) && !decided(each) ? [each] : [],
-    ),
-    resolvedContradictions: old.flatMap(({ each, keys }) =>
-      keys.every((k) => !nextKeys.has(k)) && !decided(each) ? [each] : [],
+    addedContradictions: told("added", next),
+    resolvedContradictions: told("gone", old),
+  };
+}
+
+type Changes = { added: Contradiction[]; gone: Contradiction[] };
+
+function timelineChanges(
+  was: StoryView,
+  now: StoryView,
+  listed: readonly Contradiction[],
+): Changes {
+  if (!listed.some(({ source }) => source === "timeline"))
+    return { added: [], gone: [] };
+  const [before, after] = [activeStory(was), activeStory(now)];
+  const { added, gone } = timelineProblemChanges(
+    compileChronology(before.timeline, []),
+    compileChronology(after.timeline, []),
+  );
+  const told = (story: StoryView, problems: typeof added) =>
+    problems.map(
+      (problem): Contradiction => ({
+        source: "timeline",
+        problem,
+        message: timelineProblemMessage(story, problem),
+      }),
+    );
+  return { added: told(after, added), gone: told(before, gone) };
+}
+
+/** Circles of causes, by the causes that close them. */
+function cycleChanges(
+  was: StoryView,
+  now: StoryView,
+  old: readonly Contradiction[],
+  next: readonly Contradiction[],
+): Changes {
+  if (![...old, ...next].some(isCycle)) return { added: [], gone: [] };
+  const [before, after] = [activeStory(was), activeStory(now)];
+  const claim = ({ cause, effect }: Story["causes"][number]) =>
+    key(cause, effect);
+  const clashes = (story: StoryView) => {
+    const points = new Map(story.timeline.events.map(({ id }, i) => [id, i]));
+    return clashesOf(
+      points.size,
+      story.causes.flatMap((each) => {
+        const [from, to] = [points.get(each.cause), points.get(each.effect)];
+        return from === undefined || to === undefined
+          ? []
+          : [{ from, to, strict: true, claim: claim(each) }];
+      }),
+    );
+  };
+  const [causes, changed] = [before, after].map(
+    ({ causes }) => new Set(causes.map(claim)),
+  );
+  const comparison = compareClashes(
+    clashes(before),
+    clashes(after),
+    (each) => causes?.has(each) === true && changed?.has(each) === true,
+  );
+  const within = (story: StoryView, { events }: Cycle) =>
+    new Set(
+      story.causes
+        .filter(
+          ({ cause, effect }) =>
+            events.includes(cause) && events.includes(effect),
+        )
+        .map(claim),
+    );
+  return {
+    added: next.filter((c) => isCycle(c) && comparison.added(within(after, c))),
+    gone: old.filter(
+      (c) => isCycle(c) && !comparison.remains(within(before, c)),
     ),
   };
 }
@@ -400,11 +461,7 @@ function anchorFacts(story: StoryView) {
         .map(({ start, end }) => [start, end]),
       constraints
         .filter(({ a, b }) => a === id || b === id)
-        .map((c) =>
-          key(originKey(story.timeline, { kind: "constraint", id: c.id }), [
-            c.duration,
-          ]),
-        )
+        .map((c) => key(orderSaid(c), c.duration))
         .sort(),
     ),
     causes: story.causes.flatMap(({ cause, effect }): Ref[] =>
@@ -737,25 +794,6 @@ async function ruleDiff(
 }
 
 const NOTHING_RUN: RuleRun = { findings: [], errors: [] };
-
-/** What is left of two lists once each item is paired with one like it. */
-function unpaired<T>(
-  before: readonly T[],
-  after: readonly T[],
-  by: (item: T) => string,
-): [T[], T[], { before: T; after: T }[]] {
-  const waiting = new Map<string, T[]>();
-  for (const item of before)
-    waiting.set(by(item), [...(waiting.get(by(item)) ?? []), item]);
-  const pairs: { before: T; after: T }[] = [];
-  const come = after.filter((item) => {
-    const match = waiting.get(by(item))?.shift();
-    if (match !== undefined) pairs.push({ before: match, after: item });
-    return match === undefined;
-  });
-  const left = new Set([...waiting.values()].flat());
-  return [before.filter((item) => left.has(item)), come, pairs];
-}
 
 // ----------------------------------------------------------------- As lines
 

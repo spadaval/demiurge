@@ -161,6 +161,7 @@ A signal says that something stands out beside the story's own pace, not that it
 - **Resolved can mean gone.** Removing a record also removes what was wrong with it.
 - **Deciding is not fixing.** Choosing a candidate for an open question is reported under `decisions`, not as a resolved contradiction. No repair is proposed.
 - **Contradictions are compared by the records they are about**, not by their wording, so renaming something neither breaks nor fixes anything.
+- **An order that can't hold is compared by what clashes** (`time/clashes.ts`): the smallest set of dates, orders and part-of links that can't all be true. Any of the story's dates can lie on the same circle, so the circle can't tell one clash from another. Clashes over the same years are listed as one contradiction, which counts as resolved only when all of them are gone.
 
 `bun scripts/measure-diff.ts` times both on a story of 200 scenes with ten beats each.
 

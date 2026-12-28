@@ -141,3 +141,43 @@ Nothing is known of what these rules would find:
 - `bun run check` passes: 6872 pass, 1 skip, 0 fail. `bun run build` passes: "✓ built in 1.92s".
 - `bun run check:co-author` and `bun run check:script` both end with `PASS`.
 - The first `bun run check` failed two tests in `eval-continuity.test.ts`, with `EDQUOT`: they install packages in `/tmp`, whose per-user quota other sessions' files had filled. The passing run had `TMPDIR` on the real disk and the same code. `/tmp` is still nearly full on `buildbot`, so the next full check there may need the same.
+
+### Round 2
+
+Finding `1-6os6.1` held, both ways, and the cause was wider than the shared clock. A contradiction was identified by every strict ordering in its circle of points, so two more answers were wrong:
+
+- A sound order between two events dated within the years of a contradiction was reported as breaking something.
+- `problemKeys` had the same fault for ordinary edits, so `write` and `constrain` said nothing of a new contradiction on a clock that already had one.
+
+**The fix.** A clash is now the smallest set of claims (dates, orders, part-of links) that can't all hold. `time/clashes.ts` compares two versions by those sets, and both the diff and the timeline commands use it. `problemKeys` is gone. `clashes.test.ts` checks the comparison against trying every set of claims, on 400 random pairs of versions.
+
+**What each kind is identified by.** Names and message text are never part of it, except where the table says so.
+
+| Kind | Identified by | Why two can't share it, and why an unrelated edit can't change it |
+| --- | --- | --- |
+| Timeline: orders that can't all hold | The smallest sets of claims that clash. An order counts by what it says, a date by its event and frame | Two different clashes differ in at least one claim. A claim that isn't needed for the clash is never in the set |
+| Circle of causes | The same, with cause and effect pairs as the claims | The same |
+| Events part of each other | The events in the circle | An event has one parent, so it is in one circle at most |
+| Duration against dates | The constraint's ID, then the pair of events for one written again | IDs are unique. Two on one pair are paired off one for one, so a second still counts. The computed range is not used |
+| Unknown event, unknown frame | What is missing, and what refers to it | One finding for each reference |
+| Frame that disagrees with itself | The message, then the frame and its events | The message has only IDs and numbers. If the numbers change, the second key matches, one for one |
+| Effect before its cause | Cause and effect | A pair is recorded once |
+| Knowledge, membership, open question | The record's ID | One finding for each record |
+| Count | Above total or wrong way, the count, and the event | One value for each event |
+| Beat out of order | The beat | At most one for each beat, whichever of its events is named |
+| Beat ahead of its set-up | The beat and the record | One for each record: `reliesOn` isn't checked where the beat also pays the record off |
+| `reliesOn` | The scene or beat, and the record | One for each pair |
+
+**Tests**, in "each kind of contradiction is told from another of its kind": for 22 cases covering every row, a story with two findings has one resolved, then one added, and exactly that one is reported. An unrelated edit that renames records and dates a new event between the others reports nothing. `hierarchy.test.ts` has the case for commands.
+
+**Limits.**
+
+- Clashes over the same years are listed by the app as one contradiction. Fixing one of them is not reported as a fix until all are gone. Adding one is reported.
+- Telling clashes apart stops after 300 steps. Past that, the answer is that the edit adds a clash, or that the old one remains. Eight clashes on top of each other across 200 scenes gave the right answer.
+- Moving a beat to another scene gives it another ref, so its contradiction there is a new one and the old is resolved.
+
+**Timing.** Unchanged without a contradiction on the timeline: 56.2 and 63.6 ms at the median for 200 scenes. With one to five clashes across the whole book it took 50 to 107 ms, and with eight up to 280 ms. A single command took up to 24 ms with five and 198 ms with eight.
+
+**Also fixed.** The test "dry CLI saves before and after audit files" ran past its 15 seconds in one full check. It gave its child an empty home folder, so every run downloaded all the packages of an old build. It now uses the machine's package cache, and takes 1.0 s instead of 2.5 s.
+
+**Checks.** `bun run check`: 6924 pass, 1 skip, 0 fail. `bun run build`: "✓ built in 1.54s". `bun scripts/eval-coauthor.ts --measure-only`: 14,907 characters, as before. I didn't rerun `check:co-author` or `check:script`: neither the co-author's page nor the sandbox changed.

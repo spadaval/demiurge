@@ -19,7 +19,7 @@ import { formatRef } from "./refs";
 import { RULE_TEMPLATES } from "./rule-templates";
 import type { RuleJobEnd, RuleSandbox } from "./rules";
 import { loadStory, saveStory } from "./store";
-import type { Ref, Story, StoryRule } from "./story";
+import { newStory, type Ref, type Story, type StoryRule } from "./story";
 import { activeStory } from "./trash";
 
 /** Everything in it refuses to be changed. */
@@ -216,6 +216,433 @@ describe("contradictions", () => {
       [],
       [],
     ]);
+  });
+});
+
+describe("each kind of contradiction is told from another of its kind", () => {
+  const ASSERTED = { level: "asserted" } as const;
+  const EVENTS = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  const cast = (id: string, kind: "person" | "organization") => ({
+    id,
+    name: id,
+    kind,
+    notes: "",
+  });
+  /** Events `a` to `h` ten years apart, two scenes of two beats, no problem. */
+  const sound: Story = {
+    ...newStory(""),
+    timeline: {
+      ...newStory("").timeline,
+      events: EVENTS.map((id) => ({ id, label: id, summary: "" })),
+      positions: EVENTS.map((id, i) => ({
+        event: id,
+        frame: "world",
+        start: i * 10,
+        end: i * 10,
+        precision: null,
+        authority: ASSERTED,
+      })),
+    },
+    actors: [
+      cast("mara", "person"),
+      cast("ivo", "person"),
+      cast("guild", "organization"),
+    ],
+    facts: ["one", "two"].map((id) => ({ id, text: id, about: [] })),
+    objects: [{ id: "lamp", name: "The lamp", notes: "" }],
+    scenes: ["s", "t"].map((id) => ({
+      id,
+      title: id,
+      documentId: `doc-${id}`,
+      summary: "",
+      actors: [],
+      depicts: [],
+      pressures: [],
+      reveals: [],
+      implies: [],
+      withholds: [],
+      plants: [],
+      paysOff: [],
+      beats: [`${id}1`, `${id}2`],
+    })),
+    beats: ["s1", "s2", "t1", "t2"].map((id) => ({
+      id,
+      sceneId: id[0] ?? "",
+      name: id,
+      summary: "",
+      purpose: "",
+    })),
+  };
+
+  type Edit = (story: Story) => Story;
+  const time =
+    (more: (t: Story["timeline"]) => Partial<Story["timeline"]>): Edit =>
+    (story) => ({
+      ...story,
+      timeline: { ...story.timeline, ...more(story.timeline) },
+    });
+  const order = (
+    id: string,
+    a: string,
+    relation: "before" | "after" | "during" | "simultaneous",
+    b: string,
+    amount?: number,
+  ) =>
+    time((t) => ({
+      constraints: [
+        ...t.constraints,
+        {
+          id,
+          a,
+          relation,
+          b,
+          duration: amount === undefined ? null : { amount, frame: "world" },
+          authority: ASSERTED,
+        },
+      ],
+    }));
+  const part = (parents: Record<string, string>) =>
+    time((t) => ({
+      events: t.events.map((e) =>
+        parents[e.id] === undefined
+          ? e
+          : { ...e, parentEventId: parents[e.id] as string },
+      ),
+      // Where nothing is dated, being part of each other is all that is wrong.
+      positions: t.positions.filter(({ event: id }) => !(id in parents)),
+    }));
+  const causes =
+    (...pairs: [string, string][]): Edit =>
+    (story) => ({
+      ...story,
+      causes: [
+        ...story.causes,
+        ...pairs.map(([cause, effect]) => ({ cause, effect })),
+      ],
+    });
+  const beat =
+    (id: string, more: object): Edit =>
+    (story) => ({
+      ...story,
+      beats: story.beats.map((b) => (b.id === id ? { ...b, ...more } : b)),
+    });
+  const count =
+    (id: string, more: Partial<Story["counts"][number]>): Edit =>
+    (story) => ({
+      ...story,
+      counts: [
+        ...story.counts,
+        { id, label: id, notes: "", values: [], ...more },
+      ],
+    });
+  const value = (at: string, n: number) => ({ at, value: n, note: "" });
+  const all =
+    (...edits: Edit[]): Edit =>
+    (story) =>
+      edits.reduce((s, edit) => edit(s), story);
+  const know =
+    (id: string, since: string, until: string): Edit =>
+    (story) => ({
+      ...story,
+      knowledge: [
+        ...story.knowledge,
+        {
+          id,
+          actor: "mara",
+          how: "knows",
+          what: { kind: "fact", id: id === "k1" ? "one" : "two" },
+          since,
+          until,
+        },
+      ],
+    });
+  const join =
+    (id: string, member: string): Edit =>
+    (story) => ({
+      ...story,
+      memberships: [
+        ...story.memberships,
+        { id, member, group: "guild", since: "d", until: "b" },
+      ],
+    });
+  const undecided =
+    (id: string): Edit =>
+    (story) => ({
+      ...story,
+      openQuestions: [
+        ...story.openQuestions,
+        { id, question: id, about: [], candidates: [], conflict: true },
+      ],
+    });
+  const frames = (id: string): Edit =>
+    time((t) => ({
+      frames: t.frames.some((f) => f.id === "fay")
+        ? t.frames
+        : [
+            {
+              id: "fay",
+              label: "Fay",
+              unit: "year",
+              reference: "world",
+              rate: 1,
+            },
+          ],
+      correspondences: [
+        ...t.correspondences,
+        ...(id === "one" ? [["one", "b", "a"]] : [["two", "d", "c"]]).map(
+          ([name = "", from = "", to = ""]) => ({
+            id: name,
+            frame: "fay",
+            from,
+            to,
+            rate: 0,
+            authority: ASSERTED,
+          }),
+        ),
+      ],
+    }));
+
+  /** Two edits that each make one contradiction of the kind. */
+  const KINDS: [string, Edit, Edit][] = [
+    [
+      "dates against an order",
+      order("1", "b", "before", "a"),
+      order("2", "d", "before", "c"),
+    ],
+    [
+      "dates against the same time",
+      order("1", "a", "simultaneous", "b"),
+      order("2", "c", "simultaneous", "d"),
+    ],
+    [
+      "dates against being during",
+      order("1", "a", "during", "b"),
+      order("2", "c", "during", "d"),
+    ],
+    [
+      "dates against being part of",
+      time((t) => ({
+        events: t.events.map((e) =>
+          e.id === "a" ? { ...e, parentEventId: "b" } : e,
+        ),
+      })),
+      time((t) => ({
+        events: t.events.map((e) =>
+          e.id === "c" ? { ...e, parentEventId: "d" } : e,
+        ),
+      })),
+    ],
+    [
+      "orders against each other",
+      all(
+        time((t) => ({
+          positions: t.positions.filter(({ event: id }) => id > "b"),
+        })),
+        order("1", "a", "before", "b"),
+        order("2", "b", "before", "a"),
+      ),
+      all(
+        time((t) => ({
+          positions: t.positions.filter(({ event: id }) => !"cd".includes(id)),
+        })),
+        order("3", "c", "before", "d"),
+        order("4", "d", "before", "c"),
+      ),
+    ],
+    ["a part of itself", part({ a: "b", b: "a" }), part({ c: "d", d: "c" })],
+    [
+      "a duration",
+      order("1", "a", "before", "b", 3),
+      order("2", "c", "before", "d", 3),
+    ],
+    [
+      "two durations of one pair",
+      order("1", "a", "before", "b", 3),
+      order("2", "a", "before", "b", 30),
+    ],
+    [
+      "an unknown event",
+      order("1", "a", "before", "gone"),
+      order("2", "b", "before", "gone"),
+    ],
+    [
+      "an unknown frame",
+      time((t) => ({
+        follows: [...t.follows, { entity: "x", frame: "none" }],
+      })),
+      time((t) => ({
+        follows: [...t.follows, { entity: "y", frame: "none" }],
+      })),
+    ],
+    ["a frame", frames("one"), frames("two")],
+    ["an effect first", causes(["b", "a"]), causes(["c", "a"])],
+    ["a circle of causes", causes(["a", "a"]), causes(["b", "b"])],
+    ["knowledge", know("k1", "d", "b"), know("k2", "d", "b")],
+    ["membership", join("m1", "mara"), join("m2", "ivo")],
+    [
+      "a count above its total",
+      count("oil", { total: 5, values: [value("a", 9)] }),
+      count("men", { total: 5, values: [value("a", 9)] }),
+    ],
+    [
+      "a count the wrong way",
+      count("oil", {
+        direction: "rises",
+        values: [value("a", 9), value("b", 1)],
+      }),
+      count("men", {
+        direction: "rises",
+        values: [value("a", 9), value("b", 1)],
+      }),
+    ],
+    [
+      "a beat out of order",
+      all(beat("s1", { depicts: ["d"] }), beat("s2", { depicts: ["a"] })),
+      all(beat("t1", { depicts: ["d"] }), beat("t2", { depicts: ["a"] })),
+    ],
+    [
+      "one beat ahead of two set-ups",
+      all(
+        beat("s2", { plants: [lamp, { kind: "fact", id: "one" }] }),
+        beat("s1", { paysOff: [lamp] }),
+      ),
+      all(
+        beat("s2", { plants: [lamp, { kind: "fact", id: "one" }] }),
+        beat("s1", { reliesOn: [{ kind: "fact", id: "one" }] }),
+      ),
+    ],
+    [
+      "what a beat relies on",
+      beat("s1", { reliesOn: [{ kind: "fact", id: "one" }] }),
+      beat("t1", { reliesOn: [{ kind: "fact", id: "one" }] }),
+    ],
+    [
+      "what a scene relies on",
+      (story) => ({
+        ...story,
+        scenes: story.scenes.map((s) =>
+          s.id === "s" ? { ...s, reliesOn: [{ kind: "fact", id: "one" }] } : s,
+        ),
+      }),
+      (story) => ({
+        ...story,
+        scenes: story.scenes.map((s) =>
+          s.id === "t" ? { ...s, reliesOn: [{ kind: "fact", id: "one" }] } : s,
+        ),
+      }),
+    ],
+    ["an open question", undecided("q1"), undecided("q2")],
+  ];
+
+  const said = (story: Story) => messages(storyContradictions(story));
+
+  test("the story they are made in has none", () => {
+    expect(said(sound)).toEqual([]);
+  });
+
+  test.each(KINDS)("%s: one resolved, one added", (_name, first, second) => {
+    const [one, other, both] = [
+      first(sound),
+      second(sound),
+      second(first(sound)),
+    ];
+    for (const kept of [one, other]) {
+      const lone = said(both).filter((line) => !said(kept).includes(line));
+      expect(lone).toHaveLength(1);
+      const resolved = evaluateStoryDiff(both, kept);
+      expect(messages(resolved.resolvedContradictions)).toEqual(lone);
+      expect(resolved.addedContradictions).toEqual([]);
+      const added = evaluateStoryDiff(kept, both);
+      expect(messages(added.addedContradictions)).toEqual(lone);
+      expect(added.resolvedContradictions).toEqual([]);
+    }
+  });
+
+  /** Every record renamed, and an unrelated event dated between the others. */
+  const unrelated: Edit = (story) => ({
+    ...story,
+    timeline: {
+      ...story.timeline,
+      events: [
+        ...story.timeline.events.map((e) => ({ ...e, label: `The ${e.id}` })),
+        { id: "new", label: "New", summary: "" },
+      ],
+      positions: [
+        ...story.timeline.positions,
+        {
+          event: "new",
+          frame: "world",
+          start: 5,
+          end: 5,
+          precision: null,
+          authority: ASSERTED,
+        },
+      ],
+    },
+    actors: story.actors.map((a) => ({ ...a, name: `Old ${a.name}` })),
+    scenes: story.scenes.map((s) => ({ ...s, title: `The ${s.title}` })),
+    facts: story.facts.map((f) => ({ ...f, text: `${f.text}!` })),
+  });
+
+  test.each(
+    KINDS,
+  )("%s: an unrelated edit changes neither", (_name, first, second) => {
+    const both = second(first(sound));
+    const { addedContradictions, resolvedContradictions } = evaluateStoryDiff(
+      both,
+      unrelated(both),
+    );
+    expect([addedContradictions, resolvedContradictions]).toEqual([[], []]);
+  });
+
+  const compared = (before: Story, after: Story) => {
+    const found = evaluateStoryDiff(before, after);
+    return [
+      found.addedContradictions.length,
+      found.resolvedContradictions.length,
+    ];
+  };
+
+  test("an order that holds isn't drawn into a clash around it", () => {
+    const clash = order("1", "h", "before", "a")(sound);
+    expect(compared(clash, order("2", "c", "before", "d")(clash))).toEqual([
+      0, 0,
+    ]);
+    // One that doesn't hold is found there all the same.
+    expect(compared(clash, order("2", "d", "before", "c")(clash))).toEqual([
+      1, 0,
+    ]);
+  });
+
+  test("two clashes over the same years are listed as one, gone when both are", () => {
+    const [ca, db] = [
+      order("1", "c", "before", "a"),
+      order("2", "d", "before", "b"),
+    ];
+    const both = db(ca(sound));
+    expect(said(both)).toHaveLength(1);
+    expect(compared(both, ca(sound))).toEqual([0, 0]);
+    expect(compared(ca(sound), both)).toEqual([1, 0]);
+    expect(compared(both, sound)).toEqual([0, 1]);
+  });
+
+  test("a date moved within the same clash is the same clash", () => {
+    const clash = order("1", "b", "before", "a")(sound);
+    const moved = time((t) => ({
+      positions: t.positions.map((p) =>
+        p.event === "b" ? { ...p, start: 15, end: 15 } : p,
+      ),
+    }))(clash);
+    expect(compared(clash, moved)).toEqual([0, 0]);
+  });
+
+  test("one clash traded for another of the same events is both", () => {
+    const [was, now] = [
+      causes(["a", "b"], ["b", "a"]),
+      causes(["a", "c"], ["c", "a"]),
+    ];
+    const undated = time(() => ({ positions: [] }))(sound);
+    expect(compared(was(undated), now(undated))).toEqual([1, 1]);
   });
 });
 

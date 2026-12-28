@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Reply, reply, toolCalls } from "../src/agent/stub-llm";
 import type { BackendProfile, Fetch } from "../src/llm/types";
@@ -414,6 +414,11 @@ test("dry CLI saves before and after audit files without profiles, keys or spend
         env: {
           ...globalThis.process.env,
           HOME: dir,
+          // The old build installs its packages. With none of them cached,
+          // that would download them all, as slowly as the network is.
+          BUN_INSTALL_CACHE_DIR:
+            globalThis.process.env.BUN_INSTALL_CACHE_DIR ??
+            join(homedir(), ".bun", "install", "cache"),
           DEMIURGE_EVAL_API_KEY: "",
           DEMIURGE_EVAL_LOCAL_URL: "",
         },

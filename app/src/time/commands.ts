@@ -17,12 +17,14 @@ import type { Authority } from "../world/facts";
 import {
   type Chronology,
   compileChronology,
-  problemKeys,
+  type Origin,
   type TimelineProblem,
 } from "./chronology";
+import { clashesOf, compareClashes, unpaired } from "./clashes";
 import { durationProblems, frameProblems } from "./frames";
 import { eventWithin, inParent } from "./hierarchy";
 import {
+  type Constraint,
   type Duration,
   type EventId,
   type FactRef,
@@ -168,12 +170,151 @@ function addedProblems(
   next: Timeline,
   scenes: readonly SceneRef[],
 ): TimelineProblem[] {
-  const known = new Set(
-    timelineProblems(compileChronology(timeline, scenes)).flatMap(problemKeys),
+  return timelineProblemChanges(
+    compileChronology(timeline, scenes),
+    compileChronology(next, scenes),
+  ).added;
+}
+
+/**
+ * The problems that come and go from one version of a timeline to another.
+ *
+ * A contradiction is told by the claims that can't all hold (`./clashes.ts`).
+ * One listed in `after` is added if any clash in it is new, so growing counts
+ * as adding. One listed in `before` is gone only if every clash in it is, so
+ * shrinking doesn't count. The other kinds are told by what they are about,
+ * never by numbers in the message that another edit can change.
+ */
+export function timelineProblemChanges(
+  before: Chronology,
+  after: Chronology,
+): { added: TimelineProblem[]; gone: TimelineProblem[] } {
+  const [old, next] = [timelineProblems(before), timelineProblems(after)];
+  const [a, b] = unpaired(old.filter(isPlain), next.filter(isPlain), exactly);
+  const [gone, added] = unpaired(a, b, loosely);
+  if (old.every(isPlain) && next.every(isPlain)) return { added, gone };
+
+  const [was, now] = [claimsOf(before), claimsOf(after)];
+  const comparison = compareClashes(
+    was.clashes,
+    now.clashes,
+    (claim) =>
+      was.settled === now.settled &&
+      was.said.has(claim) &&
+      was.said.get(claim) === now.said.get(claim),
   );
-  return timelineProblems(compileChronology(next, scenes)).filter((problem) =>
-    problemKeys(problem).some((key) => !known.has(key)),
+  /** Those of a list whose claims pass, in the order they are listed in. */
+  const changed = (
+    list: readonly TimelineProblem[],
+    { clashes, said }: typeof was,
+    kept: readonly TimelineProblem[],
+    passes: (claims: ReadonlySet<string>) => boolean,
+  ) => {
+    // One set of claims for each contradiction, in the same order: both go
+    // through the points of the same graph.
+    const each = clashes(new Set(said.keys()));
+    const found = new Set<TimelineProblem>(
+      list
+        .filter((p) => !isPlain(p))
+        .filter((_, i) => passes(each[i] ?? new Set())),
+    );
+    return list.filter((p) => found.has(p) || kept.includes(p));
+  };
+  return {
+    added: changed(next, now, added, comparison.added),
+    gone: changed(old, was, gone, (claims) => !comparison.remains(claims)),
+  };
+}
+
+type PlainProblem = Exclude<TimelineProblem, { kind: "contradiction" }>;
+const isPlain = (problem: TimelineProblem): problem is PlainProblem =>
+  problem.kind !== "contradiction";
+
+function exactly(problem: PlainProblem): string {
+  switch (problem.kind) {
+    case "event_cycle":
+      return JSON.stringify([problem.kind, problem.events]);
+    case "unknown_event":
+      return JSON.stringify([
+        problem.kind,
+        problem.event,
+        problem.referencedBy,
+      ]);
+    case "unknown_frame":
+      return JSON.stringify([
+        problem.kind,
+        problem.frame,
+        problem.referencedBy,
+      ]);
+    case "inconsistent_frame":
+      return JSON.stringify([problem.kind, problem.message]);
+    case "inconsistent_duration":
+      return JSON.stringify([problem.kind, problem.referencedBy]);
+  }
+}
+
+/** The same problem where the message has other numbers in it, or where the
+ * duration was written again under another ID. */
+function loosely(problem: PlainProblem): string {
+  switch (problem.kind) {
+    case "inconsistent_frame":
+      return JSON.stringify([problem.kind, problem.frame, problem.events]);
+    case "inconsistent_duration":
+      return JSON.stringify([problem.kind, problem.events]);
+    default:
+      return exactly(problem);
+  }
+}
+
+/** An order by what it says: written again, the same one can have another ID. */
+export const orderSaid = ({ a, relation, b }: Constraint): string =>
+  JSON.stringify(
+    relation === "after"
+      ? ["before", b, a]
+      : relation === "simultaneous"
+        ? [relation, ...[a, b].sort()]
+        : [relation, a, b],
   );
+
+/** Every claim a timeline makes about order, what each says, and which clash. */
+function claimsOf({ timeline, orderings }: Chronology) {
+  const constraints = new Map(timeline.constraints.map((c) => [c.id, c]));
+  const claimOf = (origin: Origin): string | null => {
+    if (origin.kind === "clock" || origin.kind === "span") return null;
+    const constraint =
+      origin.kind === "constraint" ? constraints.get(origin.id) : undefined;
+    if (constraint === undefined) return JSON.stringify(origin);
+    return orderSaid(constraint);
+  };
+  // Most claims say in their key all that they say.
+  const said = new Map<string, string>();
+  const list = orderings.flatMap((edges, from) =>
+    edges.map(({ to, strict, origin }) => {
+      const claim = claimOf(origin);
+      if (claim !== null && !said.has(claim)) said.set(claim, "");
+      return { from, to, strict, claim };
+    }),
+  );
+  for (const { event, frame, start, end } of timeline.positions)
+    said.set(
+      JSON.stringify({ kind: "position", event, frame }),
+      JSON.stringify([start, end]),
+    );
+  for (const { scene, constraints: placed } of timeline.placements)
+    said.set(
+      JSON.stringify({ kind: "placement", scene }),
+      JSON.stringify(placed),
+    );
+  return {
+    said,
+    clashes: clashesOf(orderings.length, list),
+    /** What a derived position and a clock that stops depend on. */
+    settled: JSON.stringify(
+      timeline.frames.length === 0
+        ? []
+        : [timeline.frames, timeline.correspondences, timeline.positions],
+    ),
+  };
 }
 
 const ASSERTED: Authority = { level: "asserted" };
