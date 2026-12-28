@@ -4,7 +4,7 @@ This describes Demiurge's typed story model: what it is for, what it records, an
 
 The model is an executable specification of the story, and the prose is written freely within it. [Philosophy](../philosophy.md) gives the reasons and decides what belongs here. [What belongs in the model](#what-belongs-in-the-model) is the short version.
 
-Beats are not in the bible yet. A beat is free text in the annotation record `passage-beats:<documentId>`, so the queries in `app/src/story/` can't read it. Mission `worldcrafter-whvh` plans to make beats typed records, and to add world rules and simulation. Where this page mentions those, it says that they are planned.
+A beat is a story record of its scene (`Beat` in `app/src/story/story.ts`), with typed links beside its text. Beats written before that are still in the annotation record `passage-beats:<documentId>`, and move when a beat of their scene is changed ([history](history.md), "Beats"). The world state, contradictions and the co-author don't read beats yet: mission `worldcrafter-whvh` plans that, and world rules and simulation. Where this page mentions those, it says that they are planned.
 
 History: the model was accepted on 2026-10-29 (decision worldcrafter-ok5a) for the Structure first mission, which ended when two blind comparisons preferred plain notes (decision worldcrafter-03rp). It came back as the author's bible under World first (decision worldcrafter-jeue), and has been the app's typed store since 2026-11-22 (mission worldcrafter-r7vd).
 
@@ -153,7 +153,7 @@ On 2026-11-22 Sumeet directed that the story live in a typed store rather than i
 Decision worldcrafter-ddha settled how the primitives are stored:
 
 - Drives and questions are their own typed records, not entries or facts on entries. Actors were to stay entry documents; the unification rule below replaced that. A drive links to its origin events. A changed motivation is a second drive with its own origins, until arcs show whether drives need changes anchored to events.
-- Beats are optional, inside scenes, and stored beside the scene's document and not in the bible. A passage anchors to a beat if there is one, otherwise to its scene.
+- Beats are optional, inside scenes, and story records of their own, in the order the scene lists. Which paragraph belongs to which is stored beside the scene's document. A passage anchors to a beat if there is one, otherwise to its scene.
 - A scene is a telling unit that depicts one or more events. `depicts` is descriptive: the scene's own event, placed in story time, alone says when the scene happens. A flashback is placed earlier, and also depicts the earlier events it shows.
 
 The headless file keeps actors and scenes as records (decision worldcrafter-2y4g). A `Fact` is a discrete truth, rule or secret worth tracking through a disclosure. Biography belongs in article notes, a one-off occurrence in an event, and belief in `Knowledge`. Existing facts remain readable.

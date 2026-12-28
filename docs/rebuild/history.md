@@ -151,12 +151,26 @@ Entries are in the order that device committed them. Don't compare the `seq` or 
 |---|---|
 | Document | The title, the block order, each block, and the blocks each AI segment holds. A block has the same part inside a segment and outside it, so its history goes on after acceptance |
 | Story, tree and talk records | Each field |
-| Passage beats and alternatives | Each beat, assignment or alternative |
+| Passage beats and alternatives | Each assignment or alternative, and each beat that is still kept there ("Beats", below) |
 | Anything else | The whole record |
 
 Two kinds of entry are not edits. A **start** holds a worldline's whole state, as it was when the log first met it: a new or imported world, an upgrade, or a switch to a worldline it hadn't recorded. A worldline started by the writer begins with one too. A **checkout** records a switch to a worldline the log knows, as `switchVersion`. In older logs it can also be `restoreVersion`, `adoptVersion` or `restoreActivity`, from when worldlines ran on Git.
 
 Stored requests and agent sessions are linked and never copied. One that another device wrote is fetched when it is opened ([sync](sync.md), "Requests and sessions"). A link this device wrote must lead to a record the world stores, since entries are never removed; `brokenLinks` in `app/src/test/change-log.ts` checks it in tests. A write that changes nothing is not recorded.
+
+### Beats
+
+A scene's beats are story records: each beat is `beat/<scene>/<beat>`, and `Scene.beats` is their order. Which paragraph belongs to which beat stays in the annotation `passage-beats:<document>`. So one change to a beat can touch three collections, and it is written in one batch: one change, with one Undo and one Redo. That is also so for Ctrl+Z after a reorder, which saves the paragraphs and `Scene.beats` together.
+
+Beats used to be in that annotation too. `app/src/story/beats-migration.ts` has the one way they become records:
+
+- Reading shows them as the scene's beats, and writes nothing.
+- The first write that changes one of a scene's beats moves all of them, in its own batch, and leaves `beats: []` beside the assignments. An edit to the prose or to another field of the scene leaves them where they are.
+- So **a beat still in a scene's annotation is one that nobody has moved or deleted**. Whatever puts an annotation's older beats back into a world with the records would break that, and bring deleted beats back. Undo, `putBack` and combining therefore take an older change to those beats as the same change to the records (`app/src/undo/beats.ts`, `app/src/sync/combine/beats.ts`), and nothing has to remember which beats were deleted.
+- Undoing the change that moved them takes back what the writer did, and leaves them moved. Taking the whole world back to a moment before the move gives the annotation its beats back and removes the records, both in one change.
+- A document that is no scene's, such as an article, has no scene to give its beats to. They stay in its annotation.
+
+History names a beat under its scene and says nothing of the move.
 
 ### Reading it
 
@@ -181,7 +195,7 @@ Stored requests and agent sessions are linked and never copied. One that another
 | `unreadable` | Without it the app couldn't read the result |
 
 - **Where blocks go.** A paragraph that comes back goes beside a neighbour it had. Blocks the change moved go back unless someone has moved them since.
-- **Orders.** The order of paragraphs, scenes, beats or alternatives is a part of its own. One that was changed again stays and is listed like a text.
+- **Orders.** The order of paragraphs, scenes, beats (`Scene.beats`) or alternatives is a part of its own. One that was changed again stays and is listed like a text.
 - **What later work names.** `RULES` in `references.ts` says what every field of a story record that could hold an ID is. It is checked against the record types, so adding such a field without classifying it fails the type check.
 - **What the story needs.** The story that would result is checked by the rules every story edit passes. Whatever would break it stays.
 - **One write.** The decision and the write are one step, in the queues every other command waits in, and everything goes in one storage transaction. A failure changes nothing.
