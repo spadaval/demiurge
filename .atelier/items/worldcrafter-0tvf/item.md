@@ -42,12 +42,58 @@ Owes mission criterion 10:
 
 ## Ready for review
 
-- [ ] **Simulate** is wired into "What happens next" and Scene tools with actor chips, separate actor-visible situation and author-only Director notes, Run/Stop + departure guards, stored request inspection, expandable blindfolded actor rows, the Director's beats landing in the scene as one change with Undo (through `proposalCommands` and `executeStoryPlan`), retcon options as checked buttons, and Regenerate Director, with no Accept or Discard step (lead's notes).
-- [ ] Unplaced scenes cleanly prompt for story-time placement instead of guessing an epistemic cutoff.
-- [ ] `PRODUCT.md` and `DESIGN.md` document typed beats, Notion-style Beat Editor, custom TS world rules, pacing/counterfactual diagnostics, and D&D simulation; `shots.ts` includes simulation fixtures passing on 4K (`3840x2160`) and Z Fold (`875x915`) with zero overflow and visual screenshot inspection.
-- [ ] `cd app && bun run check` and `cd app && bun run build` pass.
+- [x] **Simulate** is wired into "What happens next" and Scene tools with actor chips, separate actor-visible situation and author-only Director notes, Run/Stop + departure guards, stored request inspection, expandable blindfolded actor rows, the Director's beats landing in the scene as one change with Undo (through `proposalCommands` and `executeStoryPlan`), retcon options as checked buttons, and Regenerate Director, with no Accept or Discard step (lead's notes).
+- [x] Unplaced scenes cleanly prompt for story-time placement instead of guessing an epistemic cutoff.
+- [x] `PRODUCT.md` and `DESIGN.md` document typed beats, Notion-style Beat Editor, custom TS world rules, pacing/counterfactual diagnostics, and D&D simulation; `shots.ts` includes simulation fixtures passing on 4K (`3840x2160`) and Z Fold (`875x915`) with zero overflow and visual screenshot inspection.
+- [x] `cd app && bun run check` and `cd app && bun run build` pass.
 
 ## Scope
 
 In: Simulation UI (`next-scene.tsx`, scene tools, CSS), `PRODUCT.md`/`DESIGN.md` updates, component tests, and `shots.ts` simulation fixtures.
 Out: Full assembled mission verification & fresh usability walkthrough (`worldcrafter-2qic`).
+
+## Report
+
+A writer can now run a scene before writing it: **Simulate** is beside Suggest in What happens next, and in every scene's bar. The moves, the Director's summary and the changes upstream are kept in memory only, so they are gone after a reload. The beats, the requests and what was typed stay.
+
+### What a run does
+
+- The Director's beats go into the scene as unwritten beats, in one change with Undo. From What happens next the same change adds the scene and its event. Nothing asks for approval.
+- The situation is under Characters as "What they all see and hear". The notes are under Director as "Secret from the characters", behind a dashed edge. Tests and the browser trial read the outgoing requests: the situation is in all of them and the notes only in the Director's.
+- Run becomes Stop. A stopped run keeps the moves that came and writes nothing, unless the Director had already answered; then the beats land. Leaving during a run uses the guard that generation uses.
+- A scene without a place in story time shows At or After, an event, and Place the scene. Run is unavailable until then. No event is chosen in advance, for the next scene either.
+- Each change upstream says what it would break, resolve or move. Make this change is one change with Undo. One that wasn't checked says why and has no button.
+
+### What Regenerate Director does
+
+It asks only the Director, over the same moves and situation, with the notes now in the field. The Director isn't shown the beats it replaces.
+
+| When | Result |
+|---|---|
+| A beat is as it landed | It is replaced. The new beats go at the end |
+| A beat was reworded, relinked, moved (of two swapped, both), written under, linked to, or is being edited | It stays and is named. The new beats go after it |
+| Text is being generated in the scene | Every beat stays |
+| The call fails, is stopped or can't be read | Nothing changes, and the failure is shown |
+| The answer has no beats | The old beats stay, and that is said |
+| The run had been undone | The scene and beats are added again |
+| The first Director call failed or was stopped | It asks for the first time, and the beats land |
+
+Replacing is one change, and its Undo brings the old beats back. The writer's own beats are never touched.
+
+### Changed outside the screen
+
+- `agent/simulate.ts` has a new export, `directAgain`, because the engine could only run everybody again. `simulate` does what it did.
+- `undo/describe.ts`: a scene changed only through its beats was listed under one beat's name. It now goes by its own, in the co-author's list too.
+- `shots.ts` now also fails when a page scrolls sideways inside its pane or the app's frame can be scrolled. It had passed both faults in this strip, which are fixed.
+- The demo model answers Simulate.
+
+### Checked
+
+On the branch with `master` at `8a0d21b3` merged in, which had no conflicts: `bun run check` (7123 pass, 0 fail), `bun run build`, `check:beats`, `check:first-prose`, the new `check:simulation` at 3840 and 875, and `shots` (555 pictures). A test of `editEffects` was added after that and run alone, with the type check. The co-author's prompt and tools measure 15,951. No real model was called.
+
+### Known limits
+
+- Running again without Undo adds more beats after the earlier ones, and the strip then has only the newest change's Undo. History has the earlier one.
+- The reason an edit wasn't checked, and a link that was left out, are in the engine's words and can name a ref.
+- What a change upstream says it would do is from when the run ended. Pressing it plans it again on the story as it is.
+- On the Fold the toast covers part of the scene's bar while it shows, as it does everywhere.
