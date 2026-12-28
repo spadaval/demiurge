@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-8xec
 title: Add Event tags/location/canon, Scene reliesOn, and Etude trajectory with registrations and sync boundary
-status: open
+status: building
 mission: worldcrafter-whvh
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A3b32e0af-a748-4a35-bbc1-0f90e496a977%3Adelegate-task%3A748978f3-1123-4cb0-af43-5b5acf9c335b
 ready: null
 trivial: null
 caused_by: null
