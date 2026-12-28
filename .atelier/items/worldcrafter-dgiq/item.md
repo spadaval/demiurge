@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-dgiq
 title: Add StoryRule records, sandboxed TypeScript rule runner, and Co-author rule tools
-status: open
+status: building
 mission: worldcrafter-whvh
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-zdud
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ac9efb7f3-dd61-4006-8736-971c80c1bd63%3Adelegate-task%3Ac32f5a0e-a17d-4538-a153-4d021dea00d2
 ready: null
 trivial: null
 caused_by: null
