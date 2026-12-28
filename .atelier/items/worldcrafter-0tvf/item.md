@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-0tvf
 title: Wire D&D simulation pass into What happens next and Scene tools
-status: open
+status: building
 mission: worldcrafter-whvh
 labels: []
 priority: high
@@ -11,7 +11,8 @@ blocked_by:
 - worldcrafter-vrfy
 - worldcrafter-cwqk
 - worldcrafter-oblq
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A3bb16c62-8d8d-4a79-88ec-5167bf979368%3Adelegate-task%3A748e0095-ca4c-4190-9b15-150bd620328f
 ready: null
 trivial: null
 caused_by: null
