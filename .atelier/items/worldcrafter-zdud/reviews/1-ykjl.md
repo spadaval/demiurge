@@ -70,6 +70,7 @@ Keep `holds(...)` for the `!later` unmet-`reliesOn` branch only, so an explicit 
 ## Finding 3: Useful: beatView drops beat.reliesOn from beatWorldContext, omitting it from sceneEvidence and gatherWorldContext
 
 Recommendation: defer
+Dropped by mcp:launch:082053e945cb760035cddc90ec128ed8eeb2aee0a3c8191b2808ba558886520f: Fixed in the item's round 2: beatView has reliesOn, with a test in story/scene-links.test.ts.
 
 `beatView` in `app/src/story/world-state.ts:302-347` builds the per-beat `Scene` view over `SCENE_LINK_KINDS` (`reveals`, `implies`, `withholds`, `plants`, `paysOff`) and omits `reliesOn`, even though both `sceneEvidence` (`app/src/story/scene-evidence.ts:114`) and `sceneLinkedRefs` (`app/src/context/gather.ts:557`) were updated to iterate `BEAT_LINK_KINDS`.
 

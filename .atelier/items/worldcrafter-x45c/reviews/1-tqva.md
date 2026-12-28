@@ -49,12 +49,14 @@ Flush the header close and scroll compensation before `click` opens the menu (or
 ## Finding 2: Useful: Clicking another beat's fold arrow while an earlier header is open still misses the button
 
 Recommendation: defer
+Dropped by mcp:launch:082053e945cb760035cddc90ec128ed8eeb2aee0a3c8191b2808ba558886520f: Fixed in the item's round 2: another beat's fold arrow works while a header is open (after-press.ts).
 
 `beats.tsx:911` excludes `.beat-lead` (`!target.closest(".beat-lead")`) from `afterPress`, so pressing Beat 2's fold arrow (`.beat-fold`) while Beat 1's header is open sets `press.line = null` and collapses Beat 1 immediately on `pointerdown`. Unlike `.beat-grip`, `.beat-fold` does not call `preventDefault()` on `pointerdown`, so Beat 2 jumps up (`62px` on 4K, `91px` on Fold) before `pointerup` and the click misses (`bFolded: false` in headless Chrome on both `3840x2160` and `875x915`). Marked deferred because this was already true on `origin/master` before this change, though excluding only `.beat-grip` instead of `.beat-lead` would fix it alongside Finding 1.
 
 ## Finding 3: Useful: `afterPress` does not settle on `pointercancel`, leaving the old header stuck open and leaking a `pointerup` listener
 
 Recommendation: defer
+Dropped by mcp:launch:082053e945cb760035cddc90ec128ed8eeb2aee0a3c8191b2808ba558886520f: Fixed in the item's round 2: afterPress settles on pointercancel, with a test.
 
 In `app/src/app/beats.tsx:944-946`, when `press.down` is true, `afterPress` attaches `document.addEventListener("pointerup", ended, { once: true })` and does not listen for `pointercancel`. If a press blurs the open header and ends with `pointercancel` (for example, an interrupted pointer or HTML5 drag-start), the previous beat stays open (`data-on`) with unsaved edits uncommitted while `document.activeElement` is already in another beat, and the orphaned `pointerup` listener fires on the next unrelated click. Ordinary touch scrolling and 700ms long presses worked in Chrome because touch does not blur on `touchStart`, so this is rarer and can be deferred (or cleaned up with Finding 1).
 
@@ -67,5 +69,6 @@ Confirmed the open limit from the Report in a unit probe: when another record ho
 ## Finding 5: Useful: Undoing a beat's scalar field overwrites a later external edit to that same field
 
 Recommendation: defer
+Dropped by mcp:launch:082053e945cb760035cddc90ec128ed8eeb2aee0a3c8191b2808ba558886520f: Fixed in the item's round 2: undoing a beat's field leaves a later outside edit alone.
 
 In `app/src/app/beat-steps.ts:88-98`, `beatsStep.replay` preserves external edits to anchors (checking `(anchors[id] ?? null) === (from.anchors[id] ?? null)`), merges external additions to link arrays via `mergeLinks`, and refuses to resurrect a beat deleted externally. For scalar fields (`name`, `summary`, `purpose`, `learns`, `holdsBack`, `outdated`, `flashback`), however, it writes `target[field]` unconditionally. In a unit probe where the writer reworded a beat (`"She waits"` -> `"Writer reworded"`) and an outside write then changed the same beat to `"Co-author reworded"`, pressing Ctrl+Z overwrote `"Co-author reworded"` with `"She waits"` and Redo restored `"Writer reworded"`. It does not corrupt beats or act on the wrong beat or scene, and History still has the co-author's edit, so this is deferred.
