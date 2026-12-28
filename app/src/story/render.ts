@@ -975,7 +975,8 @@ function concerns(story: Story, about: readonly Ref[]): string {
 function contradictionLines(story: Story): string[] {
   return storyContradictions(story).flatMap((c) => {
     if (c.source === "openQuestion") return [];
-    if (c.source === "count") return [`- ${c.message}`];
+    if (c.source === "count" || c.source === "beat" || c.source === "reliesOn")
+      return [`- ${c.message}`];
     if (c.source === "knowledge") {
       const k = story.knowledge.find((x) => x.id === c.ref.id);
       return k?.since === undefined || k.until === undefined

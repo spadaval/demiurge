@@ -199,6 +199,8 @@ export type PrepareInput = Pick<
     /** Generation continues from the end of this top-level block; `null` is the end. */
     after: string | null;
     profile: string;
+    /** The beat of the scene it writes, which is told of no later one. */
+    beat?: string;
   };
 
 export type GenerationResult = {
@@ -312,14 +314,19 @@ export interface GeneratorOptions {
   /** Reads provenance records; writes go through the session. */
   readonly storage: StorageAdapter;
   readonly requests: RequestStore;
-  /** The world entries and story position of the session's document. */
-  readonly gather: () => ResultAsync<WorldContext, TimelineStoreError>;
+  /** The world entries and story position of the session's document, or of
+   * one beat of the scene it holds. */
+  readonly gather: (
+    beat?: string,
+  ) => ResultAsync<WorldContext, TimelineStoreError>;
   /**
    * The story bible's packet for the scene the document holds, or null when
    * no scene links to it (`gatherBibleContext`). Without it, requests carry
    * no bible sections.
    */
-  readonly bible?: () => ResultAsync<ContextPacket | null, ContextError>;
+  readonly bible?: (
+    beat?: string,
+  ) => ResultAsync<ContextPacket | null, ContextError>;
   readonly profile: (name: string) => BackendProfile | undefined;
   /** Sends the requests. Defaults to the global `fetch`. */
   readonly fetch?: Fetch;
@@ -480,7 +487,7 @@ export function createGenerator(options: GeneratorOptions): Generator {
     if (cursor.isErr()) return errAsync(cursor.error);
     const bible = () =>
       options
-        .bible?.()
+        .bible?.(input.beat)
         .mapErr(
           (error): GenerateError => ({ kind: "bible_context_failed", error }),
         ) ?? okAsync<ContextPacket | null, GenerateError>(null);
@@ -488,7 +495,7 @@ export function createGenerator(options: GeneratorOptions): Generator {
       .andThen(() => loadTrashState(options.storage))
       .andThen((trashState) =>
         options
-          .gather()
+          .gather(input.beat)
           .mapErr(
             (error): GenerateError => ({ kind: "world_context_failed", error }),
           )

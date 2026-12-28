@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { applyStoryCommand, type StoryCommand } from "./commands";
+import { editReport } from "./edit-report";
 import { whatMentions } from "./mentions";
 import { newStory, type Ref, type Story } from "./story";
 import { contentStems, type Suspect, traceDependents } from "./trace";
@@ -407,4 +408,130 @@ test("contentStems keeps distinctive words, stemmed", () => {
   expect([
     ...contentStems("The Alba's sinking sank; they were burning, burned"),
   ]).toEqual(["alba", "sink", "sank", "burn"]);
+});
+
+describe("beats that link the record", () => {
+  const beats = run(
+    story,
+    ...(["one", "two", "three"] as const).map(
+      (id): StoryCommand => ({
+        type: "addBeat",
+        sceneId: "harbour",
+        id,
+        name: id,
+        summary: "",
+        purpose: "",
+      }),
+    ),
+    {
+      type: "setBeatEvents",
+      sceneId: "harbour",
+      id: "two",
+      depicts: ["wreck"],
+    },
+    {
+      type: "setBeatLinks",
+      sceneId: "harbour",
+      id: "three",
+      how: "reveals",
+      refs: [{ kind: "knowledge", id: "mara-fog" }],
+    },
+  );
+  const wreck: Ref = { kind: "event", id: "wreck" };
+  const text = [
+    "Gulls on the wall.",
+    "She set down the cup.",
+    "The Alba sank in the winter storm off the northern reef, ten years ago.",
+  ].join("\n\n");
+  const prose = [
+    {
+      scene: "harbour",
+      text,
+      beats: new Map([
+        [1, "one"],
+        [3, "two"],
+      ]),
+    },
+  ];
+  const place = ({ target }: Suspect) =>
+    target.kind === "prose"
+      ? `${target.scene}:${target.line}`
+      : `${target.ref.kind}:${target.ref.id}`;
+
+  test("they and the paragraphs written for them come before keyword suspects", () => {
+    for (const was of [undefined, run(beats, at("wreck", 1190))]) {
+      const found = traceDependents(beats, wreck, {
+        prose,
+        ...(was ? { was } : {}),
+      })._unsafeUnwrap();
+      const affected = found.filter((s) => s.affected).map(place);
+      expect(affected.sort()).toEqual(["beat:three", "beat:two", "harbour:3"]);
+      // All of them first, and the paragraph that shares its words after.
+      expect(found.slice(0, 3).every((s) => s.affected)).toBe(true);
+      expect(
+        found.findIndex((s) => place(s) === "harbour:5"),
+      ).toBeGreaterThanOrEqual(3);
+      expect(found.map(place)).not.toContain("harbour:1");
+    }
+    const [paragraph] = traceDependents(beats, wreck, { prose })
+      ._unsafeUnwrap()
+      .filter((s) => place(s) === "harbour:3");
+    expect(paragraph?.reasons[0]).toBe(
+      "written for beat:harbour/two, which depicts it",
+    );
+  });
+
+  test("a beat's own paragraphs depend on it", () => {
+    const found = traceDependents(
+      beats,
+      { kind: "beat", sceneId: "harbour", id: "one" },
+      { prose },
+    )._unsafeUnwrap();
+    expect(found.filter((s) => s.affected).map(place)).toEqual(["harbour:1"]);
+  });
+
+  test("an edit names them when it changed what the record says, and not for its tags", () => {
+    const report = (command: StoryCommand) => {
+      const after = run(beats, command);
+      const { stale } = editReport(beats, after, command, {
+        problems: [],
+        prose,
+      });
+      return stale?.kind === "suspects" ? stale.suspects.map(place) : [];
+    };
+    expect(report(at("wreck", 1190))).toEqual(
+      expect.arrayContaining(["beat:two", "harbour:3"]),
+    );
+    expect(
+      report({ type: "setEventDetails", id: "wreck", tags: ["sea"] }),
+    ).toEqual([]);
+    expect(
+      report({
+        type: "setBeat",
+        sceneId: "harbour",
+        id: "one",
+        summary: "No gulls",
+      }),
+    ).toEqual(["harbour:1"]);
+  });
+
+  test("replacing a beat's links says which it dropped", () => {
+    const command: StoryCommand = {
+      type: "setBeatLinks",
+      sceneId: "harbour",
+      id: "three",
+      how: "reveals",
+      refs: [],
+    };
+    const after = run(beats, command);
+    expect(
+      editReport(beats, after, command, { problems: [], prose: [] })
+        .droppedLinks,
+    ).toEqual({
+      scene: "harbour",
+      beat: "beat:harbour/three",
+      how: "reveals",
+      refs: ["knowledge:mara-fog"],
+    });
+  });
 });

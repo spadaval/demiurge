@@ -382,6 +382,12 @@ export function contradictionKind(c: Contradiction): string {
       return "Membership ends before it starts";
     case "count":
       return "Count";
+    case "beat":
+      return c.kind === "out_of_order"
+        ? "Beat out of order"
+        : "Set up too late";
+    case "reliesOn":
+      return "Relies on something not established";
   }
 }
 
@@ -423,6 +429,10 @@ export function contradictionRefs(story: Story, c: Contradiction): Ref[] {
       }
       case "count":
         return [c.ref, ...events([c.at])];
+      case "beat":
+        return [c.beat, c.other, c.ref];
+      case "reliesOn":
+        return [c.at, c.ref];
     }
   })();
   const seen = new Set<string>();

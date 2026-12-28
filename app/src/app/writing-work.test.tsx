@@ -8,10 +8,16 @@ import { validateDocument } from "~/content/schema";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter, StorageError } from "~/storage/types";
-import { addSceneWithDocument, executeStoryCommand } from "~/story/store";
+import type { StoryCommand } from "~/story/commands";
+import {
+  addSceneWithDocument,
+  executeStoryCommand,
+  loadStory,
+} from "~/story/store";
 import { brokenLinks } from "~/test/change-log";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace } from "~/workspace/workspace";
+import { draftBeat, draftingSlot } from "./beat-drafting";
 import { DocumentTools } from "./document-tools";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
@@ -1890,3 +1896,53 @@ for (const indexeddb of [false, true]) {
     });
   }
 }
+
+test("drafting an earlier beat never sends what a later one reveals, and reordering them changes that", async () => {
+  const f = await fixture("scene");
+  const run = async (command: StoryCommand) =>
+    (await executeStoryCommand(f.base, command))._unsafeUnwrap();
+  await run({
+    type: "addFact",
+    id: "secret",
+    text: "Mara put the lamp out herself",
+    about: [],
+  });
+  const secret = { kind: "fact", id: "secret" } as const;
+  const scene = (await loadStory(f.base))._unsafeUnwrap().scenes[0]?.id ?? "";
+  const c = getPassagesController(f.session);
+  await c.ready();
+  const beats: string[] = [];
+  for (const [name, blocks] of [
+    ["She lies", ["rain"]],
+    ["They wait", []],
+    ["She confesses", ["end"]],
+  ] as const)
+    beats.push((await c.createBeat({ name }, [...blocks]))._unsafeUnwrap().id);
+  const [lies = "", waits = "", confesses = ""] = beats;
+  await run({
+    type: "setBeatLinks",
+    sceneId: scene,
+    id: lies,
+    how: "withholds",
+    refs: [secret],
+  });
+  await run({
+    type: "setBeatLinks",
+    sceneId: scene,
+    id: confesses,
+    how: "reveals",
+    refs: [secret],
+  });
+  const drafting = draftingSlot(f.services.documentWork, "doc");
+  const sent = async (beat: string) => {
+    await draftBeat(drafting, f.services.generation, f.session, beat);
+    expect(drafting.state.get().problem).toBe("");
+    return f.packets.at(-1) ?? "";
+  };
+  for (const beat of [lies, waits])
+    expect(await sent(beat)).not.toContain("put the lamp out");
+  expect(await sent(confesses)).toContain("put the lamp out");
+  await run({ type: "moveBeat", sceneId: scene, id: waits, index: 2 });
+  expect(await sent(waits)).toContain("put the lamp out");
+  expect(await sent(lies)).not.toContain("put the lamp out");
+});

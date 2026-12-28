@@ -72,7 +72,7 @@ function mergeRefs(
 }
 
 /** The lists by which a scene or beat puts a record before the reader. */
-const TELLS = ["reveals", "implies", "plants", "paysOff"] as const;
+export const TELLS = ["reveals", "implies", "plants", "paysOff"] as const;
 
 /** Whether one beat of the scene plants `ref` and a later one pays it off. */
 export function paidWithin(story: WithBeats, scene: Scene, ref: Ref): boolean {

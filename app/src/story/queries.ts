@@ -1541,7 +1541,11 @@ export function contradictionData(c: Contradiction): ContradictionData {
       ? formatRef(c.ref)
       : c.source === "membership"
         ? `membership ${c.id}`
-        : undefined;
+        : c.source === "beat"
+          ? formatRef(c.beat)
+          : c.source === "reliesOn"
+            ? formatRef(c.at)
+            : undefined;
   return {
     source: c.source,
     message: c.message,
@@ -1552,7 +1556,8 @@ export function contradictionData(c: Contradiction): ContradictionData {
 /**
  * `contradictions`: timeline problems, effects before causes, circles of
  * causes, knowledge or memberships that end before they start, counts past
- * their totals, and open questions marked as conflicts.
+ * their totals, beats out of order, unmet `reliesOn`, and open questions
+ * marked as conflicts.
  */
 export function contradictionsQuery(
   story: Story,

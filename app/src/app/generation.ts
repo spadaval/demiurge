@@ -105,6 +105,8 @@ export interface Generation {
     onText: (text: string) => void,
     after?: string,
     guard?: { authorize: () => Promise<boolean>; current: () => boolean },
+    /** The beat of the scene it is about, if it is about one. */
+    beat?: string,
   ): Promise<WritingResult>;
   readonly profile: ProfileStore;
   /**
@@ -307,9 +309,15 @@ export function createGeneration(options: GenerationOptions): Generation {
         session,
         storage,
         requests,
-        gather: () =>
-          gatherWorldContext(world, manuscript.timeline, documentId, storage),
-        bible: () => gatherBibleContext(storage, documentId),
+        gather: (beat) =>
+          gatherWorldContext(
+            world,
+            manuscript.timeline,
+            documentId,
+            storage,
+            beat,
+          ),
+        bible: (beat) => gatherBibleContext(storage, documentId, beat),
         profile: (name) => {
           const current = profile.get();
           const ideas = options.ideas?.get();
@@ -473,6 +481,18 @@ export function createGeneration(options: GenerationOptions): Generation {
     return title && title !== UNTITLED ? openingTask(title) : null;
   };
 
+  /** The beat the text at `block` was written for, or at the end for null. */
+  const beatAt = (
+    session: DocumentSession,
+    block: string | null,
+  ): { beat?: string } => {
+    const { status, anchors, liveBlocks } =
+      getPassagesController(session).state.get();
+    const id = block ?? liveBlocks.at(-1)?.id;
+    const beat = status === "ready" && id !== undefined ? anchors[id] : null;
+    return beat ? { beat } : {};
+  };
+
   /** Assembles the request that continues from `after` in a document. */
   const assemble = (
     session: DocumentSession,
@@ -480,9 +500,11 @@ export function createGeneration(options: GenerationOptions): Generation {
     target: BackendProfile,
     after: string | null | undefined,
     task: string | null = null,
-  ) =>
-    generator.prepare({
-      after: after === undefined ? caretBlock(session) : after,
+  ) => {
+    const from = after === undefined ? caretBlock(session) : after;
+    return generator.prepare({
+      after: from,
+      ...beatAt(session, from),
       profile: target.name,
       instruction: target.guidance ?? null,
       ...(task === null
@@ -493,6 +515,7 @@ export function createGeneration(options: GenerationOptions): Generation {
       layout: target.layout ?? "chat",
       ...writingWindow(target),
     });
+  };
 
   /**
    * A pin or exclusion of a section the bible no longer has is cleared; the
@@ -574,7 +597,7 @@ export function createGeneration(options: GenerationOptions): Generation {
 
   return {
     profile,
-    async tryText(session, task, useIdeas, signal, onText, after, guard) {
+    async tryText(session, task, useIdeas, signal, onText, after, guard, beat) {
       trying++;
       try {
         const { documentId } = session;
@@ -593,6 +616,7 @@ export function createGeneration(options: GenerationOptions): Generation {
           };
         const prepared = await generator.prepare({
           after: after ?? caretBlock(session),
+          ...(beat === undefined ? {} : { beat }),
           profile: target.name,
           instruction: null,
           pins: [],
@@ -833,6 +857,7 @@ export function createGeneration(options: GenerationOptions): Generation {
       const generator = generatorOf(documentId);
       if (!generator) return;
       const target = profile.get();
+      const session = workspace.session(documentId);
       // A slip showing this segment's request would now be stale.
       if (slip.get()?.replaces === segmentId) slip.set(null);
       await run(
@@ -844,6 +869,7 @@ export function createGeneration(options: GenerationOptions): Generation {
             return task
               ? {
                   after: segmentId,
+                  ...(session ? beatAt(session, segmentId) : {}),
                   profile: target.name,
                   instruction: null,
                   pins: [],

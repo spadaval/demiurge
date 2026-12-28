@@ -19,6 +19,7 @@ import { storyTexts } from "./mentions";
 import { type ProseSource, storyRecord, suspectLines } from "./queries";
 import { describe, excerpt, formatRef, refKey } from "./refs";
 import {
+  beatNamed,
   ENTITY_STATE_KEY,
   ETUDE_LINK_KEY,
   PARTICIPANT_KEY,
@@ -72,6 +73,7 @@ export function changedRef(
       case "setEventParent":
         return { kind: "event", id: command.event };
       case "describeEvent":
+      case "setEventDetails":
         return { kind: "event", id: command.id };
       case "updateActor":
         return { kind: "actor", id: command.id };
@@ -107,6 +109,11 @@ export function changedRef(
       case "updateCount":
       case "setCount":
         return { kind: "count", id: command.id };
+      case "setBeat":
+      case "setBeatLinks":
+      case "setBeatEvents":
+      case "setBeatPressures":
+        return { kind: "beat", sceneId: command.sceneId, id: command.id };
       default:
         return undefined;
     }
@@ -157,6 +164,9 @@ export function allRefs(story: Story): string[] {
     ...ids("readerQuestion", story.readerQuestions),
     ...ids("event", story.timeline.events),
     ...ids("scene", story.scenes),
+    ...story.beats.map(({ sceneId, id }) =>
+      formatRef({ kind: "beat", sceneId, id }),
+    ),
     ...ids("openQuestion", story.openQuestions),
     ...ids("version", story.versions),
     ...ids("knowledge", story.knowledge),
@@ -176,6 +186,20 @@ export const recordText = (story: Story, ref: Ref) =>
     .filter((t) => formatRef(t.ref) === formatRef(ref))
     .map((t) => t.value)
     .join(" ");
+
+/** What a beat says in words, which its paragraphs were written from. */
+function beatWords(story: Story, ref: Ref): string {
+  const beat = ref.kind === "beat" ? beatNamed(story, ref) : undefined;
+  return JSON.stringify(
+    beat && [
+      beat.name,
+      beat.summary,
+      beat.purpose,
+      beat.learns,
+      beat.holdsBack,
+    ],
+  );
+}
 
 /**
  * The messages of the timeline problems an edit added, each once, leaving
@@ -311,7 +335,7 @@ function alsoRemoved(
 }
 
 /**
- * The refs a scene-links set took off the list, since replacing a list can
+ * The refs a set of a scene's or beat's links took off the list, since replacing a list can
  * drop one by accident.
  */
 function droppedLinks(
@@ -319,6 +343,17 @@ function droppedLinks(
   after: Story,
   command: StoryCommand,
 ): DroppedLinks | null {
+  if (command.type === "setBeatLinks") {
+    const { how, sceneId, id } = command;
+    const beat: Ref = { kind: "beat", sceneId, id };
+    const links = (story: Story) =>
+      (beatNamed(story, beat)?.[how] ?? []).map(formatRef);
+    const now = new Set(links(after));
+    const refs = links(before).filter((ref) => !now.has(ref));
+    return refs.length === 0
+      ? null
+      : { scene: sceneId, beat: formatRef(beat), how, refs };
+  }
   if (command.type !== "setSceneLinks" && command.type !== "setSceneReliesOn")
     return null;
   const how = command.type === "setSceneLinks" ? command.how : "reliesOn";
@@ -352,7 +387,7 @@ function crossedLinks(before: Story, after: Story): EditReport["crossedLinks"] {
 }
 
 /**
- * Cause, count, knowledge and membership contradictions in `after` that
+ * Cause, count, knowledge, membership, beat and `reliesOn` contradictions in `after` that
  * weren't in `before`.
  */
 function addedProblems(
@@ -375,7 +410,9 @@ function addedProblems(
           ]
         : c.source === "count" ||
             c.source === "knowledge" ||
-            c.source === "membership"
+            c.source === "membership" ||
+            c.source === "beat" ||
+            c.source === "reliesOn"
           ? [{ source: c.source, key: c.message, message: c.message }]
           : [],
     );
@@ -471,9 +508,15 @@ export function staleText(
     [...(batch.rewritten.get(formatRef(target)) ?? [])].some((s) =>
       newWords.has(s),
     ) && !reasons.some((r) => /"[^"]*" /.test(r));
+  // A beat that links the record depends on what it says, and on when an
+  // event is, but not on its tags or its other links.
+  const said =
+    recordText(before, ref) !== recordText(after, ref) ||
+    beatWords(before, ref) !== beatWords(after, ref) ||
+    command.type === "setPosition";
   const found = all.filter(
-    ({ inText, target, reasons }) =>
-      inText &&
+    ({ inText, affected, target, reasons }) =>
+      (inText || (affected && said)) &&
       !(target.kind === "record"
         ? batch.writing.has(formatRef(target.ref)) ||
           batch.created.has(formatRef(target.ref)) ||
@@ -485,11 +528,19 @@ export function staleText(
 }
 
 /** The kinds of contradiction, besides timeline problems, an edit reports adding. */
-export type AddedSource = "cause" | "count" | "knowledge" | "membership";
+export type AddedSource =
+  | "cause"
+  | "count"
+  | "knowledge"
+  | "membership"
+  | "beat"
+  | "reliesOn";
 
-/** The links a scene-links set took off the list. */
+/** The links a set of a scene's or beat's links took off the list. */
 export type DroppedLinks = {
   scene: string;
+  /** The beat they were on, as a ref, when they weren't the scene's own. */
+  beat?: string;
   how: SceneLinkKind | "reliesOn";
   refs: string[];
 };
@@ -619,6 +670,8 @@ const ADDED_HEADS: Record<AddedSource, string> = {
   count: "Count",
   knowledge: "Knowledge",
   membership: "Membership",
+  beat: "Beat",
+  reliesOn: "Relies on",
 };
 
 /**
@@ -656,7 +709,7 @@ export function editReportLines(
     ...(dropped === null
       ? []
       : [
-          `Dropped from ${dropped.scene} ${linkName(dropped.how)}: ${dropped.refs.join(", ")}${droppedHint === "" ? "" : ` ${droppedHint}`}`,
+          `Dropped from ${dropped.beat ?? dropped.scene} ${linkName(dropped.how)}: ${dropped.refs.join(", ")}${droppedHint === "" ? "" : ` ${droppedHint}`}`,
         ]),
     ...report.crossedLinks.map(
       ({ scene, how, ref }) =>

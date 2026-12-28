@@ -382,6 +382,21 @@ async function ownerOf(session: DocumentSession) {
       ] ?? null,
   });
 }
+/** The beat a chosen passage was written for, by its first paragraph. */
+function beatOfTarget(
+  { anchors }: PassagesState,
+  target: RewriteTarget | null,
+): string | undefined {
+  if (target?.kind === "beat") return target.beatId;
+  const block =
+    target?.kind === "inline"
+      ? target.blockId
+      : target?.kind === "blocks"
+        ? target.blockIds[0]
+        : undefined;
+  return anchors[block ?? ""] ?? undefined;
+}
+
 /** Whether there is anything in these blocks to keep or replace. */
 export const hasText = (blocks: readonly TopBlock[]) =>
   blocks.some((block) => topBlockText(block).trim() !== "");
@@ -484,6 +499,7 @@ export async function runWriting(
         }),
       after ?? undefined,
       { authorize, current },
+      beat?.id ?? beatOfTarget(state, target),
     );
     if (result.ok && !control.signal.aborted) {
       const draft: WritingDraft = {

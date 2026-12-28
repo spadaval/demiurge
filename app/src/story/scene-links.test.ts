@@ -64,8 +64,8 @@ function story(
       { id: "other", text: "The keeper saw it", about: [] },
     ],
     actors: [
-      { id: "mara", name: "Mara", kind: "character", notes: "" },
-      { id: "ivo", name: "Ivo", kind: "character", notes: "" },
+      { id: "mara", name: "Mara", kind: "person", notes: "" },
+      { id: "ivo", name: "Ivo", kind: "person", notes: "" },
     ],
     objects: [{ id: "lamp", name: "The lamp", notes: "" }],
     timeline: {

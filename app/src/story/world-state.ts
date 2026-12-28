@@ -205,7 +205,7 @@ const sceneRef = (scene: Scene, order: number) => ({
 });
 
 /** The event that starts no later than any of the others, if one is known to. */
-const firstOf = (chronology: Chronology, events: readonly EventId[]) =>
+export const firstOf = (chronology: Chronology, events: readonly EventId[]) =>
   events.find((id) => {
     const start = chronology.point(id, "start");
     return (
@@ -325,10 +325,19 @@ export function beatWorldContext(
   const index = own.scenes.findIndex((s) => s.id === sceneId);
   const scene = own.scenes[index];
   if (!scene) throw new Error(`Unknown scene ${sceneId}`);
-  const beats = orderedBeats(own, scene);
-  const at = beats.findIndex(({ id }) => id === beatId);
-  const beat = beats[at];
-  if (!beat || story.scenes[index] === scene) return undefined;
+  if (story.scenes[index] === scene) return undefined;
+  const stored = orderedBeats(own, scene);
+  const known = stored.findIndex(({ id }) => id === beatId);
+  // One not stored yet could be anywhere, so it is told what the first is.
+  const beat: Beat = stored[known] ?? {
+    id: beatId,
+    sceneId,
+    name: "",
+    summary: "",
+    purpose: "",
+  };
+  const beats = known === -1 ? [beat, ...stored] : stored;
+  const at = Math.max(known, 0);
   const view = beatView(own, scene, beats, beat, at);
   const shown = [
     beat.depicts ?? [],
@@ -479,7 +488,7 @@ function contextOf(
 export type SceneWorldContext = ReturnType<typeof sceneWorldContext>;
 
 /** The record a ref stands for, once an alias is followed. */
-const keyIn = (story: Story) => (ref: Ref) =>
+export const keyIn = (story: Story) => (ref: Ref) =>
   formatRef(
     story.aliases.length &&
       (ref.kind === "actor" || ref.kind === "entity" || ref.kind === "object")
@@ -509,7 +518,7 @@ function disclosedBy(story: Story): ReadonlyMap<string, string> {
   return discloses;
 }
 
-function disclosureOf(story: Story): Discloses {
+export function disclosureOf(story: Story): Discloses {
   const discloses = disclosedBy(story);
   return (refs) => {
     // Set iteration visits each newly added key once, even in a cycle.

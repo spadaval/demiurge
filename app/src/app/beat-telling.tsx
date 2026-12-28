@@ -145,6 +145,8 @@ async function tellBeat(
       signal,
       () => {},
       beatAnchoredBlocks(state, beatId).at(-1)?.id,
+      undefined,
+      beatId,
     );
     if (!result.ok) return;
     const then = controller.state.get();
