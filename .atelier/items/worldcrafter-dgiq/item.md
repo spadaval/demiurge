@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-dgiq
 title: Add StoryRule records, sandboxed TypeScript rule runner, and Co-author rule tools
-status: in_review
+status: approved
 mission: worldcrafter-whvh
 labels: []
 priority: high
