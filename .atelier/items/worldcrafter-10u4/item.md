@@ -166,3 +166,4 @@ None of these loses text.
 
 - 1-g1k0.1: fixed in b74b3f75ef4cff99ba2b9146483c64cb242c6f76
 - 2-5vbv.1: fixed in 1dcaff15eee216a93775a5d4e74c7502b72a5293
+- 2-5vbv.2: fixed in 1dcaff15eee216a93775a5d4e74c7502b72a5293
