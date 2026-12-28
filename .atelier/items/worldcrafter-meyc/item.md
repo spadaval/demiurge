@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-meyc
-title: Add deterministic pacing oscilloscope and counterfactual world-change evaluator
+title: Add deterministic pacing oscilloscope and explicit-patch counterfactual evaluator
 status: open
 mission: worldcrafter-whvh
 labels: []
