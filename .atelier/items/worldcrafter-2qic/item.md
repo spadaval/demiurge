@@ -10,6 +10,7 @@ priority: high
 blocked_by:
 - worldcrafter-0tvf
 - worldcrafter-oblq
+- worldcrafter-x45c
 implementers: []
 ready: null
 trivial: null
