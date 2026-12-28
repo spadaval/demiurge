@@ -631,12 +631,14 @@ function withoutVersion(
 const readBeats = (
   storage: StorageAdapter,
   documentId: string,
-  records: readonly AnnotationRecord[],
+  records: ResultAsync<readonly AnnotationRecord[], StorageError>,
 ): ResultAsync<Result<readonly OutlineBeat[], string>, StorageError> =>
   loadOutline(
     storage,
     documentId,
-    records.find(({ kind }) => kind === PASSAGE_BEATS_KIND) ?? null,
+    records.map(
+      (all) => all.find(({ kind }) => kind === PASSAGE_BEATS_KIND) ?? null,
+    ),
   )
     .map((beats): Result<readonly OutlineBeat[], string> => ok(beats))
     .orElse((error) =>
@@ -1371,16 +1373,13 @@ function createPassagesController(
 
   // Initial load from StorageAdapter.annotations
   const loadAnnotations = async () => {
-    const result = await session.connection.run((storage) =>
-      storage.annotations
-        .listForDocument(session.documentId)
-        .andThen((records) =>
-          readBeats(storage, session.documentId, records).map((outline) => ({
-            records,
-            outline,
-          })),
-        ),
-    );
+    const result = await session.connection.run((storage) => {
+      const kept = storage.annotations.listForDocument(session.documentId);
+      return ResultAsync.combine([
+        kept,
+        readBeats(storage, session.documentId, kept),
+      ]).map(([records, outline]) => ({ records, outline }));
+    });
     if (disposed) return;
     if (result.isErr()) {
       storageError = result.error;
@@ -3035,7 +3034,9 @@ function createPassagesController(
         .andThen(() =>
           // The scene may have beats of its own by now.
           session.connection
-            .run((storage) => readBeats(storage, session.documentId, []))
+            .run((storage) =>
+              readBeats(storage, session.documentId, okAsync([])),
+            )
             .mapErr(
               (error): PassageError => ({
                 kind: "storage",

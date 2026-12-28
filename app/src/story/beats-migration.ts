@@ -19,7 +19,7 @@
  * A document that is no scene's prose, such as an article or a loose draft,
  * has no scene to give its beats to. They stay in its annotation.
  */
-import { errAsync, okAsync, Result, ResultAsync } from "neverthrow";
+import { errAsync, ok, okAsync, Result, ResultAsync } from "neverthrow";
 import { canonicalJson } from "../storage/canonical";
 import type {
   AnnotationRecord,
@@ -238,40 +238,39 @@ export interface BeatsUnreadable {
 
 /**
  * A document's beats in order, wherever they are kept, for an editor of it.
- * `annotation` is the document's, read before this. Reads only what it needs
- * of the story, since every open document asks.
+ * `annotation` is the read of the document's, already begun: the three reads
+ * are asked for in one go and in this order, so that no write falls between
+ * them, and opening a document takes no longer for it. Reads only what it
+ * needs of the story, since every open document asks.
  */
-export function loadOutline(
+export const loadOutline = (
   storage: StorageAdapter,
   documentId: string,
-  annotation: AnnotationRecord | null,
-): ResultAsync<Beat[], StorageError | BeatsUnreadable> {
-  const { storyRecords } = storage;
-  return storyRecords
-    .listOfKind("scene")
+  annotation: ResultAsync<AnnotationRecord | null, StorageError>,
+): ResultAsync<Beat[], StorageError | BeatsUnreadable> =>
+  ResultAsync.combine([
+    annotation,
+    storage.storyRecords.listOfKind("scene"),
+    storage.storyRecords.listOfKind("beat"),
+  ])
     .mapErr((error): StorageError | BeatsUnreadable => error)
-    .andThen((rows) => {
+    .andThen(([record, rows, stored]) => {
       const scenes = linkedScenes(rows);
       const scene = sceneOfBeats({ scenes }, documentId);
-      const old = annotation
-        ? (legacyBeats(annotation, scene?.id ?? "") ?? [])
-        : [];
-      if (scene === undefined) return okAsync(old);
-      return storyRecords.listOfKind("beat").andThen((stored) =>
-        Result.combine(
-          stored
-            .filter(({ data }) => isJson(data) && data.sceneId === scene.id)
-            .map(({ data }) => parseBeat(data)),
+      const old = record ? (legacyBeats(record, scene?.id ?? "") ?? []) : [];
+      if (scene === undefined) return ok(old);
+      return Result.combine(
+        stored
+          .filter(({ data }) => isJson(data) && data.sceneId === scene.id)
+          .map(({ data }) => parseBeat(data)),
+      )
+        .map((beats) =>
+          joinedBeats(scene, beatsOfScene({ scenes, beats }, scene.id), old),
         )
-          .map((beats) =>
-            joinedBeats(scene, beatsOfScene({ scenes, beats }, scene.id), old),
-          )
-          .mapErr(
-            (reason): BeatsUnreadable => ({ kind: "beats_unreadable", reason }),
-          ),
-      );
+        .mapErr(
+          (reason): BeatsUnreadable => ({ kind: "beats_unreadable", reason }),
+        );
     });
-}
 
 /** The annotation with its beats taken out and its anchors as they were. */
 export const emptiedOfBeats = (data: JsonValue): JsonValue =>
@@ -411,9 +410,11 @@ export const loadDocumentBeats = (
   storage: StorageAdapter,
   documentId: string,
 ): ResultAsync<Beat[], StorageError | BeatsUnreadable> =>
-  loadAnnotation(storage, beatsAnnotationId(documentId))
-    .mapErr((error): StorageError | BeatsUnreadable => error)
-    .andThen((annotation) => loadOutline(storage, documentId, annotation));
+  loadOutline(
+    storage,
+    documentId,
+    loadAnnotation(storage, beatsAnnotationId(documentId)),
+  );
 
 /** The annotation writes that go with a story saved after `migrated`. */
 export function annotationWrites(
