@@ -30,14 +30,68 @@ Not for this item, because they are older than this mission or are how the app i
 
 ## Ready for review
 
-- [ ] The trial's two sequences are tests that fail on `56d5f36a` and pass now: typing under one beat, removing another, Ctrl+Z brings the removed beat back and keeps the typing; and adding a link then Ctrl+Z removes that link. The same holds for adding a beat, rewording one and removing a link, with Redo, in an open editor, with the stored story and the page agreeing after a reload.
-- [ ] No typed text can be undone by a Ctrl+Z pressed after a later beat change, and History shows the text of a typing session that was undone and redone.
-- [ ] The picker shows facts, and every other kind a beat can link to, without a search.
-- [ ] Only one beat looks active; the word count lines up in Beats view on 4K; "Draft N unwritten beats" no longer reads as a beat.
-- [ ] `bun run build`, then `check:beats`, `check:undo` and `check:arrows` pass, `check:beats` covers the two Ctrl+Z sequences at both sizes, and `bun run shots <dir>` passes with the scene and beat pictures looked at on both screens.
-- [ ] `cd app && bun run check` passes.
+- [x] The trial's two sequences are tests that fail on `56d5f36a` and pass now: typing under one beat, removing another, Ctrl+Z brings the removed beat back and keeps the typing; and adding a link then Ctrl+Z removes that link. The same holds for adding a beat, rewording one and removing a link, with Redo, in an open editor, with the stored story and the page agreeing after a reload.
+- [x] No typed text can be undone by a Ctrl+Z pressed after a later beat change, and History shows the text of a typing session that was undone and redone.
+- [x] The picker shows facts, and every other kind a beat can link to, without a search.
+- [x] Only one beat looks active; the word count lines up in Beats view on 4K; "Draft N unwritten beats" no longer reads as a beat.
+- [x] `bun run build`, then `check:beats`, `check:undo` and `check:arrows` pass, `check:beats` covers the two Ctrl+Z sequences at both sizes, and `bun run shots <dir>` passes with the scene and beat pictures looked at on both screens.
+- [x] `cd app && bun run check` passes.
 
 ## Scope
 
 In: the beat editor's undo stack for beat changes, the link picker's first list, and the three small faults above, with their tests and pictures.
 Out: how beats and prose are kept matching, Text view's contents, Undo on touch (`worldcrafter-wh8d`), the co-author's Undo (`worldcrafter-m5ns`), and any other page.
+
+## Report
+
+Ctrl+Z after a beat change now takes back that change and leaves the sentence typed before it alone. Redo makes the change again.
+
+### Still open
+
+- **`check:arrows` failed once in 14 runs of this branch's build**, in the Scratchpad: "Shift+End Left, two frames apart" left the caret one letter too far left. The next 13 runs passed, and so did 9 runs of `master`'s build. The Scratchpad has no beats, and this change doesn't touch the arrow key code, so I think the check or that code is at times too fast for the browser. I haven't proved it.
+- **Text typed and undone within a minute still doesn't show in History.** That is how History has always worked: typing in one open document is one row until a pause of a minute, and the row shows what changed from its start to its end (`docs/rebuild/history.md`, "A change"). The saves in between are in the log, but no page shows them. Text undone within 0.6 seconds of typing, before any save, isn't logged at all. I left this as it is. A sentence that is undone and redone does show, and a test covers it.
+- **References to a beat from other records, after it is removed and brought back, are untested.** The beat's own fields, links, place and paragraphs come back.
+- If a beat's sentence is changed and Draft is then pressed on another beat, the first beat may say "The text may not match this now" instead of being matched by itself.
+
+### The cause
+
+The item's reading holds: only a move put a step on the undo stack. There was a second cause. After a beat was removed or added, the focus was on nothing, so no one handled Ctrl+Z or Redo. That is why Redo "did nothing until the caret was back in the prose". The page now handles both keys then.
+
+Before: the 11 tests in the `CHANGES` table, run on the old code, gave 10 failures and 1 pass.
+
+| Beat change | Ctrl+Z before | Now |
+| --- | --- | --- |
+| Remove, without text | The beat stayed removed | Taken back |
+| Remove, keep its text | The beat stayed removed | Taken back, with its paragraphs |
+| Add | The beat stayed | Taken back, also from the empty line that Enter opens next |
+| Reword | The new wording stayed | Taken back. If the text was changed to match, the first Ctrl+Z takes that and the second the wording |
+| Keep hidden (Detail, Purpose and Reader learns save the same way) | Stayed | Taken back |
+| Add a link of any kind (Shows and Tests included) | Took the typing before it | Taken back |
+| Remove a link | Took the typing before it | Taken back |
+| Mark or unmark a flashback | Took the typing before it | Taken back |
+| Move, without text | Taken back | Taken back |
+| Move, with text | Order taken back, but "The text may not match this now" stayed | Both taken back |
+| "It's fine" | Stayed | Taken back |
+| "Put it back" on a beat that followed its text | No step of its own (from the code) | A step like any other, without a test of its own |
+| Keep suggested beats | No step (from the code) | One step for all of them |
+| Folding, and marks the app sets itself | Not a step | Not a step |
+
+A step holds only what it changed (`beat-steps.ts`), so a link the co-author made meanwhile stays when the writer's is taken back.
+
+### The other four
+
+- **Picker:** it lists every record, facts first, with a button for each kind the world has. The list scrolls, and its last row is cut to show that.
+- **One active beat:** a beat whose text has the caret is no longer amber while another beat's header is in use.
+- **Word counts** are one column, also beside a beat with two drafts. A new shot, `beats-two-drafts`, fails if they aren't.
+- **"Draft N unwritten beats"** is now bold amber at the right, above each beat's own Draft.
+
+### Added: a press on a beat is no longer lost
+
+With one beat's header open, a press on "Type here" under another did nothing. The header closed as the mouse went down, the page moved, and the click ended on something else. This is probably the trial's missed click. Headers now open and close after the press ends, and the page scrolls so that what was pressed stays under the pointer, as already happened for presses in the prose. Near the top or foot of a page it can't scroll enough, so there the page still shifts.
+
+### Checks
+
+- `bun run check`: 6962 pass, 1 skip, 0 fail, after merging `origin/master` (no conflicts).
+- `check:beats` and `check:undo`: PASS. `check:arrows`: 13 of 14 runs PASS, as above.
+- On the old build, `check:beats` fails both Ctrl+Z sequences at 3840 and 875. For the removal I had to take the focus off the open header first, because of the lost press.
+- `bun run shots`: 497 pictures, no failure. I looked at the scene and beat pictures on both screens, in `/home/supadava/beat-x45c/shots`. The steps of `check:beats` are in `/home/supadava/beat-x45c/trial`.
