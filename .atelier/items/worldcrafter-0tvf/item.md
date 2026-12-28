@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-0tvf
 title: Wire D&D simulation pass into What happens next and Scene tools
-status: in_review
+status: changes_requested
 mission: worldcrafter-whvh
 labels: []
 priority: high
