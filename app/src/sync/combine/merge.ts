@@ -690,10 +690,16 @@ function mergeSceneBeats(
   const scene = records.get(name);
   if (scene === undefined) return undefined;
   const id = decodeURIComponent(scene.key.slice("scene/".length));
-  const [old, there, here] = [agreed, server, local].map((side) =>
-    listIn(side.get(name)?.parts ?? new Map(), BEATS),
-  ) as [string[], string[], string[]];
-  if (there.length + here.length === 0) return scene;
+  const listOf = (side: World) => {
+    const held = side.get(name);
+    if (held !== undefined) return listIn(held.parts, BEATS);
+    // Whoever deleted the scene said nothing of its order: what it left of
+    // the beats, and nothing else, stays in it.
+    return listIn(agreed.get(name)?.parts ?? new Map(), BEATS).filter((beat) =>
+      side.has(beatName(id, beat)),
+    );
+  };
+  const [old, there, here] = [listOf(agreed), listOf(server), listOf(local)];
   const members = mergedMembers(old, there, here, (beat, removedBy) => {
     const row = beatName(id, beat);
     return (
@@ -702,9 +708,11 @@ function mergeSceneBeats(
     );
   });
   const beats = mergeList(old, there, here, members);
-  if (same(beats, scene.parts.get(BEATS) ?? [])) return scene;
-  const parts = new Map(scene.parts).set(BEATS, beats);
+  // A scene without beats has no list of them, rather than an empty one.
+  const parts = new Map(scene.parts);
   if (beats.length === 0) parts.delete(BEATS);
+  else parts.set(BEATS, beats);
+  if (sameParts(scene.parts, parts)) return scene;
   return (
     [server, local]
       .map((side) => side.get(name))

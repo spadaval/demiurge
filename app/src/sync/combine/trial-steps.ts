@@ -19,6 +19,7 @@ import { settle } from "./settle";
 import { type DeviceView, withoutConflicts } from "./trial-checks";
 import {
   beat,
+  beatRecord,
   documentRecord,
   edited,
   type Json,
@@ -178,6 +179,93 @@ function say(
   );
 }
 
+/** A beat of a document that is no scene's: it is kept with the anchors. */
+const looseBeat = inPassages("passage-beats:d1", (data, step) => {
+  const beats = jsons(data.beats);
+  const [act, at, to] = step.pick;
+  const found = choose(beats, at);
+  if (act % 5 === 0) beats.push(beat(`x${step.id}`, textOf(step)));
+  else if (act % 5 === 1 && beats.length > 0)
+    beats.splice(at % beats.length, 1);
+  else if (act % 5 === 2 && beats.length > 0) shift(beats, at, to);
+  else if (act % 5 === 3 && found)
+    (data.anchors as Json)[`b${1 + (to % 3)}`] = found.id ?? null;
+  else if (found) {
+    found.summary = textOf(step);
+    found.updatedAt = step.id;
+  }
+});
+
+/**
+ * A beat of a scene: a record of its own, with the order in the scene and what
+ * paragraphs it has in the annotation, all in one change.
+ */
+function sceneBeat(world: World, step: Step, at: number, own: Own): World {
+  const [, which, to] = step.pick;
+  // Its first number is odd, or the step were about a loose document's.
+  const act = ((step.pick[0] >> 1) + to) % 5;
+  const scene = "scene/s2";
+  if (!world.has(nameOf("storyRecords", scene))) return world;
+  const keys = keysOf(world, "storyRecords", "beat/s2/");
+  const key = choose(keys, which);
+  const id = key?.slice("beat/s2/".length);
+  const ordered = (change: (beats: string[]) => string[], on = world) =>
+    edited(on, "storyRecords", scene, at, (record) => {
+      const { beats: had, ...data } = record.data as Json;
+      const beats = change([...((had as string[] | undefined) ?? [])]);
+      return {
+        ...record,
+        data: { ...data, ...(beats.length > 0 ? { beats } : {}) },
+      };
+    });
+  const anchored = (change: (anchors: Json) => void, on: World) =>
+    inPassages("passage-beats:d2", (data) => change(data.anchors as Json))(
+      on,
+      step,
+      at,
+      own,
+    );
+  if (act === 0 || key === undefined || id === undefined) {
+    const made = `y${step.id}`;
+    return ordered(
+      (beats) => [
+        ...beats.slice(0, to % (beats.length + 1)),
+        made,
+        ...beats.slice(to % (beats.length + 1)),
+      ],
+      edited(world, "storyRecords", `beat/s2/${made}`, at, () => ({
+        ...beatRecord("s2", made, textOf(step), at),
+      })),
+    );
+  }
+  if (act === 1)
+    return anchored(
+      (anchors) => {
+        for (const [paragraph, on] of Object.entries(anchors))
+          if (on === id) anchors[paragraph] = null;
+      },
+      ordered(
+        (beats) => beats.filter((other) => other !== id),
+        edited(world, "storyRecords", key, at, () => undefined),
+      ),
+    );
+  if (act === 2)
+    return ordered((beats) => {
+      if (beats.length > 0) shift(beats, which, to);
+      return beats;
+    });
+  if (act === 3)
+    return anchored((anchors) => {
+      anchors[`e${1 + (to % 2)}`] = id;
+    }, world);
+  return edited(world, "storyRecords", key, at, (record) => {
+    const data = record.data as Json;
+    data.summary = textOf(step);
+    data.updatedAt = at;
+    return record;
+  });
+}
+
 export const WRITES = {
   editBlock: inDocument((content, step) => {
     const block = choose(blockLists(content).flat(), step.pick[1]);
@@ -273,10 +361,12 @@ export const WRITES = {
   deleteScene: (world, step, at) => {
     const key = choose(keysOf(world, "storyRecords", "scene/"), step.pick[0]);
     if (key === undefined) return world;
-    return inOrder(
-      edited(world, "storyRecords", key, at, () => undefined),
-      at,
-      (order) => order.filter((id) => `scene/${id}` !== key),
+    // Its beats go with it.
+    let next = edited(world, "storyRecords", key, at, () => undefined);
+    for (const beat of keysOf(world, "storyRecords", `beat/${key.slice(6)}/`))
+      next = edited(next, "storyRecords", beat, at, () => undefined);
+    return inOrder(next, at, (order) =>
+      order.filter((id) => `scene/${id}` !== key),
     );
   },
   moveScene: (world, step, at) =>
@@ -299,21 +389,8 @@ export const WRITES = {
   premise: inStory("story", (data, step) => {
     data.premise = textOf(step);
   }),
-  beat: inPassages("passage-beats:d1", (data, step) => {
-    const beats = jsons(data.beats);
-    const [act, at, to] = step.pick;
-    const found = choose(beats, at);
-    if (act % 5 === 0) beats.push(beat(`x${step.id}`, textOf(step)));
-    else if (act % 5 === 1 && beats.length > 0)
-      beats.splice(at % beats.length, 1);
-    else if (act % 5 === 2 && beats.length > 0) shift(beats, at, to);
-    else if (act % 5 === 3 && found)
-      (data.anchors as Json)[`b${1 + (to % 3)}`] = found.id ?? null;
-    else if (found) {
-      found.summary = textOf(step);
-      found.updatedAt = step.id;
-    }
-  }),
+  beat: (world, step, at, own) =>
+    (step.pick[0] % 2 ? sceneBeat : looseBeat)(world, step, at, own),
   alternative: inPassages("passage-branches:d1", (data, step) => {
     const branches = jsons(data.branches);
     const [act, at, to] = step.pick;
@@ -695,6 +772,15 @@ export const DELETIONS: readonly Act[] = [
   "deleteDocument",
   "editScene",
   "deleteScene",
+];
+
+/** A scene's beats and the scene and prose they are in. */
+export const BEATS: readonly Act[] = [
+  "beat",
+  "editBlock",
+  "editScene",
+  "deleteScene",
+  "restore",
 ];
 
 /** `reduce` for a run that has to be awaited. */

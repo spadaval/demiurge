@@ -2,28 +2,41 @@
  * Many seeds of the three-device sync test, going on past a failure, and every
  * seed that failed. `combine-trial.ts` and `sync-trial.ts` stop at the first.
  *
- *     bun scripts/trial-sweep.ts <rule|memory|IndexedDB> <first seed> <seeds> <steps> [deletions] [processes=N]
+ *     bun scripts/trial-sweep.ts <rule|memory|IndexedDB|moved> <first seed> <seeds> <steps> [deletions|beats] [processes=N]
  *
- * With `deletions`, devices do little else than delete what others write in.
+ * With `deletions`, devices do little else than delete what others write in,
+ * and with `beats` little else than change one scene's beats. `moved` runs
+ * `beats-trial.ts`: some devices are on a build from before beats were
+ * records, and every run moves them (14 steps are enough).
  * The seeds are shared out among the processes (3 unless you say). It ends
  * with one line for the run and one for each failing seed, and exits with 1 if
  * there are any. Seeds where a dismissed conflict came back are named too, and
  * don't count as failed: nothing is lost by it. The two scripts above cut a seed down to the steps it needs.
  */
 import { TRIAL_STORAGES } from "../src/storage/trial-storage";
+import { beatsTrial } from "../src/sync/combine/beats-trial";
 import { storedOutcomeOf } from "../src/sync/combine/stored-trial";
 import { outcomeOf } from "../src/sync/combine/trial";
-import { DELETIONS, stepsFrom } from "../src/sync/combine/trial-steps";
+import {
+  type Act,
+  BEATS,
+  DELETIONS,
+  stepsFrom,
+} from "../src/sync/combine/trial-steps";
 
 const usage = (): never => {
   console.error(
-    "usage: bun scripts/trial-sweep.ts <rule|memory|IndexedDB> <first seed> <seeds> <steps> [deletions] [processes=N]",
+    "usage: bun scripts/trial-sweep.ts <rule|memory|IndexedDB|moved> <first seed> <seeds> <steps> [deletions|beats] [processes=N]",
   );
   process.exit(2);
 };
 const args = process.argv.slice(2);
 const [name = "", ...rest] = args;
-const deletions = rest.includes("deletions");
+const FOCUS: Readonly<Record<string, readonly Act[]>> = {
+  deletions: DELETIONS,
+  beats: BEATS,
+};
+const about = rest.find((arg) => arg in FOCUS);
 const option = (key: string) => {
   const found = rest.find((arg) => arg.startsWith(`${key}=`));
   return found === undefined ? undefined : Number(found.split("=")[1]);
@@ -33,7 +46,7 @@ const processes = option("processes") ?? 3;
 const share = option("share");
 const on = Object.entries(TRIAL_STORAGES).find(([key]) => key === name)?.[1];
 if (
-  (name !== "rule" && !on) ||
+  (name !== "rule" && name !== "moved" && !on) ||
   ![from, count, length, processes].every((n) => Number.isSafeInteger(n)) ||
   Math.min(from, count, length) < 0 ||
   processes < 1
@@ -58,7 +71,13 @@ async function work(share: number): Promise<Found> {
       else add(value as object);
   };
   for (let seed = from + share; seed < from + count; seed += processes) {
-    const only = deletions ? DELETIONS : undefined;
+    if (name === "moved") {
+      await beatsTrial(seed, length).catch((error: Error) =>
+        found.failed.push([seed, error.message]),
+      );
+      continue;
+    }
+    const only = about === undefined ? undefined : FOCUS[about];
     const steps = stepsFrom(seed, length, only);
     const outcome = on
       ? await storedOutcomeOf(steps, { on })
@@ -94,7 +113,7 @@ else {
     for (const [key, value] of Object.entries(found.stats))
       stats[key] = (stats[key] ?? 0) + value;
   console.log(
-    `${name}${deletions ? ", deletions" : ""}: seeds ${from} to ${from + count - 1}, ${length} steps each: ` +
+    `${name}${about ? `, ${about}` : ""}: seeds ${from} to ${from + count - 1}, ${length} steps each: ` +
       `${failed.length} failed, ${returned.length} had a dismissed conflict return, in ${((performance.now() - started) / 1000).toFixed(0)} s`,
   );
   console.log(JSON.stringify(stats));
