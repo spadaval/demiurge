@@ -167,3 +167,4 @@ Checks, run again: `bun run check` 6776 pass, 1 skip, 0 fail, 6777 tests in 280 
 ### Responses
 
 - 1-ykjl.1: fixed in ba3ec3d20775f6d897db59b1b0128e7410f20ca8
+- 1-ykjl.2: fixed in ba3ec3d20775f6d897db59b1b0128e7410f20ca8
