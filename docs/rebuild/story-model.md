@@ -4,7 +4,7 @@ This describes Demiurge's typed story model: what it is for, what it records, an
 
 The model is an executable specification of the story, and the prose is written freely within it. [Philosophy](../philosophy.md) gives the reasons and decides what belongs here. [What belongs in the model](#what-belongs-in-the-model) is the short version.
 
-A beat is a story record of its scene (`Beat` in `app/src/story/story.ts`), with typed links beside its text. Beats written before that are still in the annotation record `passage-beats:<documentId>`, and move when a beat of their scene is changed ([history](history.md), "Beats"). What a beat links counts for its scene ([What a scene's beats tell](#what-a-scenes-beats-tell)). Mission `worldcrafter-whvh` plans world rules and simulation on top of them. Where this page mentions those, it says that they are planned.
+A beat is a story record of its scene (`Beat` in `app/src/story/story.ts`), with typed links beside its text. Beats written before that are still in the annotation record `passage-beats:<documentId>`, and move when a beat of their scene is changed ([history](history.md), "Beats"). What a beat links counts for its scene ([What a scene's beats tell](#what-a-scenes-beats-tell)). [World rules](world-rules.md) and [Simulation](simulation.md) are built on top of them.
 
 History: the model was accepted on 2026-10-29 (decision worldcrafter-ok5a) for the Structure first mission, which ended when two blind comparisons preferred plain notes (decision worldcrafter-03rp). It came back as the author's bible under World first (decision worldcrafter-jeue), and has been the app's typed store since 2026-11-22 (mission worldcrafter-r7vd).
 
@@ -21,7 +21,7 @@ The goal is to make it easier to tell great stories, by making sure a story has 
 - **The model is the specification, and prose is the implementation.** The bible holds what scenes must agree on. Prose is anchored to it and never compiled from it, and holds more than it does.
 - **Model what is non-local.** Record something if another scene could be wrong because of it: events, changes of state, ownership, counts, knowledge and beliefs, what the reader has been told, laws of the world, and events the story must arrive at. Mood, sentence rhythm and ambiguity that each reader settles stay in the prose.
 - **Formalize gradually.** Unconnected and partial records are normal, and completeness is not a goal. `RETIRED_GAP_KINDS` in `story.ts` lists gaps the app stopped reporting because they pushed people to cut or link things only to clear a list.
-- **Subtext is the gap between what the model holds and what the prose says.** `implies` and `withholds` on a scene record it, `leftOpen` keeps a question open for the reader, and `Version` with `Knowledge` holds characters' competing accounts of one event.
+- **Subtext is the gap between what the model holds and what the prose says.** `implies` and `withholds` on a scene or a beat record it, `leftOpen` keeps a question open for the reader, and `Version` with `Knowledge` holds characters' competing accounts of one event.
 
 [Philosophy](../philosophy.md) explains each of these with examples.
 
@@ -85,7 +85,7 @@ Prose has seams. It refers outward ("later that night", a pronoun whose antecede
 - **story-time breaks**: constraints in `story-time.md` that the new order contradicts
 - **seam passages**: the openings and closings that tie a scene to its neighbours
 
-The app doesn't flag these as a group yet. Catching a character acting on something the reader hasn't learned also needs a record of what a scene relies on. The model doesn't have one; mission `worldcrafter-whvh` plans it.
+The app doesn't flag these as a group yet. It does flag a scene or beat that relies on something neither told before it nor true by then, where its `reliesOn` records that.
 
 ## Layers
 
