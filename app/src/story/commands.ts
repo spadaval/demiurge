@@ -81,6 +81,7 @@ import {
   type GapKind,
   isAnswered,
   type KnowledgeHow,
+  MAX_RULE_CODE,
   normalizedRelationship,
   normalizeStateAttribute,
   type OpenQuestion,
@@ -92,6 +93,7 @@ import {
   type SceneLinkKind,
   type Story,
   type StoryError,
+  type StoryRule,
   sameRef,
   trimBeat,
   type WorldEntityKind,
@@ -296,6 +298,27 @@ export type StoryCommand =
     }
   | { type: "moveBeat"; sceneId: string; id: string; index: number }
   | { type: "removeBeat"; sceneId: string; id: string }
+  /** A law of the world as code (`StoryRule`). It runs unless it is off. */
+  | {
+      type: "addRule";
+      id: string;
+      name: string;
+      description: string;
+      code: string;
+      enabled?: boolean;
+      tags?: string[];
+    }
+  /** Fields left out are kept; no tags clears them. */
+  | {
+      type: "updateRule";
+      id: string;
+      name?: string;
+      description?: string;
+      code?: string;
+      enabled?: boolean;
+      tags?: string[];
+    }
+  | { type: "removeRule"; id: string }
   | {
       type: "addOpenQuestion";
       id: string;
@@ -667,6 +690,11 @@ function applyCanonicalCommand(
   const active = activeStory(story);
   const available = (ref: Ref) => refExists(active, ref);
   const resolveRefs = (refs: readonly Ref[]): Checked<null> => {
+    if (refs.some(({ kind }) => kind === "rule"))
+      return refuse(
+        "invalid_command",
+        "a rule is about the story, so nothing in it can link to one",
+      );
     const missing = refs.find((ref) => !available(ref));
     return missing === undefined
       ? ok(null)
@@ -1430,6 +1458,59 @@ function applyCanonicalCommand(
           }),
         );
     }
+
+    case "addRule":
+    case "updateRule": {
+      const { type, id, name, description, code, enabled, tags } = command;
+      if (code !== undefined && code.length > MAX_RULE_CODE)
+        return refuse(
+          "invalid_command",
+          `a rule's code can have at most ${MAX_RULE_CODE} characters`,
+        );
+      const labels =
+        tags === undefined
+          ? undefined
+          : [...new Set(tags.map((tag) => tag.trim()))].filter(Boolean);
+      const written = (rule: StoryRule): StoryRule => {
+        const { tags: had, ...rest } = rule;
+        const kept = labels ?? had ?? [];
+        return {
+          ...rest,
+          name: name ?? rule.name,
+          description: description ?? rule.description,
+          enabled: enabled ?? rule.enabled,
+          code: code ?? rule.code,
+          ...(kept.length === 0 ? {} : { tags: kept }),
+        };
+      };
+      return type === "addRule"
+        ? fresh("rule", story.rules, id).andThen(() =>
+            kept({
+              ...story,
+              rules: [
+                ...story.rules,
+                written({
+                  id,
+                  name: "",
+                  description: "",
+                  enabled: true,
+                  code: "",
+                }),
+              ],
+            }),
+          )
+        : existing("rule", story.rules, id).andThen(() =>
+            kept({ ...story, rules: replace(story.rules, id, written) }),
+          );
+    }
+    // Nothing links to a rule, so nothing else goes with it.
+    case "removeRule":
+      return existing("rule", story.rules, command.id).andThen(() =>
+        kept({
+          ...story,
+          rules: story.rules.filter(({ id }) => id !== command.id),
+        }),
+      );
 
     case "addScene": {
       const { id, title, summary } = command;

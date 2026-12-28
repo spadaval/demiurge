@@ -52,7 +52,7 @@ const legacyBeat = {
 };
 
 /**
- * With eras and beats, which the trials' own copy leaves out: an older build
+ * With eras, beats and a rule, which the trials' own copy leaves out: an older build
  * stops at them. One scene's beats are records. Another's are still in its
  * document's annotation (`fillWorld`).
  */
@@ -68,6 +68,18 @@ const story: Story = {
       name: "Arrival",
       summary: "",
       purpose: "To meet the keeper",
+      createdAt: 1,
+      updatedAt: 2,
+    },
+  ],
+  rules: [
+    {
+      id: "tide",
+      name: "Nobody crosses at high tide",
+      description: "",
+      enabled: true,
+      code: "(world) => []",
+      tags: ["sea"],
       createdAt: 1,
       updatedAt: 2,
     },

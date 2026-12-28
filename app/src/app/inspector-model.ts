@@ -560,6 +560,7 @@ export function outgoingRefs(story: Story, ref: Ref): Ref[] {
     }
     case "object":
     case "entity":
+    case "rule":
       return [];
     case "count": {
       const c = story.counts.find((x) => x.id === id);

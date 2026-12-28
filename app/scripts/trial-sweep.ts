@@ -2,7 +2,7 @@
  * Many seeds of the three-device sync test, going on past a failure, and every
  * seed that failed. `combine-trial.ts` and `sync-trial.ts` stop at the first.
  *
- *     bun scripts/trial-sweep.ts <rule|memory|IndexedDB|moved> <first seed> <seeds> <steps> [deletions|beats|links] [processes=N]
+ *     bun scripts/trial-sweep.ts <rule|memory|IndexedDB|moved> <first seed> <seeds> <steps> [deletions|beats|rules|links] [processes=N]
  *
  * With `deletions`, devices do little else than delete what others write in,
  * and with `beats` little else than change one scene's beats. `moved` runs
@@ -22,6 +22,7 @@ import {
   type Act,
   BEATS,
   DELETIONS,
+  RULES,
   stepsFrom,
 } from "../src/sync/combine/trial-steps";
 
@@ -36,6 +37,7 @@ const [name = "", ...rest] = args;
 const FOCUS: Readonly<Record<string, readonly Act[]>> = {
   deletions: DELETIONS,
   beats: BEATS,
+  rules: RULES,
 };
 const about = rest.find((arg) => arg in FOCUS);
 const links = rest.includes("links");

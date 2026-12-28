@@ -146,6 +146,8 @@ function idsOf(story: Story, kind: WriteKind): readonly { id: string }[] {
       return story.entities;
     case "count":
       return story.counts;
+    case "rule":
+      return story.rules;
     case "book":
       return story.books;
     case "chapter":
@@ -2239,6 +2241,49 @@ function writeGaps(draft: Draft, given: WriteArgs["deliberateGaps"] = []) {
   }
 }
 
+function writeRules(draft: Draft, given: WriteArgs["rules"]) {
+  for (const entry of entries(draft, "rules", "rule", given)) {
+    const { at, id, ref, given } = entry;
+    if (entry.isNew) {
+      create(draft, "rule", entry, ["name", "code"], () => ({
+        type: "addRule",
+        id,
+        name: given.name ?? "",
+        description: given.description ?? "",
+        code: given.code ?? "",
+        enabled: given.enabled ?? true,
+        tags: given.tags ?? [],
+      }));
+      continue;
+    }
+    const rule = find(draft.active.rules, id);
+    if (rule === undefined) continue;
+    patch(
+      draft,
+      entry,
+      rule,
+      ["name", "description", "enabled"],
+      (changed) => ({ type: "updateRule", id, ...changed }),
+    );
+    // Apart from the words, which are quoted back when they are written over.
+    if (given.code !== undefined && given.code !== rule.code)
+      draft.change(`${at}.code`, ref, "code", {
+        type: "updateRule",
+        id,
+        code: given.code,
+      });
+    replaceList(
+      draft,
+      entry,
+      "tags",
+      rule.tags ?? [],
+      given.tags && distinct(given.tags),
+      (tag) => tag,
+      (tags) => ({ type: "updateRule", id, tags }),
+    );
+  }
+}
+
 /** The commands that make `story` say what `args` gives, or every mistake. */
 export function planWrite(
   story: Story,
@@ -2269,6 +2314,7 @@ export function planWrite(
   writeBeats(draft, beats);
   writeWorldRecords(draft, args);
   writeGaps(draft, args.deliberateGaps);
+  writeRules(draft, args.rules);
   return draft.plan();
 }
 
@@ -2295,6 +2341,7 @@ const REMOVES = {
   object: "removeObject",
   entity: "removeEntity",
   count: "removeCount",
+  rule: "removeRule",
   book: "removeBook",
   chapter: "removeChapter",
   folder: "removeFolder",

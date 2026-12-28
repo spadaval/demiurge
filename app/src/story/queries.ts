@@ -160,6 +160,7 @@ export const LIST_KINDS = [
   "etude",
   "etude-link",
   "beat",
+  "rule",
 ] as const;
 
 export type ListKind = (typeof LIST_KINDS)[number];
@@ -528,6 +529,19 @@ function showRecord(
         ...refs("touches", c.touches),
       ];
     }
+    case "rule": {
+      const rule = story.rules.find((r) => r.id === ref.id);
+      if (rule === undefined) return head;
+      return [
+        ...head,
+        `name: ${rule.name}`,
+        ...field("description", rule.description),
+        `enabled: ${rule.enabled}`,
+        ...field("tags", rule.tags?.join(", ") ?? ""),
+        "code:",
+        ...rule.code.split("\n").map((line) => `  ${line}`),
+      ];
+    }
     case "beat": {
       const beat = beatNamed(story, ref);
       if (beat === undefined) return head;
@@ -750,6 +764,11 @@ function listLines(
     case "etude-link":
       return story.etudeLinks.map(
         (l) => `Etude ${l.etudeId}: ${line(l.target)}`,
+      );
+    case "rule":
+      return story.rules.map(
+        ({ id, enabled }) =>
+          `${line({ kind: "rule", id })}${enabled ? "" : " (off)"}`,
       );
     case "beat":
       return story.scenes.flatMap((scene) =>
@@ -1198,6 +1217,8 @@ export function storyRecord(story: StoryView, ref: Ref): unknown {
       return story.openQuestions
         .find((q) => q.id === ref.questionId)
         ?.candidates.find((c) => c.id === ref.id);
+    case "rule":
+      return find(story.rules);
     case "beat":
       return beatNamed(story, ref);
   }

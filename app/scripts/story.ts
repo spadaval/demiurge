@@ -484,6 +484,27 @@ const beatText = (a: Reader) => ({
     : { holdsBack: a.text("holds-back") ?? "" }),
 });
 
+const RULE_FLAGS = {
+  description: text,
+  code: text,
+  enabled: { value: "<yes|no>" },
+  tags: { value: "<tag,...>", help: "none clears them" },
+};
+const ruleFields = (a: Reader) => {
+  const description = a.text("description");
+  const code = a.text("code");
+  const enabled = a.text("enabled");
+  const tags = metadataList(a, "tags");
+  return {
+    ...(description === undefined ? {} : { description }),
+    ...(code === undefined ? {} : { code }),
+    ...(enabled === undefined
+      ? {}
+      : { enabled: a.choice(enabled, ["yes", "no"], "--enabled") === "yes" }),
+    ...(tags === undefined ? {} : { tags: tags ?? [] }),
+  };
+};
+
 const craftFlags = {
   summary: text,
   genre: text,
@@ -1610,6 +1631,52 @@ export const EDITS: EditSpecs = {
       "Move the object to Trash. Keep its ID, prose and graph references for restore.",
     example: ["remove-object", "knife"],
     build: (a) => ({ type: "removeObject", id: a.arg("id") }),
+  },
+
+  addRule: {
+    group: "Rules: laws of the world as code",
+    args: ["id", "name"],
+    flags: RULE_FLAGS,
+    summary:
+      "Add a law of the world as a TypeScript function, (world: RuleWorld) => RuleFinding[], that lists where the story breaks it. Only the app runs it, in the browser's sandbox; nothing here does.",
+    example: [
+      "add-rule",
+      "tide",
+      "Nobody crosses at high tide",
+      "--code",
+      "(world) => []",
+    ],
+    build: (a) => ({
+      type: "addRule",
+      id: a.arg("id"),
+      name: a.arg("name"),
+      description: "",
+      code: "",
+      ...ruleFields(a),
+    }),
+  },
+  updateRule: {
+    group: "Rules: laws of the world as code",
+    args: ["id"],
+    flags: { name: text, ...RULE_FLAGS },
+    summary: "Change a rule; flags left out are kept.",
+    example: ["update-rule", "tide", "--enabled", "no"],
+    build: (a) => {
+      const name = a.text("name");
+      return {
+        type: "updateRule",
+        id: a.arg("id"),
+        ...(name === undefined ? {} : { name }),
+        ...ruleFields(a),
+      };
+    },
+  },
+  removeRule: {
+    group: "Rules: laws of the world as code",
+    args: ["id"],
+    summary: "Remove a rule.",
+    example: ["remove-rule", "tide"],
+    build: (a) => ({ type: "removeRule", id: a.arg("id") }),
   },
 
   setRelationship: {

@@ -51,6 +51,7 @@ const RECORD_KINDS: Record<Ref["kind"], string> = {
   entity: "World entity",
   count: "Count",
   beat: "Beat",
+  rule: "World rule",
 };
 
 /** A scope as the app names it: its kind, then the thing itself. */

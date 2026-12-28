@@ -303,6 +303,7 @@ export const SEARCH_KINDS = [
   "entity",
   "count",
   "folder",
+  "rule",
   // Last, since a world can have more of them than one answer lists.
   "beat",
 ] as const;
@@ -411,6 +412,8 @@ export function allOf(whole: Story, kind?: SearchKind): Readable[] {
       return refs("count", story.counts);
     case "folder":
       return refs("folder", story.folders);
+    case "rule":
+      return refs("rule", story.rules);
     case "beat":
       return story.scenes.flatMap((scene) =>
         beatsOfScene(story, scene.id).map(
@@ -542,6 +545,14 @@ export function searchRecords(
         "holdsBack",
       ] as const)
         add(ref, field, beat[field] ?? "");
+    }
+  if (wanted("rule"))
+    for (const { id, name, description, code, tags } of story.rules) {
+      const ref: Ref = { kind: "rule", id };
+      add(ref, "name", name);
+      add(ref, "description", description);
+      add(ref, "tags", tags?.join(", ") ?? "");
+      add(ref, "code", code);
     }
   for (const [of, articles] of [
     ["actor", story.actors],
