@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-x45c
 title: Make Ctrl+Z take back the last beat change, and fix what a first-time writer tripped on in the beat editor
-status: open
+status: building
 mission: worldcrafter-whvh
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ac9efb7f3-dd61-4006-8736-971c80c1bd63%3Adelegate-task%3A26ce748d-f182-43ed-bd16-985cbcdaa458
 ready: null
 trivial: null
 caused_by: null
