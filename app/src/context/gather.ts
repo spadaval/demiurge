@@ -26,10 +26,10 @@ import {
   type StoryStoreError,
 } from "../story/store";
 import {
+  BEAT_LINK_KINDS,
   normalizeStateAttribute,
   type Ref,
   resolveRef,
-  SCENE_LINK_KINDS,
   type Scene,
   type Story,
   WORLD_ENTITY_KIND_WORDS,
@@ -554,9 +554,11 @@ function sceneLinkedRefs(story: Story, scene: Scene): Set<string> {
   if (scene.viewpoint !== undefined) {
     add({ kind: "actor", id: scene.viewpoint });
   }
-  for (const kind of SCENE_LINK_KINDS) {
-    for (const ref of scene[kind]) add(ref);
+  for (const kind of BEAT_LINK_KINDS) {
+    for (const ref of scene[kind] ?? []) add(ref);
   }
+  for (const { id, location } of story.timeline.events)
+    if (location && scene.depicts.includes(id)) add(location);
   return refs;
 }
 

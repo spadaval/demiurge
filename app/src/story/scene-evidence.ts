@@ -2,7 +2,7 @@
  * and eventual outcomes, so never serialize a whole record into a prose slip. */
 import { compileChronology } from "../time/chronology";
 import { describe, formatRef } from "./refs";
-import { type Ref, SCENE_LINK_KINDS, type Story } from "./story";
+import { BEAT_LINK_KINDS, type Ref, type Story } from "./story";
 import {
   beatWorldContext,
   type SceneWorldContext,
@@ -101,14 +101,18 @@ export function sceneEvidence(story: Story, context: SceneWorldContext) {
       `event:${event}`,
       `label: ${found.label}`,
       found.summary,
+      ...(found.location && visible(found.location)
+        ? [`location: ${name(found.location)}`]
+        : []),
       ...story.participants
         .filter((p) => p.event === event && visible(p.who))
         .map((p) => `${name(p.who)} ${p.role}`),
     ].filter(Boolean);
   });
   const lines: string[] = [
-    ...SCENE_LINK_KINDS.flatMap((how) =>
-      scene[how]
+    // An Etude's trajectory stays out: it is how things would go on after this.
+    ...BEAT_LINK_KINDS.flatMap((how) =>
+      (scene[how] ?? [])
         .filter((r) => !context.hidden.has(formatRef(r)))
         .map((r) => `${how}: ${name(r)}`),
     ),

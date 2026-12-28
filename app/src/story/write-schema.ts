@@ -107,6 +107,18 @@ const candidateRef: Schema<CandidateRef> = convert(
       ),
 );
 
+export type BeatRef = Extract<Ref, { kind: "beat" }>;
+const beatRef = (description?: string): Schema<BeatRef> =>
+  convert(string(description), (text) =>
+    parseRef(text)
+      .mapErr(() => undefined)
+      .andThen((ref) => (ref.kind === "beat" ? ok(ref) : err(undefined)))
+      .mapErr(
+        () =>
+          `must be beat:scene-id/its-id, under the scene it is a step of, not "${text}"`,
+      ),
+  );
+
 /** The value, or null for an empty string or null, which clear the field. */
 const clearable = <T>(base: Schema<T>): Schema<T | null> => ({
   json: base.json,
@@ -265,6 +277,9 @@ export const WRITE_FIELDS = {
         who: array(object({ ref: anyRef, role: text })),
         causes: events,
         order: array(order),
+        tags: texts,
+        location: clearable(anyRef),
+        canon: boolean("Fixed: it has to happen"),
       },
     ),
   ),
@@ -331,6 +346,7 @@ export const WRITE_FIELDS = {
         scope: oneOf(["world", "story"]),
         ...during,
         outcome: clearable(oneOf(["resolved", "abandoned"])),
+        trajectory: clearable(string("how it goes if nobody steps in")),
       },
     ),
   ),
@@ -426,8 +442,41 @@ export const WRITE_FIELDS = {
         withholds: refs,
         plants: refs,
         paysOff: refs,
+        reliesOn: refs,
         tags: texts,
         status: clearableText,
+      },
+    ),
+  ),
+  beats: array(
+    object(
+      { ref: beatRef("beat:scene-id/its-id") },
+      {
+        name: text,
+        after: convert(
+          string('beat ref or "start"'),
+          (text): Result<BeatRef | "start", string> =>
+            text === "start"
+              ? ok(text)
+              : beatRef()
+                  .parse(text, "")
+                  .mapErr(
+                    () => `must be beat:scene-id/its-id, or "start" for first`,
+                  ),
+        ),
+        summary: text,
+        purpose: text,
+        learns: clearable(string("by the reader")),
+        holdsBack: clearableText,
+        flashback: boolean(),
+        depicts: array(idOf("event", "event ref")),
+        pressures: array(idOf("drive", "drive ref")),
+        reveals: refs,
+        implies: refs,
+        withholds: refs,
+        plants: refs,
+        paysOff: refs,
+        reliesOn: refs,
       },
     ),
   ),

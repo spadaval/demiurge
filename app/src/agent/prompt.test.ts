@@ -90,9 +90,11 @@ test("every story command is reached by a tool, or listed with why not", async (
 test("the definitions stay small: they go with every request", () => {
   const sent = JSON.stringify(CO_AUTHOR_TOOLS.map(coAuthorToolDefinition));
   expect(estimateTokens(sent)).toBeLessThan(6700);
-  // Includes room for the next wave of story record kinds.
+  // The mission that added beats allows 16,500 for them, world rules and
+  // simulation together (`docs/rebuild/coauthor-eval.md`). Beats leave the
+  // other two 1,800 of it.
   expect(defaultSystemPrompt("plan").length + sent.length).toBeLessThanOrEqual(
-    14000,
+    14700,
   );
 });
 

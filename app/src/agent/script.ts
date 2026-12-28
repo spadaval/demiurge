@@ -436,6 +436,8 @@ function save(
   if (done.commands.length === 0 && ids.length === 0)
     return okAsync(answered([], null));
 
+  // Asked again once older beats are moved into the story, which is no change.
+  let unmoved = false;
   const work = async (): Promise<Result<StoryToolRun, Unsaved>> => {
     const texts = await textsAfter(copy, ids);
     if (texts.isErr()) return err(texts.error);
@@ -451,8 +453,10 @@ function save(
         executeStoryPlan<Moved>(storage, {
           removals: [],
           now: at,
-          plan: (story) =>
-            says(story) === says(copy.story) ? ok(done.commands) : err(MOVED),
+          plan: (story) => {
+            unmoved ||= says(story) === says(copy.story);
+            return unmoved ? ok(done.commands) : err(MOVED);
+          },
           alongside: () => [
             ...documents.map(
               (record): BatchWrite => ({ kind: "saveDocument", record }),

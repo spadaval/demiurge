@@ -18,6 +18,7 @@ import { parseToolArguments } from "../llm/parse";
 import type { JsonObject, JsonValue, ToolDefinition } from "../llm/types";
 import type { StorageAdapter, StorageError } from "../storage/types";
 import { asWritten } from "../story/as-written";
+import { loadBeats } from "../story/beats-migration";
 import { type ArticleRef, isArticleRef } from "../story/commands";
 import {
   allOf,
@@ -93,20 +94,13 @@ const readable: Schema<Readable> = convert(
   (text): Result<Readable, string> => {
     if (text === "world") return ok({ kind: "world" });
     const kind = text.slice(0, text.indexOf(":"));
-    if (!isContainer(kind) && !isWorldKind(kind))
-      return parseRef(text).andThen((ref) =>
-        ref.kind === "beat" ? err("can't be a beat yet") : ok(ref),
-      );
+    if (!isContainer(kind) && !isWorldKind(kind)) return parseRef(text);
     const id = idOf(kind).parse(text, "");
     return id.isOk() ? ok({ kind, id: id.value }) : err(`must be ${kind}:id`);
   },
 );
 const removable: Schema<Removable> = convert(readable, (target) =>
-  target.kind === "world"
-    ? err("can't be the world")
-    : target.kind === "beat"
-      ? err("can't be a beat yet")
-      : ok(target),
+  target.kind === "world" ? err("can't be the world") : ok(target),
 );
 const record: Schema<Ref> = convert(readable, (target) =>
   isRecord(target) ? ok(target) : err(`must be a record, not ${target.kind}`),
@@ -187,7 +181,7 @@ export const CO_AUTHOR_TOOLS: readonly CoAuthorTool[] = [
     "edit",
     `Save connected records together in ONE call, all or none. Links take refs, including forward refs in this call. Use kind:id (actor:mara, open-question:why, reader-question:who). Invent short IDs to create, reuse to update. Omitted fields stay. Lists replace, so read first. Clear text or refs with "", lists with [], nullable fields with null.
 In field hints ! marks required keys, bare fields are strings, [] lists, | alternatives. Use the exact keys without !. A candidate ref includes its open question ID. For deliberateGaps use a gap name from check.
-Give each detail one home. Use actors.memberOf for group ties, relationships for other enduring bonds (relationship:id, from kind to, symmetric unless inverseKind). Use entityStates for mutable location, status or heldBy (object to actor ref), one resulting value per subject and attribute at event, omit event for baseline. Numeric ranks, reputations and supplies go in counts with about refs. Arcs go in etudes (etude:id): world uses since/until events, story spans linked scenes. Add etudeLinks to scenes, events, actors, objects, entities, drives or open questions (remove:true to unlink). Reserve facts for discrete secrets, truths or rules. Bios go in notes and occurrences in events. body is an article's first prose, one paragraph a line, after its notes. Only when the writer asks for the text; once it has prose, use editProse.`,
+Give each detail one home. Use actors.memberOf for group ties, relationships for other enduring bonds (relationship:id, from kind to, symmetric unless inverseKind). Use entityStates for mutable location, status or heldBy (object to actor ref), one resulting value per subject and attribute at event, omit event for baseline. Numeric ranks, reputations and supplies go in counts with about refs. Arcs go in etudes (etude:id): world uses since/until events, story spans linked scenes. Add etudeLinks to scenes, events, actors, objects, entities, drives or open questions (remove:true to unlink). Steps of a scene go in beats, in order, each with the links it alone makes, which count for the scene too. reliesOn is what has to be told by then. Reserve facts for discrete secrets, truths or rules. Bios go in notes and occurrences in events. body is an article's first prose, one paragraph a line, after its notes. Only when the writer asks for the text; once it has prose, use editProse.`,
     { ...WRITE, json: compactWriteSchema() },
     writeRecords,
   ),
@@ -310,7 +304,7 @@ function writeRecords(
       .map(({ ref: id }) => ({ kind, id })),
   );
   if (given.length === 0)
-    return edit(input, [], (story) => planWrite(story, args));
+    return edit(input, [], (story) => planWrite(story, args), undefined, args);
   return loadStory(input.storage)
     .andThen((story) =>
       combine(
@@ -328,7 +322,13 @@ function writeRecords(
       const ids = new Map(
         found.map(([ref, { documentId }]) => [ref, documentId]),
       );
-      return edit(input, [], (story) => planWrite(story, args, ids), starting);
+      return edit(
+        input,
+        [],
+        (story) => planWrite(story, args, ids),
+        starting,
+        args,
+      );
     });
 }
 
@@ -365,7 +365,7 @@ function search(
   { text, kind, limit }: Infer<typeof SEARCH>,
 ): ResultAsync<StoryToolRun, StoryStoreError> {
   const { storage } = input;
-  return loadStory(storage).andThen((whole) => {
+  return loadBeats(storage, loadStory).andThen((whole) => {
     const story = activeStory(whole);
     const most = (usual: number) => Math.max(1, limit ?? usual);
     if (text === undefined || text.trim() === "") {
@@ -461,7 +461,7 @@ function read(
   input: LiveCall,
   { refs = [], at }: Infer<typeof READ>,
 ): ResultAsync<StoryToolRun, StoryStoreError> {
-  return loadStory(input.storage).andThen((whole) => {
+  return loadBeats(input.storage, loadStory).andThen((whole) => {
     const story = activeStory(whole);
     const scene =
       at === undefined || at === "end" ? null : idOf("scene").parse(at, "at");
@@ -575,7 +575,7 @@ function check(
   input: LiveCall,
   { refs }: Infer<typeof CHECK>,
 ): ResultAsync<StoryToolRun, StoryStoreError> {
-  return loadStory(input.storage).andThen((whole) => {
+  return loadBeats(input.storage, loadStory).andThen((whole) => {
     const story = activeStory(whole);
     const issues = (refs ?? []).flatMap((ref, i) =>
       isThere(story, ref)

@@ -165,7 +165,7 @@ A scene's beats are story records: each beat is `beat/<scene>/<beat>`, and `Scen
 Beats used to be in that annotation too. `app/src/story/beats-migration.ts` has the one way they become records:
 
 - Reading shows them as the scene's beats, and writes nothing.
-- The first write that changes one of a scene's beats moves all of them, in its own batch, and leaves `beats: []` beside the assignments. An edit to the prose or to another field of the scene leaves them where they are.
+- The first write that changes one of a scene's beats, or makes another record name one, moves all of them, in its own batch, and leaves `beats: []` beside the assignments. An edit to the prose or to another field of the scene leaves them where they are.
 - So **a beat still in a scene's annotation is one that nobody has moved or deleted**. Whatever puts an annotation's older beats back into a world with the records would break that, and bring deleted beats back. Undo, `putBack` and combining therefore take an older change to those beats as the same change to the records (`app/src/undo/beats.ts`, `app/src/sync/combine/beats.ts`), and nothing has to remember which beats were deleted.
 - **They stay the scene's when it is linked to another document.** The emptied annotation says which scene has them (`movedTo`), so an older change to them finds that scene, and not whichever is linked by then.
 - A scene that already has beats takes none from another document it is linked to. Those stay in that document's annotation, out of sight, and show again when the scene is unlinked from it.

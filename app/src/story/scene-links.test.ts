@@ -317,6 +317,32 @@ describe("what a beat links counts for the scene", () => {
     expect(gaps).toContain("scene_without_pressure scene:first");
   });
 
+  test("a scene's evidence has where its events happen and what it takes as told", () => {
+    const base = story({ a: { reveals: [secret] } }, ["a"], {
+      depicts: ["storm"],
+      reliesOn: [lamp, secret],
+    });
+    const s: Story = {
+      ...base,
+      timeline: {
+        ...base.timeline,
+        events: base.timeline.events.map((event) =>
+          event.id === "storm" ? { ...event, location: lamp } : event,
+        ),
+      },
+    };
+    const { depicted, lines } = sceneEvidence(s, projectScene(s, "s", "a"));
+    expect(depicted.join("\n")).toContain("location: object:lamp");
+    const relies = lines.filter((line) => line.startsWith("reliesOn: "));
+    expect(relies.join("\n")).toContain("object:lamp");
+    // Not what a later beat only then tells.
+    const early = story({ a: {}, b: { reveals: [secret] } }, ["a", "b"], {
+      reliesOn: [secret],
+    });
+    const first = sceneEvidence(early, projectScene(early, "s", "a"));
+    expect(first.lines.join("\n")).not.toContain("secret");
+  });
+
   test("a flashback beat doesn't move the scene's opening or its now", () => {
     const s = story({
       now: { depicts: ["storm"] },
