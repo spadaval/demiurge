@@ -110,6 +110,103 @@ Sumeet decided on 2026-12-28:
 
 ## Result
 
+Closed on 2026-12-28 by the lead. All twelve items are merged on `master` at `40fcf28e`: the eleven planned and `worldcrafter-x45c`, added after a trial. Nothing in the assembled suite failed because of this mission. No paid model, real phone, second browser or the hosted app was tried, so whether the simulation writes anything good is still unmeasured.
+
+### What you can do now
+
+- **Beats are story records.** A beat can name what it depicts, pressures, reveals, implies, withholds, plants, pays off and relies on, or stay plain text. The story's checks, the co-author and sync read them. Beats written before this move the first time their scene's beats change.
+- **The scene page has beat headers in the prose**, with link pills, drag and keyboard reordering, folding, a `Beats` deck and a bare `Text` mode, at 4K and on the Fold.
+- **World rules** are TypeScript functions over a snapshot of the story. They run in the co-author's sandbox with no network, storage or page, and stop after 2 seconds. A World rules page edits them, and Continuity (once called Contradictions) lists what they find, with a Pacing fold.
+- **Simulate** is in "What happens next" and on every scene's bar. Each character answers from only what the story says they know, and a Director turns the moves into typed beats and changes to offer upstream.
+- **The co-author** reads and writes beats and rules, checks "suppose this edit", and has `simulate`.
+
+### Measured on assembled `master`
+
+`worldcrafter-2qic` ran the suite one command at a time on `4c7ddc09`, then again on its own fixes where they could matter. A Gemini 4 Neon reviewer compared every figure with the logs in `~/whvh-verify/logs/` and reran ten of the checks. The full table is in that item's Report.
+
+| Check | Result |
+|---|---|
+| `bun run check` | 7,134 tests pass, 0 fail, 1 skipped (a memory test). The base before the mission had 6,554 |
+| `bun run build` | passes. Main chunk 2,740 kB, 881 kB gzipped. The lazy worker that holds `sucrase` is 202 kB, 46 kB gzipped, against the 200 kB gzipped limit |
+| `eval-coauthor.ts --measure-only` | 15,951 of 16,500 characters. Nothing more fits without taking something out |
+| `check:script` | passes: no network, storage or page from a rule, an endless rule stopped at 2,000 ms, ten rules on 200 scenes in about 570 ms |
+| `check:beats`, `check:rules`, `check:simulation` (new) | pass at 3840 and 875 wide. A key typed while rules run on 200 scenes takes 26 ms (limit 50) |
+| `check:arrows` | 10 of 10 runs pass |
+| `check:undo`, `regenerate`, `first-prose`, `co-author`, `history`, `versions`, `story-trees`, `settings`, `sync` | pass |
+| `trial-sweep.ts`, seeds 1 to 1000 at 80 steps: ordinary, `deletions`, `beats`, `rules`, by the rule alone and on storage | 8,000 runs, 0 failed |
+| `trial-sweep.ts moved`, with and without `links`, seeds 1 to 3000 | 6,000 runs, 0 failed |
+| `sync-builds-trial.ts --base 405ec020` and `--base d2b622d0` | pass. The older build asked for an update 6 and 7 times and lost nothing |
+| `bun run shots` | 555 pictures, no overflow or covered control. The implementer looked at the new pages on both screens, not at all 555 |
+| The lead, on `40fcf28e` after the last merge | the merge's own `bun run check` passed; `bun run build`, `check:beats`, `check:rules`, `check:simulation`, `check:script` and `check:undo` pass; the prompt is 15,951 characters |
+
+**What failed.**
+
+- Seed 986 at 120 steps loses a text. The code of `d2b622d0`, from before the mission, fails on the same steps. It is `worldcrafter-dgc0`, still open, and out of this mission's scope.
+- After the last fixes `check:rules` missed its typing limit once (63 and 53 ms) while the machine's load was 11 to 23, and passed unchanged on a quiet machine.
+- `check:simulation` hung once because the trial reloaded during a save and headless Chrome never answers the "leave?" question. The trial now waits for the save. The app was right. Other trials reload the same way and could hang too.
+
+### Success criteria
+
+1. **Docs (`worldcrafter-fo4x`): met.** `docs/philosophy.md`, `docs/rebuild/story-model.md` and `PRODUCT.md` state the model. `worldcrafter-2qic` corrected three places where they had fallen behind the build.
+2. **Fields on existing records (`worldcrafter-8xec`): met.** An untouched world stores the same bytes as on `d2b622d0`; `app/src/story/spec-fields.test.ts` pins that by hash.
+3. **Typed beats, History, Undo, sync (`worldcrafter-10u4`): met, with a different design.** See "Departures".
+4. **Roll-up, tracing, co-author (`worldcrafter-zdud`): met.** `storyContradictions` stays synchronous: 5 to 10 ms on 200 scenes with 2,000 typed beats.
+5. **Beat editor (`worldcrafter-vrfy`, `worldcrafter-x45c`): met, with overlay headers.** A scene of 30 beats and 150 paragraphs opens in 284 ms at 4K and 249 ms on the Fold.
+6. **Rules engine (`worldcrafter-dgiq`): met.** The CLI and a co-author without a sandbox name the rules as not run.
+7. **World rules page and Continuity (`worldcrafter-oblq`): met.**
+8. **Pacing and "suppose" (`worldcrafter-meyc`): met.** Pacing takes 18 ms and a diff about 60 ms on 200 scenes. `worldcrafter-9vtb` is still yours.
+9. **Simulation engine (`worldcrafter-cwqk`): met, with one rule changed.** See "Departures". The reviewer's own probes of the outgoing requests found no leak.
+10. **Simulation screen (`worldcrafter-0tvf`): met, without Accept and Discard.** See "Departures".
+11. **Assembled verification (`worldcrafter-2qic`): met.** The figures are above.
+
+### Departures from the plan
+
+- **No tombstones for moved beats.** The planned check fails when two devices each move one scene's beats while apart and one deletes a beat. Instead the first change moves all of a scene's beats at once, and the emptied annotation names the scene in `movedTo` (`decisions.md`, Fork 1).
+- **Beat headers are overlays, not nodes inside the editor.** Each is drawn over margin its paragraph keeps, so the caret, a selection and a phone's keyboard never meet one. The cost: Tab and a screen reader reach the headers after the prose.
+- **Simulate has no Accept and no Discard.** You said on 2026-12-24: "No approval, versioning instead. That's a general policy everywhere." A run's beats land as one change with Undo beside them, and changes upstream are buttons. The decision card I left you about this is unanswered; putting an Accept step back is a small change to `app/src/app/simulation.tsx`.
+- **What a simulated character knows of an event** follows `standing` in `app/src/story/learning.ts`, which the rest of the app uses: an explicit record first, then a held Version, then having taken part. The plan had a held Version always win (`decisions.md`, Fork 5).
+- **Continuity's Pacing fold** moved from `worldcrafter-meyc` to `worldcrafter-oblq`, so that one item owned the page.
+- **`worldcrafter-x45c` was added.** A fresh agent trying the beat editor found that Ctrl+Z after removing a beat took back earlier typing instead. Two reviews and `check:beats` had missed it.
+- **Two items merged on my ruling without a last review:** `worldcrafter-10u4` after round 2 and `worldcrafter-0tvf` after round 1. In each the reviewer had spelled out the fixes, each fix had a test, and I read the diff (`notes.md`).
+- **OpenAI's safeguard refused** the second opinion on the rule sandbox that I asked GPT-6.3 Astra for. Grok 4.6 gave it instead, and found no way out.
+
+### The two fresh-eyes trials
+
+A fresh agent with a writer's goal and no brief used the app on both screens, twice. Its pictures are in `/home/supadava/beat-trial-2026-12-28/` and `/home/supadava/demiurge-usability-2026-12-28/`.
+
+- **Beat editor:** every task done. It found the Ctrl+Z loss and four smaller faults, all fixed in `worldcrafter-x45c`.
+- **World rules, Continuity, Simulate:** every task done but one, and nothing lost. The demo's canned Director offered no change upstream, so only `check:simulation` covers that, with a stub model. Five faults were fixed in `worldcrafter-2qic`. One of them only partly: a syntax error in a rule can still name the first line of the inner function that holds the mistake (line 23 for line 29).
+
+### For you to judge
+
+- **The simulated characters are told very little.** Each got its name, its wants and the room the writer typed. A fact about a character reaches them only through a knowledge record, and the demo world has few. How knowledge reaches people is your open decision `worldcrafter-lfyv`.
+- **Prose and plan reword each other.** Writing under a beat rewords the beat, and rewording a beat rewrites AI text under it. After "Keep", the trial found no way back to a beat's old wording.
+- **A rule is a page of code.** Only its name and description are plain language.
+- **Whether the simulation surprises you** on a real story with a paid model. Nobody has seen that.
+
+### Known limits
+
+- **Not tested:** a paid model on beats, rules or `simulate`; a real phone, finger or on-screen keyboard; any browser but Chrome; the hosted app and live sync; the last five fixes with fresh eyes.
+- **Not built, as planned:** type-checking a rule in the browser (a misspelled name still says "Passing"), scanning free text for spoilers before it reaches a character, Story Trees that read the world, and older builds reading the new records. An older build asks for an update and loses nothing.
+- **Findings are not stored.** After a reload the sidebar counts only built-in contradictions until a page or the co-author runs the rules.
+- **After a reload** a run's moves, the Director's summary and the changes upstream are gone. The beats, the stored requests and the typed fields stay.
+- **Tab and screen-reader order** puts beat headers after the prose. On the Fold, "Find in page" can't see folded text.
+- **Ctrl+Z after removing a beat** does not bring back other records' links to it. History's Undo does.
+- **Deferred review findings,** none of which loses writing: `worldcrafter-10u4/2-5vbv.3` to `.5`, `worldcrafter-meyc/2-waql.2` and `.3`, `worldcrafter-x45c/1-tqva.4` and `2-wa8s.2` to `.5`, `worldcrafter-oblq/1-qn1i.1` to `.3`, `worldcrafter-dgiq/1-4bl4.2`, `worldcrafter-vrfy/1-b18s.4` and `.5`, and `worldcrafter-2qic/1-rhg9.1`.
+
+### Follow-ups filed
+
+- `worldcrafter-njnu`: set an event's place by hand, and give the demo world events with people in them, so the starter rules find something.
+- `worldcrafter-1orz`: the Undo notice covers the controls beside it.
+- `worldcrafter-d4fe`: tell a simulated character who else is in the room.
+- `worldcrafter-m5ns`: the co-author's Undo is refused on the first press.
+- `worldcrafter-wh8d`: Undo and Redo for typing on the Fold.
+- `worldcrafter-dbrn`: text lost when a deleted record's ID is reused, found by an implementer and older than this mission.
+
+### Review pace
+
+Twelve items took 18 review rounds, 1.5 an item, in about twelve hours. A round took 7 to 21 minutes from submit to verdict, 15 at the median. Seven items were sent back in round one. Later rounds raised about eleven new findings, and two of them needed a fix, both in `worldcrafter-10u4`.
+
 ## Plan responses
 
 - 1-4kfa.1: fixed in 83b5f9d330120466387a19c740d410b93799591f
