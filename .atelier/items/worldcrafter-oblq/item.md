@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-oblq
 title: Build World Rules UI and Continuity custom-rule findings view
-status: open
+status: building
 mission: worldcrafter-whvh
 labels: []
 priority: high
@@ -11,7 +11,8 @@ blocked_by:
 - worldcrafter-dgiq
 - worldcrafter-meyc
 - worldcrafter-vrfy
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A8bfddc54-6042-4b31-a14d-e7f77c6aee0b%3Adelegate-task%3A5653ac40-98c1-4197-a0bc-2a909c71120f
 ready: null
 trivial: null
 caused_by: null
