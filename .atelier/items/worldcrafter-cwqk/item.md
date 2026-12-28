@@ -195,3 +195,4 @@ Left out of the director's answer:
 ### Responses
 
 - 1-6p83.1: fixed in 0f2181822d3c5b3f862990aef5673d845bfe63b4
+- 1-6p83.2: fixed in 0f2181822d3c5b3f862990aef5673d845bfe63b4
