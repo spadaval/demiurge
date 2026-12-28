@@ -267,7 +267,10 @@ export function createWhatNext(options: {
     const controller = getPassagesController(added);
     await controller.ready();
     for (const name of beats) {
-      const beat = await controller.createBeat({ name });
+      // They come with the scene, and Ctrl+Z in it is for what follows.
+      const beat = await controller.createBeat({ name }, undefined, undefined, {
+        by: "app",
+      });
       if (beat.isErr())
         return refuse(
           `The scene was added without all of its beats. ${describePassageError(beat.error)}`,

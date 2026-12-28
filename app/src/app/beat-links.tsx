@@ -14,7 +14,6 @@ import {
   useRef,
   useState,
 } from "react";
-import type { StoryCommand } from "~/story/commands";
 import { formatRef, refKey } from "~/story/refs";
 import {
   type BeatLinkKind,
@@ -24,7 +23,8 @@ import {
   sameRef,
 } from "~/story/story";
 import { refLabel } from "~/story/touches";
-import { articleKindLabel } from "./inspector-parts";
+import { articleKindLabel, KIND_GROUPS } from "./inspector-parts";
+import type { BeatLinks as BeatLinksChange } from "./passages-controller";
 import type { Beat } from "./passages-model";
 
 /** Every way a beat links a record, in the order they show. */
@@ -52,46 +52,38 @@ const linksOf = (beat: Beat, how: BeatHow): readonly Ref[] =>
       ? (beat.pressures ?? []).map((id) => ({ kind: "drive", id }))
       : (beat[how] ?? []);
 
-/** The command that gives the beat these links of a kind, and no others. */
-export function linkCommand(
-  sceneId: string,
-  id: string,
-  how: BeatHow,
-  refs: readonly Ref[],
-): StoryCommand {
-  if (how === "depicts")
-    return {
-      type: "setBeatEvents",
-      sceneId,
-      id,
-      depicts: refs.map((ref) => ref.id),
-    };
-  if (how === "pressures")
-    return {
-      type: "setBeatPressures",
-      sceneId,
-      id,
-      pressures: refs.map((ref) => ref.id),
-    };
-  return { type: "setBeatLinks", sceneId, id, how, refs: [...refs] };
-}
+/** The beat's links of a kind, given these and no others. */
+const linksWith = (how: BeatHow, refs: readonly Ref[]): BeatLinksChange =>
+  how === "depicts" || how === "pressures"
+    ? { [how]: refs.map((ref) => ref.id) }
+    : { [how]: [...refs] };
+/** The story command that changes links of a kind. */
+const labelOf = (how: BeatHow) =>
+  how === "depicts"
+    ? "setBeatEvents"
+    : how === "pressures"
+      ? "setBeatPressures"
+      : "setBeatLinks";
 
 export function BeatLinks({
   beat,
   story,
-  sceneId,
   on,
   edit,
 }: {
   beat: Beat;
   story: Story;
-  sceneId: string;
   /** The beat is in use, so what it links can be changed. */
   on: boolean;
-  /** Saves a change, which `undo` takes back. Absent where nothing can be
-   * changed. */
+  /** Saves a change, and offers `undo` for it in a notice. Absent where
+   * nothing can be changed. */
   edit?:
-    | ((command: StoryCommand, undo?: StoryCommand) => Promise<boolean>)
+    | ((
+        beatId: string,
+        links: BeatLinksChange,
+        label: string,
+        undo?: BeatLinksChange,
+      ) => Promise<boolean>)
     | undefined;
 }) {
   const [adding, setAdding] = useState(false);
@@ -104,10 +96,10 @@ export function BeatLinks({
   );
   const change = (how: BeatHow, refs: readonly Ref[], undoable = false) =>
     edit?.(
-      linkCommand(sceneId, beat.id, how, refs),
-      undoable
-        ? linkCommand(sceneId, beat.id, how, linksOf(beat, how))
-        : undefined,
+      beat.id,
+      linksWith(how, refs),
+      labelOf(how),
+      undoable ? linksWith(how, linksOf(beat, how)) : undefined,
     );
   const changing = on && edit !== undefined;
   if (links.length === 0 && !beat.flashback && !changing && !adding)
@@ -192,45 +184,73 @@ interface Option {
   readonly words: string;
 }
 
+/** The kinds a beat can name, by what most of its links are about. */
+const KINDS = [
+  "fact",
+  "event",
+  "actor",
+  "entity",
+  "object",
+  "drive",
+  "readerQuestion",
+  "openQuestion",
+  "knowledge",
+  "version",
+  "count",
+] as const satisfies readonly Ref["kind"][];
+type Kind = (typeof KINDS)[number];
+
+const KIND_NAMES: Readonly<Record<Kind, string>> = {
+  ...KIND_GROUPS,
+  entity: "Places and lore",
+};
+
 /** The records a beat can name. */
 function optionsOf(story: Story): Option[] {
-  const of =
-    (kind: Exclude<Ref["kind"], "candidate" | "beat">) =>
-    (items: readonly { readonly id: string }[]): Option[] =>
-      items.map(({ id }) => {
-        const ref: Ref = { kind, id };
-        const name = refLabel(story, ref);
-        return {
-          ref,
-          name,
-          kind: articleKindLabel(story, ref),
-          words: name.toLowerCase(),
-        };
-      });
-  return [
-    of("actor")(story.actors),
-    of("entity")(story.entities),
-    of("object")(story.objects),
-    of("event")(story.timeline.events),
-    of("fact")(story.facts),
-    of("drive")(story.drives),
-    of("version")(story.versions),
-    of("knowledge")(story.knowledge),
-    of("readerQuestion")(story.readerQuestions),
-    of("openQuestion")(story.openQuestions),
-    of("count")(story.counts),
-  ].flat();
+  const records: Readonly<Record<Kind, readonly { readonly id: string }[]>> = {
+    fact: story.facts,
+    event: story.timeline.events,
+    actor: story.actors,
+    entity: story.entities,
+    object: story.objects,
+    drive: story.drives,
+    readerQuestion: story.readerQuestions,
+    openQuestion: story.openQuestions,
+    knowledge: story.knowledge,
+    version: story.versions,
+    count: story.counts,
+  };
+  return KINDS.flatMap((kind) =>
+    records[kind].map(({ id }) => {
+      const ref: Ref = { kind, id };
+      const name = refLabel(story, ref);
+      return {
+        ref,
+        name,
+        kind: articleKindLabel(story, ref),
+        words: name.toLowerCase(),
+      };
+    }),
+  );
 }
 
-const SHOWN = 8;
-
-/** What fits the kind of link and every word typed, best first. */
-function search(
+/** What this kind of link can name, and the beat doesn't yet. */
+const linkable = (
   options: readonly Option[],
   how: BeatHow,
-  text: string,
   has: readonly Ref[],
-): Option[] {
+): Option[] =>
+  options.filter(
+    ({ ref }) =>
+      (how === "depicts"
+        ? ref.kind === "event"
+        : how === "pressures"
+          ? ref.kind === "drive"
+          : true) && !has.some((other) => sameRef(other, ref)),
+  );
+
+/** Those with every word typed, best first. */
+function search(options: readonly Option[], text: string): Option[] {
   const typed = text.toLowerCase().split(/\s+/).filter(Boolean);
   const rank = ({ words }: Option) =>
     words.startsWith(typed[0] ?? "")
@@ -239,18 +259,8 @@ function search(
         ? 1
         : 2;
   return options
-    .filter(
-      ({ ref, words }) =>
-        (how === "depicts"
-          ? ref.kind === "event"
-          : how === "pressures"
-            ? ref.kind === "drive"
-            : true) &&
-        typed.every((word) => words.includes(word)) &&
-        !has.some((other) => sameRef(other, ref)),
-    )
-    .sort((a, b) => rank(a) - rank(b))
-    .slice(0, SHOWN);
+    .filter(({ words }) => typed.every((word) => words.includes(word)))
+    .sort((a, b) => rank(a) - rank(b));
 }
 
 function Picker({
@@ -267,6 +277,8 @@ function Picker({
 }) {
   const [how, setHow] = useState<BeatHow>("reveals");
   const [text, setText] = useState("");
+  /** The one kind to list; null for all. */
+  const [only, setOnly] = useState<Kind | null>(null);
   const [at, setAt] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -274,7 +286,15 @@ function Picker({
   const leave = useRef(close);
   leave.current = close;
   const options = useMemo(() => optionsOf(story), [story]);
-  const found = search(options, how, text, linksOf(beat, how));
+  const fits = linkable(options, how, linksOf(beat, how));
+  const kinds = KINDS.filter((kind) =>
+    fits.some(({ ref }) => ref.kind === kind),
+  );
+  const kind = kinds.find((each) => each === only);
+  const found = search(
+    kind ? fits.filter(({ ref }) => ref.kind === kind) : fits,
+    text,
+  );
   const active = Math.min(at, found.length - 1);
   useEffect(() => {
     field.current?.focus();
@@ -287,6 +307,11 @@ function Picker({
     document.addEventListener("pointerdown", press);
     return () => document.removeEventListener("pointerdown", press);
   }, []);
+  useEffect(() => {
+    document
+      .getElementById(`${list}-${active}`)
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [list, active]);
   const pick = async (option: Option | undefined) => {
     if (option && (await add(how, option.ref))) close(true);
   };
@@ -360,6 +385,26 @@ function Picker({
           }}
         />
       </div>
+      {kinds.length > 1 && (
+        // biome-ignore lint/a11y/useSemanticElements: a fieldset draws a border
+        <div className="beat-picker-kinds" role="group" aria-label="Kinds">
+          {kinds.map((each) => (
+            <button
+              key={each}
+              type="button"
+              aria-pressed={each === kind}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setOnly(each === kind ? null : each);
+                setAt(0);
+                field.current?.focus();
+              }}
+            >
+              {KIND_NAMES[each]}
+            </button>
+          ))}
+        </div>
+      )}
       <div id={list} role="listbox" aria-label="Records">
         {found.map((option, i) => (
           <button

@@ -48,11 +48,13 @@ import {
   loadOutline,
   type OutlineBeat,
 } from "~/story/beats-migration";
+import type { BeatLinkKind } from "~/story/story";
 import type {
   DocumentSession,
   SidecarWrites,
 } from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
+import { beatsStep } from "./beat-steps";
 import {
   type AlternativeSource,
   type AnchorMap,
@@ -237,6 +239,18 @@ export interface Regeneration {
   putBack(): SidecarWrites;
 }
 
+/** What else goes back and forth with a step of the beats. */
+export type BeatsReplay = (direction: "undo" | "redo") => void;
+export interface BeatChange {
+  /** The app's own changes, such as a mark that follows the text, are no
+   * steps: Ctrl+Z is for what the writer did. */
+  readonly by?: "writer" | "app";
+  readonly also?: BeatsReplay;
+}
+export type BeatLinks = Partial<
+  Pick<Beat, "depicts" | "pressures" | "flashback" | BeatLinkKind>
+>;
+
 export interface PassagesController {
   readonly session: DocumentSession;
   readonly state: Store<PassagesState>;
@@ -253,8 +267,19 @@ export interface PassagesController {
     input: BeatInput,
     anchorBlockIds?: readonly string[],
     index?: number,
+    change?: Pick<BeatChange, "by">,
   ): ResultAsync<Beat, PassageError>;
-  updateBeat(beatId: string, patch: BeatPatch): ResultAsync<Beat, PassageError>;
+  updateBeat(
+    beatId: string,
+    patch: BeatPatch,
+    change?: BeatChange,
+  ): ResultAsync<Beat, PassageError>;
+  /** `label` is the story command that would change the same. */
+  linkBeat(
+    beatId: string,
+    links: BeatLinks,
+    label: string,
+  ): ResultAsync<void, PassageError>;
   deleteBeat(beatId: string): ResultAsync<void, PassageError>;
   /** Undoes `deleteBeat`: the same beat at `index`, anchored to those of
    * `blockIds` that nothing else has claimed since. The prose never moves. */
@@ -269,7 +294,11 @@ export interface PassagesController {
     origin?: ChangeOrigin,
   ): ResultAsync<void, PassageError>;
   anchorSelection(beatId: string | null): ResultAsync<void, PassageError>;
-  reorderBeats(newOrder: readonly string[]): ResultAsync<void, PassageError>;
+  /** `stale` is a beat whose text the move may no longer fit. */
+  reorderBeats(
+    newOrder: readonly string[],
+    change?: { readonly stale?: string; readonly also?: BeatsReplay },
+  ): ResultAsync<void, PassageError>;
   moveBeat(
     beatId: string,
     direction: "up" | "down",
@@ -1217,25 +1246,7 @@ function createPassagesController(
             : branch;
         }),
       onTransition: (direction, transition: PassageTransition) => {
-        if (transition.kind === "reorder") {
-          if (unreadableBeats !== undefined) return;
-          const targetOrder =
-            direction === "undo" ? transition.before : transition.after;
-          if (!isBeatPermutation(beatsData.beats, targetOrder)) {
-            emit();
-            return;
-          }
-          const byId = new Map(beatsData.beats.map((b) => [b.id, b]));
-          const reordered = targetOrder
-            .map((id) => byId.get(id))
-            .filter((b): b is Beat => b !== undefined);
-          beatsData = { ...beatsData, beats: reordered };
-          emit();
-          scheduleAutoPersist({ beats: true });
-          return;
-        }
-
-        if (transition.kind === "result") {
+        if (transition.kind === "beats" || transition.kind === "result") {
           transition.replay(direction);
           return;
         }
@@ -1548,10 +1559,38 @@ function createPassagesController(
 
   // ------------------------------------------------------------------ Beat commands
 
+  /** How Ctrl+Z takes back what was done to the beats since `before`, with
+   * what the caller kept beside them; null if nothing was. */
+  const beatsTransition = (
+    before: BeatsData,
+    also?: BeatsReplay,
+  ): PassageTransition | null => {
+    const step = beatsStep(before, beatsData);
+    return (
+      step && {
+        kind: "beats",
+        replay: (direction) => {
+          if (unreadableBeats !== undefined) return;
+          beatsData = { ...beatsData, ...step.replay(beatsData, direction) };
+          also?.(direction);
+          emit();
+          scheduleAutoPersist({ beats: true });
+        },
+      }
+    );
+  };
+  /** Every change a writer makes to the beats is a step, at once: Ctrl+Z
+   * pressed while it is being saved must not find the typing before it. */
+  const pushBeats = (before: BeatsData, also?: BeatsReplay) => {
+    const transition = beatsTransition(before, also);
+    if (transition) pushUndoStep(session.editor, transition);
+  };
+
   const createBeat = (
     input: BeatInput,
     anchorBlockIds?: readonly string[],
     index = beatsData.beats.length,
+    { by = "writer" }: Pick<BeatChange, "by"> = {},
   ): ResultAsync<Beat, PassageError> =>
     whenReady(() => {
       const blocked = guardWritable("beats");
@@ -1588,6 +1627,7 @@ function createPassagesController(
       for (const id of anchorBlockIds ?? []) {
         if (liveSet.has(id)) nextAnchors[id] = beat.id;
       }
+      const before = beatsData;
       beatsData = {
         version: PASSAGES_SCHEMA_VERSION,
         beats: made
@@ -1599,6 +1639,7 @@ function createPassagesController(
             ],
         anchors: nextAnchors,
       };
+      if (by === "writer") pushBeats(before);
       emit();
       return ResultAsync.fromSafePromise(
         persist({ beats: true }, command("createBeat")),
@@ -1610,6 +1651,7 @@ function createPassagesController(
   const updateBeat = (
     beatId: string,
     patch: BeatPatch,
+    { by = "writer", also }: BeatChange = {},
   ): ResultAsync<Beat, PassageError> =>
     whenReady(() => {
       const blocked = guardWritable("beats");
@@ -1623,8 +1665,8 @@ function createPassagesController(
       if (nextName === "") {
         return fail({ kind: "invalid_beat", reason: "Beat name is required." });
       }
-      const { outdated: before, ...rest } = existing;
-      const outdated = patch.outdated ?? before === true;
+      const { outdated: was, ...rest } = existing;
+      const outdated = patch.outdated ?? was === true;
       const updated: Beat = {
         ...rest,
         ...(outdated ? { outdated: true as const } : {}),
@@ -1641,16 +1683,42 @@ function createPassagesController(
             : existing.holdsBack,
         updatedAt: session.now(),
       };
+      const before = beatsData;
       beatsData = {
         ...beatsData,
         beats: beatsData.beats.map((b) => (b.id === beatId ? updated : b)),
       };
+      if (by === "writer") pushBeats(before, also);
       emit();
       return ResultAsync.fromSafePromise(
         persist({ beats: true }, command("updateBeat")),
       ).andThen((saved) =>
         saved.isOk() ? okAsync(updated) : errAsync(saved.error),
       );
+    });
+
+  const linkBeat = (
+    beatId: string,
+    links: BeatLinks,
+    label: string,
+  ): ResultAsync<void, PassageError> =>
+    whenReady(() => {
+      const blocked = guardWritable("beats");
+      if (blocked) return fail(blocked);
+      if (!beatsData.beats.some((b) => b.id === beatId))
+        return fail({ kind: "not_found", entity: "beat", id: beatId });
+      const before = beatsData;
+      beatsData = {
+        ...beatsData,
+        beats: beatsData.beats.map((b) =>
+          b.id === beatId ? { ...b, ...links, updatedAt: session.now() } : b,
+        ),
+      };
+      pushBeats(before);
+      emit();
+      return ResultAsync.fromSafePromise(
+        persist({ beats: true }, command(label)),
+      ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
     });
 
   const deleteBeat = (beatId: string): ResultAsync<void, PassageError> =>
@@ -1664,11 +1732,13 @@ function createPassagesController(
       for (const [blockId, anchor] of Object.entries(beatsData.anchors)) {
         nextAnchors[blockId] = anchor === beatId ? null : anchor;
       }
+      const before = beatsData;
       beatsData = {
         ...beatsData,
         beats: beatsData.beats.filter((b) => b.id !== beatId),
         anchors: nextAnchors,
       };
+      pushBeats(before);
       emit();
       return ResultAsync.fromSafePromise(
         persist({ beats: true }, command("deleteBeat")),
@@ -1693,7 +1763,9 @@ function createPassagesController(
           nextAnchors[id] = beat.id;
       const beats = [...beatsData.beats];
       beats.splice(index, 0, beat);
+      const before = beatsData;
       beatsData = { ...beatsData, beats, anchors: nextAnchors };
+      pushBeats(before);
       emit();
       return ResultAsync.fromSafePromise(
         persist({ beats: true }, command("restoreBeat")),
@@ -1752,6 +1824,7 @@ function createPassagesController(
 
   const reorderBeats = (
     newOrder: readonly string[],
+    { stale, also }: { stale?: string; also?: BeatsReplay } = {},
   ): ResultAsync<void, PassageError> =>
     whenReady(() => {
       const blocked = guardWritable("beats");
@@ -1789,23 +1862,20 @@ function createPassagesController(
           });
         });
       }
-      const transition = {
-        kind: "reorder",
-        before: prevOrder,
-        after: [...newOrder],
-      } as const;
-      if (moved) tagLastUndoBatch(session.editor, transition);
-      // Beats without text have nothing to move, and it is a step all the same.
-      else if (!sameStringArray(prevOrder, newOrder))
-        pushUndoStep(session.editor, transition);
-      else return done();
-      session.editor.tf.setSplittingOnce(true);
+      if (!moved && sameStringArray(prevOrder, newOrder)) return done();
 
       const byId = new Map(beatsData.beats.map((b) => [b.id, b]));
       const nextBeats = newOrder
         .map((id) => byId.get(id))
-        .filter((b): b is Beat => b !== undefined);
+        .filter((b): b is Beat => b !== undefined)
+        .map((b) => (b.id === stale ? { ...b, outdated: true as const } : b));
+      const before = beatsData;
       beatsData = { ...beatsData, beats: nextBeats };
+      const transition = beatsTransition(before, also);
+      if (moved && transition) {
+        tagLastUndoBatch(session.editor, transition);
+        session.editor.tf.setSplittingOnce(true);
+      } else if (transition) pushUndoStep(session.editor, transition);
       emit();
       return ResultAsync.fromSafePromise(
         persist({ beats: true }, command("reorderBeats")),
@@ -3117,6 +3187,7 @@ function createPassagesController(
     discardUnreadable,
     createBeat,
     updateBeat,
+    linkBeat,
     deleteBeat,
     restoreBeat,
     anchorBlocks,

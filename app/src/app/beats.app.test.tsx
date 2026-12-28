@@ -6,6 +6,7 @@ import { afterEach, expect, test } from "bun:test";
 import { act } from "react";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
+import type { StoryCommand } from "~/story/commands";
 import {
   addSceneWithDocument,
   executeStoryCommand,
@@ -23,6 +24,7 @@ import {
 import { readBeats } from "./beat-suggestions";
 import { readTold } from "./beat-telling";
 import { beatHere } from "./beats";
+import { loadMoment, loadRows } from "./document-history";
 import { beatsAnnotationId, PASSAGE_BEATS_KIND } from "./passages-model";
 import {
   applyWriting,
@@ -1767,6 +1769,363 @@ test("Ctrl+Z in a sentence being changed is the field's own", async () => {
   expect(p.here()?.value).toBe("She waits longer");
 });
 
+/** A scene with beats and two facts, for changes and their Ctrl+Z. */
+async function openScene(
+  plan: Plan = THREE,
+  more: readonly StoryCommand[] = [],
+) {
+  const storage = createMemoryStorage();
+  (
+    await addSceneWithDocument(storage, {
+      id: DOC,
+      title: "The Mill",
+      content: TEXT,
+      updatedAt: 1,
+    })
+  )._unsafeUnwrap();
+  for (const [id, text] of [
+    ["salt", "The salt is stolen."],
+    ["mill", "The mill is empty."],
+  ] as const)
+    (
+      await executeStoryCommand(storage, {
+        type: "addFact",
+        id,
+        text,
+        about: [],
+      })
+    )._unsafeUnwrap();
+  for (const command of more)
+    (await executeStoryCommand(storage, command))._unsafeUnwrap();
+  const p = await open({ storage }, plan);
+  return {
+    ...p,
+    /** The beats and what each paragraph is on, on the page or as stored. */
+    plan: () => {
+      const { beats, anchors, liveBlocks } = p.controller.state.get();
+      return JSON.stringify([
+        beats.map(({ updatedAt: _, createdAt: __, ...beat }) =>
+          Object.fromEntries(
+            Object.entries(beat)
+              .filter(([, v]) => v !== "" && !(Array.isArray(v) && !v.length))
+              .sort(([a], [b]) => (a < b ? -1 : 1)),
+          ),
+        ),
+        liveBlocks.map(({ id }) => anchors[id] ?? null),
+      ]);
+    },
+    /** What an editor that opens the scene now would show. */
+    reopened: async () => {
+      await act(async () => p.controller.flush());
+      const again = await open({ storage });
+      const story = (await loadStory(storage))._unsafeUnwrap();
+      const shown = {
+        names: again.names(),
+        text: again.text(),
+        owners: again.owners(),
+        story: story.scenes[0]?.beats?.map(
+          (id) => story.beats.find((beat) => beat.id === id)?.name,
+        ),
+      };
+      pages.splice(pages.indexOf(again), 1);
+      await again.close();
+      return shown;
+    },
+    write: (block: number, text: string) =>
+      act(async () => {
+        const { editor } = p.session();
+        editor.tf.select(editor.api.end([block]));
+        for (const letter of text) editor.tf.insertText(letter);
+      }),
+    link: async (beat: string, fact: string) => {
+      await act(async () => p.name(beat)?.focus());
+      await p.click("Link a record", p.card(beat));
+      await p.type(p.query(".beat-picker input"), fact);
+      await p.press(p.query(".beat-picker input"), "Enter");
+      await p.until(() => p.query(".beat-picker") === null, "the link");
+    },
+    menu: (beat: string, item: string) =>
+      pickMenu(p.view, `Actions for ${beat}`, item),
+  };
+}
+type Scene = Awaited<ReturnType<typeof openScene>>;
+
+/** Every change to a beat a writer makes in the editor that types nothing in
+ * the text. `prepare` is done before the typing. */
+const CHANGES: Readonly<
+  Record<
+    string,
+    {
+      readonly prepare?: (p: Scene) => Promise<unknown>;
+      readonly change: (p: Scene) => Promise<unknown>;
+    }
+  >
+> = {
+  "removing one without text": {
+    change: (p) => p.menu("She waits", "Remove"),
+  },
+  "removing one and keeping its text": {
+    change: (p) => p.menu("She crosses", "Remove the beat, keep its text"),
+  },
+  "adding one": {
+    change: async (p) => {
+      await p.click("+ Add a beat");
+      await p.until(() => p.here() !== null, "the new line");
+      await p.type(p.here(), "Dawn");
+      await act(async () => p.here()?.blur());
+    },
+  },
+  "rewording one": {
+    change: async (p) => {
+      await act(async () => p.name("She waits")?.focus());
+      await p.type(p.here(), "She waits an hour");
+      await act(async () => p.here()?.blur());
+    },
+  },
+  "what it keeps hidden": {
+    change: async (p) => {
+      await act(async () => p.name("She waits")?.focus());
+      const field = p.query<HTMLTextAreaElement>(
+        ".beat-field textarea",
+        p.card("She waits"),
+      );
+      await act(async () => field?.focus());
+      await p.type(field, "Who for");
+      await act(async () => field?.blur());
+    },
+  },
+  "adding a link": { change: (p) => p.link("She waits", "salt") },
+  "removing a link": {
+    prepare: (p) => p.link("She waits", "salt"),
+    change: async (p) => {
+      await act(async () => p.name("She waits")?.focus());
+      await p.click("Unlink The salt is stolen.");
+    },
+  },
+  "marking a flashback": {
+    change: (p) => p.menu("She waits", "Mark as a flashback"),
+  },
+  "moving one without text": {
+    prepare: (p) =>
+      act(async () => {
+        await p.controller.createBeat({ name: "Dawn" });
+      }),
+    change: (p) => p.menu("She waits", "Move up"),
+  },
+  "moving one with text": {
+    change: (p) => p.menu("She crosses", "Move down"),
+  },
+  "saying that the text is fine": {
+    prepare: (p) =>
+      act(async () => {
+        await p.controller.updateBeat(p.beat("It ends").id, {
+          outdated: true,
+        });
+      }),
+    change: (p) => p.click("It’s fine"),
+  },
+};
+
+for (const [what, { prepare, change }] of Object.entries(CHANGES))
+  test(`Ctrl+Z takes back ${what}, and not the typing before it`, async () => {
+    const p = await openScene();
+    await prepare?.(p);
+    const before = p.plan();
+    const text = p.text();
+    await p.write(1, " Mine.");
+    const typed = p.text();
+    expect(typed).toEqual([text[0] ?? "", `${text[1]} Mine.`]);
+    await change(p);
+    await p.until(() => p.plan() !== before, "the change");
+    await p.idle();
+    const after = p.plan();
+    const moved = p.text();
+
+    const at = () => document.activeElement as HTMLElement;
+    const undo = () => p.press(at(), "z", { ctrlKey: true });
+    const redo = () => p.press(at(), "Z", { ctrlKey: true, shiftKey: true });
+    await undo();
+    expect([p.plan(), p.text()]).toEqual([before, typed]);
+    await redo();
+    expect([p.plan(), p.text()]).toEqual([after, moved]);
+    await undo();
+    const kept = await p.reopened();
+    expect(kept.text).toEqual(typed);
+    expect(kept.names).toEqual(p.names());
+    expect(kept.story).toEqual(p.names() as string[]);
+    await redo();
+    const again = await p.reopened();
+    expect(again.text).toEqual(moved);
+    expect(again.names).toEqual(p.names());
+    expect(again.owners).toEqual(p.owners());
+    expect(again.story).toEqual(p.names() as string[]);
+    await undo();
+    await undo();
+    expect(p.text()).toEqual(text);
+  });
+
+const undoOn = (p: Pick<WritingPage, "press">) =>
+  p.press(document.activeElement as HTMLElement, "z", { ctrlKey: true });
+const redoOn = (p: Pick<WritingPage, "press">) =>
+  p.press(document.activeElement as HTMLElement, "y", { ctrlKey: true });
+
+test("text typed under a new beat keeps it when both are undone, saved and made again", async () => {
+  const p = await openScene([["She crosses", ["p1"]]]);
+  await p.click("+ Add a beat");
+  await p.until(() => p.here() !== null, "the new line");
+  await p.type(p.here(), "Dawn");
+  await p.press(p.here(), "Enter");
+  await p.until(() => p.here()?.value === "", "the next line");
+  await p.press(p.here(), "Escape");
+  await act(async () => p.query("[data-ghost]")?.click());
+  await p.until(() => p.text().length === 3, "a line for it");
+  await act(async () => p.session().editor.tf.insertText("The sun rose."));
+  const [text, owners] = [p.text(), p.owners()];
+  expect(owners).toContain("Dawn");
+  for (let i = 0; i < 6 && p.names().length > 1; i++)
+    await act(async () => p.session().editor.tf.undo());
+  expect(p.names()).toEqual(["She crosses"]);
+  expect(p.text()).toEqual(["Mara crossed the flats.", "Night fell."]);
+  await act(async () => p.controller.flush());
+  for (let i = 0; i < 6; i++)
+    await act(async () => p.session().editor.tf.redo());
+  expect([p.text(), p.owners()]).toEqual([text, owners]);
+  const kept = await p.reopened();
+  expect([kept.text, kept.owners]).toEqual([text, owners]);
+});
+
+test("Ctrl+Z in the empty line after a new beat takes back that beat", async () => {
+  const p = await openScene();
+  await p.write(1, " Mine.");
+  await p.click("+ Add a beat");
+  await p.until(() => p.here() !== null, "the new line");
+  await p.type(p.here(), "Dawn");
+  await p.press(p.here(), "Enter");
+  await p.until(() => p.here()?.value === "", "the next line");
+  await undoOn(p);
+  expect(p.names()).toEqual(["She crosses", "She waits", "It ends"]);
+  expect(p.text()[1]).toBe("Night fell. Mine.");
+  await redoOn(p);
+  expect(p.names()).toContain("Dawn");
+});
+
+test("Keep of several suggested beats is one step", async () => {
+  const p = await openScene([]);
+  p.replies.push(answer("1: She crosses.\n2: It ends."));
+  await p.click("Suggest beats");
+  await p.until(() => p.query(".beat-suggested") !== null, "the suggestions");
+  await p.write(1, " Mine.");
+  await p.click("Keep");
+  await p.until(() => p.names().length === 2, "the beats");
+  await undoOn(p);
+  expect(p.controller.state.get().beats).toEqual([]);
+  expect(p.text()[1]).toBe("Night fell. Mine.");
+  await redoOn(p);
+  expect(p.owners()).toEqual(["She crosses.", "It ends."]);
+});
+
+test("Ctrl+Z takes back the text changed to match, then the new wording of its beat", async () => {
+  const p = await openScene();
+  p.replies.push(answer("Dawn came."));
+  await act(async () => p.name("It ends")?.focus());
+  await p.type(p.here(), "It ends at dawn");
+  await act(async () => p.here()?.blur());
+  await p.until(() => p.text()[1] === "Dawn came.", "the change");
+  await p.idle();
+  await undoOn(p);
+  expect(p.text()[1]).toBe("Night fell.");
+  expect(p.names()).toContain("It ends at dawn");
+  await undoOn(p);
+  expect(p.names()).toEqual(["She crosses", "She waits", "It ends"]);
+  expect(p.text()[1]).toBe("Night fell.");
+  await redoOn(p);
+  await redoOn(p);
+  expect(p.names()).toContain("It ends at dawn");
+  expect(p.text()[1]).toBe("Dawn came.");
+});
+
+test("a link taken back to a record that is gone meanwhile still saves", async () => {
+  const p = await openScene();
+  await p.link("She waits", "salt");
+  await act(async () => p.name("She waits")?.focus());
+  await p.click("Unlink The salt is stolen.");
+  await p.until(() => p.query(".beat-link") === null, "it to go");
+  await act(async () => {
+    (
+      await executeStoryCommand(p.storage, { type: "removeFact", id: "salt" })
+    )._unsafeUnwrap();
+  });
+  await undoOn(p);
+  const kept = await p.reopened();
+  expect(kept.names).toEqual(["She crosses", "She waits", "It ends"]);
+  expect(p.session().status.get().kind).toBe("saved");
+});
+
+test("History shows a sentence that was undone after a beat change and made again", async () => {
+  const p = await openScene();
+  const history = async () => {
+    await act(async () => p.controller.flush());
+    const { rows } = (await loadRows(p.storage, DOC, true))._unsafeUnwrap();
+    return Promise.all(
+      rows.map(async (row) => ({
+        title: row.title,
+        marked: (await loadMoment(p.storage, DOC, row, true))
+          ._unsafeUnwrap()
+          .blocks.filter(({ mark }) => mark !== "same")
+          .map(({ text }) => text),
+      })),
+    );
+  };
+  await p.write(1, " A sentence of mine.");
+  await p.menu("She waits", "Remove");
+  await p.until(() => p.names().length === 2, "it to go");
+  await act(async () => p.controller.flush());
+  await undoOn(p);
+  await undoOn(p);
+  expect(p.text()[1]).toBe("Night fell.");
+  await act(async () => p.controller.flush());
+  await redoOn(p);
+  await redoOn(p);
+  expect(p.names()).toEqual(["She crosses", "It ends"]);
+  expect(await history()).toContainEqual({
+    title: "Typing",
+    marked: ["Night fell. A sentence of mine."],
+  });
+});
+
+test("only the beat in use looks it, with the caret left in another's text", async () => {
+  const p = await openScene();
+  await p.write(0, "!");
+  const near = () =>
+    [...p.view.querySelectorAll<HTMLElement>("[data-near], [data-on]")].map(
+      (beat) => beat.getAttribute("aria-label"),
+    );
+  await p.until(() => near().length === 1, "the caret's beat");
+  expect(near()).toEqual(["She crosses"]);
+  await act(async () => p.name("It ends")?.focus());
+  expect(near()).toEqual(["It ends"]);
+});
+
+test("a press that is cancelled closes and saves the header it left", async () => {
+  const p = await openScene();
+  await act(async () => p.name("She waits")?.focus());
+  await p.type(p.here(), "She waits an hour");
+  const other = p.name("It ends");
+  await act(async () => {
+    other?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    other?.focus();
+  });
+  expect(p.card("She waits an hour").dataset.on).toBeDefined();
+  await act(async () => {
+    other?.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true }));
+  });
+  await p.until(
+    () => p.controller.state.get().beats[1]?.name === "She waits an hour",
+    "the save",
+  );
+  expect(p.card("She waits an hour").dataset.on).toBeUndefined();
+});
+
 // ------------------------------------------------------------------ Links
 
 test("a beat's links show and change on the beat alone, and unlinking can be undone", async () => {
@@ -1838,4 +2197,45 @@ test("a beat's links show and change on the beat alone, and unlinking can be und
   await p.until(() => p.query(".beat-link") === null, "it to go");
   await p.click("Undo", p.query(".beats-notice") ?? undefined);
   await p.until(() => p.query(".beat-link") !== null, "it back");
+});
+
+test("the picker lists facts first, and a button for every kind there is", async () => {
+  const p = await openScene(THREE, [
+    ...Array.from({ length: 12 }, (_, i) => ({
+      type: "addActor" as const,
+      id: `a${i}`,
+      name: `Person ${i}`,
+      kind: "person" as const,
+      notes: "",
+    })),
+    {
+      type: "addEntity",
+      id: "gate",
+      name: "The gate",
+      kind: "place",
+      notes: "",
+    },
+  ]);
+  await act(async () => p.name("She waits")?.focus());
+  await p.click("Link a record", p.card("She waits"));
+  const listed = () =>
+    [...p.view.querySelectorAll(".beat-picker [role=option]")].map(
+      (option) => option.textContent,
+    );
+  await p.until(() => listed().length === 15, "every record");
+  expect(listed().slice(0, 2)).toEqual([
+    "The mill is empty.Fact",
+    "The salt is stolen.Fact",
+  ]);
+  const kinds = p.query(".beat-picker-kinds");
+  expect([...(kinds?.children ?? [])].map((k) => k.textContent)).toEqual([
+    "Facts",
+    "People and groups",
+    "Places and lore",
+  ]);
+  await p.click("Places and lore", kinds ?? undefined);
+  expect(listed()).toEqual(["The gatePlace"]);
+  expect(document.activeElement).toBe(p.query(".beat-picker input"));
+  await p.click("Places and lore", kinds ?? undefined);
+  expect(listed()).toHaveLength(15);
 });

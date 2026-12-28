@@ -170,10 +170,11 @@ async function tellBeat(
         told: { ...slot.state.get().told, [beatId]: { from, to } },
       });
     const { id: _, ...patch } = told ?? from;
-    await controller.updateBeat(beatId, {
-      ...patch,
-      outdated: false,
-    });
+    await controller.updateBeat(
+      beatId,
+      { ...patch, outdated: false },
+      { by: "app" },
+    );
   });
 }
 

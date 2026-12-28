@@ -3,6 +3,7 @@
  * paragraphs and says what happens in each run of them; nothing is saved
  * until the writer keeps the result.
  */
+import { joinUndoSteps } from "~/editor/passage-plugin";
 import type { DocumentSession } from "~/workspace/document-session";
 import type { DocumentWork } from "./document-work";
 import type { Generation } from "./generation";
@@ -115,6 +116,8 @@ export async function keepSuggestions(
 ): Promise<void> {
   const controller = getPassagesController(session);
   const { beats } = slot.state.get();
+  const { editor } = session;
+  const from = editor.history.undos.length;
   for (const [i, beat] of beats.entries()) {
     const { anchors, liveBlocks } = controller.state.get();
     const free = beat.blocks.filter(
@@ -126,6 +129,7 @@ export async function keepSuggestions(
     if (free.length === 0) continue;
     const made = await controller.createBeat({ name: beat.name }, free);
     if (made.isErr()) {
+      joinUndoSteps(editor, from);
       slot.state.set({
         ...NONE,
         beats: beats.slice(i),
@@ -134,6 +138,7 @@ export async function keepSuggestions(
       return;
     }
   }
+  joinUndoSteps(editor, from);
   slot.state.set(NONE);
 }
 
