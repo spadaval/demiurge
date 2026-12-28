@@ -43,14 +43,6 @@
 /* The text is in the middle of the page: what is planned hangs on its left,
    what it is checked against opens on its right. */
 .sheet {
-  --beat-width: min(
-    260px,
-    50cqw -
-    var(--prose-width) /
-    2 -
-    var(--beat-gap) -
-    16px
-  );
   display: grid;
   grid-template-columns:
     minmax(0, 1fr) minmax(0, var(--prose-width))

@@ -86,7 +86,8 @@ export function AgentMarks({ documentId }: { documentId: string }) {
     const next = new Map<string, Place>();
     for (const { block } of marks) {
       const element = elementOf(editor, block);
-      if (!element) continue;
+      // In a folded beat it is out of sight, and so is its mark.
+      if (!element || element.checkVisibility?.() === false) continue;
       const rect = element.getBoundingClientRect();
       const above = element.previousElementSibling?.getBoundingClientRect();
       const cue = element.querySelector<HTMLElement>(".cue");

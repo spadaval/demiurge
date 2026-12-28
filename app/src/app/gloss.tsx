@@ -355,7 +355,9 @@ function Gloss({
     const placements = [];
     // Notes about the whole scene follow its last line, so the notes on
     // words keep their places beside them.
-    const last = sheet.querySelector(".prose")?.lastElementChild;
+    let last = sheet.querySelector(".prose")?.lastElementChild;
+    while (last?.checkVisibility?.() === false)
+      last = last.previousElementSibling;
     const end = last
       ? Math.round(last.getBoundingClientRect().bottom - base)
       : 0;
@@ -367,7 +369,8 @@ function Gloss({
         const anchor = sheet.querySelector(
           `[data-anchor="${CSS.escape(note.id)}"]`,
         );
-        if (!anchor) continue;
+        // In a folded beat its words are out of sight, and so is the note.
+        if (!anchor || anchor.checkVisibility?.() === false) continue;
         const rects = anchor.getClientRects();
         const line = rects[rects.length - 1] ?? anchor.getBoundingClientRect();
         top = Math.round(line.top - base);

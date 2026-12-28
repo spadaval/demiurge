@@ -1,15 +1,15 @@
 /*
- * Beats, in the margin left of the prose (beats.tsx). They hang from a box of
- * no height at the head of the prose's cell, so they never move the text.
+ * Beats, each a header above its text (beats.tsx). They hang from a box of no
+ * height at the head of the prose's cell, over room the paragraphs keep.
  */
 
 .sheet {
-  /* From the text to a beat's words: clear of the plate behind AI text. */
+  /* From the text to what stands in its margin: clear of the plate behind AI
+     text. */
   --beat-gap: 32px;
 }
 
 .beats {
-  --beats-beside: 1;
   position: relative;
   grid-column: 2;
   grid-row: 2;
@@ -20,11 +20,26 @@
   line-height: 1.45;
 }
 
+/* Its list lies over the marks and the caret's actions. */
+.beats:has(.beat-picker) {
+  z-index: 5;
+}
+
 .beat {
   position: absolute;
-  right: calc(100% + var(--beat-gap));
-  width: var(--beat-width);
-  color: var(--ink-2);
+  left: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: 100%;
+  color: var(--ink-3);
+}
+
+.beat > * {
+  grid-column: 1 / -1;
+}
+
+.beat:has(.beat-picker) {
+  z-index: 2;
 }
 
 .beat textarea {
@@ -40,38 +55,249 @@
   color: inherit;
 }
 
-/* The line is on the first line of the prose, whose type is larger. */
 .beat > .beat-name {
+  grid-area: 1 / 1;
+  align-self: center;
   display: block;
-  margin-top: 6px;
+  padding-block: 4px;
+  color: var(--ink-3);
+}
+
+.beat:hover > .beat-name,
+.beat[data-folded] > .beat-name,
+.beat:not([data-written]) > .beat-name {
   color: var(--ink-2);
 }
 
-.beat:hover {
-  z-index: 1;
-}
-
-.beat:hover > .beat-controls {
-  background: var(--ground);
-}
-
-.beat:hover > .beat-name {
-  color: var(--ink-2);
+.beat:is([data-on], [data-near], [data-dragged]) > .beat-name {
+  color: var(--accent);
 }
 
 .beat[data-on] > .beat-name {
   font-weight: 500;
-  color: var(--warn);
 }
 
-.beat[data-near] > .beat-name {
-  color: var(--warn);
+/* ── What moves and folds it, in the margin ───────────────────────────── */
+
+.beat > .beat-lead {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  display: flex;
+  justify-content: flex-end;
+  padding-right: 4px;
+}
+
+.beat-grip {
+  touch-action: none;
+  cursor: grab;
+}
+
+.beat[data-dragged] .beat-grip {
+  cursor: grabbing;
+}
+
+/* Which way it points says it is open. */
+.beat-fold[aria-expanded="true"]:not(:hover) {
+  background: none;
+  color: var(--ink-3);
+}
+
+.beat-fold > svg {
+  transform: rotate(90deg);
+  transition: transform var(--fade) var(--ease-out);
+}
+
+.beat[data-folded] .beat-fold > svg {
+  transform: none;
+}
+
+/* A beat with no text has nothing to fold, and its grip stays in line. */
+.beat-grip:last-child {
+  margin-right: var(--control-sm);
+}
+
+@media not (pointer: coarse) {
+  .beat:not([data-on], [data-dragged], :hover, :focus-within)
+    > .beat-lead
+    > :not(:is(.beat[data-folded], [data-view="beats"]) .beat-fold) {
+    opacity: 0;
+  }
+}
+
+/* Where the beat being dragged would go. */
+.beats-drop {
+  position: absolute;
+  left: 0;
+  z-index: 2;
+  width: 100%;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+/* ── What it links ────────────────────────────────────────────────────── */
+
+.beat-links {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-width: 0;
+  padding-bottom: 4px;
+  font-size: var(--text-xs);
+}
+
+/* With nothing linked yet, the way to begin is at the end of the next line. */
+.beat > .beat-links[data-empty] {
+  grid-area: 2 / -2 / auto / -1;
+  justify-self: end;
+  margin-right: -8px;
+}
+
+.beat > .beat-links[data-empty] + .beat-field {
+  grid-area: 2 / 1 / auto / -2;
+  align-self: center;
+}
+
+.beat-links[data-empty] > .beat-picker {
+  right: 0;
+  left: auto;
+  width: min(400px, 100cqw - 48px);
+}
+
+.beat-link {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.beat-link > span {
+  flex: none;
+}
+
+.beat-link > [data-hue="time"] {
+  color: var(--time);
+}
+
+.beat-link > [data-hue="subtext"] {
+  color: var(--subtext);
+}
+
+.beat-link > [data-hue="arc"] {
+  color: var(--arc);
+}
+
+.beat-link > a {
+  overflow: hidden;
+  max-width: 280px;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.beat-link > a:hover {
+  text-decoration: underline;
+  color: var(--ink);
+}
+
+.beat-link > .icon-button {
+  width: 20px;
+  height: 20px;
+}
+
+.beat-link-add {
+  margin-left: -8px;
+}
+
+.beat-picker {
+  position: absolute;
+  top: 100%;
+  left: -8px;
+  z-index: 1;
+  width: min(400px, 100% + 16px);
+  padding: 8px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--text-sm);
+}
+
+.beat-picker-ask {
+  display: flex;
+  gap: 8px;
+}
+
+.beat-picker-ask > select {
+  flex: none;
+  width: 120px;
+}
+
+.beat-picker-ask > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.beat-picker > [role="listbox"]:not(:empty) {
+  margin-top: 8px;
+}
+
+.beat-picker [role="option"] {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--control-sm);
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.beat-picker [role="option"]:is(:hover, [aria-selected="true"]) {
+  background: var(--hover);
+}
+
+.beat-picker [role="option"] > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.beat-picker [role="option"] > small {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+.beat-picker-none {
+  padding: 8px;
+  color: var(--ink-3);
+}
+
+/* ── The rest of a header ─────────────────────────────────────────────── */
+
+.beat-summary {
+  padding-bottom: 4px;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
 }
 
 .beat-field {
   display: flex;
   gap: 6px;
-  margin-top: 4px;
+  padding-bottom: 4px;
   font-size: var(--text-xs);
 }
 
@@ -84,41 +310,26 @@
   color: var(--ink-2);
 }
 
-.beat-controls {
+.beat > .beat-controls {
+  grid-area: 1 / 2;
   display: flex;
   align-items: center;
+  align-self: start;
   gap: 2px;
-  min-height: 26px;
-  margin: 2px -8px 0;
+  min-height: var(--control-sm);
+  margin-right: -8px;
+  padding-left: 12px;
   font-size: var(--text-xs);
   white-space: nowrap;
 }
 
 /* A written beat is only its line until you go to it. */
 @media not (pointer: coarse) {
-  .beat[data-written]:not([data-on], :hover)
-    > .beat-controls:not(:has(.beat-progress, .beat-told)) {
+  .beat[data-written]:not([data-on], :hover, :focus-within)
+    > .beat-controls
+    > :not(.beat-progress, .beat-progress + button, .beat-told, .beat-count) {
     opacity: 0;
   }
-}
-
-/* A menu alone stands at the end of the sentence, and takes no line. */
-.beat[data-bare] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.beat[data-bare] > * {
-  grid-column: 1 / -1;
-}
-
-.beat[data-bare] > .beat-name {
-  grid-column: 1;
-}
-
-.beat[data-bare] > .beat-controls {
-  grid-area: 1 / 2;
-  align-self: start;
 }
 
 .beat-controls button {
@@ -148,9 +359,10 @@
   color: var(--accent);
 }
 
-.beat-controls > .icon-button,
-.beat-controls > :has(> .icon-button) {
-  margin-left: auto;
+.beat-count {
+  padding-right: 8px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
 }
 
 .beat-drafts {
@@ -173,13 +385,13 @@
 
 .beat-stale,
 .beat-problem {
-  margin-top: 4px;
+  padding-bottom: 4px;
   font-size: var(--text-xs);
   color: var(--warn);
 }
 
 .beat-matched {
-  margin-top: 4px;
+  padding-bottom: 4px;
   font-size: var(--text-xs);
   color: var(--ink-3);
 }
@@ -206,8 +418,8 @@
 }
 
 .beat textarea.beat-note {
-  margin-top: 2px;
-  padding: 2px 0;
+  padding-bottom: 4px;
+  font-size: var(--text-xs);
   color: var(--ink);
 }
 
@@ -289,19 +501,26 @@ button.beat-ghost:hover:not(:disabled) {
   color: var(--ink);
 }
 
-/* On the title's line, at the margin's edge. */
+/* Between the date and the text, which make room for it. */
 .beats-head {
   position: absolute;
-  right: calc(100% + var(--beat-gap));
-  bottom: calc(100% + 52px);
-  width: var(--beat-width);
+  bottom: 100%;
+  left: 0;
+  width: 100%;
   font-size: var(--text-sm);
-  text-align: right;
+}
+
+.sheet:has(.beats-head > *) .sheet-head {
+  padding-bottom: 32px;
+}
+
+.sheet:has(.beats-head > .beat-problem) .sheet-head {
+  padding-bottom: 96px;
 }
 
 .beats-action {
   min-height: var(--control-sm);
-  margin-right: -8px;
+  margin-left: -8px;
   padding: 0 8px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -340,81 +559,28 @@ button.beat-ghost:hover:not(:disabled) {
   visibility: hidden;
 }
 
-/* ── Beats alone ──────────────────────────────────────────────────────── */
+/* ── As cards, with the text folded away ──────────────────────────────── */
 
-.sheet[data-view="beats"]
-> :is(.prose, .gloss-column, .agent-marks-anchor, .inline-generate-anchor) {
+/* Notes and marks are read beside the whole text. */
+.sheet[data-view="beats"] > :is(.gloss-column, .agent-marks-anchor) {
   display: none;
-}
-
-[data-view="beats"] > .beats {
-  display: grid;
-  gap: 16px;
-  height: auto;
-  font-size: var(--text-md);
-}
-
-[data-view="beats"] :is(.beat, .beats-head, .beats-add) {
-  position: static;
-  width: 100%;
-  text-align: left;
-}
-
-[data-view="beats"] .beats-add {
-  justify-self: start;
-  width: auto;
-  margin-left: -8px;
-}
-
-[data-view="beats"] .beats-head:empty {
-  display: none;
-}
-
-[data-view="beats"] .beats-action {
-  margin-left: -8px;
 }
 
 [data-view="beats"] .beat {
+  font-size: var(--text-base);
+}
+
+[data-view="beats"]
+  .beat:not([data-on], [data-near], [data-dragged])
+  > .beat-name {
   color: var(--ink);
 }
 
-[data-view="beats"] .beat:not([data-on]) > .beat-name {
-  color: var(--ink);
-}
-
-/* ── No margin to put them in ─────────────────────────────────────────── */
+/* ── No margin to put what moves it in ────────────────────────────────── */
 
 @container pane (max-width: 1079px) {
   .beats {
-    --beats-beside: 0;
     grid-column: 1;
-  }
-
-  [data-view="both"] .beat {
-    right: auto;
-    left: 0;
-    width: 100%;
-  }
-
-  [data-view="both"] .beats-head {
-    right: auto;
-    left: 0;
-    bottom: 100%;
-    width: 100%;
-    text-align: left;
-  }
-
-  /* It stands between the date and the text, so they make room for it. */
-  .sheet[data-view="both"]:has(.beats-head > *) .sheet-head {
-    padding-bottom: 32px;
-  }
-
-  .sheet[data-view="both"]:has(.beats-head > .beat-problem) .sheet-head {
-    padding-bottom: 96px;
-  }
-
-  .beats-action {
-    margin-left: -8px;
   }
 
   .beat-here-anchor {
@@ -422,20 +588,85 @@ button.beat-ghost:hover:not(:disabled) {
   }
 }
 
+@container pane (max-width: 839px) {
+  .beat {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .beat > .beat-lead {
+    position: static;
+    grid-area: 1 / 1;
+    align-self: start;
+    margin-left: -8px;
+    padding: 0;
+  }
+
+  .beat > .beat-name {
+    grid-area: 1 / 2;
+  }
+
+  .beat > .beat-controls {
+    grid-area: 1 / 3;
+  }
+
+  .beat-grip:last-child {
+    margin-right: 0;
+  }
+}
+
+/* Its menu moves it there. */
+@container pane (max-width: 479px) {
+  .beat-grip {
+    display: none;
+  }
+}
+
 @media (pointer: coarse) {
-  .beat-controls,
+  .beat > .beat-controls,
   .beat-controls button,
   .beats-add,
   .beats-action {
     min-height: 44px;
   }
 
+  .beat-lead > .icon-button,
+  .beat-links > .icon-button,
+  .beat-link > .icon-button,
   .beat-drafts > button {
-    min-width: 44px;
+    width: 44px;
+    height: 44px;
   }
 
-  /* Its dots stand level with the first line of the sentence. */
-  .beat[data-bare] > .beat-controls {
-    margin-top: -5px;
+  .beat-grip:last-child {
+    margin-right: 44px;
+  }
+
+  .beat-link > .icon-button {
+    margin: -8px -12px;
+  }
+
+  .beat-field,
+  .beat-link > a,
+  .beat-picker :is(select, input, [role="option"]) {
+    min-height: 44px;
+  }
+
+  .beat-link > a,
+  .beat-field,
+  .beat-picker [role="option"] {
+    align-content: center;
+    align-items: center;
+  }
+
+  .beat-links {
+    row-gap: 0;
+  }
+
+  .beat textarea.beat-note {
+    padding-block: 12px;
+  }
+
+  .beat :is(.beat-stale, .beat-matched, .beat-problem) > .text-action {
+    min-height: 44px;
   }
 }

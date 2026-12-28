@@ -6,7 +6,11 @@ import { afterEach, expect, test } from "bun:test";
 import { act } from "react";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
-import { executeStoryCommand } from "~/story/store";
+import {
+  addSceneWithDocument,
+  executeStoryCommand,
+  loadStory,
+} from "~/story/store";
 import { pickMenu } from "~/test/menu";
 import {
   answer,
@@ -192,7 +196,7 @@ test("another draft takes the text's place, and the arrows step between every dr
   }
   expect(p.sent[0]).toContain("The current draft:\nNight fell.");
   expect(p.sent[1]).toContain("The current draft:\nThe dark came down.");
-  // The margin steps through them, so nothing else needs to list them.
+  // The beat's header steps through them, so nothing else needs to list them.
   expect(p.buttons()).not.toContain("Earlier versions");
 
   const step = (name: string) => p.click(name, p.card("It ends"));
@@ -1546,7 +1550,9 @@ test("a tab that can only read shows the beats, with nothing to change them by",
   const p = await open({ storage, readOnly: true });
   expect(p.names()).toEqual(["She crosses", "She waits", "It ends"]);
   expect(p.buttons(p.query(".beats") ?? undefined)).toEqual([
+    "Hide the text of She crosses",
     "Not written yet.",
+    "Hide the text of It ends",
   ]);
   expect(stale(p, "It ends")).toBe(true);
   for (const field of p.view.querySelectorAll<HTMLTextAreaElement>(
@@ -1570,4 +1576,266 @@ test("an article has no beats, and no switch to show them", async () => {
   });
   expect(p.query(".beats")).toBeNull();
   expect(p.query('.document-toolbar [aria-label="Show"]')).toBeNull();
+});
+
+// ------------------------------------------------------------------ Folding
+
+/** The paragraphs the page's own rules hide. */
+const outOfSight = (p: WritingPage) =>
+  [...p.view.querySelectorAll<HTMLElement>(".prose > [data-block-id]")]
+    .filter((block) => getComputedStyle(block).display === "none")
+    .map((block) => block.dataset.blockId);
+const fold = (p: WritingPage, beat: string) =>
+  p.click(`Hide the text of ${beat}`);
+const caretIn = (p: WritingPage, block: number, offset = 0) =>
+  act(async () => p.session().editor.tf.select({ path: [block, 0], offset }));
+
+test("folding a beat hides its text alone, lets go of a caret in it, and lasts a reload", async () => {
+  const storage = await seeded(createMemoryStorage());
+  const data = new Map<string, string>();
+  const p = await open({ storage, data }, THREE);
+  const before = p.session().editor.children;
+  await caretIn(p, 0, 4);
+  await fold(p, "She crosses");
+  expect(outOfSight(p)).toEqual(["p1"]);
+  expect(p.card("She crosses").textContent).toContain("4 words");
+  expect(p.session().editor.selection).toBeNull();
+  expect(p.session().editor.children).toEqual(before);
+  await p.close();
+  pages.splice(0);
+
+  const again = await open({ storage, data });
+  expect(outOfSight(again)).toEqual(["p1"]);
+  await again.click("Show the text of She crosses");
+  expect(outOfSight(again)).toEqual([]);
+  // An unwritten beat has nothing to fold.
+  expect(() => again.button("Hide the text of She waits")).toThrow();
+});
+
+test("a caret elsewhere stays when a beat is folded", async () => {
+  const p = await open({}, THREE);
+  await caretIn(p, 1, 3);
+  await fold(p, "She crosses");
+  expect(p.session().editor.selection?.focus.path).toEqual([1, 0]);
+});
+
+test("text that changes in a folded beat is shown, and Undo doesn't fold it again", async () => {
+  const p = await open({}, THREE);
+  await fold(p, "She crosses");
+  await act(async () =>
+    p
+      .session()
+      .editor.tf.insertText("Then ", { at: { path: [0, 0], offset: 0 } }),
+  );
+  await p.until(() => outOfSight(p).length === 0, "the changed text");
+  await act(async () => p.session().editor.tf.undo());
+  expect(p.text()[0]).toBe("Mara crossed the flats.");
+  expect(outOfSight(p)).toEqual([]);
+});
+
+test("text changed while the page is closed is shown when it opens", async () => {
+  const storage = await seeded(createMemoryStorage());
+  const data = new Map<string, string>();
+  const p = await open({ storage, data }, THREE);
+  await fold(p, "She crosses");
+  await p.close();
+  pages.splice(0);
+  const saved = (await storage.documents.load(DOC))._unsafeUnwrap();
+  (
+    await storage.documents.save({
+      ...saved,
+      content: [paragraph("p1", "Someone else wrote this."), ...TEXT.slice(1)],
+    })
+  )._unsafeUnwrap();
+  expect(outOfSight(await open({ storage, data }))).toEqual([]);
+});
+
+test("Backspace into a folded beat, and a selection across one, open it", async () => {
+  const p = await open({}, THREE);
+  const { editor } = p.session();
+  await fold(p, "She crosses");
+  await caretIn(p, 1);
+  await act(async () => editor.tf.deleteBackward("character"));
+  await p.until(() => outOfSight(p).length === 0, "the joined text");
+  expect(p.text()).toEqual(["Mara crossed the flats.Night fell."]);
+  await act(async () => editor.tf.undo());
+
+  await fold(p, "She crosses");
+  await act(async () =>
+    editor.tf.select({
+      anchor: { path: [0, 0], offset: 2 },
+      focus: { path: [1, 0], offset: 2 },
+    }),
+  );
+  await p.until(() => outOfSight(p).length === 0, "what is selected");
+});
+
+test("an arrow steps over a folded beat, and stops where there is nothing beyond it", async () => {
+  const p = await open(
+    { content: ["a", "b", "c"].map((id) => paragraph(id, id)) },
+    [
+      ["First", ["a"]],
+      ["Middle", ["b"]],
+      ["Last", ["c"]],
+    ],
+  );
+  const { editor } = p.session();
+  /** What Slate does for the key, which happy-dom doesn't. */
+  const step = async (key: "ArrowLeft" | "ArrowRight") => {
+    await p.press(p.query(".prose"), key);
+    await act(async () => editor.tf.move({ reverse: key === "ArrowLeft" }));
+    return editor.selection?.focus;
+  };
+  await fold(p, "Middle");
+  await caretIn(p, 0, 1);
+  expect(await step("ArrowRight")).toEqual({ path: [2, 0], offset: 0 });
+  expect(await step("ArrowLeft")).toEqual({ path: [0, 0], offset: 1 });
+  expect(outOfSight(p)).toEqual(["b"]);
+  await fold(p, "Last");
+  await caretIn(p, 0, 1);
+  expect(await step("ArrowRight")).toEqual({ path: [0, 0], offset: 1 });
+  expect(outOfSight(p)).toEqual(["b", "c"]);
+});
+
+test("the browser's Find opens the folded beats, whose text it couldn't see", async () => {
+  const p = await open({}, THREE);
+  await fold(p, "She crosses");
+  await p.press(document.body, "f", { ctrlKey: true });
+  expect(outOfSight(p)).toEqual([]);
+});
+
+test("Beats folds every text to a card, one opens in place, and Text shows it all", async () => {
+  const p = await open(
+    { content: [...TEXT, paragraph("p3", "Of no beat.")] },
+    THREE,
+  );
+  await caretIn(p, 0, 2);
+  await act(async () => p.services.pageView.show("beats"));
+  expect(outOfSight(p)).toEqual(["p1", "p2", "p3"]);
+  expect(p.session().editor.selection).toBeNull();
+  expect(p.card("It ends").textContent).toContain("2 words");
+  await p.click("Show the text of It ends");
+  expect(outOfSight(p)).toEqual(["p1", "p3"]);
+  // Written there, it is the beat's as anywhere.
+  await caretIn(p, 1, 0);
+  await act(async () => p.session().editor.tf.insertText("Then "));
+  expect(p.text()[1]).toBe("Then Night fell.");
+  expect(outOfSight(p)).toEqual(["p1", "p3"]);
+  // Text of no beat has no card: a caret in it brings back the whole page.
+  await caretIn(p, 2, 0);
+  expect(p.services.pageView.get()).toBe("both");
+  await act(async () => p.services.pageView.show("text"));
+  expect(outOfSight(p)).toEqual([]);
+  expect(p.query(".beats")).toBeNull();
+  expect(p.query(".sheet style")).toBeNull();
+});
+
+// ------------------------------------------------------------------ Moving
+
+test("Ctrl+Z in a header takes back a move, and Ctrl+Shift+Z makes it again", async () => {
+  const p = await open({}, [...THREE, ["Dawn"]]);
+  const order = () => p.names().join();
+  const is = (...names: string[]) =>
+    p.until(() => order() === names.join(), names.join());
+  // One without text past another: only the order changes.
+  await act(async () => p.name("Dawn")?.focus());
+  await p.press(p.here(), "ArrowUp", { altKey: true });
+  await is("She crosses", "She waits", "Dawn", "It ends");
+  await p.until(() => p.here()?.value === "Dawn", "the caret with it");
+  await p.press(p.here(), "ArrowUp", { altKey: true });
+  await is("She crosses", "Dawn", "She waits", "It ends");
+  expect(p.text()).toEqual(["Mara crossed the flats.", "Night fell."]);
+  await p.until(() => p.here()?.value === "Dawn", "the caret with it again");
+  await p.press(p.here(), "z", { ctrlKey: true });
+  await is("She crosses", "She waits", "Dawn", "It ends");
+  await p.press(p.name("Dawn"), "Z", { ctrlKey: true, shiftKey: true });
+  await is("She crosses", "Dawn", "She waits", "It ends");
+  // From its grip, one with text; and back by the notice.
+  const grip = p.button("Move It ends");
+  await p.press(grip, "ArrowUp");
+  await is("She crosses", "Dawn", "It ends", "She waits");
+  await p.until(() => p.query(".beats-notice") !== null, "the notice");
+  await p.click("Undo", p.query(".beats-notice") ?? undefined);
+  await is("She crosses", "Dawn", "She waits", "It ends");
+});
+
+test("Ctrl+Z in a sentence being changed is the field's own", async () => {
+  const p = await open({}, THREE);
+  await act(async () => p.name("She waits")?.focus());
+  await p.type(p.here(), "She waits longer");
+  await p.press(p.here(), "z", { ctrlKey: true });
+  expect(p.here()?.value).toBe("She waits longer");
+});
+
+// ------------------------------------------------------------------ Links
+
+test("a beat's links show and change on the beat alone, and unlinking can be undone", async () => {
+  const storage = createMemoryStorage();
+  (
+    await addSceneWithDocument(storage, {
+      id: DOC,
+      title: "The Mill",
+      content: TEXT,
+      updatedAt: 1,
+    })
+  )._unsafeUnwrap();
+  for (const [id, text] of [
+    ["salt", "The salt is stolen."],
+    ["mill", "The mill is empty."],
+  ] as const)
+    (
+      await executeStoryCommand(storage, {
+        type: "addFact",
+        id,
+        text,
+        about: [],
+      })
+    )._unsafeUnwrap();
+  const p = await open({ storage }, THREE);
+  // One with none has nothing to say about it.
+  expect(p.query(".beat-links")).toBeNull();
+  await act(async () => p.name("She crosses")?.focus());
+  await p.click("Link a record", p.card("She crosses"));
+  await p.type(p.query(".beat-picker input"), "salt");
+  expect(p.query(".beat-picker [role=listbox]")?.textContent).toBe(
+    "The salt is stolen.Fact",
+  );
+  await p.press(p.query(".beat-picker input"), "Enter");
+  await p.until(() => p.query(".beat-link") !== null, "the link");
+  expect(p.query(".beat-link")?.textContent).toBe(
+    "Reveals The salt is stolen.",
+  );
+  const stored = async () => {
+    const story = (await loadStory(storage))._unsafeUnwrap();
+    return {
+      beat: story.beats.find((b) => b.name === "She crosses")?.reveals,
+      scene: story.scenes[0]?.reveals,
+    };
+  };
+  const salt = { kind: "fact", id: "salt" };
+  expect(await stored()).toEqual({ beat: [salt], scene: [] } as never);
+
+  // The editor's own save keeps what the command linked.
+  const name = p.name("She crosses");
+  await act(async () => name?.focus());
+  await p.type(name, "She crosses at dusk");
+  await act(async () => name?.blur());
+  await p.until(
+    () =>
+      p.controller.state
+        .get()
+        .beats.some((b) => b.name === "She crosses at dusk"),
+    "the new sentence",
+  );
+  await act(async () => p.controller.flush());
+  const renamed = (await loadStory(storage))._unsafeUnwrap();
+  expect(
+    renamed.beats.find((b) => b.name === "She crosses at dusk")?.reveals,
+  ).toEqual([salt] as never);
+
+  await act(async () => p.name("She crosses at dusk")?.focus());
+  await p.click("Unlink The salt is stolen.");
+  await p.until(() => p.query(".beat-link") === null, "it to go");
+  await p.click("Undo", p.query(".beats-notice") ?? undefined);
+  await p.until(() => p.query(".beat-link") !== null, "it back");
 });

@@ -20,6 +20,7 @@ import { createAppAgentMarks } from "./agent-marks";
 import { type AppUpdate, createAppUpdate } from "./app-update";
 import { createArticleDrafts, isArticleSubject } from "./article-drafts";
 import { createArticles } from "./articles";
+import { createBeatFolds } from "./beat-folding";
 import { createBible } from "./bible";
 import { createCoAuthor } from "./co-author";
 import { createDocumentWork } from "./document-work";
@@ -428,6 +429,7 @@ export async function createAppServices(
     manuscript,
     layers: createLayerStore(keyValue, workspace.worldId),
     pageView: createPageViewStore(keyValue, workspace.worldId),
+    beatFolds: createBeatFolds(keyValue, workspace.worldId),
     timelineView: createTimelineViewStore(keyValue, workspace.worldId),
     storageNotice: createStorageNoticeStore(keyValue),
     sidebar,

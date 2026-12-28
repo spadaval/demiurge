@@ -205,6 +205,37 @@ describe.each([
     expect(again.beats.state.get().anchors).toMatchObject({ b: "y" });
   });
 
+  test("two beats without text swap as one step of Ctrl+Z and redo, between the typing around it", async () => {
+    const storage = await world();
+    const { session, beats, settled } = await open(storage);
+    const { editor } = session;
+    // Only x keeps its text.
+    (await beats.anchorBlocks(["b", "c"], null))._unsafeUnwrap();
+    const type = (text: string) =>
+      editor.tf.insertText(text, { at: editor.api.end([0]) as never });
+    const now = async () => {
+      await settled();
+      const { ids, blocks } = await stored(storage);
+      return [ids.join(""), blocks.join(""), editor.api.string([0])];
+    };
+    type("1");
+    (await beats.reorderBeats(["x", "z", "y"]))._unsafeUnwrap();
+    type("2");
+    expect(await now()).toEqual(["xzy", "abcd", "a12"]);
+    editor.tf.undo();
+    expect(await now()).toEqual(["xzy", "abcd", "a1"]);
+    editor.tf.undo();
+    expect(await now()).toEqual(["xyz", "abcd", "a1"]);
+    editor.tf.undo();
+    expect(await now()).toEqual(["xyz", "abcd", "a"]);
+    for (let i = 0; i < 3; i++) editor.tf.redo();
+    expect(await now()).toEqual(["xzy", "abcd", "a12"]);
+    // The order as it is already is no step.
+    const steps = editor.history.undos.length;
+    (await beats.reorderBeats(["x", "z", "y"]))._unsafeUnwrap();
+    expect(editor.history.undos).toHaveLength(steps);
+  });
+
   test("a reorder, its Ctrl+Z and its redo are each one save of prose, order and beats", async () => {
     const storage = await world();
     const { session, beats, settled, ids } = await open(storage);

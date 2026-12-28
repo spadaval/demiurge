@@ -1,6 +1,6 @@
 /**
  * The running app open on one document, for tests of what stands around its
- * text: the beats in the margin, the bar along the bottom and its tools.
+ * text: the beats above their text, the bar along the bottom and its tools.
  */
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { errAsync, okAsync } from "neverthrow";

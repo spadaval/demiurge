@@ -4,7 +4,7 @@
  */
 import { addArticleDocument, loadStory } from "../src/story/store";
 import { listTopics } from "../src/talk/records";
-import { seed, withStorage } from "./trial-world";
+import { seed, seedBeats, withStorage } from "./trial-world";
 
 const SCENE = "doc-arrival";
 
@@ -15,9 +15,14 @@ const p = (id: string, text: string) => ({
 });
 
 const trial = {
-  /** The lighthouse story, with prose in Mara's article too. */
+  /** The lighthouse story, with beats, and prose in Mara's article too. */
   seed: async () => {
     await seed();
+    await seedBeats(SCENE, [
+      { id: "lands", name: "Mara lands.", blocks: ["b_arr1"] },
+      { id: "waits", name: "Nobody has written this." },
+      { id: "counts", name: "She counts the barrels.", blocks: ["b_arr2"] },
+    ]);
     return withStorage(async (storage) => {
       (
         await addArticleDocument(

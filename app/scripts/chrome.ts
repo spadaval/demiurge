@@ -180,11 +180,18 @@ export type Page = Chrome["page"];
 /** Windows up to the Fold's inner display, on its side too, are touched. */
 export const isTouched = (width: number) => width <= 971;
 
+/** The windows Demiurge is made for, less what the Fold's browser takes. */
+const HEIGHTS: Readonly<Record<number, number>> = {
+  320: 640,
+  875: 915,
+  3840: 2160,
+};
+
 /** Lays the page out `width` pixels wide, with touch where a phone or tablet has it. */
 export async function setWidth(page: Page, width: number) {
   await page.send("Emulation.setDeviceMetricsOverride", {
     width,
-    height: width === 320 ? 640 : 900,
+    height: HEIGHTS[width] ?? 900,
     deviceScaleFactor: 1,
     mobile: false,
   });
@@ -209,6 +216,40 @@ export async function saveShot(
     join(folder, `${name}.png`),
     Buffer.from(result.data, "base64"),
   );
+}
+
+/**
+ * Drags from the middle of what `element` finds to `y`, with a finger or the
+ * mouse. `before` runs with it still held.
+ */
+export async function drag(
+  page: Page,
+  element: string,
+  y: number,
+  touch: boolean,
+  before?: () => Promise<unknown>,
+) {
+  const at = (await page.evaluate(middle(element))) as {
+    x: number;
+    y: number;
+  } | null;
+  if (!at) throw new Error(`nothing to drag: ${element}`);
+  const steps = Array.from({ length: 6 }, (_, i) => ({
+    x: at.x,
+    y: at.y + ((y - at.y) * (i + 1)) / 6,
+  }));
+  if (touch) await fingers(page, "touchStart", [at]);
+  else await mouse(page, "mousePressed", at.x, at.y, { buttons: 1 });
+  for (const step of steps) {
+    if (touch) await fingers(page, "touchMove", [step]);
+    else await mouse(page, "mouseMoved", step.x, step.y, { buttons: 1 });
+    await sleep(16);
+  }
+  await before?.();
+  if (touch) await fingers(page, "touchEnd", []);
+  else await mouse(page, "mouseReleased", at.x, y);
+  // Chrome takes a tap this soon after a finger's drag for the end of a fling.
+  await sleep(touch ? 600 : 80);
 }
 
 /** The middle of what an expression finds, evaluated in the page. */
@@ -263,6 +304,9 @@ const KEYS: { readonly [key: string]: number } = {
   Delete: 46,
   F2: 113,
   Escape: 27,
+  Backspace: 8,
+  Home: 36,
+  End: 35,
   " ": 32,
   z: 90,
 };

@@ -287,13 +287,13 @@ The palette is **Obsidian & Bone**: near-black surfaces in close steps, and bone
 | `--warn-fill`, `--warn-rule` | `#261f12`, `#57441e` | A warning's background and its edge |
 | `--ai` | `#ff7657` | Text the model wrote, waiting for the writer's judgement |
 | `--ai-wash` | `rgb(255 118 87 / 0.08)` | The same, behind the words |
-| `--subtext` | `#f2cf3f` | What is implied |
+| `--subtext` | `#f2cf3f` | What is implied, told to the reader or kept from them |
 | `--say-0` to `--say-4` | in `styles.css` | Speakers |
 | `--kind-*` | in `styles.css` | Kinds of article |
 
 - **`accent`** is the line under the current tab, the current scene's number, a drop line, the caret and the focus ring, and the small marks for what waits or is at work, such as the dot on a button. It never colours a paragraph or fills a button, because focus would stop standing out. Its one fill is `tint`, behind the sidebar's current row and the chosen half of its switch.
-- **`time`** is a story date or a span wherever it appears, the place and progress in an article's Horizon Bar, and the control that opens the events nested in one.
-- **`arc`** is an Etude's name or badge while it is active, and the verbs that enter or resolve one. An Etude never takes `accent`, which would say that it is the open one.
+- **`time`** is a story date or a span wherever it appears, a beat's verb for the event it shows or a flashback, the place and progress in an article's Horizon Bar, and the control that opens the events nested in one.
+- **`arc`** is an Etude's name or badge while it is active, the verbs that enter or resolve one, and a beat's verbs for what it plants, pays off, tests or relies on. An Etude never takes `accent`, which would say that it is the open one.
 - **`good` and `danger`** colour the verb of a change in the story, as in "obtained" and "lost". The verb is always written, so the hue is never the only sign. The names after it stay in ordinary ink.
 - **`danger` or `warn`.** What the writer is about to destroy is `danger`. What went wrong is `warn`: a save that failed, a value that was refused.
 - **`ai`** is the segment in the prose, and the same draft in Write and in a comparison.
@@ -341,17 +341,19 @@ The app is made for two screens: a full 4K window (3840 by 2160 at 100%), and th
 
 - **Writing is in the middle.** Prose is 640px wide and centred, in a scene and in an article. Every other page is centred too, with its text from the left: 640px wide, or 960px where a page has columns. Every page starts 56px down. From 2800px it is 760px and 1200px wide, 80px down.
 - **Fills hang outside the text edge.** A field's or a hovered row's padding goes into the margin, so words stay aligned whether or not a box shows.
-- **The writing page** has three columns: what is planned on the left ([beats](#beats)), the text, and what it is checked against on the right (notes, Details, an article). The side columns share what the prose leaves, are kept when they are empty, and never move the text.
+- **The writing page** has the text in the middle, with what is planned in it above each part ([beats](#beats)), and what it is checked against on the right (notes, Details, an article). The left margin holds only what moves and folds a beat. The side columns share what the prose leaves, are kept when they are empty, and never move the text.
 - **A bar along the foot** of a document holds what is about the whole of it. See [the bar and the right column](#the-bar-and-the-right-column).
 
 **The page's own width decides its columns**, through container queries on `pane`. The window's width can't, because the sidebar takes a share that changes.
 
 | Page width | What changes |
 | --- | --- |
-| 1080px and more | The three columns on the writing page. A structured page may dock a `.side-panel` |
-| Below 1080px | One column. Each beat stands above its text, notes follow the prose, and what the bar opens is a sheet above it |
+| 1080px and more | The right column on the writing page. A structured page may dock a `.side-panel` |
+| Below 1080px | One column. Notes follow the prose, and what the bar opens is a sheet above it |
+| Below 840px | A beat's grip and arrow stand before its sentence, because the margin has no room for them |
 | Below 960px | A 24px margin |
 | 720px and below | The tab strip's controls fold into one "⋯" |
+| Below 480px | A beat has no grip, and its menu moves it |
 | 540px and below | A 16px margin, one tab, and a list of the others |
 
 **Structured pages** are the ones that aren't prose.
@@ -373,7 +375,7 @@ One page shows at a time, and the tabs hold the others.
 
 ### Named rules
 
-**The Kept Place Rule.** Prose moves only when the co-author opens or closes. The page is then scrolled so that the line being read is still in sight, and `bun run shots` measures that (`keepsLine`). A layer may change only colour, background size and opacity. Anything else that opens over or beside prose is out of the flow, and the room it needs is kept while it is closed.
+**The Kept Place Rule.** Prose moves only when the co-author opens or closes, and when a beat above it opens, folds or moves. In Text no beat ever moves it. A press in the prose that closes a beat's header scrolls the page by as much, so that the pressed line stays under the pointer. When the co-author opens, the page is scrolled so that the line being read is still in sight, and `bun run shots` measures that (`keepsLine`). A layer may change only colour, background size and opacity. Anything else that opens over or beside prose is out of the flow, and the room it needs is kept while it is closed.
 
 **The One Page Rule.** The app shows one page at a time, so the writer has one place to look; reference material opens in a column beside it. The co-author is the one thing beside every page. Tasks that end, such as Find, Worldlines and Settings, are dialogs.
 
@@ -453,8 +455,8 @@ Layers mark what the world knows about a scene: speakers, story time, subtext, w
 - **AI-made text** has a faint wash and a vermilion left edge, and a foot under the words with Accept, Regenerate, Request and the model's name. The foot stays in sight while a long text runs off the page. It reaches 16px past the prose on both sides and takes no room above it, so its words stay where they are when it is accepted.
   - Once a place has more than one result, "Version 2 of 3" stands between two arrows after Regenerate, in neutral ink, because it says which text this is and not who wrote it. At either end the arrow is `aria-disabled`, so it keeps focus.
   - Each version is a block of its own. After an arrow or Regenerate, focus goes to the same action on the text that took its place, unless it has moved elsewhere. While the new text is written, focus is on the foot, one Tab before Stop.
-  - Accept puts the caret after the accepted words, and a notice says where the other versions are: beside the beat they are drafts of, or under Earlier versions. None of them is offered as the original, since none is the writer's.
-  - Beside the beat it is for, it has the edge alone, because a scene drafted throughout would be all wash. Its actions stand in the gap under it while the pointer or the caret is in it.
+  - Accept puts the caret after the accepted words, and a notice says where the other versions are: with the beat they are drafts of, or under Earlier versions. None of them is offered as the original, since none is the writer's.
+  - Under the beat it is for, it has the edge alone, because a scene drafted throughout would be all wash. Its actions stand in the gap under it while the pointer or the caret is in it.
 - **The agent's mark** (`agent-mark-view.tsx`) is a 2px `ink-3` rule in the margin beside a paragraph an agent wrote or changed. The text is the writer's manuscript, changed because they asked, so it takes no vermilion. It goes when the paragraph is edited, the change is undone or it is dismissed.
   - Pressing it opens a card with what was asked, "Open the request" and "Dismiss". Below 960px there is no margin to press, so the words "Agent’s edit" stand in the gap above the paragraph.
   - The marks are one tab stop before the prose. ↑ and ↓ move between them, and dismissing one moves focus to the next. A read-only tab shows them without Dismiss.
@@ -467,8 +469,13 @@ A `.ref` is ink with a quiet underline. Use it for a link to a record in text. A
 
 A beat is one sentence saying what happens. Its text is a draft of it, so the plan is what the writer keeps and the prose can be tried again (`beats.tsx`).
 
-- A beat with text hangs in the left margin, level with its first line. One without text stands where its text will go, beside "Not written yet. Type here, or draft it."
-- At rest a beat is its sentence, in `ink-3`. The one in use, or whose text has the caret, is amber and shows the rest: Keep hidden (what the reader mustn't learn yet), the switch between drafts, and "Ask for another draft…", where the writer says what to do differently.
+- **A beat is a header above its text**, on the text's own edge, at every width. One without text stands where its text will go, over "Not written yet. Type here, or draft it."
+- **The headers are not in the editor.** They are drawn over room that the paragraphs keep as margin, so the caret, Backspace, a selection, copying and a phone's keyboard meet only the text, exactly as with the headers hidden. `bun run check:beats` presses the same keys with and without them and compares.
+- At rest a beat is its sentence, in `ink-3`, and what it links. A beat whose text has the caret is amber. The one in use also shows the rest: Keep hidden (what the reader mustn't learn yet), the switch between drafts, and "Ask for another draft…", where the writer says what to do differently.
+- **What it links** stands under the sentence, verb first: Shows, Reveals, Hints at, Holds back, Plants, Pays off, Tests, Relies on. Only the verb has a hue, and the name opens the record. In use, each has a way to unlink, and "+" opens a picker: how, then a search over the story's records. Unlinking can be undone from the notice.
+- **It folds.** The arrow hides a beat's text and leaves its sentence and word count. The paragraphs stay in the document and only CSS hides them. A fold is kept for the world, and holds only for the text it was made over, so anything that changes the text opens it: Undo, the co-author, another device. Folding lets go of a caret inside. A caret or a selection that gets into folded text opens it, except that ← and → step over it, and Ctrl or ⌘+F opens every fold, because the browser's Find can't see hidden text.
+- **It moves** by its grip, with the mouse or a finger, by ↑ and ↓ on the grip, or by Alt+↑ and Alt+↓. An amber line shows where it would go, the page scrolls near its edges, and Escape gives up. A beat takes its paragraphs along. Every move is one step of Ctrl+Z and Redo, also where only the order of two unwritten beats changed, and Ctrl+Z works from the header too. A notice offers Undo for 8 seconds, since the Fold has no Ctrl+Z.
+- With a mouse, the grip, the arrow and the menu show on hover and in use. A folded beat's arrow, and with touch all of them, always show.
 - Draft is offered only while a beat has no text. After that, Regenerate under the AI text writes another, for the beat as it is now. Text that is accepted or the writer's own has no Regenerate, so a new draft of it is asked for in words.
 - **Drafting** puts the text in the page at once. A new draft replaces the text when it is complete, and the old text stays one press of ‹ away. A draft that fails or is stopped changes nothing. One that finishes after its beat was changed is kept on the beat, with Use it.
 - **Changing a beat that has text changes the text to match**, as soon as the beat is left. The model is asked to change as little as it can, and only this beat's text can change. The beat then says "The text was changed to match", with Put it back and Keep. Text that still fits is left alone.
@@ -477,7 +484,7 @@ A beat is one sentence saying what happens. Its text is a draft of it, so the pl
 - Whatever the writer touched last stays as it is, and the other side moves.
 - Enter adds the next beat, Ctrl or ⌘+Enter drafts a beat that has no text, Alt+↑ or Alt+↓ moves the beat with its text, Escape puts the sentence back, and Backspace in an empty one removes it. "+ Beat here" starts one at the paragraph under the pointer, and Beat in the selection's toolbar does the same.
 - "Suggest beats" reads a scene written without any. Nothing is saved until Keep.
-- The bar's **Beats, Both and Text** choose what the page shows. Text is the prose alone, without the names' lines.
+- The bar's **Beats, Both and Text** choose what the page shows. Beats is a list of cards to put in order, with every text folded away, and one opens in place until the page is reloaded. A caret put in text of no beat brings back Both, because that text has no card. Text is the prose alone, without the names' lines, and nothing of the beats is on the page.
 - Only scenes have beats. An article is one text.
 
 ### The end of a scene

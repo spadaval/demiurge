@@ -34,7 +34,7 @@ import { LAYERS } from "~/layers/model";
 import type { Fetch } from "~/llm/types";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
-import type { ArticleRef } from "~/story/commands";
+import type { ArticleRef, StoryCommand } from "~/story/commands";
 import { formatRef } from "~/story/refs";
 import {
   addArticleDocument,
@@ -88,6 +88,25 @@ const SEALED_DOOR_BEATS: readonly {
   { name: "Kesh lifts the lamp to see her hand.", blocks: ["p-lifted"] },
   { name: "She lies to him about what it means.", blocks: [] },
   { name: "From inside, something knocks.", blocks: [] },
+];
+
+const beat = (id: string) => ({ sceneId: DEMO_SCENE, id });
+const SEALED_DOOR_LINKS: readonly StoryCommand[] = [
+  { type: "setBeatEvents", ...beat("beat-2"), depicts: ["door-visit"] },
+  {
+    type: "setBeatLinks",
+    ...beat("beat-2"),
+    how: "reveals",
+    refs: [{ kind: "event", id: "sealing" }],
+  },
+  {
+    type: "setBeatLinks",
+    ...beat("beat-2"),
+    how: "withholds",
+    refs: [{ kind: "fact", id: "ardelia-sister" }],
+  },
+  { type: "setBeatPressures", ...beat("beat-2"), pressures: ["be-forgiven"] },
+  { type: "setBeatEvents", ...beat("beat-3"), depicts: ["tide-turns"] },
 ];
 
 interface SceneSeed {
@@ -603,6 +622,9 @@ export async function seedDemoWorld(
     ),
     "beats",
   );
+  // What the beats tell and set up, through the story's own commands.
+  for (const command of SEALED_DOOR_LINKS)
+    await unwrap(executeStoryCommand(storage, command, now), command.type);
   const tide = SEALED_DOOR_TIDE;
   await unwrap(
     storage.annotations.save(
