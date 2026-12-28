@@ -19,32 +19,26 @@ created_at: 2026-12-28T06:57:13.029Z
 
 ## Goal
 
-Surface the D&D-style character + Narrative Director simulation flow cleanly inside "What happens next" and Scene tools, and perform full assembled end-to-end verification across all mission pillars (typed beats, Notion-style Beat Editor, TS world rules, pacing/counterfactuals, and simulation).
+Surface the D&D-style blindfolded actor + Narrative Director simulation flow cleanly inside "What happens next" and Scene tools, letting writers inspect honest actor moves and Director proposals before committing typed beats in one Undoable batch.
 
-See [design.md](../../missions/worldcrafter-whvh/design.md) §§3 and 4 and mission criteria 4 through 8.
+See [design.md](../../missions/worldcrafter-whvh/design.md) §§3 and 4.
 
-Owes mission criterion 8:
-- Integrate **Simulate** into [next-scene.tsx](../../../app/src/app/next-scene.tsx) ("What happens next", beside **Suggest**) and scene planning/editor tools:
-  - Actor selector chips (pre-populated from scene/recent actors), optional situation input, **Run** / **Stop**, and link to inspect every stored player/Director request.
-  - Expandable blindfolded actor move cards (action, line, reasoning) + Director synthesis showing editable proposed typed beats and any upstream `retconSuggestions`.
-  - **Accept as scene / beats** commits the new scene or typed beats into `storyRecords` in one Undoable batch; **Regenerate Director** reruns only the GM synthesis over the same honest player moves; **Discard** clears without touching canon.
-  - Follows `DESIGN.md` Obsidian & Bone rules (zero explanatory subtitles, responsive on 4K `3840x2160` and Z Fold `875x915` with `44px` touch targets, departure guards for in-flight runs).
-- Update `PRODUCT.md` and `DESIGN.md` with the shipped capabilities and UI rules.
-- Run full assembled verification on `master`:
-  - `cd app && bun run check` and `cd app && bun run build`
-  - Headless browser trials: `bun run check:script`, `bun run check:arrows`, `bun run check:undo`, `bun run check:regenerate`, `bun run check:first-prose`, `bun run check:co-author`, `bun run check:sync`
-  - Sync & merge trials: `bun scripts/combine-trial.ts` and `bun scripts/sync-builds-trial.ts`
-  - Visual screenshots: `bun run shots <dir>` on 4K (`3840x2160`) and Z Fold (`875x915`), visually inspected
-  - Fresh read-only usability walkthrough of the new Beat Editor, World Rules UI, Pacing/Counterfactual view, and Simulation flow (with only a writer's goal, not the code or brief).
+Owes mission criterion 10:
+- Integrate **Simulate** into `app/src/app/next-scene.tsx` ("What happens next", beside **Suggest**) and Scene planning/editor tools:
+  - Actor selector chips (pre-populated from scene/recent actors), **Room situation** input (actor-visible context), collapsible **Director notes** input (author-only guidance), **Run** / **Stop** (with departure guard for in-flight runs), and request-inspection links for every stored player/Director call.
+  - Clear prompt when a scene has no placed opening event (refusing to guess chronology).
+  - Expandable blindfolded actor move rows (action, spoken/internal line, reasoning, `wouldChangeMindIf`) + Director synthesis displaying editable proposed typed beats and any upstream `retconSuggestions`.
+  - **Accept as scene / beats** commits the new scene or typed beats into `storyRecords` (migrating legacy beats via `ensureSceneBeatsMigrated` if needed) in one Undoable batch; **Regenerate Director** re-runs only the GM pass over the same actor moves; **Discard** clears cleanly.
+- Follow `DESIGN.md` Obsidian & Bone rules (zero explanatory subtitles, responsive on `3840x2160` and `875x915` with `44px` touch targets), add explicit `shots.ts` fixtures for the simulation strip, and update `PRODUCT.md` and `DESIGN.md`.
 
 ## Ready for review
 
-- [ ] **Simulate** is wired into "What happens next" and Scene tools: writers can select actors, run/stop blindfolded Player passes + Director pass, inspect stored requests, review actor moves, Director beats, and retcon suggestions, regenerate the Director pass, and accept proposed typed beats in one Undoable batch (or discard).
-- [ ] `PRODUCT.md` and `DESIGN.md` accurately document typed beats, Notion-style Beat Editor, custom TS world rules, pacing/counterfactual diagnostics, and D&D simulation.
-- [ ] Full assembled checks pass: `bun run check`, `bun run build`, `bun run check:script`, `bun run check:arrows`, `bun run check:undo`, `bun run check:regenerate`, `bun run check:first-prose`, `bun run check:co-author`, `bun run check:sync`, `combine-trial.ts`, `sync-builds-trial.ts`, and `bun run shots` (4K and Z Fold, visually inspected with zero overflow or covered controls).
-- [ ] A fresh read-only agent tries the new Beat Editor, World Rules UI, and Simulation flow with only a writer's goal and reports no blocking usability issues.
+- [ ] **Simulate** is wired into "What happens next" and Scene tools with actor chips, separate actor-visible situation and author-only Director notes, Run/Stop + departure guards, stored request inspection, expandable blindfolded actor rows, editable proposed typed beats + `retconSuggestions`, Regenerate Director, one-Undo Accept (using `ensureSceneBeatsMigrated`), and Discard.
+- [ ] Unplaced scenes cleanly prompt for story-time placement instead of guessing an epistemic cutoff.
+- [ ] `PRODUCT.md` and `DESIGN.md` document typed beats, Notion-style Beat Editor, custom TS world rules, pacing/counterfactual diagnostics, and D&D simulation; `shots.ts` includes simulation fixtures passing on 4K (`3840x2160`) and Z Fold (`875x915`) with zero overflow and visual screenshot inspection.
+- [ ] `cd app && bun run check` and `cd app && bun run build` pass.
 
 ## Scope
 
-In: Simulation UI wiring (`next-scene.tsx`, scene tools, CSS), `PRODUCT.md`/`DESIGN.md` updates, component/browser tests, and full assembled verification of mission `worldcrafter-whvh`.
-Out: Connecting Story Trees to the World bible, full in-browser `tsc` bundling, or unrelated backlog missions (`worldcrafter-ezlm`, `worldcrafter-qltf`).
+In: Simulation UI (`next-scene.tsx`, scene tools, CSS), `PRODUCT.md`/`DESIGN.md` updates, component tests, and `shots.ts` simulation fixtures.
+Out: Full assembled mission verification & fresh usability walkthrough (`worldcrafter-2qic`).

@@ -19,29 +19,28 @@ created_at: 2026-12-28T06:56:59.637Z
 
 ## Goal
 
-Give writers and agents the backward-verification and structural-diagnostic half of the TLA+ story engine: a deterministic pacing oscilloscope over the manuscript and an in-memory counterfactual evaluator ("if I change X or pick candidate Y, what breaks?").
+Provide the deterministic structural pacing signals (needed by the Narrative Director's board and Continuity) and an explicit-patch counterfactual evaluator ("if I apply this hypothetical edit, what invariants, custom rules, canon anchors, and disclosures change?") without mutating stored data or closing `worldcrafter-9vtb`.
 
-See [architecture.md](../../missions/worldcrafter-whvh/architecture.md) §7 and [design.md](../../missions/worldcrafter-whvh/design.md) §2.
+See [decisions.md](../../missions/worldcrafter-whvh/decisions.md) Fork 4, [architecture.md](../../missions/worldcrafter-whvh/architecture.md) §7, and [design.md](../../missions/worldcrafter-whvh/design.md) §2.
 
-Owes mission criterion 6:
-- Build pure `app/src/story/pacing.ts` (zero LLM calls):
-  - Computes per-scene structural delta counts (state changes, `Count` moves, `DriveTurn`s, `Knowledge` boundaries, `Relationship`/`Membership` changes, `reveals`/`implies`, `ReaderQuestion` opens/answers) via `worldStateAt`, `sceneWorldContext`, and `effectiveSceneLinks`.
-  - Reports `zeroDeltaStretches`, `overduePlants`, `staleQuestions`, and `threadGaps` (Etudes / major actors absent across long stretches) as neutral diagnostic signals (never scalar scores or reasons to delete).
-- Build pure `app/src/story/counterfactual.ts`:
-  - Evaluates a hypothetical `WriteArgs` patch, `StoryCommand[]`, or `OpenQuestion` candidate answer against an in-memory clone of the story (never mutating `StorageAdapter`).
-  - Runs `storyContradictions`, `runWorldRules` (enabled `StoryRule`s), `analyzePacing`, and disclosure-order comparison to return a structured `CounterfactualReport` (`addedContradictions`, `resolvedContradictions`, `addedRuleFindings`, `resolvedRuleFindings`, `affectedCanonAnchors`, `shiftedDisclosures`, `pacingDelta`).
-- Expose both in:
-  - Continuity / Pacing diagnostic UI and `OpenQuestion` candidate "Try impact" inspection (compact, Obsidian & Bone, zero overflow on 4K and Z Fold).
-  - Co-author `check` / `run` script helpers so the Co-author can inspect pacing and run counterfactual "what if" diffs before committing structural reworks (also informing/superseding `worldcrafter-9vtb` once landed).
+Owes mission criterion 8:
+- Build pure synchronous `app/src/story/pacing.ts` (zero LLM calls):
+  - Computes per-scene structural delta counts (state changes, `Count` moves, `DriveTurn`s, `Knowledge` boundaries, `Relationship`/`Membership` changes, `reveals`/`implies`, `ReaderQuestion` opens/answers) over `worldStateAt`, `sceneWorldContext`, and `effectiveSceneLinks`.
+  - Reports `zeroDeltaStretches`, `overduePlants`, `staleQuestions`, and `threadGaps` as neutral diagnostic signals (never scalar fitness scores).
+- Build `app/src/story/counterfactual.ts` with clean sync/async separation:
+  - Pure synchronous `evaluateStoryDiff(before, after)` reporting `addedContradictions`, `resolvedContradictions`, `affectedCanonAnchors`, `shiftedDisclosures`, and `pacingDelta`.
+  - Async `evaluateCounterfactual(story, patch, { sandbox? })` applying an explicit hypothetical `WriteArgs` / `StoryCommand[]` patch to an in-memory clone (never touching `StorageAdapter`), running `evaluateStoryDiff`, and optionally running enabled `StoryRule`s via `runWorldRules` while explicitly separating `ruleErrors` and `skippedRules` from `resolvedRuleFindings` (a timed-out or errored rule is never reported as resolved!).
+  - Clearly distinguishes choosing an `OpenQuestion` candidate answer (which records the decision/history) from applying an explicit hypothetical patch (which changes world state). Leaves `worldcrafter-9vtb` (proposing downstream repairs) open for Sumeet.
+- Surface a compact **Pacing** fold inside Continuity (with clickable scene links and `shots.ts` fixture) and expose pacing + explicit-patch counterfactual helpers to Co-author `check` / `run` within the `<= 16,500` char mission ceiling.
 
 ## Ready for review
 
 - [ ] `app/src/story/pacing.ts` deterministically computes per-scene deltas, `zeroDeltaStretches`, `overduePlants`, `staleQuestions`, and `threadGaps` over typed beats and scenes, verified by unit tests.
-- [ ] `app/src/story/counterfactual.ts` evaluates hypothetical edits and `OpenQuestion` candidates strictly in memory, returning exact diffs for built-in contradictions, custom TS `StoryRule` findings, `affectedCanonAnchors`, `shiftedDisclosures`, and pacing changes without touching storage.
-- [ ] Continuity/Pacing view and `OpenQuestion` candidate impact preview render cleanly on 4K and Z Fold (`bun run shots <dir>` passes); Co-author tools expose pacing and counterfactual queries cleanly within schema budget.
+- [ ] `app/src/story/counterfactual.ts` separates pure synchronous `evaluateStoryDiff` from async `evaluateCounterfactual`, applies explicit hypothetical patches strictly in memory without touching storage, reports exact diffs for built-in contradictions, custom TS rule findings, `affectedCanonAnchors`, `shiftedDisclosures`, and `pacingDelta`, and explicitly reports `ruleErrors` / `skippedRules` separately from `resolvedRuleFindings` (tested with a timing-out/throwing rule).
+- [ ] Continuity's Pacing fold renders cleanly on 4K and Z Fold (`shots.ts` fixture passes); Co-author tools expose pacing and counterfactual queries with `eval-coauthor.ts --measure-only <= 16,500` chars; `worldcrafter-9vtb` remains untouched.
 - [ ] `cd app && bun run check` and `cd app && bun run build` pass.
 
 ## Scope
 
-In: `pacing.ts`, `counterfactual.ts`, Continuity/Pacing and `OpenQuestion` impact UI, Co-author query/script integration, and unit/UI tests.
-Out: LLM-driven character simulation (`worldcrafter-cwqk`) and "What happens next" simulation UI (`worldcrafter-0tvf`).
+In: `pacing.ts`, `counterfactual.ts`, Continuity Pacing fold + `shots.ts` fixture, Co-author query/script integration, and unit/UI tests.
+Out: Standalone `OpenQuestion` candidate-preview UI or downstream-repair automation (`worldcrafter-9vtb`), LLM actor simulation (`worldcrafter-cwqk`), and Simulation UI (`worldcrafter-0tvf`).

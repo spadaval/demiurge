@@ -1,46 +1,59 @@
 # Decisions — Mission `worldcrafter-whvh`
 
-Architectural and product forks settled for `worldcrafter-whvh` on 2026-12-28.
+Architectural and product forks settled for `worldcrafter-whvh` on 2026-12-28 (revised after round-1 cross-lab plan reviews `1-4kfa` and `1-aq1b`).
 
 ---
 
 ## Fork 1: Where do Beats live, and where do paragraph anchors live?
 
-- **Option A (keep beats in `annotations` and add ref arrays there):** Avoids a new `StoryRecordKind`, but keeps beats completely outside `Story`, `worldStateAt`, `contradictions`, `trace`, `trash`, `wiki` folding, `story.json` CLI export, and Co-author `read`/`write`/`check`.
-- **Option B (move BOTH `Beat` and `anchors` into `storyRecords`):** Puts Plate block IDs inside the story bible, violating `data-model-boundaries.md` Boundary 1 and splitting document content saves from anchor saves across separate collections during live editor typing/splits/undo.
-- **Option C (Chosen — split spec from DOM anchors):** Move `Beat` definitions into `storyRecords` (`StoryRecordKind`: `"beat"`, key `beat/<sceneId>/<beatId>`) and beat order onto `Scene.beats?: string[]` (falling back deterministically when records arrive apart during sync). Keep `anchors: Record<blockId, beatId | null>` in the document's sidecar `AnnotationRecord` (`passage-beats:<documentId>`), saved atomically with `StoredDocument` by `DocumentSession`.
-- **Rationale:** Beats are narrative structure (spec) and belong in `Story` so every query, contradiction check, trace, CLI command, and Co-author tool sees them. Paragraph anchors are editor plumbing tied to Plate block IDs and must stay atomic with prose saves. Legacy `BeatsData` annotations holding old untyped beats migrate lazily/idempotently on first write (and project transparently on read) without breaking untouched worlds or old builds.
+- **Option A (keep beats in `annotations` and add ref arrays there):** Keeps History/Undo/Sync inside one `passage_beats` record, but strands beats outside `Story`, `story.json`, `worldStateAt`, `contradictions`, `trace`, `trash`, `wiki` folding, and Co-author `read`/`write`/`check`.
+- **Option B (move BOTH `Beat` and `anchors` into `storyRecords`):** Puts Plate block IDs inside the story bible, breaking `data-model-boundaries.md` Boundary 1 and splitting live editor paragraph splits/pastes/undos away from `StoredDocument` saves.
+- **Option C (Chosen — `Beat` in `storyRecords`, `anchors` in `passage-beats:<documentId>`, with explicit cross-collection History/Undo/Sync/migration wiring):**
+  - Move `Beat` definitions into `storyRecords` (`StoryRecordKind`: `"beat"`, key `beat/<encodedSceneId>/<encodedBeatId>`, ref `beat:<sceneId>/<beatId>`) and beat order onto `Scene.beats?: string[]`, registering `Scene.beats` for item-by-item list merging in `sync/combine/merge.ts` (like `mergeSceneOrder`).
+  - Keep `anchors: Record<blockId, beatId | null>` in `passage-beats:<documentId>` using `PASSAGES_SCHEMA_VERSION = 1` (`{ version: 1, beats: [], anchors }`) so `editProse` (`agent/prose-tools.ts`) stays compatible without version breakage.
+  - Explicitly update all cross-collection History/Undo/Sync consumers (`undo/undo.ts` `beatsBack` and `isEmptyPassages`, `undo/plan.ts`, `storage/change-log.ts`, `undo/describe.ts`, `undo/agreed.ts`, `workspace/document-session.ts` `SidecarWrites`, `agent/proposals.ts` `proposalSnapshot`, `sync/combine/trial-steps.ts`).
+  - Provide ONE shared legacy-beat read projection (`mergeLegacyAnnotationBeats`) and ONE shared atomic write migration (`ensureSceneBeatsMigrated`, respecting tombstones so deletions never resurrect) invoked by every beat-writing path (open editor, closed-scene Co-author `write`, simulation Accept).
+- **Rationale:** Even accounting for the full History/Undo/Sync wiring cost surfaced in round-1 reviews, promoting `Beat` into `storyRecords` is the only option that makes beats first-class typed nodes across the entire story engine, CLI, and Co-author while preserving Boundary 1 and atomic prose/anchor saves.
 
 ## Fork 2: Single Plate editor vs. separate Plate editor per beat vs. nested `beat` Slate container
 
-- **Option A (separate Plate editor per beat):** Clean beat isolation, but creates browser `contenteditable` walls breaking cross-beat drag selection, smooth arrow keys, Backspace merges across beats, scene-wide Ctrl-Z, and mounts 15 to 25 heavy Plate instances per scene.
-- **Option B (nested `{ type: "beat", children: [...] }` container in `content/schema.ts`):** Native Slate container, but puts structure IDs into the content tree (reversing `worldcrafter-4vxp`), forces `ai_segment` nesting inside `beat`, migrates every stored document, and requires custom Slate edge handling for Backspace/Enter/paste across beat walls.
-- **Option C (Chosen — single flat Plate editor + Notion-style inline beat chrome):** Keep one Plate editor and the flat content schema untouched. Render inline `contentEditable={false}` beat headers above each beat's first anchored block (plus empty-beat header slots for unwritten beats) with drag handles calling `reorderBeats`, collapse toggles hiding anchored blocks in place, and inline typed link badges. `Beats` view collapses prose into a draggable card deck; `Text` view hides all beat chrome.
-- **Rationale:** Delivers the full Notion-style structural editing UX (zoom up a level, drag-and-drop cards, inline typed contracts) while preserving continuous prose editing, single-stack Undo, `ai_segment`, `block-edits.ts`, and stored document compatibility.
+- **Option A (separate Plate editor per beat):** Creates browser `contenteditable` walls breaking cross-beat selection, smooth arrow keys, Backspace merges, scene-wide Undo, and mounts 15 to 25 Plate instances per scene.
+- **Option B (nested `{ type: "beat", children: [...] }` container in `content/schema.ts`):** Puts structure IDs into the content tree, forces `ai_segment` nesting inside `beat`, migrates every stored document, and introduces Slate container-edge bugs.
+- **Option C (Chosen — single flat Plate editor + inline `contentEditable={false}` beat headers replacing the margin track at both widths):**
+  - Keep `content/schema.ts` flat and unchanged.
+  - Replace the left margin beat track at both 4K and Fold widths with inline `contentEditable={false}` Beat Headers above each beat's blocks (explicitly amending `DESIGN.md:344`'s "never move the text" rule for **Both** mode while keeping **Text** mode completely unmoved).
+  - Preserve every existing beat behavior from `DESIGN.md:466-481`, add typed spec pills, drag-and-drop + keyboard reordering (including story-log Undo for order-only reorders of unwritten beats), per-beat collapse, and a collapsible `Beats` card deck.
+- **Rationale:** Delivers the full Notion-style structural editing UX while keeping continuous prose editing, single-stack Undo, `ai_segment`, `block-edits.ts`, and stored document compatibility intact.
 
-## Fork 3: Custom world ruleset language and execution model
+## Fork 3: TypeScript world ruleset stripping, API, async boundary, and CLI execution
 
-- **Option A (bespoke rule DSL):** Clean static grammar, but adds parser/formatter/prompt-teaching overhead and hits expressiveness walls on graph travel times, faction quorums, or custom magic math.
-- **Option B (TypeScript with full `typescript` compiler in browser):** Real-time type-checking in browser, but bloats the offline PWA bundle by several megabytes.
-- **Option C (imperative rules that mutate world state):** Turns rules into hidden side-effect scripts that conflict with Undo, Worldlines, and sync.
-- **Option D (Chosen — pure read-only TypeScript rules, runtime type-stripped in the existing Worker sandbox):** Rules are pure `(world) => RuleFinding[]` functions stored as `StoryRule` records in `storyRecords`. Before execution in `script-sandbox.ts`'s opaque-origin iframe + Web Worker (`default-src 'none'`, zero storage, zero network, strict timeout), TypeScript syntax is stripped with a tiny pure-JS stripper (`ts-blank-space` or equivalent zero-WASM stripper). Rules never mutate state; failures report `rule_error` without blocking the world.
-- **Rationale:** LLMs write fluent TS immediately, the hardened browser sandbox already exists, pure rules compose seamlessly with `contradictions.ts` and `counterfactual.ts`, and bundle size stays minimal.
+- **Option A (bespoke rule DSL):** Adds parser/prompt overhead and hits expressiveness walls.
+- **Option B (bundle `typescript` or `ts-blank-space`, which depends on `typescript`):** Bloats the offline PWA cache by megabytes.
+- **Option C (async per-call IPC `world.stateAt(eventId)` inside worker):** Forces every rule to be `async`, mismatches `(world) => RuleFinding[]`, and burns IPC round-trip latency inside a 2-second timeout.
+- **Option D (Chosen — lazy-loaded `sucrase`, synchronous-in-worker `RuleWorldSnapshot`, async `WorldRulesService`, CLI non-execution guard):**
+  - Strip TypeScript syntax with `sucrase` (`transforms: ["typescript"]`) in a lazy dynamic-import chunk loaded only when a world has enabled rules (verified at build time; if gzipped chunk > 200 KB, fall back to plain JS rules with JSDoc types).
+  - Pre-serialize a JSON-safe `RuleWorldSnapshot` (plain objects, no `Map`s, preserving `ValueState` certainty/candidates/reasons) once on the host before posting to `script-sandbox.ts`'s isolated Web Worker (`default-src 'none'`, zero storage/network, strict timeout). Inside the worker, rules have ONE synchronous signature: `(world: RuleWorld) => RuleFinding[]`.
+  - Keep `storyContradictions(story)` synchronous for all 7 existing callers. Run custom rules asynchronously in an in-memory `WorldRulesService` (holding `findings`, `errors`, `lastRunAt`) that combines cleanly into Continuity UI, sidebar badge, and Co-author `check`.
+  - Never run stored rules via `scriptInPlace` in the CLI (`scripts/story.ts`): CLI reports enabled rules as `"not executed outside browser sandbox"`. `scriptInPlace` stays strictly test-only for trusted fixtures.
+- **Rationale:** Eliminates the `typescript` bundle bloat, eliminates the CLI privilege-escalation hole, fixes `Map` serialization and sync/async mismatches, and keeps rule execution fast and deterministic.
 
-## Fork 4: How to represent Canon Anchors and Fronts without schema bloat
+## Fork 4: Canon Anchors, Fronts, and Pacing/Counterfactual scope
 
-- **Option A (two brand-new top-level `StoryRecordKind`s: `CanonAnchor` and `Front`):** Duplicates `TimeEvent` and World `Etude` concepts, bloats the 9-point registration surface and Co-author `write` tool schema.
-- **Option B (Chosen — lightweight optional fields on existing records):**
-  - `TimeEvent.canon?: boolean` marks a fixed future canon anchor event (combined with `Scene.reliesOn` / `TimeEvent.location` / `tags` and custom rules to report when upstream edits break reachability).
-  - `Etude.trajectory?: string` (on `scope: "world"` Etudes) records a *Front* ("what happens next if nobody intervenes").
-- **Rationale:** Reuses existing timeline, World Etude, and Co-author concepts with near-zero schema weight while giving the Narrative Director and counterfactual checker exact structured hooks.
+- **Option A (new top-level `CanonAnchor` and `Front` record kinds, plus superseding `worldcrafter-9vtb`):** Adds redundant 9-point record kinds and steps on Sumeet's open decision item `worldcrafter-9vtb`.
+- **Option B (Chosen — lightweight optional fields + decoupled diagnostics):**
+  - `TimeEvent.canon?: boolean` marks fixed future anchor events; `Etude.trajectory?: string` marks a World Etude's default trajectory (*Front*).
+  - `pacing.ts` provides pure deterministic structural signals for Continuity and the Narrative Director.
+  - `counterfactual.ts` evaluates explicit hypothetical patches (`WriteArgs` / `StoryCommand[]`) cleanly, separating sync story diffs from async rule execution and distinguishing `ruleErrors`/`skippedRules` from `resolvedRuleFindings`. Standalone `OpenQuestion` downstream-repair automation (`worldcrafter-9vtb`) stays open for Sumeet.
+- **Rationale:** Zero unnecessary record bloat, exact hooks for the Director and TS rules, and clean boundaries with open human decisions.
 
-## Fork 5: D&D-style simulation architecture (Player passes + Narrative Director)
+## Fork 5: D&D-style Actor Simulation blindfold & `Fact` default
 
-- **Option A (single prompt roleplaying all characters at once):** Cheap (one model call), but suffers from omniscient bleed where Character A subtly reacts to Character B's secrets or the author's planned plot twist.
-- **Option B (autonomous simulation mutating canon directly):** High risk of unwanted world corruption and slop-cannon drift.
-- **Option C (Chosen — epistemically blindfolded per-actor passes + GM/Director synthesis, reviewable before apply):**
-  1. `actor-sim.ts` builds a strict per-actor context packet from `worldStateAt` + `sceneWorldContext`, mechanically excluding everything that actor cannot know or believe (tested for zero leaks).
-  2. Each selected actor runs a separate model call under that blindfold (parallelizable, cancellable, logged in inspectable requests) to produce an honest move + reasoning.
-  3. The Narrative Director (GM) pass receives those honest moves plus the full author board (unresolved `ReaderQuestion`s, unused `plants`, `Count` clocks, active `Etude` Fronts, `canon` anchors, pacing oscilloscope) and outputs reviewable candidate typed beats (plus optional upstream retcon suggestions when honest behavior diverges from a `canon` anchor).
-  4. Nothing writes to canon until the writer accepts (as one Undoable batch) or the Co-author explicitly applies it.
-- **Rationale:** Preserves true epistemic isolation (the core value of running separate character passes), turns divergence into actionable upstream retcon advice rather than character puppeting, and keeps human judgment firmly in the loop.
+- **Option A (single prompt for all actors, or passing `Actor.notes` / raw event summaries / open-world `Fact`s):** Causes omniscient bleed, breaks dramatic irony when an actor believes a false `Version`, or leaks unrecorded author secrets.
+- **Option B (Chosen — strict actor-only blindfold with closed-world `Fact` default + separate Director notes):**
+  - Require an explicit `atEvent` or a scene with a resolved opening event (refuse unplaced scenes cleanly instead of guessing).
+  - Follow `learning.ts:278-295` Version precedence: if `actorId` holds a competing `Version` of event `E`, pass ONLY that `Version`'s text and suppress `event.summary`.
+  - Strip future `DriveTurn`s (keep only turns strictly before `atEvent`), include only `status === "holds"` `EntityState`/`inventory` (exclude uncertain candidates), exclude `Actor.notes` by default (use `Actor.summary`), and separate actor-visible `situation` from author-only `directorNotes` (passed only to the Narrative Director).
+  - **Closed-world default for `Fact`s:** An actor sees only `Fact`s backed by a holding `Knowledge` record for that actor (plus explicit `situation` text). This is a safe simulation default while leaving `worldcrafter-lfyv` open for Sumeet to settle app-wide knowledge propagation.
+  - Force `tools: []` and empty chat history on every Player model call regardless of active role profile defaults (`agent/profiles.ts:15-38`).
+  - Nothing writes to canon until explicitly accepted by the writer (one Undoable batch) or applied via Co-author.
+- **Rationale:** Guarantees mechanical epistemic isolation across every typed field, prevents tool-assisted spoilers, and turns honest character divergence into actionable upstream retcon advice.
