@@ -259,3 +259,18 @@ The item's Report (`.atelier/items/worldcrafter-10u4/item.md`) has the tests for
 - **`executeStoryPlan` takes the scenes whose older beats a plan needs to see**, and moves them only when a command names one.
 - **Left out of prose context on purpose:** an Etude's `trajectory`, and an event's `canon` and `tags`. The Narrative Director in `worldcrafter-cwqk` reads them from the story, not from prose context.
 - **Known limits the editor item meets:** the co-author can't clear a beat's "its prose changed since" mark; a beat order the editor has not saved yet is not in a drafting brief; regenerating sends the stored request even if the beat's links changed since.
+
+### `worldcrafter-dgiq`, merged at `cd7ce03f`
+
+`docs/rebuild/world-rules.md` is the design as built. What later items build on:
+
+- **Where things live.** `StoryRule` and the `rule` kind are story records with their own commands. `story/rules.ts` has `runWorldRules`, which takes an injected `RuleSandbox` and has no default that executes; `story/rule-world.ts` builds the snapshot; `agent/rule-sandbox.ts` is the browser's sandbox (`createRuleSandbox`), wired in `app/services.ts` as `createWorldRules({ sandbox })`. Tests use `rulesInPlace` on trusted fixtures only. Without a sandbox, the co-author's `check` and the CLI name the rules as not run.
+- **A run's results** are `RuleFinding`s (`message`, `refs`, with the host's own `ruleId` and `ruleName`) and `RuleRunError`s of five kinds: `syntax`, `runtime`, `timeout`, `invalid_return` and `not_run`. A rule that never started is `not_run`, never passing. The host caps a result at 500 findings, 50 refs each and 2,000 characters a message.
+- **The service keeps the last run in memory** by a digest of the story and of the rules, stores nothing, and treats two asks at once as one run. `run()` does not yet cancel a run for an older digest, and rules are not run while the writer types; `check` and the page are the triggers.
+- **`world.story` inside a rule** is the active story with the beats' links among each scene's, and without rules or Trash. The snapshot holds nothing but the story: no prose, keys, account or other worlds. It is made before the 5 seconds start: 1 ms on the fixtures, 395 ms and 1.3 MB on 200 scenes.
+- **`sucrase` runs in a worker of its own on the app's origin** and only turns text into text; it is stopped with the rule's 2 seconds, because crafted nesting can take it hours. Its file is 46 kB gzipped and loads when a rule runs.
+- **Removing a rule** takes it out at once with Undo; rules don't go to the Trash. `check` on a rule's own ref runs it even when it is off.
+- **A Scratchpad review can neither write a rule nor refer to one.**
+- **The co-author's budget:** 14,593 characters, so 1,907 of the 16,500 are left for pacing and counterfactuals (`worldcrafter-meyc`) and `simulate` (`worldcrafter-cwqk`). The full `RuleWorld` contract is not in the prompt; the co-author gets it by reading `rules`. Do the same for anything long.
+- **More registration points than section 3 lists**, for the next new kind: `story/write.ts`, `write-schema.ts`, `as-written.ts`, `mentions.ts`, `reading.ts`, `authoring.ts`, `tools.ts`, `tool-schema.ts`, `agent/doing.ts`, `agent/script.ts`, `talk/scope.ts`, `app/inspector-model.ts`, `inspector-parts.tsx`, `record-page.tsx`, the CLI's edit specs, and `GROUPS` in `undo/describe.ts`.
+- **Sweeps** have a `rules` mode; all eight (ordinary, `deletions`, `beats`, `rules`, by the rule alone and on real storage) pass seeds 1 to 1000 at 80 steps.
