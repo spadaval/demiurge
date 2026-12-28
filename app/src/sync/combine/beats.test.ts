@@ -342,7 +342,8 @@ test("three devices that go on from any mix of both forms end alike", async () =
     for (let round = 0; round < 3; round++)
       for (const device of devices) sync(server, device);
     const [first, ...rest] = devices.map(({ world }) => stateOfWorld(world));
-    for (const other of rest) expect(other, `seed ${seed}`).toEqual(first);
+    for (const other of rest)
+      expect(other, `seed ${seed}`).toEqual(first as typeof other);
     const { beats } = await read(
       await opened((devices[0] as ModelDevice).world),
     );
