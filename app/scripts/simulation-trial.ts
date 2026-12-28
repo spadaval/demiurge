@@ -74,6 +74,12 @@ async function theScreen(width: number) {
     await page.evaluate(`${inPage}; ${stubModel(model)}; true`);
   };
   const reload = async (model: Parameters<typeof stubModel>[0] = {}) => {
+    // While a save is on its way the app asks before leaving. Headless Chrome
+    // shows that question to nobody, and the page then never answers again.
+    await page.until(
+      `window.dispatchEvent(new Event("beforeunload", { cancelable: true }))`,
+      "the app to have saved, and let the page go",
+    );
     await page.evaluate("globalThis.trial = undefined; location.reload()");
     await sleep(300);
     await ready(model);
