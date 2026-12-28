@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-fo4x
 title: Document executable behavioral-spec philosophy, Local vs. Non-Local boundary, and update story-model.md
-status: building
+status: in_review
 mission: worldcrafter-whvh
 labels: []
 priority: high
