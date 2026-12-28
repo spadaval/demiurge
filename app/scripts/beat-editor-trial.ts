@@ -567,16 +567,28 @@ async function layoutAt(origin: string, width: number): Promise<string[]> {
   const caretBlock = `[...${PROSE}.children].find((b) => b.contains(getSelection().focusNode))`;
   /** Presses an unwritten beat's line: the caret is seen there, and stays. */
   const startWriting = async (name: string, where: string) => {
-    await tap(
-      `document.querySelector('[data-ghost="' + (${card(name)}).dataset.beat + '"]')`,
-    );
+    const ghost = `document.querySelector('[data-ghost="' + (${card(name)}).dataset.beat + '"]')`;
+    // At the window's lower edge, where making room for it could hide it.
+    await page.evaluate(`(${ghost}).scrollIntoView({ block: "end" })`);
+    await sleep(100);
+    await press(page, ghost, touch);
     await sleep(300);
     const seen = (await page.evaluate(`(() => {
       const line = (${caretBlock}).getBoundingClientRect();
       const beat = (${card(name)}).getBoundingClientRect();
       const ghost = document.querySelector('[data-ghost="' + (${card(name)}).dataset.beat + '"]').getBoundingClientRect();
-      return { under: line.top - beat.bottom, ghost: line.top - ghost.top, top: line.top - ${PROSE}.getBoundingClientRect().top };
-    })()`)) as { under: number; ghost: number; top: number };
+      const pane = document.querySelector(".prose").closest(".page").getBoundingClientRect();
+      return { hidden: line.bottom - pane.bottom, under: line.top - beat.bottom, ghost: line.top - ghost.top, top: line.top - ${PROSE}.getBoundingClientRect().top };
+    })()`)) as {
+      hidden: number;
+      under: number;
+      ghost: number;
+      top: number;
+    };
+    if (seen.hidden > 1)
+      problems.push(
+        `${width}px, writing the ${where} beat: the caret is ${Math.round(seen.hidden)}px below the window`,
+      );
     if (seen.under < -1 || seen.under > 40)
       problems.push(
         `${width}px, writing the ${where} beat: the caret is ${Math.round(seen.under)}px under its header`,
@@ -690,6 +702,8 @@ async function layoutAt(origin: string, width: number): Promise<string[]> {
     }
     await leave();
     await check("moved");
+    // The notice of the move lies over the page's foot, where beats start.
+    await tap(`document.querySelector(".beats-notice [aria-label=Dismiss]")`);
     await startWriting(E, "first");
     await startWriting(F, "middle");
   } catch (cause) {

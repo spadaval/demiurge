@@ -575,6 +575,13 @@ export function Beats({
     const { id } = block;
     editor.tf.focus({ at: editor.api.start([index]) ?? [index, 0] });
     await run(() => controller.anchorBlocks([id], beat.id));
+    // The room for it is made only now, and can push it out of sight.
+    requestAnimationFrame(() =>
+      root.current
+        ?.closest(".sheet")
+        ?.querySelector(`.prose > [data-block-id="${CSS.escape(id)}"]`)
+        ?.scrollIntoView?.({ block: "nearest" }),
+    );
   };
 
   const busy = work.pending !== null || running !== null;
