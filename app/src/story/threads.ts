@@ -12,18 +12,19 @@ import { refLabel } from "./touches";
 /** Of each kind, the newest few: a long list would crowd out the story. */
 const OF_EACH = 4;
 
-/** What the scenes up to `scene` planted and none has paid off, oldest first. */
+/** What the scenes up to `scene` planted and none has paid off, oldest first,
+ * each with the last scene that planted it. */
 export function unusedSetUps(
   story: StoryView,
   scene: number,
-): { ref: Ref; title: string }[] {
+): { ref: Ref; title: string; scene: string }[] {
   const told = storyWithBeatLinks(story).scenes.slice(0, scene + 1);
   const paid = new Set(told.flatMap((s) => s.paysOff.map(formatRef)));
-  const planted = new Map<string, { ref: Ref; title: string }>();
-  for (const { plants, title } of told)
+  const planted = new Map<string, { ref: Ref; title: string; scene: string }>();
+  for (const { id, plants, title } of told)
     for (const ref of plants)
       if (!paid.has(formatRef(ref)))
-        planted.set(formatRef(ref), { ref, title });
+        planted.set(formatRef(ref), { ref, title, scene: id });
   return [...planted.values()];
 }
 

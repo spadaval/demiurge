@@ -27,10 +27,24 @@ export type CountStep = {
   threshold?: number;
 };
 
+type Place = (event: EventId) => number;
+
+/** Kept for each timeline, with the causes it was worked out with: ordering
+ * 300 events takes 8 ms, and it is asked for once for each count. */
+const places = new WeakMap<
+  StoryView["timeline"],
+  { readonly causes: StoryView["causes"]; readonly place: Place }
+>();
+
 /** Where each event falls in story order, for sorting values. */
-function storyIndex(story: StoryView): (event: EventId) => number {
+function storyIndex(story: StoryView): Place {
+  const { timeline, causes } = story;
+  const known = places.get(timeline);
+  if (known?.causes === causes) return known.place;
   const index = new Map(eventsInStoryOrder(story).map((e, i) => [e.id, i]));
-  return (event) => index.get(event) ?? Number.POSITIVE_INFINITY;
+  const place: Place = (event) => index.get(event) ?? Number.POSITIVE_INFINITY;
+  places.set(timeline, { causes, place });
+  return place;
 }
 
 /** The count's values in story order. */
@@ -149,7 +163,13 @@ export function stepsAround(
   return { ...(entering === undefined ? {} : { entering }), during };
 }
 
-export type CountProblem = { count: string; at: EventId; message: string };
+export type CountProblem = {
+  count: string;
+  /** One value can be both above its total and a move the wrong way. */
+  kind: "above_total" | "wrong_way";
+  at: EventId;
+  message: string;
+};
 
 /** Values above their total, and declared directions broken; see the top. */
 export function countProblems(story: StoryView): CountProblem[] {
@@ -163,6 +183,7 @@ export function countProblems(story: StoryView): CountProblem[] {
       .filter((s) => s.total !== undefined && s.value > s.total)
       .map((s) => ({
         count: count.id,
+        kind: "above_total" as const,
         at: s.at,
         message: `${name} is ${s.value} at "${label(s.at)}", above its total of ${s.total}.`,
       }));
@@ -178,6 +199,7 @@ export function countProblems(story: StoryView): CountProblem[] {
       return [
         {
           count: count.id,
+          kind: "wrong_way" as const,
           at: s.at,
           message: `${name} ${fell ? "falls" : "rises"} from ${prev.value} at "${label(prev.at)}" to ${s.value} at "${label(s.at)}", though it only ${count.direction === "rises" ? "rises" : "falls"}.`,
         },

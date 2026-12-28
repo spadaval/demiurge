@@ -88,7 +88,7 @@ The agent has six tools (`agent/co-author-tools.ts`), and `run`, which calls the
 | `write` | Creates and changes any number of records of any kind in one call. |
 | `editProse` | Replaces, inserts and deletes paragraphs of a text, or starts one ([Editing prose](#editing-prose)). |
 | `remove` | Takes records away, to Trash where there is one, and restores from it. |
-| `check` | Lists contradictions, what breaks the world's rules, and gaps. For given records, also what may depend on them. A rule's ref runs that rule, on or off ([World rules](world-rules.md)). |
+| `check` | Lists contradictions, what breaks the world's rules, and gaps. For given records, also what may depend on them. A rule's ref runs that rule, on or off ([World rules](world-rules.md)). `pacing` gives what turns in each scene and what has gone quiet instead ([Pacing](story-model.md#pacing)). `suppose` takes an edit as `write` does, with `remove` for refs, and says what it would break, fix or move, saving nothing ([Supposing an edit](story-model.md#supposing-an-edit)). |
 | `run` | Runs a script that calls the others, and saves all it did as one edit ([Scripts](#scripts)). |
 
 **What `write` takes** (`story/write-schema.ts`). A list for each kind of record, each record under its ref with the fields it should have. The fields are named as `read` prints them. A ref that exists is changed and a new one is created. A field left out stays, `""` clears one, and a list replaces the whole list. Replacing a list never deletes another record: drives, versions, knowledge and candidates are records of their own, taken away only with `remove`.

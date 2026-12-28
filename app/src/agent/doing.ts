@@ -517,6 +517,14 @@ export function createTeller(story: () => Story | null) {
       }
       case "check": {
         const what = joined([both(named(args.refs))], "") ?? same("the world");
+        if (args.suppose !== undefined)
+          return deed(
+            "Working out what a change would do",
+            "Worked out what a change would do",
+            true,
+          );
+        if (args.pacing === true && listOf(args.refs).length === 0)
+          return deed("Checking the pacing", "Checked the pacing", true);
         return deed(
           `Checking ${what.now} for contradictions`,
           `Checked ${what.done} for contradictions`,

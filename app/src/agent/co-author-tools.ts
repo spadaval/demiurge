@@ -21,6 +21,12 @@ import { asWritten } from "../story/as-written";
 import { loadBeats } from "../story/beats-migration";
 import { type ArticleRef, isArticleRef } from "../story/commands";
 import {
+  counterfactualLines,
+  evaluateCounterfactual,
+  supposedEdit,
+} from "../story/counterfactual";
+import { analyzePacing, pacingLines } from "../story/pacing";
+import {
   allOf,
   checkStory,
   headOf,
@@ -52,6 +58,7 @@ import { storedProse } from "../story/stored-prose";
 import { type Ref, resolveRef, type Story, sameRef } from "../story/story";
 import {
   array,
+  boolean,
   convert,
   type Infer,
   type Issue,
@@ -138,7 +145,37 @@ const REMOVE = object(
   {},
   { refs: array(removable), restore: array(removable) },
 );
-const CHECK = object({}, { refs: array(record) });
+
+/** An edit to weigh and not make: what `write` takes, and what to remove. */
+const SUPPOSE: Schema<{ write: WriteArgs; remove: Removable[] }> = {
+  json: {
+    type: "object",
+    description:
+      "An edit as write takes it, and remove: refs. Says what it would break, fix or move, and saves nothing",
+  },
+  parse(value, path) {
+    const given: { [key: string]: unknown } =
+      typeof value === "object" && !Array.isArray(value) ? { ...value } : {};
+    const { remove: gone, ...rest } = given;
+    const write = WRITE.parse(Object.keys(given).length ? rest : value, path);
+    const remove = array(removable).parse(gone ?? [], `${path}.remove`);
+    return write.isOk() && remove.isOk()
+      ? ok({ write: write.value, remove: remove.value })
+      : err(
+          [write, remove].flatMap((each) => (each.isErr() ? each.error : [])),
+        );
+  },
+};
+const CHECK = object(
+  {},
+  {
+    refs: array(record),
+    pacing: boolean(
+      "Instead, what turns in each scene, and set-ups, questions and threads gone quiet",
+    ),
+    suppose: SUPPOSE,
+  },
+);
 const RUN = object({ code: string("The body of an async function") });
 
 /** The tool that is offered only where there is something to run it. */
@@ -216,7 +253,7 @@ Give each detail one home. Use actors.memberOf for group ties, relationships for
   tool(
     "check",
     "query",
-    "List contradictions, what breaks the world's rules, and gaps. With refs, those about them, and the records and prose that may depend on them. A rule's ref runs it.",
+    "List contradictions, what breaks the world's rules, and gaps. With refs, those about them, and the records and prose that may depend on them. A rule's ref runs it. suppose weighs an edit before you make it.",
     CHECK,
     check,
   ),
@@ -638,7 +675,7 @@ const NOTHING_RUN: RuleRun = { findings: [], errors: [] };
 
 function check(
   input: LiveCall,
-  { refs }: Infer<typeof CHECK>,
+  { refs, pacing = false, suppose }: Infer<typeof CHECK>,
 ): ResultAsync<StoryToolRun, StoryStoreError> {
   return loadBeats(input.storage, loadStory).andThen((whole) => {
     const story = activeStory(whole);
@@ -653,26 +690,67 @@ function check(
           ],
     );
     if (issues.length > 0) return okAsync(mistakes("check", issues, false));
-    return ResultAsync.combine([
-      storedProse(input.storage, story),
-      ResultAsync.fromSafePromise(ruledBy(input, story, refs ?? [])),
-    ] as const).map(([prose, ruled]) => {
-      const { lines, suspects } = checkStory(
-        story,
-        prose,
-        refs?.length ? refs : undefined,
-        ruled,
-      );
-      return answer(
-        input,
-        [...lines, ...unreadLines(prose)],
-        {
-          refs: (refs ?? []).map(formatRef),
-          suspects: suspects.map((found) => suspectData(found, prose)),
-        },
-        {},
-        notRead(prose),
-      );
-    });
+    return ResultAsync.fromSafePromise(supposed(input, whole, suppose)).andThen(
+      (edit) => {
+        if (edit.isErr())
+          return okAsync(
+            mistakes(
+              "check",
+              edit.error.map(({ path, message }) => ({
+                path: ["suppose", path].filter((part) => part !== "").join("."),
+                message,
+              })),
+              false,
+            ),
+          );
+        const asked = [
+          ...(pacing ? [pacingLines(story, analyzePacing(story))] : []),
+          ...(edit.value.length > 0 ? [edit.value] : []),
+        ];
+        const all = (parts: readonly string[][]) =>
+          parts.flatMap((lines, i) => (i === 0 ? lines : ["", ...lines]));
+        if (asked.length > 0 && !refs?.length)
+          return okAsync(answer(input, all(asked), { refs: [], suspects: [] }));
+        return ResultAsync.combine([
+          storedProse(input.storage, story),
+          ResultAsync.fromSafePromise(ruledBy(input, story, refs ?? [])),
+        ] as const).map(([prose, ruled]) => {
+          const { lines, suspects } = checkStory(
+            story,
+            prose,
+            refs?.length ? refs : undefined,
+            ruled,
+          );
+          return answer(
+            input,
+            all([[...lines, ...unreadLines(prose)], ...asked]),
+            {
+              refs: (refs ?? []).map(formatRef),
+              suspects: suspects.map((found) => suspectData(found, prose)),
+            },
+            {},
+            notRead(prose),
+          );
+        });
+      },
+    );
   });
+}
+
+/** What a supposed edit would do, as lines, or what is wrong with it. */
+async function supposed(
+  { rules, signal }: LiveCall,
+  whole: Story,
+  edit: Infer<typeof SUPPOSE> | undefined,
+): Promise<Result<string[], Issue[]>> {
+  if (edit === undefined) return ok([]);
+  const commands = supposedEdit(whole, edit.write, edit.remove);
+  if (commands.isErr()) return err(commands.error);
+  const found = await evaluateCounterfactual(whole, commands.value, {
+    ...(rules ? { sandbox: rules.sandbox } : {}),
+    signal,
+  });
+  return found
+    .map((each) => counterfactualLines(whole, each))
+    .mapErr(({ issues }) => issues);
 }

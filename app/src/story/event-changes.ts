@@ -20,9 +20,10 @@ import type {
   Etude,
   Ref,
   Relationship,
-  Story,
+  StoryView,
 } from "./story";
 import { normalizeStateAttribute, refExists } from "./story";
+import { activeStory } from "./trash";
 
 export type EventChangeSource =
   | "membership"
@@ -74,14 +75,18 @@ const actor = (id: string): Ref => ({ kind: "actor", id });
 const driveRef = (id: string): Ref => ({ kind: "drive", id });
 const same = (a: Ref, b: Ref) => formatRef(a) === formatRef(b);
 
-/** Whose changes are asked for: an event's, or everything about one thing. */
-type Asked = { readonly event: EventId } | { readonly subject: Ref };
+/** Whose changes are asked for: an event's, everything about one thing, or
+ * every event's. */
+type Asked =
+  | { readonly event: EventId }
+  | { readonly subject: Ref }
+  | { readonly every: true };
 
-type Source = (story: Story, asked: Asked) => EventChange[];
+type Source = (story: StoryView, asked: Asked) => EventChange[];
 
 /** Whether a turn at `event` is asked for. */
 const isAt = (asked: Asked, event: EventId | undefined): event is EventId =>
-  event !== undefined && ("subject" in asked || asked.event === event);
+  event !== undefined && (!("event" in asked) || asked.event === event);
 
 const memberships: Source = (story, asked) =>
   story.memberships.flatMap((m) => {
@@ -441,7 +446,7 @@ const counts: Source = (story, asked) =>
         const series = countSeries(story, c);
         const texts = seriesTexts(c, series);
         return series.flatMap((step, i): EventChange[] =>
-          step.at === asked.event
+          isAt(asked, step.at)
             ? [
                 {
                   key: `count/${c.id}`,
@@ -529,7 +534,7 @@ const SOURCES: Record<EventChangeSource, Source> = {
 };
 
 const standing =
-  (story: Story) =>
+  (story: StoryView) =>
   (parts: readonly ChangePart[]): boolean =>
     parts.every((part) => part.kind !== "ref" || refExists(story, part.ref));
 
@@ -537,15 +542,43 @@ const standing =
  * What turns at `event`, by source. One that names a record that is gone is
  * left out, as `whatThisTouches` leaves out such links.
  */
-export function eventChanges(story: Story, event: EventId): EventChange[] {
+export function eventChanges(story: StoryView, event: EventId): EventChange[] {
   const stands = standing(story);
   return Object.values(SOURCES)
     .flatMap((source) => source(story, { event }))
     .filter(({ parts }) => stands(parts));
 }
 
+const everyChange = new WeakMap<
+  StoryView,
+  ReadonlyMap<EventId, readonly EventChange[]>
+>();
+
+/**
+ * `eventChanges` of every event that has any, each source read once. It is
+ * worked out once for each story.
+ */
+export function allEventChanges(
+  source: StoryView,
+): ReadonlyMap<EventId, readonly EventChange[]> {
+  const known = everyChange.get(source);
+  if (known !== undefined) return known;
+  const story = activeStory(source);
+  const stands = standing(story);
+  const found = new Map<EventId, EventChange[]>();
+  for (const each of Object.values(SOURCES))
+    for (const change of each(story, { every: true })) {
+      if (!stands(change.parts)) continue;
+      const list = found.get(change.at);
+      if (list === undefined) found.set(change.at, [change]);
+      else list.push(change);
+    }
+  everyChange.set(source, found);
+  return found;
+}
+
 /** What was so of `subject` before any event: a state that names none. */
-export function startingStates(story: Story, subject: Ref): Predicate[] {
+export function startingStates(story: StoryView, subject: Ref): Predicate[] {
   const stands = standing(story);
   return story.entityStates
     .filter(({ event }) => event === undefined)
@@ -585,7 +618,7 @@ export interface Predicate {
  * list, each read from its side.
  */
 export function changesOf(
-  story: Story,
+  story: StoryView,
   subject: Ref,
 ): ReadonlyMap<EventId, readonly Predicate[]> {
   const stands = standing(story);
