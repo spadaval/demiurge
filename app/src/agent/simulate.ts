@@ -379,7 +379,47 @@ async function play(
   if (stopped()) return { status: "cancelled", ...none };
   if (!players.some(({ outcome }) => outcome.ok))
     return { status: "failed", ...none };
+  return direct(story, input, moment, players, options);
+}
 
+/**
+ * Asks the Director again over the moves there are, and no character. An
+ * error means that nothing was sent.
+ */
+export function directAgain(
+  story: Story,
+  input: Omit<SimulationInput, "actorIds">,
+  players: readonly PlayerResult[],
+  options: SimulationOptions,
+): ResultAsync<SimulationRun, SimulationError> {
+  const live = activeStory(story);
+  const asked = { ...input, actorIds: players.map(({ actorId }) => actorId) };
+  if (!players.some(({ outcome }) => outcome.ok))
+    return errAsync({
+      kind: "actor_count",
+      path: "actors",
+      message: "No character has a move to direct.",
+    });
+  return momentOf(
+    live,
+    compileChronology(live.timeline, []),
+    input,
+  ).asyncAndThen((moment) =>
+    ResultAsync.fromSafePromise(direct(story, asked, moment, players, options)),
+  );
+}
+
+/** The Director's call over the moves, and the checks of what it suggests. */
+async function direct(
+  story: Story,
+  input: SimulationInput,
+  moment: Moment,
+  players: readonly PlayerResult[],
+  options: SimulationOptions,
+): Promise<SimulationRun> {
+  const { model, signal } = options;
+  const stopped = () => signal?.aborted === true;
+  const call = caller(story, input, options);
   const board = directorBoard(story, moment, input);
   const { answer, ...kept } = await call(
     directorRequest(model, story, board, players),

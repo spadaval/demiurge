@@ -137,7 +137,7 @@ Some of these exist, and some are still ideas. Each says which.
 - **Scene check** (`sceneCheck`): what happened before a scene, what its viewpoint character knows as it opens, and what the reader has been told. It informs and doesn't judge.
 - **What is left hanging** (`looseThreads`): questions, set-ups and wants still open as a scene ends. It feeds What happens next.
 - **Drafting a beat** (`beatWorldContext`): what prose for one beat may be written from. It is the scene as that beat finds it, so nothing that a later beat tells is in it, and what a later beat reveals is withheld.
-- **Playing an actor** (planned): "given what X wants and knows at this point, what would X do?", answered by a model that is given only what X knows.
+- **Playing an actor** ([Simulation](simulation.md)): "given what X wants and knows at this point, what would X do?", answered by a model that is given only what X knows.
 - **Pacing** (`analyzePacing`): what each scene turns, and four signals: a stretch of scenes that turns nothing, a set-up not named again, a question not answered, and a drive or Etude that goes quiet between scenes ([Pacing](#pacing)).
 - **What an edit would do** (`evaluateCounterfactual`): the contradictions and rule findings a supposed edit adds and resolves, the fixed events it touches, what the reader would be told elsewhere, and how the pacing would change ([Supposing an edit](#supposing-an-edit)).
 - **Collision map, seam check and weave grid** (ideas, in no current mission): drives that never meet on the page, transitions that a move has broken, and threads across scenes.

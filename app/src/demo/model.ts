@@ -6,6 +6,7 @@
  * and asked for scenes that could come next, with five. Asked to change a
  * passage to match its beat, it puts the beat in place of the first sentence.
  * Asked to process the Scratchpad, it proposes the records in `PROPOSED`.
+ * In Simulate, it gives every character one move and the Director two beats.
  * As the co-author, it looks around, writes the records in `WRITTEN`, puts a
  * line in the scene it is asked about, and says so (`TURN`).
  * With `stall`, it stops half-way and never finishes, so a screenshot can
@@ -47,6 +48,30 @@ const IDEAS = [
   "A stranger arrives already wearing the salt ring",
   "The tide goes out and does not come back",
 ];
+
+/** What Simulate asks for, whoever is played. */
+function playedIn(body: unknown): object | null {
+  if (typeof body !== "string") return null;
+  if (body.includes("You play one character in a story"))
+    return {
+      intent: "To be told the truth about the door before morning.",
+      action: "Stays where they are, and says nothing until the light passes.",
+      spokenOrInternal: "“You knew before I did.”",
+      reasoning: "They have been lied to kindly, which is the hardest kind.",
+      wouldChangeMindIf: "Somebody else said it first.",
+    };
+  if (body.includes("You are the narrative director"))
+    return {
+      summary:
+        "Nobody moves until the light has passed. Then the door is opened, by the one who was told not to.",
+      beats: [
+        { name: "Nobody speaks until the light has passed" },
+        { name: "The door is opened from the wrong side" },
+      ],
+      retconSuggestions: [],
+    };
+  return null;
+}
 
 /** Five more scenes, not those it is told were passed over. */
 function ideasIn(body: unknown): string | null {
@@ -422,6 +447,18 @@ export function demoFetch(options: {
     const proposal = processed(init.body);
     if (proposal !== null)
       return options.stall ? stopped(init.signal) : Response.json(proposal);
+    const played = playedIn(init.body);
+    if (played !== null)
+      return options.stall
+        ? stopped(init.signal)
+        : Response.json({
+            choices: [
+              {
+                message: { content: JSON.stringify(played) },
+                finish_reason: "stop",
+              },
+            ],
+          });
     const step = coAuthored(init.body);
     if (step !== null && typeof step !== "string") {
       const isLong = step.some(({ name }) => name === "write");

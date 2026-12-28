@@ -513,6 +513,11 @@ interface Subject {
   readonly opens?: ShownThing["opens"];
   /** What it is, where `kind` says what was done with it. */
   readonly is?: string;
+  /**
+   * The thing itself, where `name` is that of a record of its own, such as a
+   * beat of a scene.
+   */
+  readonly whole?: { readonly name: string; readonly kind: string };
 }
 
 /** The records with a page. What isn't here belongs to one that is. */
@@ -546,13 +551,19 @@ function createSubjects(names: Names) {
   const story = (row: StoryRow): Subject => {
     const { kind, id } = row;
     const data = isFields(row.data) ? row.data : {};
-    const of = (group: Group, of = id): Subject => ({
-      name: naming.nameOf(row),
-      kind: kindOf(row),
-      group,
-      id: of,
-      opens: pageOf(of),
-    });
+    const of = (group: Group, of = id): Subject => {
+      const whole = of === id ? undefined : names.rows.get(of);
+      return {
+        name: naming.nameOf(row),
+        kind: kindOf(row),
+        group,
+        id: of,
+        opens: pageOf(of),
+        ...(whole
+          ? { whole: { name: naming.nameOf(whole), kind: kindOf(whole) } }
+          : {}),
+      };
+    };
     switch (kind) {
       case "actor":
       case "object":
@@ -706,8 +717,8 @@ function thingsOf(
     if (known && known.did !== "changed") continue;
     things.set(id, {
       key: id,
-      name: subject.name,
-      kind: subject.is ?? subject.kind,
+      name: subject.whole?.name ?? subject.name,
+      kind: subject.whole?.kind ?? subject.is ?? subject.kind,
       did,
       opens: did === "removed" ? null : (subject.opens ?? null),
     });

@@ -35,6 +35,7 @@ import { type LiveCall, STORED_PROSE } from "./prose-tools";
 import { rulesInPlace } from "./rules-in-place";
 import { createAgentRunner } from "./runner";
 import {
+  directAgain,
   SENT,
   type SimulationInput,
   type SimulationModel,
@@ -927,6 +928,54 @@ describe("the co-author's simulate", () => {
     expect(unplaced.said).toContain("Add the event it shows to its depicts");
     const without = await callTool("simulate", args);
     expect(without.said).toContain("There is no model to play it.");
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("asking the Director again", () => {
+  test("sends its request alone, over the moves there are", async () => {
+    const first = await played();
+    sent = [];
+    const again = (
+      await directAgain(
+        blindfold,
+        { sceneId: "idx-feast", situation: "BOTH_situation" },
+        first.players,
+        {
+          model: directing({ ...DIRECTION, summary: "They make up." }),
+          storage,
+        },
+      )
+    )._unsafeUnwrap();
+    expect(sent).toHaveLength(1);
+    expect(sent.some(isPlayer)).toBe(false);
+    expect(wire(sent[0] as LlmRequest)).toContain("stands up");
+    expect(again.players).toBe(first.players);
+    expect(again.proposal?.summary).toBe("They make up.");
+  });
+
+  test("sends nothing without a move, or for a scene with no place", async () => {
+    const { players } = await played();
+    sent = [];
+    const options = { model: model(), storage };
+    const none = await directAgain(
+      blindfold,
+      { sceneId: "idx-feast" },
+      [],
+      options,
+    );
+    expect(none._unsafeUnwrapErr().kind).toBe("actor_count");
+    const unplaced = await directAgain(
+      {
+        ...blindfold,
+        scenes: blindfold.scenes.map((scene) => ({ ...scene, depicts: [] })),
+        beats: [],
+      },
+      { sceneId: "idx-feast" },
+      players,
+      options,
+    );
+    expect(unplaced._unsafeUnwrapErr().kind).toBe("unplaced");
     expect(sent).toEqual([]);
   });
 });

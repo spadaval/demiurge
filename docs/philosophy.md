@@ -2,7 +2,7 @@
 
 Demiurge is an AI-native worldbuilding and story tool. This page says what belongs in the story model, what stays in prose, and how AI takes part. Read it before you add a record, a field or a check. [The story model](rebuild/story-model.md) describes the records themselves, and [PRODUCT.md](../PRODUCT.md) describes what the app does.
 
-Most of this describes the app today. Anything under a heading that says "planned" is the direction of mission `worldcrafter-whvh` and isn't built yet.
+This describes the app today.
 
 ## AI in the app
 
@@ -74,16 +74,17 @@ The model doesn't parse prose for meaning. It records what is true and what each
 
 A writer should be able to change the world upstream and see what follows, instead of moving each character by hand to where the plot needs them. If a character wouldn't do what the plot needs, change what they want, what they know or what happened to them.
 
-Backward checking exists in part. `storyContradictions` finds a fixed set of problems, such as an effect placed before its cause, and `traceDependents` lists the records and prose that may still state the old version after a change.
+**Checking backward** reads what is recorded and says where it doesn't hold:
 
-### Planned
+- **Contradictions.** `storyContradictions` finds a fixed set of problems, such as an effect placed before its cause, and Continuity lists them. `traceDependents` lists the records and prose that may still state the old version after a change.
+- **Typed beats.** A beat is a record in the story bible, with optional links to what it shows, reveals, hints at, holds back, plants, pays off, tests or relies on. The checks read those links as they read a scene's.
+- **World rules.** A writer or the co-author writes a world's own laws as small TypeScript functions, run in a sandbox. They are on the World rules page, and what they find is on Continuity.
+- **Pacing.** Continuity also notes stretches where nothing structural changes, folded away under Pacing. It is an observation and never a gap.
+- **What-if checks.** The app can say what a change would break, resolve or move before it is made. The co-author asks for it (`check`), and Simulate shows it for every change upstream that the Director suggests.
 
-Mission `worldcrafter-whvh` adds the rest. The app has no page for any of this yet:
+**Simulating forward** is Simulate, in What happens next and on a scene's own tools ([Simulation](rebuild/simulation.md)):
 
-- **Typed beats.** Beats become records in the story bible, with optional links like the ones scenes have. Today a beat is free text kept beside its document, and none of the checks above read it.
-- **World rules.** A writer or the co-author writes a world's own laws as small TypeScript checks, run in a sandbox. Today such a law is only text, in a fact or an article.
-- **Characters played blind.** The co-author can already do this and the next (`simulate`, [Simulation](rebuild/simulation.md)), and no page shows them yet. A model plays one character and is given only what that character knows or believes at that moment, not the author's secrets or the future.
-- **A Narrative Director.** A second pass takes those honest moves and the whole story, including its open promises and the events it must arrive at. It proposes beats, or changes upstream that would make the needed turn believable. The writer accepts them or doesn't.
-- **Pacing signals and what-if checks.** The app points out stretches where nothing structural changes, and shows what a hypothetical change would break or fix. The co-author can already ask for both (`check`), and no page shows them yet.
+- **Characters played blind.** A model plays one character and is given only what that character knows or believes at that moment, not the author's secrets or the future. The writer says what they all see and hear, and what only the Director may know.
+- **A Narrative Director.** A second pass takes those honest moves and the whole story, including its open promises and the events it must arrive at. Its beats go into the scene at once, as one change with Undo, where the writer changes, moves or writes under them like any others. Where the turn the story needs isn't believable yet, it suggests changes upstream, and each is one press with its own Undo.
 
 The loop is: change something upstream, let the characters act on what they know, check the result against the rules, and change something again.

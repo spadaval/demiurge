@@ -10,6 +10,7 @@
  */
 import {
   ClipboardCheck,
+  Drama,
   Info,
   Layers2,
   PenLine,
@@ -71,7 +72,8 @@ export function DocumentTools({
   readOnly?: boolean;
 }) {
   const id = useId();
-  const { bible, documentWork, generation, pageView } = useServices();
+  const { bible, documentWork, generation, pageView, simulations } =
+    useServices();
   const panels = useStore(documentWork.panels);
   const pending = useStore(documentWork.all);
   const requested = useStore(documentWork.requested);
@@ -331,6 +333,17 @@ export function DocumentTools({
                 ? button
                 : null;
             })}
+            {session && scene && !locked && (
+              <button
+                type="button"
+                title="Simulate"
+                data-simulate="scene"
+                onClick={() => simulations.open(session.documentId, "scene")}
+              >
+                <Drama size={16} aria-hidden="true" />
+                <span className="document-tool-name">Simulate</span>
+              </button>
+            )}
             {session && <HistoryMenu session={session} className="" />}
           </div>
         </div>

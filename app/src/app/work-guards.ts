@@ -22,6 +22,7 @@ type Work = Pick<
   | "manuscript"
   | "reviewWork"
   | "documentWork"
+  | "simulations"
 >;
 
 /** Includes request assembly, before a provider starts streaming. */
@@ -29,8 +30,14 @@ export function generating({
   generation,
   talk,
   trees,
-}: Pick<Work, "generation" | "talk" | "trees">) {
-  return generation.isBusy() || talk.running.get().size > 0 || trees.isBusy();
+  simulations,
+}: Pick<Work, "generation" | "talk" | "trees" | "simulations">) {
+  return (
+    generation.isBusy() ||
+    talk.running.get().size > 0 ||
+    trees.isBusy() ||
+    simulations.isBusy()
+  );
 }
 
 /** Live checks are shared by Worldlines and departure. */

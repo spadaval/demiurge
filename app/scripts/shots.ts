@@ -22,6 +22,7 @@ import { parseArgs } from "node:util";
 import { type Chrome, openChrome, serveApp, sleep } from "./chrome";
 import { seedDossier } from "./dossier-seed";
 import { RULES_WORLD, RUNNING_WORLD } from "./rules-seed";
+import { SIMULATE_WORLD, stubModel } from "./simulate-seed";
 import { seedTree } from "./story-tree-seed";
 import { ERAS_WORLD, LOOPED_WORLD } from "./timeline-seed";
 
@@ -299,6 +300,75 @@ const CHANGES_SHOW = `
     if (document.activeElement.matches("textarea"))
       throw new Error("the caret stayed in the message box");
   }`;
+
+/** Simulate, at the foot of a scene. Nothing here reaches a real model. */
+const simulate = (
+  name: string,
+  act: string,
+  {
+    at = "/doc/doc-confession",
+    ...model
+  }: { readonly at?: string } & Parameters<typeof stubModel>[0] = {},
+): Shot => ({
+  name: `simulate-${name}`,
+  // Its page can't open until the world is filled.
+  at: "/overview",
+  empty: true,
+  seed: SIMULATE_WORLD,
+  act: `${stubModel(model)} location.hash = ${JSON.stringify(`#${at}`)}; ${until(`document.querySelector(".prose") && document.querySelector(".document-ways [data-simulate]") && document.querySelector(".what-next")`, "the scene")} ${act}`,
+});
+/** Types in one of its two fields, and leaves the caret there. */
+const TELL = (field: number, text: string) =>
+  `{ const field = document.querySelectorAll(".simulate textarea")[${field}]; type(field, ${JSON.stringify(text)}); field.focus(); }`;
+const TOLD = `${TELL(0, "The lamp has gone out. Rain is coming in under the door, and the log book lies open on the table between them.")} ${TELL(1, "Ivo’s brother drowned on the wreck. Mara must not say so yet: let her come close to it and stop.")}`;
+const OPENS_AFTER = `{ const event = document.querySelector('.simulate select[aria-label="Event"]'); event.value = "wreck"; event.dispatchEvent(new Event("change", { bubbles: true })); await wait(100); }`;
+const NEXT_SCENE = `document.querySelector(".what-next [data-simulate]").click(); await wait(200); ${OPENS_AFTER} ${TOLD} await wait(200);`;
+const THIS_SCENE = `document.querySelector(".document-ways [data-simulate]").click(); await wait(300);`;
+/** What is typed in and the button that runs it, also over a keyboard. */
+const RUN_IN_SIGHT = `await wait(300); for (const seen of [document.activeElement, document.querySelector(".simulate-foot button")]) { const b = seen.getBoundingClientRect(); const page = document.querySelector(".page").getBoundingClientRect(); if (b.top < page.top || b.bottom > page.bottom) throw new Error("out of sight: " + (seen.getAttribute("aria-label") ?? seen.textContent ?? seen.tagName) + " " + b.top + "-" + b.bottom); }`;
+const RAN_IT = `document.querySelector(".simulate-foot button").click(); ${until(`document.querySelector(".simulate-status")?.textContent === "" && document.querySelector(".simulate-outcome") && document.querySelector(".simulate-foot button")?.textContent === "Run"`, "the end of the run")} await wait(500);`;
+const SHOW = (selector: string) =>
+  `document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: "start" }); await wait(200);`;
+const SIMULATE: readonly Shot[] = [
+  simulate("closed", SHOW(".what-next")),
+  { ...simulate("setup", NEXT_SCENE + RUN_IN_SIGHT), everywhere: true },
+  {
+    ...simulate("setup-beside", NEXT_SCENE + BESIDE + SHOW(".simulate")),
+    everywhere: true,
+  },
+  simulate(
+    "running",
+    `${NEXT_SCENE} document.querySelector(".simulate-foot button").click(); ${until(`document.querySelector(".simulate-status")?.textContent.startsWith("1 of 2")`, "one move")} ${SHOW(".simulate")}`,
+    { waiting: ["Ivo"] },
+  ),
+  simulate("landed", NEXT_SCENE + RAN_IT),
+  simulate(
+    "done",
+    `${NEXT_SCENE} ${RAN_IT} for (const move of document.querySelectorAll(".simulate-move > summary")) move.click(); await wait(200); ${SHOW(".simulate-outcome")}`,
+  ),
+  simulate(
+    "sent",
+    `${NEXT_SCENE} ${RAN_IT} ${press("What was sent for the Director")} for (const part of document.querySelectorAll("dialog summary")) if (part.textContent.startsWith("What it was told")) part.click();`,
+  ),
+  simulate("failed", `${NEXT_SCENE} ${RAN_IT} ${SHOW(".simulate-outcome")}`, {
+    refused: ["Ivo"],
+    wrong: true,
+  }),
+  simulate(
+    "upstream",
+    `${NEXT_SCENE} ${RAN_IT} ${SHOW(".simulate-outcome")} document.querySelector(".simulate-upstream").scrollIntoView({ block: "center" });`,
+    { upstream: true },
+  ),
+  simulate(
+    "upstream-changed",
+    `${NEXT_SCENE} ${RAN_IT} ${press("Make this change")} ${until(`document.querySelector(".simulate-upstream .run-change")`, "its Undo")} document.querySelector(".simulate-upstream").scrollIntoView({ block: "center" });`,
+    { upstream: true },
+  ),
+  simulate("unplaced", THIS_SCENE),
+  simulate("scene", `${THIS_SCENE} ${TOLD} ${RAN_IT} ${SHOW(".beat")}`, {
+    at: "/doc/doc-arrival",
+  }),
+];
 
 /** The co-author beside a page: closed is every other shot. */
 const CO_AUTHOR: readonly Shot[] = [
@@ -1042,6 +1112,7 @@ const SHOTS: readonly Shot[] = [
     act: openPiece("f") + PIECE_MENU + press("What was sent"),
   },
   ...CO_AUTHOR,
+  ...SIMULATE,
   { name: "settings-worlds", at: "/settings?section=worlds" },
   // The demo keeps nothing, so only a world of its own can be at risk.
   { name: "storage-notice", at: "/overview", empty: true },
@@ -1405,6 +1476,19 @@ async function take({ page }: Chrome, shot: Shot, screen: Screen) {
   );
   if (typeof wide === "number" && wide > 0)
     throw new Error(`the page scrolls ${wide}px sideways`);
+  // The window can't show either of these: the page scrolls inside it, and
+  // the frame is only cut off.
+  const inside = await page.evaluate(
+    `Math.max(0, ...[...document.querySelectorAll(".page")].map((page) => page.scrollWidth - page.clientWidth))`,
+  );
+  if (typeof inside === "number" && inside > 0)
+    throw new Error(`the page scrolls ${inside}px sideways in its pane`);
+  const frame = await page.evaluate(
+    `(() => { const frame = document.querySelector(".workspace"); return frame ? frame.scrollHeight - frame.clientHeight : 0; })()`,
+  );
+  // A label that is only read out is 1px high wherever it stands.
+  if (typeof frame === "number" && frame > 1 && !shot.bare)
+    throw new Error(`the frame can be scrolled ${frame}px up`);
   const crossed = await page.evaluate(CROSSED);
   if (crossed !== "[]")
     throw new Error(`beats run into each other: ${crossed}`);

@@ -44,6 +44,7 @@ import type { RulesViewStore } from "./rules-view";
 import type { createScratchpad } from "./scratchpad";
 import type { createScratchpadProcess } from "./scratchpad-process";
 import type { SidebarStore } from "./sidebar";
+import type { Simulations } from "./simulations";
 import type { StorageNoticeStore } from "./storage-notice";
 import type { StoryReviews } from "./story-reviews";
 import type { AppTrees } from "./story-trees";
@@ -100,6 +101,8 @@ export interface AppServices {
   readonly sync: AppSync;
   /** The next scene, from the end of the last one. */
   readonly whatNext: WhatNext;
+  /** Scenes played out by their characters, and what came of it. */
+  readonly simulations: Simulations;
   readonly models: {
     fetch?: Fetch;
     agent: ProfileStore;
