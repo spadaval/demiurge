@@ -5,11 +5,17 @@
  * for no Player. Every ID starts with `idx-`, and no Player is given one.
  *
  * The fire comes first, then the vow, the feast, the trial and the wedding.
- * Nothing says when the flood is.
+ * Nothing says when the flood is. Between the fire and the feast come the raid,
+ * the swap, the rite, the oath and the theft, in no order among themselves.
+ *
+ * The guild has a record of one thing of every kind that knowledge can be of
+ * (`SECRETS`), which nobody else may have. Mara knows of each record that the
+ * guild has it. She also knows that Tam knows of each.
  */
 import { emptyTimeline } from "../../time/timeline";
 import type { Authority } from "../../world/facts";
 import {
+  type Knowledge,
   newStory,
   type Ref,
   type Scene,
@@ -27,6 +33,58 @@ const before = EVENTS.slice(1).map((b, i) => ({
   duration: null,
   authority,
 }));
+
+/** Over by the feast. */
+const PAST = ["raid", "swap", "rite", "oath", "theft"];
+const between = PAST.flatMap((id) =>
+  [
+    ["idx-fire", `idx-${id}`],
+    [`idx-${id}`, "idx-feast"],
+  ].map(([a = "", b = ""]) => ({
+    id: `${a}-${b}`,
+    a,
+    b,
+    relation: "before" as const,
+    duration: null,
+    authority,
+  })),
+);
+
+/** What knowledge can be of. Nothing stored names a rule (`../ref.ts`). */
+export type Knowable = Exclude<Ref["kind"], "rule">;
+
+/** The guild's, one of each kind. A new kind has to be given one here. */
+export const SECRETS: Readonly<Record<Knowable, Ref>> = {
+  actor: { kind: "actor", id: "idx-cult" },
+  drive: { kind: "drive", id: "idx-guild-want" },
+  fact: { kind: "fact", id: "idx-curse" },
+  readerQuestion: { kind: "readerQuestion", id: "idx-who" },
+  event: { kind: "event", id: "idx-theft" },
+  scene: { kind: "scene", id: "idx-first" },
+  openQuestion: { kind: "openQuestion", id: "idx-why" },
+  version: { kind: "version", id: "idx-other-lie" },
+  knowledge: { kind: "knowledge", id: "idx-k-cult" },
+  object: { kind: "object", id: "idx-knife" },
+  entity: { kind: "entity", id: "idx-crypt" },
+  count: { kind: "count", id: "idx-debts" },
+  candidate: { kind: "candidate", questionId: "idx-why", id: "idx-because" },
+  beat: { kind: "beat", sceneId: "idx-feast", id: "idx-toast" },
+};
+const nested = Object.values(SECRETS).flatMap((what): Knowledge[] => {
+  const [guild, tam] = [`idx-guild-${what.kind}`, `idx-tam-${what.kind}`];
+  const knows = (id: string, who: string, of: Ref): Knowledge => ({
+    id,
+    actor: who,
+    how: "knows",
+    what: of,
+  });
+  return [
+    knows(guild, "idx-guild", what),
+    knows(tam, "idx-tam", { kind: "knowledge", id: guild }),
+    knows(`idx-mara-of-${guild}`, "idx-mara", { kind: "knowledge", id: guild }),
+    knows(`idx-mara-of-${tam}`, "idx-mara", { kind: "knowledge", id: tam }),
+  ];
+});
 
 const actor = (id: string): Ref => ({ kind: "actor", id: `idx-${id}` });
 const ref = (
@@ -83,7 +141,7 @@ export const blindfold: Story = {
     },
     {
       id: "idx-guild",
-      name: "MARA_guild",
+      name: "BOTH_guild",
       kind: "organization",
       summary: "HIDE_guild_summary",
       notes: "HIDE_guild_notes",
@@ -115,8 +173,19 @@ export const blindfold: Story = {
       kind: "place",
       notes: "HIDE_hall_notes",
     },
+    { id: "idx-crypt", name: "HIDE_crypt", kind: "place", notes: "" },
   ],
   drives: [
+    {
+      id: "idx-guild-want",
+      actorId: "idx-guild",
+      want: "HIDE_guild_want",
+      stakes: "HIDE_guild_stakes",
+      method: "HIDE_guild_method",
+      origins: [],
+      relations: [],
+      turns: [],
+    },
     {
       id: "idx-revenge",
       actorId: "idx-mara",
@@ -215,8 +284,33 @@ export const blindfold: Story = {
         label: "HIDE_flood_label",
         summary: "HIDE_flood_summary",
       },
+      // Mara was there. She has forgotten the raid, and only learns at the
+      // trial what the swap was.
+      {
+        id: "idx-raid",
+        label: "HIDE_forgotten_label",
+        summary: "HIDE_forgotten_summary",
+      },
+      {
+        id: "idx-swap",
+        label: "HIDE_realized_later_label",
+        summary: "HIDE_realized_later_summary",
+      },
+      // Her guild took part in the oath, and the cult, which she joins later,
+      // in the rite.
+      { id: "idx-oath", label: "MARA_oath", summary: "MARA_oath_summary" },
+      {
+        id: "idx-rite",
+        label: "HIDE_rite_label",
+        summary: "HIDE_rite_summary",
+      },
+      {
+        id: "idx-theft",
+        label: "HIDE_theft_label",
+        summary: "HIDE_theft_summary",
+      },
     ],
-    constraints: before,
+    constraints: [...before, ...between],
   },
   participants: [
     { event: "idx-fire", who: actor("mara"), role: "HIDE_role" },
@@ -225,6 +319,10 @@ export const blindfold: Story = {
     { event: "idx-feast", who: actor("mara"), role: "" },
     { event: "idx-trial", who: actor("mara"), role: "" },
     { event: "idx-flood", who: actor("mara"), role: "" },
+    { event: "idx-raid", who: actor("mara"), role: "" },
+    { event: "idx-swap", who: actor("mara"), role: "" },
+    { event: "idx-oath", who: actor("guild"), role: "" },
+    { event: "idx-rite", who: actor("cult"), role: "" },
   ],
   versions: [
     {
@@ -325,6 +423,27 @@ export const blindfold: Story = {
       how: "knows",
       what: { kind: "scene", id: "idx-after" },
     },
+    {
+      id: "idx-k-raid",
+      actor: "idx-mara",
+      how: "knows",
+      what: ref("event", "raid"),
+      until: "idx-vow",
+    },
+    {
+      id: "idx-k-swap",
+      actor: "idx-mara",
+      how: "knows",
+      what: ref("event", "swap"),
+      since: "idx-trial",
+    },
+    {
+      id: "idx-k-cult",
+      actor: "idx-cult",
+      how: "knows",
+      what: ref("fact", "old"),
+    },
+    ...nested,
   ],
   memberships: [
     { id: "idx-m1", member: "idx-mara", group: "idx-guild", since: "idx-fire" },
@@ -411,6 +530,12 @@ export const blindfold: Story = {
         { at: "idx-vow", value: 9, note: "HIDE_count_value_note" },
         { at: "idx-feast", value: 77, note: "" },
       ],
+    },
+    {
+      id: "idx-debts",
+      label: "HIDE_debts",
+      notes: "",
+      values: [{ at: "idx-vow", value: 5, note: "" }],
     },
   ],
   etudes: [

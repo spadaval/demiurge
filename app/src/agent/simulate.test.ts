@@ -35,6 +35,7 @@ import { type LiveCall, STORED_PROSE } from "./prose-tools";
 import { rulesInPlace } from "./rules-in-place";
 import { createAgentRunner } from "./runner";
 import {
+  SENT,
   type SimulationInput,
   type SimulationModel,
   type SimulationOptions,
@@ -170,6 +171,7 @@ describe("what leaves for a Player", () => {
       [
         ...of("TAM_"),
         "BOTH_Tam",
+        "BOTH_guild",
         "BOTH_vow",
         "BOTH_vow_summary",
         "BOTH_situation",
@@ -227,6 +229,85 @@ describe("what leaves for a Player", () => {
   });
 });
 
+test("only the sampler's settings that are known go along, for Players and the Director", async () => {
+  const known: JsonObject = {
+    temperature: 0.7,
+    top_p: 0.9,
+    min_p: 0.05,
+    seed: 4,
+    stop: ["###"],
+    dry_multiplier: 0.5,
+    samplers: ["min_p"],
+    // A writer who lets no server keep their story must have that kept to.
+    provider: { data_collection: "deny" },
+    reasoning: { effort: "low" },
+  };
+  const refused: JsonObject = {
+    response_format: { type: "json_schema", json_schema: { name: "HIDE" } },
+    grammar: "HIDE",
+    json_schema: { description: "HIDE" },
+    chat_template_kwargs: { documents: ["HIDE"] },
+    transforms: ["HIDE"],
+    invented_next_year: "HIDE",
+    // Of a type that the setting doesn't have.
+    top_k: "HIDE",
+    typical_p: { note: "HIDE" },
+    dry_sequence_breakers: [{ note: "HIDE" }],
+    toString: "HIDE",
+  };
+  // Both places that a sampler can come from.
+  for (const where of ["profile", "session"]) {
+    sent = [];
+    const sampler = { ...known, ...refused };
+    await played(
+      model(
+        {},
+        where === "profile"
+          ? { profile: { ...profile, sampler } }
+          : { sampler },
+      ),
+    );
+    expect(sent).toHaveLength(3);
+    for (const { body } of sent) {
+      const { messages: _, model: __, stream: ___, ...settings } = body;
+      expect(settings).toEqual(known);
+    }
+  }
+  // So that a key is added on purpose.
+  expect(Object.keys(SENT).sort()).toMatchInlineSnapshot(`
+    [
+      "dry_allowed_length",
+      "dry_base",
+      "dry_multiplier",
+      "dry_penalty_last_n",
+      "dry_sequence_breakers",
+      "dynatemp_exponent",
+      "dynatemp_range",
+      "frequency_penalty",
+      "min_p",
+      "mirostat",
+      "mirostat_eta",
+      "mirostat_tau",
+      "presence_penalty",
+      "provider",
+      "reasoning",
+      "repeat_last_n",
+      "repeat_penalty",
+      "repetition_penalty",
+      "samplers",
+      "seed",
+      "stop",
+      "temperature",
+      "top_a",
+      "top_k",
+      "top_p",
+      "typical_p",
+      "xtc_probability",
+      "xtc_threshold",
+    ]
+  `);
+});
+
 /**
  * Every part of the Director's board, and what of it is hidden from Players.
  * A part that isn't here fails the test: say why before adding it.
@@ -250,7 +331,7 @@ const BOARD: Record<keyof DirectorBoard, string> = {
   canon: "HIDE_trial_summary",
   pacing: "scene",
   rules: "HIDE_rule_description",
-  events: "HIDE_true_summary",
+  events: "tags: HIDE_event_tag): HIDE_true_summary",
   accounts: "HIDE_version_unheard",
   facts: "HIDE_unrecorded_fact",
   drives: "HIDE_future_want",

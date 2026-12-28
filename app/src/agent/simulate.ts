@@ -28,6 +28,7 @@ import type {
   Completion,
   Fetch,
   JsonObject,
+  JsonValue,
   LlmError,
   LlmRequest,
   Sampler,
@@ -188,21 +189,62 @@ ${JSON.stringify(compactWriteSchema().properties)}`;
   return directorPrompt;
 };
 
+const isNumber = (value: JsonValue) => typeof value === "number";
+const isTexts = (value: JsonValue) =>
+  Array.isArray(value) && value.every((each) => typeof each === "string");
+const isSettings = (value: JsonValue) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 /**
- * Keys a sampler could hold that would give a call tools or other text than it
- * is meant to have. A sampler is whatever the writer typed.
+ * All of a sampler that goes with these calls, and what each value may be. A
+ * sampler is whatever the writer typed, and could give a call tools or other
+ * text than it is meant to have, so what isn't here is left out: a new key has
+ * to be added on purpose. How a reply is shaped isn't the sampler's to say
+ * either, and the calls ask for their JSON in words, so `grammar` and
+ * `response_format` stay out.
  */
-const NOT_SENT: ReadonlySet<string> = new Set([
-  "tools",
-  "tool_choice",
-  "parallel_tool_calls",
-  "functions",
-  "function_call",
-  "plugins",
-  "web_search_options",
-  "prompt",
-  "suffix",
-]);
+export const SENT: Readonly<Record<string, (value: JsonValue) => boolean>> = {
+  temperature: isNumber,
+  top_p: isNumber,
+  top_k: isNumber,
+  top_a: isNumber,
+  min_p: isNumber,
+  typical_p: isNumber,
+  seed: isNumber,
+  stop: isTexts,
+  presence_penalty: isNumber,
+  frequency_penalty: isNumber,
+  repeat_penalty: isNumber,
+  repetition_penalty: isNumber,
+  repeat_last_n: isNumber,
+  mirostat: isNumber,
+  mirostat_tau: isNumber,
+  mirostat_eta: isNumber,
+  dynatemp_range: isNumber,
+  dynatemp_exponent: isNumber,
+  dry_multiplier: isNumber,
+  dry_base: isNumber,
+  dry_allowed_length: isNumber,
+  dry_penalty_last_n: isNumber,
+  dry_sequence_breakers: isTexts,
+  xtc_probability: isNumber,
+  xtc_threshold: isNumber,
+  samplers: isTexts,
+  // OpenRouter's, read by the router and never by the model. Without the
+  // first, a writer who allows only servers that keep nothing would have
+  // their story sent to any. Without the second, one who turned thinking
+  // down would pay for it.
+  provider: isSettings,
+  reasoning: isSettings,
+};
+
+const sent = (sampler: Sampler | undefined): Sampler =>
+  Object.fromEntries(
+    Object.entries(sampler ?? {}).filter(
+      ([key, value]) =>
+        value !== undefined && Object.hasOwn(SENT, key) && SENT[key]?.(value),
+    ),
+  );
 
 /** The whole request: two messages, the sampler, and no way to anything else. */
 function requestFor(
@@ -214,18 +256,11 @@ function requestFor(
     { role: "system", content: system },
     { role: "user", content: user },
   ];
-  const request = buildRequest(
-    model.profile,
+  return buildRequest(
+    { ...model.profile, sampler: sent(model.profile.sampler) },
     { kind: "chat", messages, tools: [] },
-    {
-      stream: model.stream ?? false,
-      ...(model.sampler ? { sampler: model.sampler } : {}),
-    },
+    { stream: model.stream ?? false, sampler: sent(model.sampler) },
   );
-  const body: JsonObject = Object.fromEntries(
-    Object.entries(request.body).filter(([key]) => !NOT_SENT.has(key)),
-  );
-  return { ...request, body };
 }
 
 /** A Player's whole request. Of the story it holds `context` and no more. */

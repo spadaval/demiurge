@@ -30,17 +30,32 @@ Everything is read just before that event. It is about to happen, so nobody know
 | `state[].attribute`, `.value` | their own state that holds now |
 | `carries[]` | what is recorded as held by them now |
 | `groups[]` | groups they belong to now |
-| `happened[]` | events surely over that they took part in or have a record of knowing. A version they hold stands in for the event |
+| `happened[]` | events surely over that they know, as decided below. A version they hold stands in for the event |
 | `facts[]` | facts they have a holding knowledge record of |
-| `known[]` | other records they have a holding knowledge record of |
+| `known[]` | other records they have a holding knowledge record of, and events not known to be over that a dated record gives them |
 | `situation` | what the writer lets every character see |
 
-- **A held version hides the event**, both its summary and its label, since "The guild sinks the ship" is a label too. It does so even if the character also has a record of knowing the event, and while it isn't certain that they have heard the version. In the second case they are given neither. Nothing tells the player that the character only believes something.
+- **Whether they know an event** is decided in the order that the reader's view of a scene uses (`standing` in `story/learning.ts`). Their own records of the event come first: if one holds they know it, and if none does they don't, even if they were there. Then comes a version they hold. Then having taken part, themselves or in a group they belonged to, or having been shown it in a scene.
+- **A held version hides the event**, both its summary and its label, since "The guild sinks the ship" is a label too. While it isn't certain that they have heard the version, they are given neither. Nothing tells the player that the character only believes something. If they have a record of the event itself, they get the truth, and the version as something that is also said.
+- **A record that says since when is taken at its word**, so a character can foresee an event. It is given as still to come. A record without a date gives nothing of an event that isn't over.
+- **What somebody else knows** goes through the same check as what the character knows. `allowed` in `actor-sim.ts` is the one place that gives a record's words.
 - **What is uncertain is left out**, whatever the reason for the doubt.
 - **A secret known to be kept** is given as "Tam knows something that you don't", unless the character has the secret too.
 - **Scenes, beats and rules are never given**, even where a knowledge record names one. They belong to the telling.
 - **Left out, and for `situation` to say:** relationships (nothing records whether both sides know of one), who else is there, what other people look or act like, who else took part in an event, and an event that is still going on.
 - `situation` and an actor's `summary` are free text. A secret written into either is given away.
+- A record the character may see is passed on as it is written, so one whose words repeat a secret, such as a later event's label or a drive's stakes, gives it away.
+
+### Where the app says otherwise
+
+The reader's view (`viewpointGap`) puts all events in one line, even where nothing orders them. The simulation leaves out what isn't sure. So it doesn't give an event that the app says is known when:
+
+- their record starts at an event that nothing orders with this moment, or that is simultaneous with it
+- they took part in an event that nothing orders with this moment, or in the one about to happen
+- their record has no date and the event isn't over
+- they were told of it in a scene that has no time
+
+A test runs both over a table of cases and lists each that differs. The simulation never gives an event that the app says isn't known.
 
 ### What isn't recorded isn't known
 
@@ -48,7 +63,7 @@ A fact without a holding knowledge record is one the character doesn't know. Thi
 
 ## What leaves
 
-A Player's request is a fixed system prompt and the context, with no tools, no conversation, no session prompt and none of the profile's guidance. The profile's sampler goes along, without any key that could carry tools or text (`NOT_SENT`). The tests read the requests as they are sent: `story/fixtures/blindfold.ts` is a world in which every word says who may have it.
+A Player's request is a fixed system prompt and the context, with no tools, no conversation, no session prompt and none of the profile's guidance. Of the sampler only a list of known settings goes along, each checked for its type (`SENT`): numbers, `stop` and two other lists of words, and OpenRouter's `provider` and `reasoning`, which its router reads and the model doesn't. The rest is left out, `grammar` and `response_format` included, since the prompt asks for the JSON in words. The Director's call is the same. The tests read the requests as they are sent: `story/fixtures/blindfold.ts` is a world in which every word says who may have it.
 
 The Director is given the whole board, secrets and `directorNotes` included, and the moves. A rule goes as its name and description, not its code.
 

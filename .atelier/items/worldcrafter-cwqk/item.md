@@ -49,6 +49,28 @@ Out: Scene / "What happens next" UI (`worldcrafter-0tvf`) and full assembled mis
 
 ## Report
 
+### Round 2
+
+Both of Gemini's findings held, and so did what the second reader found about the sampler, event tags and counts. Nothing was rebutted. The rest of the Report is brought up to date.
+
+- **Nested knowledge (`1-6p83.1`).** One function, `allowed` in `actor-sim.ts`, now gives a record's words, whether the character holds it or only knows that somebody else does. The guild in the fixture has a record of every kind that knowledge can name, and Mara and Tam know that it has. The compiler asks for an entry when a kind is added. With the gate taken out of nested records, 20 tests failed.
+- **What they know of an event (`1-6p83.2`).** `viewpointGap` and the simulation both call `standing` in `learning.ts`: their own records of the event, then a version, then having taken part or been shown it. Taking part through a group counts, and so does being shown it in a scene. Someone who has the truth and a version gets the truth, and the version as "It is also said: ...".
+- **The sampler.** An allowlist (`SENT`), each value checked for its type. The Director's call uses the same and needs no more.
+- **A dated record.** `viewpointGap` gives an event wherever a record of it holds, over or not. So does the simulation now, where the record has a `since`. Round 1 left out an event surely still to come. It is given as "Still to come", not as something that happened.
+- **The board** has event tags, and a count near its threshold when two unordered changes agree on its value.
+- **The second reader's cases** are in `simulate-review.test.ts`. Four expect otherwise by the lead's rulings: the two about the flood (a dated record gives the event), the held event and version (the truth, with the version beside it), and the label that repeats a secret (a known limit).
+
+The simulation and `viewpointGap` still differ in six cases of the 25 in `actor-sim.test.ts`. In each the app says the character knows, and the simulation leaves it out:
+
+| Case | Why |
+|---|---|
+| Their record starts at an event nothing orders with the moment | the app puts all events in one line |
+| Their record starts at an event simultaneous with the moment | the same |
+| They took part in an event nothing orders with the moment | the same |
+| They take part in the event about to happen | the app counts the scene's own event as seen |
+| Their record of an event still to come has no date | it doesn't say that they knew beforehand |
+| A scene without a time revealed it | the app takes such a scene to be over once it is told |
+
 The co-author can now play a moment of the story forward. Each character is played by a model call that gets only what that character knows, and a Director call turns their moves into beats or suggests changes upstream. No page shows it yet; that is `worldcrafter-0tvf`. No live model ran, so nobody has seen whether real moves and proposals are any good. The design is in `docs/rebuild/simulation.md`.
 
 ### Known limits
@@ -56,7 +78,8 @@ The co-author can now play a moment of the story forward. Each character is play
 - In a world with few knowledge records, characters will know little. A fact without a holding record counts as unknown, in simulations only; `worldcrafter-lfyv` stays open.
 - A character isn't told their relationships, who else is there, who else took part in an event, or an event still going on. No record says whether they know. The writer puts it in `situation`.
 - Secrets typed into `situation` or an actor's summary are given away.
-- A held version hides its event even from a character who is also recorded as knowing the event. That is the rule as the item gives it. `learning.ts` would let the record of the event win, so the reader's view and the simulation can differ there.
+- A record the character may see is passed on as written, so one whose words repeat a secret, such as a later event's label, a drive's stakes or a fact's text, gives it away.
+- The sampler's `grammar`, `response_format` and any setting not on the list in `simulate.ts` don't go with a simulation, though they do with everything else the profile sends.
 - A failed call isn't tried again. A very large board can be more than a small model takes, and then the Director's call fails and the moves are kept.
 - `simulate` reports nothing until it ends, and `replayModel` can't replay the calls inside it.
 
@@ -65,7 +88,7 @@ The co-author can now play a moment of the story forward. Each character is play
 - `sceneWorldContext` has no `opens`. `sceneMoment` in `world-state.ts` gives a scene's own place in time instead. The usual chronology assumes that an unplaced scene follows the ones told before it, so only a scene's events or its saved placement count here.
 - An event's label gives the truth away as well as its summary, and so does an ID. Players get neither refs nor IDs.
 - Saying that a character "believes" something tells the player it may be false. Nothing in the request says so.
-- A profile's sampler goes into the body as it is, so one with `tools` or `plugins` would give a Player tools. `simulate.ts` takes such keys out.
+- A profile's sampler goes into the body as it is, so one with `tools` or `plugins` would give a Player tools. `simulate.ts` sends only the settings it lists.
 - Adding a beat also takes `setBeat`, besides the four commands the plan names.
 
 ### Which model
@@ -82,7 +105,7 @@ A Player's context (`CLASSIFIED` in `actor-sim.test.ts` fails on any other path)
 
 - Their own: `name`, `kind`, `summary`, `state[].attribute`, `state[].value`, `carries[]`, `groups[]`, all holding now.
 - Their motivation: `wants[].want`, `wants[].stakes`, `wants[].method`, holding now; `pastWants[].want`, `pastWants[].how`, ended before now.
-- What they learned: `happened[]`, `facts[]`, `known[]`, each from taking part or from a holding knowledge record.
+- What they learned: `happened[]`, `facts[]`, `known[]`, each from a holding knowledge record, or for an event from taking part or being shown it.
 - From the writer, for every character: `situation`.
 
 The Director's board (`BOARD` in `simulate.test.ts` fails on any other part). `situation` is the only part Players are given too; the rest is the author's: `premise`, `moment`, `directorNotes`, `scene`, `beats`, `told`, `cast`, `beliefs`, `state`, `ties`, `questions`, `setUps`, `clocks`, `fronts`, `canon`, `pacing`, `rules` (name and description, no code), `events`, `accounts`, `facts`, `drives`, `undecided`, `things`.
@@ -98,8 +121,8 @@ The Director's board (`BOARD` in `simulate.test.ts` fails on any other part). `s
 - **Applying.** "is one batch and one change, the same as the co-author's write", with one Undo. "changes upstream" has edits checked and not checked.
 - **Co-author.** "is called, read and written up through the runner".
 - **Size.** `eval-coauthor.ts --measure-only` gives 15,951, from 14,907: 1,044 more, of 1,300 allowed. The two tests that held it at 15,000 now hold it at 16,000, and the one on tool definitions went from 6,700 to 7,000 estimated tokens. About 540 are left under the ceiling of 16,500.
-- `bun run check`: "6989 pass, 1 skip, 0 fail. Ran 6990 tests across 289 files. [394.05s]". The skip was there before. I added the Undo to one test after that, and ran that file, the type check and lint again.
-- `bun run build`: "built in 2.17s". `bun run check:script`: "PASS". `bun run check:co-author`: "PASS".
+- Round 2: `bun run check`: "7043 pass, 1 skip, 0 fail. Ran 7044 tests across 290 files. [346.89s]". The skip was there before. `bun run build`: "built in 1.82s". `bun run check:co-author`: "PASS". The size is still 15,951.
+- `bun run check:script`: "PASS" in round 1, not run again, since no script or rule code changed.
 
 ### A worked example
 

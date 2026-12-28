@@ -214,10 +214,20 @@ export function directorBoard(
     ),
     clocks: world.counts.flatMap(({ count, state }) => {
       if (state.status !== "holds") return [];
+      // Changes that no order tells apart can agree on a value. Then no step
+      // is the one that holds, and only a fixed threshold can be said.
       const step = countSeries(story, count).find(
         ({ at }) => at === state.since,
-      );
-      return step?.threshold !== undefined &&
+      ) ?? {
+        at: "",
+        value: state.value,
+        note: "",
+        ...(typeof count.threshold === "number"
+          ? { threshold: count.threshold }
+          : {}),
+        ...(count.total === undefined ? {} : { total: count.total }),
+      };
+      return step.threshold !== undefined &&
         Math.abs(step.threshold - step.value) <=
           Math.max(1, Math.abs(step.threshold) * NEAR)
         ? [
@@ -241,8 +251,11 @@ export function directorBoard(
     rules: enabledRules(story).map(({ id, name: title, description }) =>
       [`rule:${id} ("${title}")`, ...text(description)].join(": "),
     ),
-    events: story.timeline.events.map(({ id, summary }) =>
-      [`${event(id)} (${when(id)})`, ...text(summary)].join(": "),
+    events: story.timeline.events.map(({ id, summary, tags = [] }) =>
+      [
+        `${event(id)} (${when(id)}${tags.length ? `; tags: ${tags.join(", ")}` : ""})`,
+        ...text(summary),
+      ].join(": "),
     ),
     accounts: story.versions.map(
       ({ id, event: of }) =>

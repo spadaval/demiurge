@@ -5,12 +5,15 @@
  *
  * - Of themselves: name, summary, what they want, their own state, what they
  *   carry and the groups they belong to, as far as each is sure to hold.
- * - Of anything else: what they took part in that was over by then, and what
- *   a `Knowledge` record of theirs is of.
+ * - Of anything else: what a `Knowledge` record of theirs is of, and the
+ *   events they took part in or were shown that were over by then.
  *
- * Where they hold a version of an event, or may hold one, that stands in for
- * the event's own summary and label, which are the truth. That someone has no
- * record of a fact reads as not knowing it. That is what a simulation starts
+ * Whether they know an event is decided in the order the rest of the app
+ * decides it (`standing` in `./learning.ts`): their own records of the event,
+ * then a version they hold, which stands in for the event's summary and label,
+ * then what the story shows them doing. Only when something holds is stricter
+ * here: what isn't sure is left out, where the rest of the app puts events in
+ * one line. That someone has no record of a fact reads as not knowing it. That is what a simulation starts
  * from and no rule for the rest of the app, which leaves it open
  * (`worldcrafter-lfyv`).
  *
@@ -25,12 +28,14 @@
 import { err, ok, type Result } from "neverthrow";
 import { type Chronology, compareEvents } from "../time/chronology";
 import type { EventId } from "../time/timeline";
+import { sceneLearning, standing } from "./learning";
 import { openingEvents, storyWithBeatLinks } from "./scene-links";
 import {
   type Actor,
   type ActorKind,
   type DriveTurnHow,
   type Ref,
+  refExists,
   resolveRef,
   type StoryView,
   sameRef,
@@ -196,7 +201,13 @@ function contextOf(
       state.status === "holds" ? [drive.id] : [],
     ),
   );
-  const { happened, facts, known } = learned(story, moment, world, isMe);
+  const { happened, facts, known } = learned(
+    story,
+    moment,
+    world,
+    actor.id,
+    isMe,
+  );
   return {
     name: actor.name,
     kind: actor.kind,
@@ -270,151 +281,201 @@ function learned(
   story: StoryView,
   { chronology, eventId, now }: Moment,
   world: WorldStateSnapshot,
+  actorId: string,
   isMe: (id: string) => boolean,
 ): Pick<ActorContext, "happened" | "facts" | "known"> {
   const order = (event: EventId) =>
-    now.includes(event) ? "now" : compareEvents(chronology, event, eventId);
+    now.includes(event) ? "after" : compareEvents(chronology, event, eventId);
+  const isOver = (event: EventId) => order(event) === "before";
   const own = world.knowledge.filter(({ record }) => isMe(record.actor));
   const held = own.flatMap(({ record, state }) =>
     state.status === "holds" ? [record] : [],
   );
-  /** One that may hold is enough to keep the truth from them. */
-  const versioned = new Set(
-    own.flatMap(({ record: { what }, state }) =>
-      what.kind === "version" && state.status !== "absent"
-        ? story.versions.filter(({ id }) => id === what.id).map((v) => v.event)
-        : [],
-    ),
-  );
+  const holding = (ref: Ref) => held.filter(({ what }) => sameRef(what, ref));
   /**
-   * Whether they can have heard of an event. One still to come has no account
-   * yet, whatever a record without a date says. Where its place isn't known, a
-   * record that says when they learned of it is taken at its word.
+   * Whether these records of an event or an account of it give it to them. A
+   * record that says since when is taken at its word, so someone can know what
+   * is still to come. Without that it says nothing of a time before the event.
    */
-  const heardOf = (event: EventId, since: EventId | undefined) => {
-    const at = order(event);
+  const heard = (event: EventId, records: typeof held) =>
+    records.some(({ since }) => isOver(event) || since !== undefined);
+
+  /** Whether they, or a group they surely belonged to then, are `id`. */
+  const isThem = (id: string, events: readonly EventId[] = []) =>
+    isMe(id) ||
+    story.memberships.some(
+      ({ member, group, since, until }) =>
+        isMe(member) &&
+        group === id &&
+        (since === undefined || events.length > 0) &&
+        (until === undefined || events.length > 0) &&
+        events.every(
+          (at) =>
+            (since === undefined ||
+              since === at ||
+              compareEvents(chronology, since, at) === "before") &&
+            (until === undefined ||
+              until === at ||
+              compareEvents(chronology, at, until) === "before"),
+        ),
+    );
+  const learning = sceneLearning(story, story.timeline.events);
+  /** Whether they took part in an event or were shown it, and it is over. */
+  const wasShown = (id: EventId) =>
+    isOver(id) &&
+    learning
+      .evidence(actorId, { kind: "event", id }, -1, isThem)
+      .some((found) => {
+        if ("event" in found) return true;
+        const shows = openingEvents(story, found.scene);
+        return shows.length > 0 && shows.every(isOver);
+      });
+
+  /** The accounts of an event that they hold. */
+  const accounts = (id: EventId) =>
+    story.versions.filter(
+      (v) =>
+        v.event === id && heard(id, holding({ kind: "version", id: v.id })),
+    );
+  /** Whether they know what really happened. */
+  const knows = (id: EventId): boolean => {
+    const ref: Ref = { kind: "event", id };
+    const stands = standing(
+      own.flatMap(({ record, state }) =>
+        sameRef(record.what, ref) ? [state.status === "holds"] : [],
+      ),
+      // One that may hold is enough to keep the truth from them.
+      own.some(
+        ({ record: { what }, state }) =>
+          what.kind === "version" &&
+          state.status !== "absent" &&
+          story.versions.some((v) => v.id === what.id && v.event === id),
+      ),
+      () => wasShown(id),
+    );
     return (
-      at === "before" ||
-      (since !== undefined && (at === undefined || at === "unordered"))
+      stands === "shown" || (stands === "holds" && heard(id, holding(ref)))
     );
   };
-  const truth = (id: EventId): string[] => {
-    const event = story.timeline.events.find((e) => e.id === id);
-    if (event === undefined || versioned.has(id)) return [];
-    const [label, summary] = [event.label.trim(), event.summary.trim()];
-    return [[label, summary].filter(Boolean).join(": ")].filter(Boolean);
-  };
-  const tookPart = new Set(
-    story.participants.flatMap(({ event, who }) =>
-      who.kind === "actor" && isMe(who.id) && order(event) === "before"
-        ? [event]
-        : [],
-    ),
-  );
-  const knowsOf = (ref: Ref) => held.some(({ what }) => sameRef(what, ref));
+  const truth = (id: EventId): string[] =>
+    story.timeline.events
+      .filter((event) => event.id === id)
+      .map(({ label, summary }) =>
+        [label.trim(), summary.trim()].filter(Boolean).join(": "),
+      );
 
-  /** An account, unless the event it is of hasn't happened. */
-  const version = (id: string, since: EventId | undefined): string[] =>
-    story.versions
-      .filter((v) => v.id === id && heardOf(v.event, since))
-      .map(({ text }) => text.trim());
-
-  /** What a record they hold gives them, if it isn't an event or a fact. */
-  const other = (what: Ref, seen: readonly string[] = []): string[] => {
-    switch (what.kind) {
+  /**
+   * All that they are allowed of a record, and nothing where they aren't.
+   * Every word of a record that reaches a Player comes through here, whether
+   * they hold it or only know that somebody else does.
+   */
+  const allowed = (ref: Ref, within: readonly string[] = []): string[] => {
+    if (ref.kind === "event") return knows(ref.id) ? truth(ref.id) : [];
+    if (holding(ref).length === 0) return [];
+    switch (ref.kind) {
+      case "version":
+        return story.versions
+          .filter(({ id }) => id === ref.id)
+          .filter(({ event }) => accounts(event).some((v) => v.id === ref.id))
+          .map(({ text }) => text);
+      case "fact":
+        return story.facts
+          .filter(({ id }) => id === ref.id)
+          .map(({ text }) => text);
       case "actor":
       case "object":
       case "entity":
-        return nameOf(story, what);
+        return nameOf(story, ref);
       case "drive": {
-        const found = world.drives.find(({ drive }) => drive.id === what.id);
+        const found = world.drives.find(({ drive }) => drive.id === ref.id);
         if (found?.state.status !== "holds") return [];
-        const { actorId, want } = found.drive;
+        const { actorId: whose, want } = found.drive;
         const [who = "Someone"] =
-          actorId === null ? [] : nameOf(story, { kind: "actor", id: actorId });
+          whose === null ? [] : nameOf(story, { kind: "actor", id: whose });
         return [`${who} wants: ${want}`];
       }
       case "count":
         return world.counts.flatMap(({ count, state }) =>
-          count.id === what.id && state.status === "holds"
+          count.id === ref.id && state.status === "holds"
             ? [`${count.label}: ${state.value}`]
             : [],
         );
       case "openQuestion":
         return story.openQuestions
-          .filter(({ id }) => id === what.id)
+          .filter(({ id }) => id === ref.id)
           .map(({ question }) => question);
       case "readerQuestion":
         return story.readerQuestions
-          .filter(({ id }) => id === what.id)
+          .filter(({ id }) => id === ref.id)
           .map(({ question }) => question);
       case "candidate":
         return story.openQuestions
-          .filter(({ id }) => id === what.questionId)
+          .filter(({ id }) => id === ref.questionId)
           .flatMap(({ question, candidates }) =>
             candidates
-              .filter(({ id }) => id === what.id)
+              .filter(({ id }) => id === ref.id)
               .map(({ answer }) => `${question} ${answer}`),
           );
       case "knowledge": {
-        const found = world.knowledge.find((k) => k.record.id === what.id);
-        if (found?.state.status !== "holds" || seen.includes(what.id))
+        const found = world.knowledge.find((k) => k.record.id === ref.id);
+        if (found?.state.status !== "holds" || within.includes(ref.id))
           return [];
-        const { actor, what: of, since } = found.record;
+        const { actor, what } = found.record;
+        // What they know themselves is said where it belongs.
+        if (isMe(actor) || !refExists(story, what)) return [];
         const [who = "Someone"] = nameOf(story, { kind: "actor", id: actor });
         // That someone knows a thing doesn't tell them the thing.
-        const content =
-          of.kind === "event"
-            ? tookPart.has(of.id) || knowsOf(of)
-              ? truth(of.id)
-              : []
-            : of.kind === "fact"
-              ? knowsOf(of)
-                ? factText(of.id)
-                : []
-              : of.kind === "version"
-                ? version(of.id, since)
-                : other(of, [...seen, what.id]);
+        const content = allowed(what, [...within, ref.id])
+          .join(" ")
+          .trim();
         return [
-          content.length === 0
+          content === ""
             ? `${who} knows something that you don't`
-            : `${who} believes: ${content.join(" ")}`,
+            : `${who} believes: ${content}`,
         ];
       }
-      // Scenes, beats and rules are the author's, and nobody in the story's.
-      default:
+      // These are the author's, and nobody in the story's.
+      case "scene":
+      case "beat":
+      case "rule":
         return [];
     }
   };
-  const factText = (id: string) =>
-    story.facts.filter((f) => f.id === id).map(({ text }) => text);
 
-  const learnedOf = held.flatMap(({ what, since }) =>
-    what.kind === "event" && heardOf(what.id, since) ? [what.id] : [],
-  );
   const texts = (found: readonly string[]) => [
     ...new Set(found.map((text) => text.trim()).filter(Boolean)),
   ];
+  const events = story.timeline.events.map(({ id }) => {
+    const told = accounts(id).map(({ text }) => text.trim());
+    return knows(id)
+      ? // Beside the truth, an account is what others say.
+        { id, has: truth(id), said: told.map((t) => `It is also said: ${t}`) }
+      : { id, has: told, said: [] };
+  });
   return {
     // In the order the world has its events: a list of versions first would
     // say which of them are only somebody's account.
     happened: texts(
-      story.timeline.events.flatMap(({ id }) => [
-        ...held.flatMap(({ what, since }) =>
-          what.kind === "version" &&
-          story.versions.some((v) => v.id === what.id && v.event === id)
-            ? version(what.id, since)
-            : [],
-        ),
-        ...(tookPart.has(id) || learnedOf.includes(id) ? truth(id) : []),
-      ]),
+      events.flatMap(({ id, has: words }) => (isOver(id) ? words : [])),
     ),
     facts: texts(
-      held.flatMap(({ what }) =>
-        what.kind === "fact" ? factText(what.id) : [],
-      ),
+      held.flatMap(({ what }) => (what.kind === "fact" ? allowed(what) : [])),
     ),
-    known: texts(held.flatMap(({ what }) => other(what))),
+    known: texts([
+      ...events.flatMap(({ id, has: words, said }) => [
+        ...(isOver(id)
+          ? []
+          : order(id) === "after"
+            ? words.map((text) => `Still to come: ${text}`)
+            : words),
+        ...said,
+      ]),
+      ...held.flatMap(({ what }) =>
+        what.kind === "event" || what.kind === "version" || what.kind === "fact"
+          ? []
+          : allowed(what),
+      ),
+    ]),
   };
 }
 
