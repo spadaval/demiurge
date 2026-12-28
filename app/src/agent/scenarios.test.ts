@@ -201,7 +201,15 @@ describe("a multi-turn outline and rework session", () => {
       (request1.tools as { function: { name: string } }[]).map(
         (t) => t.function.name,
       ),
-    ).toEqual(["search", "read", "write", "editProse", "remove", "check"]);
+    ).toEqual([
+      "search",
+      "read",
+      "write",
+      "editProse",
+      "remove",
+      "check",
+      "simulate",
+    ]);
     expect(messages(request1)[0]).toEqual({
       role: "system",
       content: defaultSystemPrompt("plan"),

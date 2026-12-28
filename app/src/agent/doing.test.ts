@@ -87,6 +87,11 @@ const CALLS: readonly (readonly [string, unknown, string])[] = [
     "Working out what a change would do",
   ],
   [
+    "simulate",
+    { actors: ["actor:mara", "actor:ivo"], scene: "scene:arrival" },
+    "Playing out Mara and Ivo",
+  ],
+  [
     "run",
     { code: "return await search({ kind: 'actor' })" },
     "Working through the world",
@@ -201,7 +206,7 @@ test("what a turn looked at is one line after it", () => {
   expect(lookedLine(deeds.slice(0, 2))).toBe(
     "Looked for “tide” in the scenes. Looked through the questions for the reader.",
   );
-  expect(lookedLine(deeds)).toMatch(/ 9 more looks\.$/);
+  expect(lookedLine(deeds)).toMatch(/ 10 more looks\.$/);
   expect(lookedLine([])).toBe("");
 });
 

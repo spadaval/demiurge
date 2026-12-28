@@ -26,7 +26,7 @@ On 2026-12-28 Sumeet set what the story model is for, recorded in mission worldc
 
 > Let's include the TS rules, and the D&D-style generation tools as well. Create a mission with all of this, get reviews, then spin up a Fable thread to implement.
 
-The mission plans typed beats and a scene editor built around them, world rules written in TypeScript, and simulation in which a model plays a character who knows only what that character knows, followed by a Narrative Director pass. None of these is in the app yet, and Capabilities below lists only what is. The mission's planner added pacing signals, what-if checks and a record of what a scene relies on. Those are the planner's reading of "all of this" and not something Sumeet asked for by name.
+The mission plans typed beats and a scene editor built around them, world rules written in TypeScript, and simulation in which a model plays a character who knows only what that character knows, followed by a Narrative Director pass. Beats and their editor are in the app. Of rules, pacing, what-if checks and simulation, only the co-author has the use so far, and no page shows them. The mission's planner added pacing signals, what-if checks and a record of what a scene relies on. Those are the planner's reading of "all of this" and not something Sumeet asked for by name.
 
 How we got here, kept as record:
 

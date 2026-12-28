@@ -82,7 +82,7 @@ Mission `worldcrafter-whvh` adds the rest. The app has no page for any of this y
 
 - **Typed beats.** Beats become records in the story bible, with optional links like the ones scenes have. Today a beat is free text kept beside its document, and none of the checks above read it.
 - **World rules.** A writer or the co-author writes a world's own laws as small TypeScript checks, run in a sandbox. Today such a law is only text, in a fact or an article.
-- **Characters played blind.** A model plays one character and is given only what that character knows or believes at that moment, not the author's secrets or the future.
+- **Characters played blind.** The co-author can already do this and the next (`simulate`, [Simulation](rebuild/simulation.md)), and no page shows them yet. A model plays one character and is given only what that character knows or believes at that moment, not the author's secrets or the future.
 - **A Narrative Director.** A second pass takes those honest moves and the whole story, including its open promises and the events it must arrive at. It proposes beats, or changes upstream that would make the needed turn believable. The writer accepts them or doesn't.
 - **Pacing signals and what-if checks.** The app points out stretches where nothing structural changes, and shows what a hypothetical change would break or fix. The co-author can already ask for both (`check`), and no page shows them yet.
 

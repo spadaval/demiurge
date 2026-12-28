@@ -44,6 +44,7 @@ test("the mechanics teach the tools, their fields, and no tool that is gone", ()
     "editProse",
     "remove",
     "check",
+    "simulate",
     "run",
   ]);
   for (const name of tools)
@@ -89,13 +90,13 @@ test("every story command is reached by a tool, or listed with why not", async (
 
 test("the definitions stay small: they go with every request", () => {
   const sent = JSON.stringify(CO_AUTHOR_TOOLS.map(coAuthorToolDefinition));
-  expect(estimateTokens(sent)).toBeLessThan(6700);
+  expect(estimateTokens(sent)).toBeLessThan(7000);
   // The mission that added beats allows 16,500 for them, world rules and
   // simulation together (`docs/rebuild/coauthor-eval.md`). With pacing and
-  // supposed edits in `check` they come to 14,915, which leaves simulation
-  // about 1,500.
+  // supposed edits in `check` they came to 14,915, and with `simulate` to
+  // 15,960. Whatever comes next has the rest.
   expect(defaultSystemPrompt("plan").length + sent.length).toBeLessThanOrEqual(
-    15000,
+    16000,
   );
 });
 

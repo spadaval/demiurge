@@ -42,7 +42,7 @@ One runner at a time owns a session on a storage adapter. While a run goes on, a
 
 When the conversation no longer fits the model's window, the older part is replaced by a summary, which the session's own model writes (`SUMMARY_PROMPT` in `runner.ts`). The most recent messages stay as they were. Later the summary and what followed it are summed up again. The summary is kept as a step, so Request can show what was sent. The writer sees every message all the same: those are in the discussion's own records, which summing up never touches. If no summary can be made, the run stops with the reason, and Try again tries once more.
 
-The default planning prompt and seven tools take about 6,000 tokens by the app’s estimate, before the topic instructions and world context. See [the evaluation](coauthor-eval.md) for exact character counts.
+The default planning prompt and eight tools take about 8,000 tokens by the app’s estimate, before the topic instructions and world context. See [the evaluation](coauthor-eval.md) for exact character counts.
 
 ### Sessions in pieces
 
@@ -79,7 +79,7 @@ A session keeps its prompt, so an old one still teaches the old tools. The runne
 
 ## The tools
 
-The agent has six tools (`agent/co-author-tools.ts`), and `run`, which calls them from a script ([Scripts](#scripts)). They replaced one tool for each story command and query, 111 in all, because one outline then took about 30 commands (`docs/rounds/`, rounds 3 to 5) and the definitions alone came to about 26,000 tokens in every request. The six come to about 4,500 tokens, or about 5,000 with `run`, by the app’s conservative estimate of two bytes a token. The model sees full nested schemas for actors, events, knowledge and facts. For other records, the same parser supplies compact field descriptions, with required keys marked `!`, choices separated by `|` and lists in brackets. All kinds can refer to each other in one atomic call. The parser still checks every field.
+The agent has seven tools (`agent/co-author-tools.ts`), and `run`, which calls them from a script ([Scripts](#scripts)). They replaced one tool for each story command and query, 111 in all, because one outline then took about 30 commands (`docs/rounds/`, rounds 3 to 5) and the definitions alone came to about 26,000 tokens in every request. With `run` they come to about 6,900 tokens, by the app’s conservative estimate of two bytes a token. The model sees full nested schemas for actors, events, knowledge and facts. For other records, the same parser supplies compact field descriptions, with required keys marked `!`, choices separated by `|` and lists in brackets. All kinds can refer to each other in one atomic call. The parser still checks every field.
 
 | Tool | What it does |
 |---|---|
@@ -89,6 +89,7 @@ The agent has six tools (`agent/co-author-tools.ts`), and `run`, which calls the
 | `editProse` | Replaces, inserts and deletes paragraphs of a text, or starts one ([Editing prose](#editing-prose)). |
 | `remove` | Takes records away, to Trash where there is one, and restores from it. |
 | `check` | Lists contradictions, what breaks the world's rules, and gaps. For given records, also what may depend on them. A rule's ref runs that rule, on or off ([World rules](world-rules.md)). `pacing` gives what turns in each scene and what has gone quiet instead ([Pacing](story-model.md#pacing)). `suppose` takes an edit as `write` does, with `remove` for refs, and says what it would break, fix or move, saving nothing ([Supposing an edit](story-model.md#supposing-an-edit)). |
+| `simulate` | Plays a moment forward: each character by a model that has only what they know, then a director who proposes beats or changes upstream ([Simulation](simulation.md)). Saves nothing, and costs a call for each character and one more. A script can't call it. |
 | `run` | Runs a script that calls the others, and saves all it did as one edit ([Scripts](#scripts)). |
 
 **What `write` takes** (`story/write-schema.ts`). A list for each kind of record, each record under its ref with the fields it should have. The fields are named as `read` prints them. A ref that exists is changed and a new one is created. A field left out stays, `""` clears one, and a list replaces the whole list. Replacing a list never deletes another record: drives, versions, knowledge and candidates are records of their own, taken away only with `remove`.
@@ -117,7 +118,7 @@ Three queries have no counterpart. `span` is answered by the dates `read` prints
 
 A change to every scene Mara is in would take a call for each batch of records read, and then all of them written out again. With `run` the model writes JavaScript instead, which finds the records, changes them and writes them back, and it reads one short answer.
 
-**What a script has.** The six tools as functions, and `console`. They take the arguments the tools take, and throw where a tool would refuse. `search` and `read` give data instead of lines. `read` gives a record as `write` takes it (`story/as-written.ts`), so a script changes a field and hands the record back. A test hands back every record of two full worlds and nothing changes. What a record leaves out is its place in the telling: moving a scene takes `after`. `read` with `at` gives lines, and takes no refs in a script.
+**What a script has.** The tools as functions, except `simulate`, and `console`. They take the arguments the tools take, and throw where a tool would refuse. `search` and `read` give data instead of lines. `read` gives a record as `write` takes it (`story/as-written.ts`), so a script changes a field and hands the record back. A test hands back every record of two full worlds and nothing changes. What a record leaves out is its place in the telling: moving a scene takes `after`. `read` with `at` gives lines, and takes no refs in a script.
 
 **What the answer says.** What the script returned or printed, at most 30,000 characters of it, then one report of the whole edit, in the words `write` and `editProse` use. A text the script only read doesn't count as read by the model, so it has to `read` that text before it edits it with `editProse` itself.
 
