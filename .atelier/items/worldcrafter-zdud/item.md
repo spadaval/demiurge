@@ -32,6 +32,8 @@ Owes mission criterion 4:
 - Upgrade `app/src/story/trace.ts` so changes to a record linked to a beat pinpoint that beat (and its anchored blocks when supplied) ahead of keyword suspects.
 - Expose `beats`, `Event.tags`/`location`/`canon`, `Scene.reliesOn`, and `Etude.trajectory` in Co-author `write`, `read`, `search`, and `check` (using `ensureSceneBeatsMigrated` on closed scenes and compact schema signatures keeping total serialized prompt + tool overhead well within the `<= 16,500` char mission ceiling).
 
+- Lead's note after `worldcrafter-8xec` landed (architecture.md section 10): add `setEventDetails` to `changedRef` in `story/edit-report.ts`, so that changing an event's location, tags or canon traces its stale dependents (review finding `worldcrafter-8xec/1-mi2x.1`), and wire the five fields into `scene-evidence.ts`, `learning.ts` and `context/gather.ts` where they have a use.
+
 ## Ready for review
 
 - [ ] `effectiveSceneLinks` and ordered `beatWorldContext` / `toldBeforeBeat` feed `learning.ts`, `scene-check.ts`, `world-state.ts`, `scene-evidence.ts`, `story.ts:questionState`, `threads.ts:unusedSetUps`, `queries.ts`, `layers/bible.ts`, and `beat-drafting.ts`. Tests verify: (a) Beat 1's draft brief keeps a fact withheld even when Beat 3 reveals it, (b) `questionState` and `unusedSetUps` honor beat-only reveals/plants/payoffs, and (c) reordering beats updates disclosures accurately.
