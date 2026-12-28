@@ -163,6 +163,8 @@ export const withBeats = (
 
 /** What a run left in a scene, to tell what the writer has done with it. */
 export interface Landed {
+  /** The change that did. */
+  readonly change: string;
   readonly beats: ReadonlyMap<string, string>;
   /** Every beat of the scene, in order. */
   readonly order: readonly string[];
@@ -176,9 +178,11 @@ export const landedIn = (
   story: Story,
   sceneId: string,
   added: ReadonlySet<string>,
+  change: string,
 ): Landed => {
   const beats = beatsOfScene(story, sceneId);
   return {
+    change,
     beats: new Map(
       beats.flatMap((beat) =>
         added.has(beat.id) ? [[beat.id, said(beat)] as const] : [],
@@ -252,16 +256,18 @@ export function sinceLanded(
 ): { readonly untouched: readonly Beat[]; readonly kept: readonly Beat[] } {
   const beats = beatsOfScene(story, sceneId);
   const now = beats.map(({ id }) => id);
-  const moved = takes.map(({ order }) => movedBeats(order, now));
-  const own = beats.filter(({ id }) => takes.some((t) => t.beats.has(id)));
-  const untouched = own.filter(
-    (beat) =>
+  // Two answers can give a beat the same ID, and the last one put it there.
+  const from = (id: string) =>
+    [...takes].reverse().find((t) => t.beats.has(id));
+  const own = beats.filter(({ id }) => from(id));
+  const untouched = own.filter((beat) => {
+    const take = from(beat.id);
+    return (
+      take?.beats.get(beat.id) === said(beat) &&
+      !movedBeats(take.order, now).has(beat.id) &&
       !inUse.has(beat.id) &&
-      !isLinked(story, { kind: "beat", sceneId, id: beat.id }) &&
-      takes.some(
-        (take, i) =>
-          take.beats.get(beat.id) === said(beat) && !moved[i]?.has(beat.id),
-      ),
-  );
+      !isLinked(story, { kind: "beat", sceneId, id: beat.id })
+    );
+  });
   return { untouched, kept: own.filter((beat) => !untouched.includes(beat)) };
 }

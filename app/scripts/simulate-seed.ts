@@ -104,7 +104,7 @@ const CHANGES = [
 interface Answers {
   /** Characters whose calls the server refuses. */
   readonly refused?: readonly string[];
-  /** Characters who never answer. */
+  /** Characters who never answer. Their call ends a moment after Stop. */
   readonly waiting?: readonly string[];
   /** Give the Director a link to a record there isn't. */
   readonly wrong?: true;
@@ -143,7 +143,7 @@ export const stubModel = ({
     const who = system.startsWith("You play one character") ? Object.keys(moves).find((name) => user.startsWith("You are " + name)) : null;
     window.simulated.push({ who, body: init.body });
     if (${JSON.stringify(refused)}.includes(who)) return Response.json({ error: { message: "The model is overloaded." } }, { status: 400 });
-    if (${JSON.stringify(waiting)}.includes(who)) return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new DOMException("Stopped", "AbortError"))));
+    if (${JSON.stringify(waiting)}.includes(who)) return new Promise((_, reject) => init.signal.addEventListener("abort", () => setTimeout(() => reject(new DOMException("Stopped", "AbortError")), 25)));
     await new Promise((resolve) => setTimeout(resolve, 60));
     const said = who === null ? directions[Math.min(directed++, 1)] : moves[who];
     return Response.json({ choices: [{ message: { content: JSON.stringify(said) }, finish_reason: "stop" }] });

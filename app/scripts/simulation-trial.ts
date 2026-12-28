@@ -193,6 +193,14 @@ async function theScreen(width: number) {
         `document.querySelectorAll("details.simulate-move").length === 1`,
       ),
     );
+    // The call it stopped is over a moment later, and starts nothing again.
+    await sleep(200);
+    expect(
+      "a stopped run stays stopped",
+      await call(
+        `${RUN}.textContent === "Run" && window.dispatchEvent(new Event("beforeunload", { cancelable: true }))`,
+      ),
+    );
     same("a stopped run writes nothing", (await world()).scenes, before.scenes);
 
     // All of them answer.

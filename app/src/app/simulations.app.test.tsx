@@ -27,6 +27,7 @@ import { getPassagesController } from "./passages-controller";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
 import { preventDeparture, protectBrowserUnload } from "./work-guards";
+import { writingSlot } from "./writing-work";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,6 +51,8 @@ let sent: Sent[];
 let moves: Record<string, Answer>;
 /** What the Director answers, in turn; the last one again after that. */
 let directions: Answer[];
+/** How long after Stop a call that waits is over, as a real one is. */
+let settles: number;
 
 const move = (action: string) =>
   JSON.stringify({
@@ -96,7 +99,10 @@ const stub: Fetch = async (_url, init) => {
   if (answer === null || answer === undefined)
     return new Promise((_, reject) =>
       init.signal?.addEventListener("abort", () =>
-        reject(new DOMException("stopped", "AbortError")),
+        setTimeout(
+          () => reject(new DOMException("stopped", "AbortError")),
+          settles,
+        ),
       ),
     );
   if (typeof answer !== "string")
@@ -120,6 +126,7 @@ beforeEach(async () => {
   sent = [];
   moves = { Mara: move("cuts the rope"), Joen: move("dives after the bell") };
   directions = [THREE];
+  settles = 5;
   data = new Map([
     ["worldcrafter:w1:backend-profile", JSON.stringify(PROFILE)],
   ]);
@@ -496,6 +503,106 @@ test("Stop keeps the moves that came, and nothing is written", async () => {
   expect(await beats("two")).toHaveLength(3);
 });
 
+/** Longer than a stopped call takes to be over. */
+const settled = () =>
+  act(() => new Promise((resolve) => setTimeout(resolve, settles + 40)));
+const idle = () => {
+  expect(sims().map(({ running }) => running)).toEqual([null]);
+  expect(services.simulations.isBusy()).toBe(false);
+  expect(button("Run")).toBeDefined();
+  expect(button("Stop")).toBeUndefined();
+  expect(preventDeparture(services, "leaving this world")).toBeNull();
+};
+
+test("a call that is over only after Stop changes nothing", async () => {
+  moves.Joen = null;
+  await placed();
+  await render("/doc/two");
+  await press("Simulate", view.querySelector(".document-ways"));
+  await press("Run");
+  await until(() => sims()[0]?.answered === 1, "Mara's move");
+  await press("Stop");
+  await ended();
+  const stopped = sims();
+  await settled();
+  expect(sims()).toEqual(stopped);
+  idle();
+});
+
+test("a second Run waits for the first to stop, and hears nothing of its calls", async () => {
+  moves = { Mara: null, Joen: null };
+  await placed();
+  await render("/doc/two");
+  await press("Simulate", view.querySelector(".document-ways"));
+  await press("Run");
+  await until(() => sent.length === 2, "both to be asked");
+  await act(async () => {
+    const [first] = sims();
+    services.simulations.stop(first?.id ?? "");
+    // Still stopping, so this is no second one.
+    void services.simulations.run("two", "scene");
+    expect(sims()).toEqual(first ? [first] : []);
+  });
+  await ended();
+  expect(sent).toHaveLength(2);
+  settles = 60;
+  await press("Run");
+  await until(() => sent.length === 4, "both to be asked again");
+  // The first run's calls are over by now, and this one's are not.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+  expect(sims().map(({ answered, running }) => [answered, running])).toEqual([
+    [0, "players"],
+  ]);
+  await press("Stop");
+  await ended();
+  await settled();
+  idle();
+});
+
+test("late calls of a stopped run don't reach the Director's second answer, nor do its own", async () => {
+  moves.Joen = null;
+  directions = [null];
+  settles = 60;
+  await placed();
+  await render("/doc/two");
+  await press("Simulate", view.querySelector(".document-ways"));
+  await press("Run");
+  await until(() => sims()[0]?.answered === 1, "Mara's move");
+  await press("Stop");
+  await ended();
+  await press("Ask the Director again");
+  await until(() => sent.length === 3, "the Director to be asked");
+  await settled();
+  // Joen's call is over, and the Director still answers.
+  expect(sims()[0]).toMatchObject({ running: "director", answered: 1 });
+  await press("Stop");
+  await ended();
+  await settled();
+  idle();
+  expect(await beats("two")).toEqual([]);
+});
+
+test("a run goes on when its scene is left, and is stopped from there or on the way back", async () => {
+  moves.Joen = null;
+  await placed();
+  await render("/doc/two");
+  await press("Simulate", view.querySelector(".document-ways"));
+  await press("Run");
+  await until(() => sims()[0]?.answered === 1, "Mara's move");
+  await act(async () => workspace.commands.showTab("one"));
+  await until(() => strip() === null, "the other page");
+  expect(services.simulations.isBusy()).toBe(true);
+  await act(async () => workspace.commands.showTab("two"));
+  await until(() => button("Stop") !== undefined, "Stop");
+  await press("Stop");
+  await act(async () => workspace.commands.showTab("one"));
+  await settled();
+  expect(services.simulations.isBusy()).toBe(false);
+  await act(async () => workspace.commands.showTab("two"));
+  await until(() => strip() !== null, "the strip");
+  idle();
+});
+
 test("a scene with no place in story time is placed first, and not guessed", async () => {
   await render("/doc/two");
   await press("Simulate", view.querySelector(".document-ways"));
@@ -669,6 +776,83 @@ test("a change upstream is one press and one Undo, and one that wasn't checked h
   expect((await now()).facts).toEqual([]);
   // The beats are another change, and stayed.
   expect(await beats("two")).toEqual(["Mara cuts the rope"]);
+});
+
+test("Regenerate Director and a second Run show their own changes upstream, moves and requests", async () => {
+  const suggests = (change: string, edit: object | null) =>
+    direct([{ name: change }], {
+      retconSuggestions: [{ change, why: "", edit }],
+    });
+  const reveals = (id: string, text: string) => ({
+    facts: [{ ref: `fact:${id}`, text }],
+    scenes: [{ ref: "scene:one", reveals: [`fact:${id}`] }],
+  });
+  directions = [
+    suggests("Vague", null),
+    suggests("Bell", reveals("bell", "The bell is stolen.")),
+    suggests("Rope", reveals("rope", "The rope is new.")),
+  ];
+  await simulateScene();
+  const upstream = () =>
+    strip()?.querySelector(".simulate-upstream")?.textContent ?? "";
+  expect(upstream()).toContain("Not checked");
+  await press("Regenerate Director");
+  await ended();
+  expect(upstream()).toContain("“The bell is stolen.” first reaches");
+  // One checked edit after another, in the same place.
+  await press("Regenerate Director");
+  await ended();
+  expect(upstream()).toContain("“The rope is new.” first reaches");
+  expect(upstream()).not.toContain("stolen");
+
+  const opened = strip()?.querySelector("details");
+  await act(async () => opened?.setAttribute("open", ""));
+  moves.Mara = move("lets the tiller go");
+  directions = [suggests("Sail", reveals("sail", "The sail is torn."))];
+  await press("Run");
+  await ended();
+  expect(upstream()).toContain("“The sail is torn.” first reaches");
+  expect(upstream()).not.toContain("rope is new");
+  const shown = strip()?.querySelector(".simulate-moves")?.textContent;
+  expect(shown).toContain("lets the tiller go");
+  expect(shown).not.toContain("cuts the rope");
+  expect(strip()?.querySelector("details[open]")).toBeNull();
+  await press("What was sent for the Director");
+  await until(
+    () =>
+      document.querySelector("dialog")?.textContent?.includes("Answer") ===
+      true,
+    "the request",
+  );
+  for (const summary of document.querySelectorAll<HTMLElement>(
+    "dialog summary",
+  ))
+    await act(async () => summary.click());
+  expect(document.querySelector("dialog")?.textContent).toContain(
+    "lets the tiller go",
+  );
+});
+
+test("Regenerate Director keeps every beat while Write drafts one", async () => {
+  directions = [THREE, SECOND];
+  await simulateScene();
+  const slot = writingSlot(services.documentWork, "two");
+  let release = () => {};
+  void slot.operate(
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+  );
+  expect(slot.busy()).toBe(true);
+  await press("Regenerate Director");
+  await ended();
+  expect((await beats("two")).slice(0, 3)).toEqual([
+    "Mara cuts the rope",
+    "Joen dives",
+    "The bell sinks",
+  ]);
+  release();
 });
 
 test("what was chosen and typed is there after a reload, and nowhere in the story", async () => {

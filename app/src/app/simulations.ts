@@ -38,7 +38,7 @@ import {
   type StoryExecuted,
   type StoryStoreError,
 } from "~/story/store";
-import type { Scene, Story } from "~/story/story";
+import { beatsOfScene, type Scene, type Story } from "~/story/story";
 import { activeStory } from "~/story/trash";
 import { createStore, type Store } from "~/workspace/store";
 import type { KeyValueStore } from "~/workspace/tabs";
@@ -70,6 +70,7 @@ import {
 } from "./simulation-setup";
 import type { AppUndo } from "./undo";
 import { linksOf, readPlan, sceneNamed, type WhatNext } from "./what-next";
+import { writingSlot } from "./writing-work";
 
 /** An edit upstream that was pressed: the change it made, or why it didn't. */
 export interface Upstream {
@@ -143,11 +144,25 @@ function nameOf(idea: string, summary: string) {
   return { title, summary: summary.trim() === title ? "" : summary.trim() };
 }
 
+/**
+ * One Run, or one asking of the Director again. Whatever of it settles after
+ * it is over, as a stopped call does, finds that it can change nothing.
+ */
+interface Work {
+  readonly signal: AbortSignal;
+  readonly stop: () => void;
+  readonly update: (part: Partial<Simulation>) => void;
+}
+
 export function createSimulations(input: SimulationsInput) {
   const { workspace, bible, undo, objects, documentWork, generation } = input;
   const setups = createSimulationSetups(input.keyValue, workspace.worldId);
   const all = createStore<readonly Simulation[]>([]);
-  const aborts = new Map<string, AbortController>();
+  /**
+   * The one piece of work each run is in, which alone says how far it is and
+   * what came of it. A change upstream keeps its own state in `upstream`.
+   */
+  const working = new Map<string, Work>();
   /** The page whose strip takes the focus, and whether it comes into sight. */
   const arriving = createStore<{
     readonly documentId: string;
@@ -267,14 +282,16 @@ export function createSimulations(input: SimulationsInput) {
     await session.value.flush();
     return {
       release: held.release,
-      read: (): ReadonlySet<string> => {
-        const { anchors, branches, beats } = controller.state.get();
-        // Text on its way in will belong to one of them.
+      read: (now: Story, sceneId: string): ReadonlySet<string> => {
+        // Text on its way in will belong to one of them, and until it is there
+        // the page may not know all of them.
         if (
           generation.active(documentId).get() !== null ||
-          draftingSlot(documentWork, documentId).busy()
+          draftingSlot(documentWork, documentId).busy() ||
+          writingSlot(documentWork, documentId).busy()
         )
-          return new Set(beats.map(({ id }) => id));
+          return new Set(beatsOfScene(now, sceneId).map(({ id }) => id));
+        const { anchors, branches } = controller.state.get();
         const { editing, note } = beatSlot(
           documentWork,
           documentId,
@@ -351,9 +368,14 @@ export function createSimulations(input: SimulationsInput) {
       workspace.commands.showTab(way.to);
   });
 
+  /** What its answers left, without those that were undone since. */
+  const standing = ({ takes }: Simulation) =>
+    takes.filter(({ change }) => !undo.runs.get().get(change)?.undone);
+
   /** Puts the Director's beats in the scene: the one place that writes them. */
   const land = async (
     run: Simulation,
+    work: Work,
     proposal: SimulationProposal,
     next: NextPlan | null,
   ): Promise<string | null> => {
@@ -404,8 +426,8 @@ export function createSimulations(input: SimulationsInput) {
           const since = sinceLanded(
             now,
             sceneId,
-            run.takes,
-            page?.read?.() ?? new Set(),
+            standing(run),
+            page?.read?.(now, sceneId) ?? new Set(),
           );
           kept = since.kept.map(({ name }) => name);
           return plan(
@@ -421,7 +443,7 @@ export function createSimulations(input: SimulationsInput) {
     );
     await page?.release();
     if (saved.isErr()) return describePlan(saved.error);
-    const take = landedIn(saved.value.story, sceneId, added);
+    const take = landedIn(saved.value.story, sceneId, added, change);
     const landed = { id: sceneId, documentId };
     if (next) {
       pages.set(change, { from: run.documentId, to: documentId });
@@ -435,7 +457,7 @@ export function createSimulations(input: SimulationsInput) {
     const { active } = workspace.tabs.get();
     await bible.refresh();
     await workspace.refreshDocuments();
-    update(run.id, {
+    work.update({
       landed,
       changes: [...run.changes, change],
       takes: next ? [take] : [...run.takes, take],
@@ -497,19 +519,29 @@ export function createSimulations(input: SimulationsInput) {
       },
     }).andThen((commands) => after(now, commands));
 
-  /** Runs `work` as this simulation, which Stop and the guards know of. */
+  /** Runs `job` as this simulation, which Stop and the guards know of. */
   const during = async (
     id: string,
-    work: (signal: AbortSignal) => Promise<string | null>,
+    running: "players" | "director",
+    job: (work: Work) => Promise<string | null>,
   ) => {
+    if (working.has(id)) return;
     const abort = new AbortController();
-    aborts.set(id, abort);
+    const work: Work = {
+      signal: abort.signal,
+      stop: () => abort.abort(),
+      update: (part) => {
+        if (working.get(id) === work) update(id, part);
+      },
+    };
+    working.set(id, work);
+    work.update({ running, stopped: false, problem: null, kept: [] });
     let problem: string | null = null;
     try {
-      problem = await work(abort.signal);
+      problem = await job(work);
     } finally {
-      aborts.delete(id);
-      update(id, { running: null, problem });
+      work.update({ running: null, problem });
+      working.delete(id);
       const run = found(id);
       const home = run && homeOf(story(), run);
       if (problem && home?.documentId !== workspace.tabs.get().active)
@@ -520,6 +552,7 @@ export function createSimulations(input: SimulationsInput) {
   /** Shows what came of the calls, and saves the beats if there are any. */
   const settle = async (
     id: string,
+    work: Work,
     result: SimulationRun,
     next: NextPlan | null,
   ): Promise<string | null> => {
@@ -534,13 +567,13 @@ export function createSimulations(input: SimulationsInput) {
       ...(proposal === null ? {} : { proposal }),
     };
     if (!proposal || proposal.beats.length === 0) {
-      update(id, shown);
+      work.update(shown);
       return run.takes.length > 0 && result.status !== "cancelled"
         ? "The Director gave no beats this time, so the ones before stay."
         : null;
     }
-    update(id, { ...shown, running: "saving" });
-    return land(found(id) ?? run, proposal, next);
+    work.update({ ...shown, running: "saving" });
+    return land(found(id) ?? run, work, proposal, next);
   };
 
   const run = async (documentId: string, mode: SimulationMode) => {
@@ -576,7 +609,7 @@ export function createSimulations(input: SimulationsInput) {
         upstream: new Map(),
       },
     ]);
-    await during(id, async (signal) => {
+    await during(id, "players", async (work) => {
       const read_ = await read();
       if (read_.isErr()) return read_.error;
       let on = read_.value;
@@ -590,9 +623,10 @@ export function createSimulations(input: SimulationsInput) {
         if (made.isErr()) return `Nothing was sent. ${made.error.message}`;
         on = made.value;
       }
-      const options = calling(signal, () => {
+      const options = calling(work.signal, () => {
+        if (work.signal.aborted) return;
         const answered = (found(id)?.answered ?? 0) + 1;
-        update(id, {
+        work.update({
           answered,
           running: answered < actorIds.length ? "players" : "director",
         });
@@ -610,7 +644,7 @@ export function createSimulations(input: SimulationsInput) {
       );
       return result.isErr()
         ? ERRORS[result.error.kind]
-        : settle(id, result.value, next);
+        : settle(id, work, result.value, next);
     });
   };
 
@@ -619,13 +653,7 @@ export function createSimulations(input: SimulationsInput) {
     if (!before || before.running || workspace.readOnly) return;
     const home = homeOf(story(), before);
     const { directorNotes, when } = setups.of(home.documentId, home.mode);
-    update(id, {
-      running: "director",
-      stopped: false,
-      problem: null,
-      kept: [],
-    });
-    await during(id, async (signal) => {
+    await during(id, "director", async (work) => {
       const read_ = await read();
       if (read_.isErr()) return read_.error;
       let on = read_.value;
@@ -650,8 +678,8 @@ export function createSimulations(input: SimulationsInput) {
         const { untouched } = sinceLanded(
           on,
           sceneId,
-          before.takes,
-          page.read?.() ?? new Set(),
+          standing(before),
+          page.read?.(on, sceneId) ?? new Set(),
         );
         await page.release();
         const without = after(
@@ -664,7 +692,7 @@ export function createSimulations(input: SimulationsInput) {
           return `Nothing was sent. ${without.error.message}`;
         on = without.value;
       }
-      const options = calling(signal, () => {});
+      const options = calling(work.signal, () => {});
       if (!options) return "Set up a model first.";
       const result = await directAgain(
         on,
@@ -678,7 +706,7 @@ export function createSimulations(input: SimulationsInput) {
       );
       return result.isErr()
         ? ERRORS[result.error.kind]
-        : settle(id, result.value, next);
+        : settle(id, work, result.value, next);
     });
   };
 
@@ -772,7 +800,7 @@ export function createSimulations(input: SimulationsInput) {
       setups.open(documentId, mode);
       arriving.set({ documentId, scroll: true });
     },
-    stop: (id: string) => aborts.get(id)?.abort(),
+    stop: (id: string) => working.get(id)?.stop(),
     isBusy: () =>
       all.get().some(({ running }) => running !== null) ||
       all

@@ -246,7 +246,7 @@ function Strip({
           </label>
         </fieldset>
       </form>
-      {run && <Outcome run={run} story={story} />}
+      {run && <Outcome key={run.id} run={run} story={story} />}
       <div className="simulate-foot">
         {/* One button, so that the focus stays on it as it turns. */}
         <button
@@ -503,6 +503,15 @@ function Characters({
 
 // --------------------------------------------------------------- What came of it
 
+/** Two answers can suggest the same in words and not in what it would do. */
+const keys = new WeakMap<RetconSuggestion, number>();
+let given = 0;
+function keyOf(suggestion: RetconSuggestion): number {
+  const key = keys.get(suggestion) ?? ++given;
+  keys.set(suggestion, key);
+  return key;
+}
+
 function Outcome({ run, story }: { run: Simulation; story: Story }) {
   const { undo } = useServices();
   const views = useStore(undo.runs);
@@ -580,9 +589,8 @@ function Outcome({ run, story }: { run: Simulation; story: Story }) {
         <section aria-label="Changes upstream">
           <h3 className="simulate-part">Changes upstream</h3>
           <ul className="simulate-upstream">
-            {suggestions.map((suggestion, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: two can say the same
-              <li key={i}>
+            {suggestions.map((suggestion) => (
+              <li key={keyOf(suggestion)}>
                 <Suggestion run={run} suggestion={suggestion} story={story} />
               </li>
             ))}
