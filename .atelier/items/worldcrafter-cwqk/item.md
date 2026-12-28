@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-cwqk
 title: Build epistemically blindfolded actor simulator and Narrative Director multi-pass engine
-status: building
+status: in_review
 mission: worldcrafter-whvh
 labels: []
 priority: high
