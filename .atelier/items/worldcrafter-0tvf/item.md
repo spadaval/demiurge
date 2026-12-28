@@ -108,3 +108,7 @@ All four findings of round 1 held. Each was reproduced in a test that failed bef
 - **A moved beat could be deleted if two answers gave it the same ID** (`1-kx4v.4`). A beat is compared with the last answer that put it there. Answers that were undone don't count.
 
 `bun run check` (7131 pass, 0 fail), `bun run build` and `check:simulation` at 3840 and 875 pass. `shots`, `check:beats` and `check:first-prose` were not run again.
+
+### Responses
+
+- 1-kx4v.1: fixed in b7bb49dda9e7559ecd72ddfa70ee0e362c7d54bc
