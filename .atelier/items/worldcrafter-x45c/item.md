@@ -109,3 +109,7 @@ Pressing `⋯` on one beat while another beat's header was open closed the menu 
 - **`1-tqva.4`** stays deferred, as above.
 
 `check:beats` now presses these with another header open, at 3840 and 875, at the top and scrolled: the menu, the menu after an unsaved sentence, the fold arrow, a draft's arrow, another beat's sentence, the prose, "Type here", Draft, "+ Add a beat", the notice's Undo and a link's record. It also drags the grip. A link's remove button and `+` exist only on the beat in use, so they can't be pressed this way, and the check makes sure of that. Round 1's build fails on the menu and the fold arrow.
+
+### Responses
+
+- 1-tqva.1: fixed in ab02109bc5e03f8987a16d763743a49c4cc3f228
