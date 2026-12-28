@@ -31,6 +31,7 @@ import type {
 } from "~/storage/types";
 import {
   type BeatsEdit,
+  changesBeats,
   joinBeatsEdits,
   type OutlineBeat,
 } from "~/story/beats-migration";
@@ -118,7 +119,10 @@ export interface OutsideWrite {
   readonly annotations: readonly AnnotationRecord[];
   /** The IDs of annotation records that are gone. */
   readonly removed: readonly string[];
-  /** The document's beats as they are now, wherever they are kept. */
+  /**
+   * The document's beats as they are now, wherever they are kept; absent when
+   * they couldn't be read, and then an editor keeps those it had.
+   */
   readonly beats?: readonly OutlineBeat[];
 }
 
@@ -544,7 +548,10 @@ function createSession(
     });
     if (done.isErr()) return err(done.error);
     saved = { content: record.content, title: record.title };
-    options.onSaved?.(record, next.beats !== undefined);
+    options.onSaved?.(
+      record,
+      next.beats !== undefined && changesBeats(next.beats),
+    );
     return ok(record);
   };
 

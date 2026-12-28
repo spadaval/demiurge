@@ -14,6 +14,7 @@ import {
 } from "~/storage/change-log";
 import type { StorageAdapter, StorageError } from "~/storage/types";
 import { storyFromRecords, storyRecordId } from "~/story/store";
+import { keepersOf } from "~/undo/beats";
 import { describeChange, type Names, type ShownRecord } from "~/undo/describe";
 import { changeTitle, loadVersionNames, WHO } from "./document-history";
 import { day } from "./history-time";
@@ -71,6 +72,7 @@ export const byAgent = ({ who }: Pick<HistoryChange, "who">) =>
 export const namesOf = (state: WorldState): Names => ({
   rows: new Map(state.storyRecords.map((row) => [row.id, row])),
   documents: new Map(state.documents.map((d) => [d.id, d])),
+  keepers: keepersOf(state.annotations),
 });
 
 /** A few things are named; more are counted. */

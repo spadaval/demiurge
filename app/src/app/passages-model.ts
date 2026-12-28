@@ -28,6 +28,7 @@ import {
 import type { AnnotationRecord, JsonValue } from "~/storage/types";
 import {
   beatsAnnotationId,
+  movedTo,
   type OutlineBeat,
   PASSAGE_BEATS_KIND,
 } from "~/story/beats-migration";
@@ -91,6 +92,8 @@ export interface BeatsData {
   readonly version: typeof PASSAGES_SCHEMA_VERSION;
   readonly beats: readonly Beat[];
   readonly anchors: AnchorMap;
+  /** The scene that has the beats this held (`story/beats-migration.ts`). */
+  readonly movedTo?: string;
 }
 
 export type AlternativeSource =
@@ -901,7 +904,13 @@ export function parseBeatsRecord(
     anchors[blockId] = target;
   }
 
-  return ok({ version: PASSAGES_SCHEMA_VERSION, beats, anchors });
+  const owner = movedTo(record.data);
+  return ok({
+    version: PASSAGES_SCHEMA_VERSION,
+    beats,
+    anchors,
+    ...(owner === undefined ? {} : { movedTo: owner }),
+  });
 }
 
 export function serializeBranchesRecord(

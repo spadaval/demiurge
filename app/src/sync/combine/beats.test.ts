@@ -162,3 +162,7 @@ describe.each([
 test("three devices that go on from any mix of both forms end alike", async () => {
   for (let seed = 1; seed <= 60; seed++) await beatsTrial(seed, 14);
 }, 30_000);
+
+test("and when some link the scene to another document and back", async () => {
+  for (let seed = 1; seed <= 60; seed++) await beatsTrial(seed, 14, true);
+}, 30_000);

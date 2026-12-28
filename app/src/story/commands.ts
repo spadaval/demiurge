@@ -2941,7 +2941,10 @@ function relationBetween(story: Story, a: string, b: string): boolean {
  * Drops the refs `gone` matches from every fact, scene and beat link, open question,
  * candidate and event's location, and the deliberate gaps on them.
  */
-function withoutRefs(story: Story, removed: (ref: Ref) => boolean): Story {
+export function withoutRefs(
+  story: Story,
+  removed: (ref: Ref) => boolean,
+): Story {
   // A version goes with its event, and knowledge with its actor or what it
   // is of; whatever refers to those goes too, so repeat until nothing more.
   let goneVersions = new Set<string>();

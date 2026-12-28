@@ -2,12 +2,13 @@
  * Many seeds of the three-device sync test, going on past a failure, and every
  * seed that failed. `combine-trial.ts` and `sync-trial.ts` stop at the first.
  *
- *     bun scripts/trial-sweep.ts <rule|memory|IndexedDB|moved> <first seed> <seeds> <steps> [deletions|beats] [processes=N]
+ *     bun scripts/trial-sweep.ts <rule|memory|IndexedDB|moved> <first seed> <seeds> <steps> [deletions|beats|links] [processes=N]
  *
  * With `deletions`, devices do little else than delete what others write in,
  * and with `beats` little else than change one scene's beats. `moved` runs
  * `beats-trial.ts`: some devices are on a build from before beats were
- * records, and every run moves them (14 steps are enough).
+ * records, and every run moves them (14 steps are enough). With `links` they
+ * also link the scene to another document and back.
  * The seeds are shared out among the processes (3 unless you say). It ends
  * with one line for the run and one for each failing seed, and exits with 1 if
  * there are any. Seeds where a dismissed conflict came back are named too, and
@@ -26,7 +27,7 @@ import {
 
 const usage = (): never => {
   console.error(
-    "usage: bun scripts/trial-sweep.ts <rule|memory|IndexedDB|moved> <first seed> <seeds> <steps> [deletions|beats] [processes=N]",
+    "usage: bun scripts/trial-sweep.ts <rule|memory|IndexedDB|moved> <first seed> <seeds> <steps> [deletions|beats|links] [processes=N]",
   );
   process.exit(2);
 };
@@ -37,6 +38,7 @@ const FOCUS: Readonly<Record<string, readonly Act[]>> = {
   beats: BEATS,
 };
 const about = rest.find((arg) => arg in FOCUS);
+const links = rest.includes("links");
 const option = (key: string) => {
   const found = rest.find((arg) => arg.startsWith(`${key}=`));
   return found === undefined ? undefined : Number(found.split("=")[1]);
@@ -72,7 +74,7 @@ async function work(share: number): Promise<Found> {
   };
   for (let seed = from + share; seed < from + count; seed += processes) {
     if (name === "moved") {
-      await beatsTrial(seed, length).catch((error: Error) =>
+      await beatsTrial(seed, length, links).catch((error: Error) =>
         found.failed.push([seed, error.message]),
       );
       continue;
@@ -113,7 +115,7 @@ else {
     for (const [key, value] of Object.entries(found.stats))
       stats[key] = (stats[key] ?? 0) + value;
   console.log(
-    `${name}${about ? `, ${about}` : ""}: seeds ${from} to ${from + count - 1}, ${length} steps each: ` +
+    `${name}${about ? `, ${about}` : ""}${links ? ", links" : ""}: seeds ${from} to ${from + count - 1}, ${length} steps each: ` +
       `${failed.length} failed, ${returned.length} had a dismissed conflict return, in ${((performance.now() - started) / 1000).toFixed(0)} s`,
   );
   console.log(JSON.stringify(stats));

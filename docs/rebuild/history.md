@@ -167,6 +167,8 @@ Beats used to be in that annotation too. `app/src/story/beats-migration.ts` has 
 - Reading shows them as the scene's beats, and writes nothing.
 - The first write that changes one of a scene's beats moves all of them, in its own batch, and leaves `beats: []` beside the assignments. An edit to the prose or to another field of the scene leaves them where they are.
 - So **a beat still in a scene's annotation is one that nobody has moved or deleted**. Whatever puts an annotation's older beats back into a world with the records would break that, and bring deleted beats back. Undo, `putBack` and combining therefore take an older change to those beats as the same change to the records (`app/src/undo/beats.ts`, `app/src/sync/combine/beats.ts`), and nothing has to remember which beats were deleted.
+- **They stay the scene's when it is linked to another document.** The emptied annotation says which scene has them (`movedTo`), so an older change to them finds that scene, and not whichever is linked by then.
+- A scene that already has beats takes none from another document it is linked to. Those stay in that document's annotation, out of sight, and show again when the scene is unlinked from it.
 - Undoing the change that moved them takes back what the writer did, and leaves them moved. Taking the whole world back to a moment before the move gives the annotation its beats back and removes the records, both in one change.
 - A document that is no scene's, such as an article, has no scene to give its beats to. They stay in its annotation.
 
@@ -232,7 +234,7 @@ Dismissing one is a decision of the writer's, so it is stored: an agent record u
 `restoreMoment` in `undo.ts` takes a document or one paragraph back to a moment, through the same queues, checks and single write as undo and `putBack`:
 
 - The whole text goes back. A title goes back only with a loose document, since a scene's or article's name belongs to its story record.
-- A paragraph that comes back gets its beat back, if that beat still exists. AI text that comes back is waiting to be accepted again, with the record of its request.
+- A paragraph that comes back gets its beat back, if that beat still exists. So does one that an Undo puts back on a beat; if the beat is gone, it stays on the one it is on, and that is listed. AI text that comes back is waiting to be accepted again, with the record of its request.
 - Each passage points at the version that is in the text again. One with no version in that text, as from before a regenerated text was first written, is closed: there is nothing to choose for. Undo brings it back, and so does restoring a later moment that had it. That also brings back a passage the writer closed since, because the log can't tell what they would want and a version too many is easier to discard than to find. No beat is removed, and no version of a passage that stays.
 - So after a restore of the whole text, no passage names a block that isn't in it (`undo/passages.ts`). Putting back one paragraph takes nothing out, so it leaves the passages as they are. An agent's edit that deletes all of a passage's text closes it too ("Editing prose" in `story-agent.md`).
 - Writing in Trash or deleted is refused.
@@ -252,6 +254,10 @@ Anything that writes a document in storage without going through its editor uses
 The caret stays in its text while that text survives. The editor's own undo stack is cleared, because its steps refer to blocks that may have moved or gone, so Ctrl+Z reaches only what was typed after.
 
 Never call it from inside the story queue: saving a session waits in that queue.
+
+A story command isn't written under held editors. When it changes the beats of a document's scene, or which scene that is, storage tells the workspace afterwards (`watchBeats` in `app/src/story/store.ts`), and an open session is held only to show it (`Workspace.refreshBeats`). While text generates in it, that waits for its next save. A save made before then loses nothing, because an editor saves what it changed since its last save, for beats and for the paragraphs on them alike.
+
+If the beats can't be read, the editor keeps those it had, and its next save asks again.
 
 ### What it costs
 

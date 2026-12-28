@@ -39,6 +39,9 @@ export const beatName = (scene: string, id: string): RecordName =>
     `beat/${encodeURIComponent(scene)}/${encodeURIComponent(id)}`,
   );
 
+/** The part of an annotation that says which scene has its beats. */
+const OWNER = "data:movedTo";
+
 const isBeat = (part: string) => part.startsWith("beat:");
 const beatsIn = (parts: Parts | undefined) =>
   [...(parts ?? [])].filter(([part]) => isBeat(part));
@@ -50,8 +53,57 @@ interface Outline {
   readonly rows: string;
 }
 
-/** The outlines that some of these states hold in one way and some in the other. */
-function outlinesMoved(worlds: readonly KeptWorld[]): Outline[] {
+/** What one state says of who has the beats of an annotation. */
+interface Links {
+  /** The scene each emptied annotation gave its beats to. */
+  readonly owners: ReadonlyMap<RecordName, string>;
+  readonly scenes: readonly {
+    readonly id: string;
+    readonly documentId: string;
+    readonly beats: string[];
+  }[];
+  /** The scenes with beats of their own. */
+  readonly withBeats: ReadonlySet<string>;
+}
+
+function linksIn(world: KeptWorld): Links {
+  const owners = new Map<RecordName, string>();
+  const scenes: { id: string; documentId: string; beats: string[] }[] = [];
+  const withBeats = new Set<string>();
+  for (const [name, { key, parts, deleted }] of world) {
+    const owner = parts.get(OWNER);
+    if (name.startsWith(PREFIX) && typeof owner === "string")
+      owners.set(name, owner);
+    if (!name.startsWith("storyRecords/")) continue;
+    const [kind, of = ""] = key.split("/");
+    const id = decodeURIComponent(of);
+    if (kind === "beat" && !deleted) withBeats.add(id);
+    if (kind !== "scene") continue;
+    const beats = namesIn(parts.get("data:beats")) ?? [];
+    if (beats.length > 0) withBeats.add(id);
+    const documentId = parts.get("data:documentId");
+    scenes.push({
+      id,
+      documentId: typeof documentId === "string" ? documentId : "",
+      beats,
+    });
+  }
+  return { owners, scenes, withBeats };
+}
+
+/**
+ * The outlines that some of these states hold in one way and some in the
+ * other. Whose the beats of one are, is what the state that moved them says.
+ * Where none did, they are of the scene linked to the document in a state in
+ * which that scene has no others: a link made or changed since says nothing
+ * of beats from before it. `agreed` is the state the others began from, if
+ * there is one. What an annotation got after it gave its beats away was put
+ * there in a document that was no scene's by then, and stays.
+ */
+function outlinesMoved(
+  worlds: readonly KeptWorld[],
+  agreed?: KeptWorld,
+): Outline[] {
   const legacy = new Set<RecordName>();
   for (const world of worlds)
     for (const [name, held] of world)
@@ -62,35 +114,40 @@ function outlinesMoved(worlds: readonly KeptWorld[]): Outline[] {
       )
         legacy.add(name);
   if (legacy.size === 0) return [];
-  // Whichever state still has a scene says which document is its own.
-  const scenes = new Map<
-    string,
-    { id: string; documentId: string; beats: string[] }
-  >();
-  const moved = new Set<string>();
-  for (const world of worlds)
-    for (const [name, { key, parts }] of world) {
-      const [kind, of = ""] = key.split("/");
-      if (!name.startsWith("storyRecords/")) continue;
-      if (kind === "beat") moved.add(decodeURIComponent(of));
-      if (kind !== "scene") continue;
-      const id = decodeURIComponent(of);
-      const beats = namesIn(parts.get("data:beats")) ?? [];
-      if (beats.length > 0) moved.add(id);
-      const known = scenes.get(id);
-      const documentId = parts.get("data:documentId");
-      scenes.set(id, {
-        id,
-        documentId:
-          known?.documentId ||
-          (typeof documentId === "string" ? documentId : ""),
-        beats: known?.beats.length ? known.beats : beats,
-      });
+  const links = worlds.map(linksIn);
+  const owners = new Map(links.flatMap(({ owners }) => [...owners]));
+  const owning = new Set(owners.values());
+  const moved = new Set(links.flatMap(({ withBeats }) => [...withBeats]));
+  const sceneOf = (annotation: RecordName): string | undefined => {
+    const owner = owners.get(annotation);
+    if (owner !== undefined) return owner;
+    for (const { scenes, withBeats } of links) {
+      const scene = sceneOfBeats({ scenes }, annotation.slice(PREFIX.length));
+      if (
+        scene &&
+        moved.has(scene.id) &&
+        !withBeats.has(scene.id) &&
+        // Its beats came from another document, so these are not its own.
+        !owning.has(scene.id)
+      )
+        return scene.id;
     }
-  const linked = { scenes: [...scenes.values()] };
+    return undefined;
+  };
   return [...legacy].flatMap((annotation) => {
-    const scene = sceneOfBeats(linked, annotation.slice(PREFIX.length))?.id;
-    if (scene === undefined || !moved.has(scene)) return [];
+    const scene = sceneOf(annotation);
+    if (scene === undefined) return [];
+    // A world taken back to before the move holds them again, and its scene
+    // has none. Any others came after.
+    const isOlder =
+      !agreed?.get(annotation)?.parts.has(OWNER) ||
+      worlds.some(
+        (world, at) =>
+          !links[at]?.withBeats.has(scene) &&
+          !world.get(annotation)?.deleted &&
+          beatsIn(world.get(annotation)?.parts).length > 0,
+      );
+    if (!isOlder) return [];
     // One that can't be read is left where it is, as moving them does.
     const isRead = worlds.every((world) => {
       const held = world.get(annotation);
@@ -150,8 +207,9 @@ function withRows(world: KeptWorld, outlines: readonly Outline[]): KeptWorld {
     const left = without(lost ?? new Map());
     next.set(annotation, {
       ...rest,
+      // The same in every state, so that saying it is no change in any.
       parts: held.parts.has("beats")
-        ? without(held.parts).set("beats", [])
+        ? without(held.parts).set("beats", []).set(OWNER, scene)
         : held.parts,
       ...(left.size > 0 ? { lost: left } : {}),
     });
@@ -234,7 +292,7 @@ export function beatsAsRecords(
   entries: readonly HistoryEntry[],
   end: KeptWorld,
 ): AsRecords | null {
-  const outlines = outlinesMoved([server.world, end, agreed]);
+  const outlines = outlinesMoved([server.world, end, agreed], agreed);
   if (outlines.length === 0) return null;
   const from = withRows(agreed, outlines);
   return {

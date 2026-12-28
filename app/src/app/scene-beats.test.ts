@@ -10,10 +10,12 @@ import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
 import { loadBeats, type OutlineBeat } from "~/story/beats-migration";
+import type { StoryCommand } from "~/story/commands";
 import {
   addSceneWithDocument,
   executeStoryCommand,
   loadStory,
+  watchBeats,
 } from "~/story/store";
 import { beatsOfScene } from "~/story/story";
 import { undoInWorkspace } from "~/undo/workspace";
@@ -311,6 +313,44 @@ describe.each([
     expect(now.anchors).toMatchObject({ a: "x", b: null, c: "z" });
   });
 
+  test("saving a beat leaves the paragraphs a command moved meanwhile", async () => {
+    const storage = await world();
+    const { session, beats, settled } = await open(storage);
+    (
+      await executeStoryCommand(storage, {
+        type: "removeBeat",
+        sceneId: "s",
+        id: "y",
+      })
+    )._unsafeUnwrap();
+    expect((await stored(storage)).anchors.b).toBeNull();
+    // This editor is told nothing, and still thinks that `b` is on `y`.
+    (await beats.updateBeat("x", { name: "First" }))._unsafeUnwrap();
+    (await beats.anchorBlocks(["d"], "z"))._unsafeUnwrap();
+    await settled();
+    session.dispose();
+    expect(await stored(storage)).toMatchObject({
+      ids: ["x", "z"],
+      anchors: { a: "x", b: null, c: "z", d: "z" },
+    });
+  });
+
+  test("deleting a beat takes it out of what refers to it", async () => {
+    const storage = await world();
+    const run = async (command: StoryCommand) =>
+      (await executeStoryCommand(storage, command))._unsafeUnwrap();
+    await run({ type: "setBeat", sceneId: "s", id: "x", name: "First" });
+    await run({ type: "addScene", id: "u", title: "Later", summary: "" });
+    const beat = (id: string) => ({ kind: "beat", sceneId: "s", id }) as const;
+    const refs = [beat("x"), beat("y")];
+    await run({ type: "setSceneReliesOn", id: "u", refs });
+    const { beats, settled } = await open(storage);
+    (await beats.deleteBeat("y"))._unsafeUnwrap();
+    await settled();
+    const { scenes } = (await loadStory(storage))._unsafeUnwrap();
+    expect(scenes.find(({ id }) => id === "u")?.reliesOn).toEqual([beat("x")]);
+  });
+
   test("a command on a closed scene moves its beats and adds to them", async () => {
     const storage = await world();
     (
@@ -347,6 +387,133 @@ describe.each([
     expect(rows.filter(({ kind }) => kind === "beat")).toEqual([]);
     session.dispose();
     expect((await open(storage)).ids()).toEqual(["y", "x"]);
+  });
+
+  /** The scene open in a workspace, which commands on `storage` tell. */
+  const working = async () => {
+    const stable = await world();
+    let failing = false;
+    const broken = <T extends object>(from: T): T =>
+      new Proxy(from, {
+        get(target, name) {
+          const value = Reflect.get(target, name);
+          if (failing && name === "listOfKind")
+            return () =>
+              errAsync({ kind: "failure", operation: "list", cause: "test" });
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    const reading: StorageAdapter = new Proxy(stable, {
+      get(target, name) {
+        const value = Reflect.get(target, name);
+        if (name === "storyRecords") return broken(target.storyRecords);
+        // A connection closes what failed, and gets the same one again here.
+        if (name === "close") return () => {};
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const connection = createStorageConnection(reading, () => okAsync(reading));
+    const data = new Map<string, string>();
+    const workspace = createWorkspace({
+      worldId: "w",
+      connection,
+      tabStore: {
+        getItem: (key) => data.get(key) ?? null,
+        setItem: (key, value) => void data.set(key, value),
+      },
+      readOnly: false,
+      saveDelayMs: 60_000,
+    });
+    const storage = createConnectedStorage(connection, false);
+    watchBeats(storage, workspace.refreshBeats);
+    const session = (
+      await workspace.commands.openDocument("s")
+    )._unsafeUnwrap();
+    const beats = getPassagesController(session);
+    await beats.ready();
+    const run = async (command: StoryCommand) =>
+      (await executeStoryCommand(storage, command))._unsafeUnwrap();
+    /** Once what was told is shown. */
+    const shown = async () => {
+      for (let turn = 0; turn < 20; turn++) await tick();
+    };
+    return {
+      stable,
+      storage,
+      workspace,
+      session,
+      beats,
+      run,
+      shown,
+      ids: () => beats.state.get().beats.map(({ id }) => id),
+      failReads: (fails: boolean) => {
+        failing = fails;
+      },
+    };
+  };
+  const added: StoryCommand = {
+    type: "addBeat",
+    sceneId: "s",
+    id: "n",
+    index: 1,
+    name: "New",
+    summary: "",
+    purpose: "",
+  };
+
+  test("a command's beat shows in the open editor, and its next save keeps both", async () => {
+    const { stable, session, beats, run, shown, ids } = await working();
+    // Typed, and not saved yet.
+    session.editor.tf.insertText("!", { at: { path: [0, 0], offset: 1 } });
+    await run(added);
+    await run({ type: "removeBeat", sceneId: "s", id: "y" });
+    await shown();
+    expect(ids()).toEqual(["x", "n", "z"]);
+    expect(beats.state.get().anchors).toMatchObject({ a: "x", b: null });
+    (await beats.anchorBlocks(["b"], "n"))._unsafeUnwrap();
+    (await beats.updateBeat("n", { summary: "Told here" }))._unsafeUnwrap();
+    await beats.flush();
+    const now = await stored(stable);
+    expect(now).toMatchObject({
+      ids: ["x", "n", "z"],
+      anchors: { a: "x", b: "n", c: "z" },
+    });
+    expect(now.beats[1]).toMatchObject({ name: "New", summary: "Told here" });
+    const { content } = (await stable.documents.load("s"))._unsafeUnwrap();
+    expect(JSON.stringify(content)).toContain('"a!"');
+  });
+
+  test("one made while text is generated shows once that is saved", async () => {
+    const { session, run, shown, ids } = await working();
+    const ended = session.generating({
+      segmentId: "g",
+      replaces: null,
+      origin: { who: "generation", change: "generation:g" },
+    });
+    await run(added);
+    await shown();
+    expect(ids()).toEqual(["x", "y", "z"]);
+    ended();
+    session.editor.tf.insertText("!", { at: { path: [0, 0], offset: 1 } });
+    await session.flush();
+    await shown();
+    expect(ids()).toEqual(["x", "n", "y", "z"]);
+  });
+
+  test("beats that can't be read then leave the editor those it had", async () => {
+    const w = await working();
+    const { session, beats, run, shown, ids } = w;
+    await run(added);
+    await shown();
+    w.failReads(true);
+    w.workspace.refreshBeats(["s"]);
+    await shown();
+    expect(ids()).toEqual(["x", "n", "y", "z"]);
+    expect(beats.state.get().unreadable).toBeNull();
+    w.failReads(false);
+    (await beats.updateBeat("x", { name: "First" }))._unsafeUnwrap();
+    await session.flush();
+    expect((await stored(w.stable)).ids).toEqual(["x", "n", "y", "z"]);
   });
 
   test("History's Undo of a beat change reaches the open editor", async () => {

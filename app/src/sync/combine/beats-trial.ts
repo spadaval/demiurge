@@ -19,6 +19,7 @@ import {
 } from "../../story/beats-migration";
 import {
   addSceneWithDocument,
+  executeStoryCommand,
   loadStory,
   saveActiveDocumentWrites,
 } from "../../story/store";
@@ -49,9 +50,9 @@ export const beat = (
   ...more,
 });
 const p = (id: string) => ({ type: "p", id, children: [{ text: id }] });
-const annotation = ({ beats, anchors }: Outline, at: number) => ({
-  id: beatsAnnotationId("s"),
-  documentId: "s",
+const annotation = ({ beats, anchors }: Outline, at: number, on = "s") => ({
+  id: beatsAnnotationId(on),
+  documentId: on,
   kind: PASSAGE_BEATS_KIND,
   data: { version: 1, beats, anchors } as unknown as JsonValue,
   updatedAt: at,
@@ -64,16 +65,23 @@ export const opened = async (world: World): Promise<StorageAdapter> => {
   )._unsafeUnwrap();
   return storage;
 };
-export const read = async (storage: StorageAdapter): Promise<Outline> => {
+/** The document the scene is linked to. */
+const linked = async (storage: StorageAdapter) =>
+  (await loadStory(storage))._unsafeUnwrap().scenes[0]?.documentId ?? "s";
+export const read = async (
+  storage: StorageAdapter,
+  on = "s",
+): Promise<Outline> => {
   const story = (await loadBeats(storage, loadStory))._unsafeUnwrap();
-  const kept = await storage.annotations.load(beatsAnnotationId("s"));
+  const kept = await storage.annotations.load(beatsAnnotationId(on));
   const data = kept.map(({ data }) => data as unknown as Outline);
   return {
     beats: beatsOfScene(story, "s").map(({ sceneId: _, ...own }) => own),
     anchors: data.map(({ anchors }) => anchors).unwrapOr({}),
   };
 };
-const states = async (storage: StorageAdapter) => {
+/** What a device holds, from its storage. */
+export const states = async (storage: StorageAdapter) => {
   const { active } = (await storage.versions.list())._unsafeUnwrap();
   const state = (await storage.versions.state(active))._unsafeUnwrap();
   if (!state) throw new Error("no state");
@@ -84,28 +92,47 @@ let clock = 100;
 /** As a build saved it from before beats were records. */
 export const old = (edit: Edit) => async (device: ModelDevice) => {
   const storage = await opened(device.world);
-  const made = edit(await read(storage));
+  const on = await linked(storage);
+  const made = edit(await read(storage, on));
   // That build wrote every field, empty or not.
   const next = {
     ...made,
     beats: made.beats.map((one) => ({ ...beat(""), ...one })),
   };
   clock += 1;
-  (await storage.annotations.save(annotation(next, clock)))._unsafeUnwrap();
+  (await storage.annotations.save(annotation(next, clock, on)))._unsafeUnwrap();
   device.save(await states(storage), clock);
 };
 /** As an open editor of this build saves it. */
 export const now = (edit: Edit) => async (device: ModelDevice) => {
   const storage = await opened(device.world);
-  const was = await read(storage);
+  const on = await linked(storage);
+  const was = await read(storage, on);
   const next = edit(was);
   clock += 1;
   (
     await saveActiveDocumentWrites(
       storage,
-      "s",
-      [{ kind: "saveAnnotation", record: annotation(next, clock) }],
-      { base: was.beats, outline: next.beats },
+      on,
+      [{ kind: "saveAnnotation", record: annotation(next, clock, on) }],
+      {
+        base: was.beats,
+        outline: next.beats,
+        anchors: { base: was.anchors, now: next.anchors },
+      },
+    )
+  )._unsafeUnwrap();
+  device.save(await states(storage), clock);
+};
+/** The scene linked to another document, as a command does it. */
+export const link = (documentId: string) => async (device: ModelDevice) => {
+  const storage = await opened(device.world);
+  clock += 1;
+  (
+    await executeStoryCommand(
+      storage,
+      { type: "setSceneDocument", id: "s", documentId },
+      clock,
     )
   )._unsafeUnwrap();
   device.save(await states(storage), clock);
@@ -153,6 +180,14 @@ export const began = async (outline: Outline) => {
     })
   )._unsafeUnwrap();
   (await storage.annotations.save(annotation(outline, 1)))._unsafeUnwrap();
+  (
+    await storage.documents.save({
+      id: "t",
+      title: "t",
+      content: [p("k")],
+      updatedAt: 1,
+    })
+  )._unsafeUnwrap();
   return states(storage);
 };
 export const xyz: Outline = {
@@ -171,8 +206,15 @@ export const sync = (server: ModelServer, device: ModelDevice) => {
   }
 };
 
-/** One seeded run of `length` steps. Throws what doesn't hold after it. */
-export async function beatsTrial(seed: number, length: number): Promise<void> {
+/**
+ * One seeded run of `length` steps. Throws what doesn't hold after it. With
+ * `links`, devices also link the scene to another document and back.
+ */
+export async function beatsTrial(
+  seed: number,
+  length: number,
+  links = false,
+): Promise<void> {
   const fail = (why: string): never => {
     throw new Error(`seed ${seed}, ${length} steps: ${why}`);
   };
@@ -198,6 +240,10 @@ export async function beatsTrial(seed: number, length: number): Promise<void> {
       continue;
     }
     if (pick(3) === 0) updated.add(device);
+    if (links && updated.has(device) && pick(5) === 0) {
+      await link(pick(2) === 0 ? "s" : "t")(device);
+      continue;
+    }
     const { beats } = await read(await opened(device.world));
     const ids = beats.map(({ id }) => id);
     const id = ids[pick(Math.max(ids.length, 1))];
@@ -221,8 +267,15 @@ export async function beatsTrial(seed: number, length: number): Promise<void> {
   const [first, ...rest] = devices.map(({ world }) => stateOfWorld(world));
   if (rest.some((other) => canonicalJson(other) !== canonicalJson(first)))
     fail("the devices differ");
-  const { beats } = await read(await opened((devices[0] as ModelDevice).world));
-  const ids = beats.map(({ id }) => id);
+  const last = await opened((devices[0] as ModelDevice).world);
+  // Beats nobody moved stay with a document the scene has left.
+  const left = (await last.annotations.list())
+    ._unsafeUnwrap()
+    .filter(({ kind }) => kind === PASSAGE_BEATS_KIND)
+    .flatMap(({ data }) => (data as unknown as Outline).beats);
+  const ids = (await read(last)).beats.map(({ id }) => id);
+  if (links)
+    ids.push(...left.flatMap(({ id }) => (ids.includes(id) ? [] : id)));
   if (new Set(ids).size !== ids.length) fail(`a beat is there twice: ${ids}`);
   for (const id of ["x", "y", "z", ...touched.keys()]) {
     if (!gone.has(id) && !ids.includes(id)) fail(`${id} was lost`);

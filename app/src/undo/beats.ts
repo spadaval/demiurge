@@ -28,6 +28,7 @@ import {
   joinedBeats,
   legacyBeats,
   linkedScenes,
+  movedTo,
   sceneOfBeats,
 } from "../story/beats-migration";
 import { storyRecordId } from "../story/store";
@@ -69,6 +70,50 @@ function scenesTouched(records: readonly RecordChange[]): Set<string> {
 
 const holdsBeats = ({ part }: PartChange) =>
   part === "beats" || part.startsWith("beat:");
+const OWNER = "data:movedTo";
+
+/** What an annotation says now of the beats it holds or held. */
+interface Keeper {
+  /** The scene that has them (`movedTo`). */
+  readonly scene: string | undefined;
+  readonly holds: boolean;
+}
+/** By the annotations' IDs. */
+export type Keepers = ReadonlyMap<string, Keeper>;
+
+export const keepersOf = (annotations: Iterable<AnnotationRecord>): Keepers =>
+  new Map(
+    [...annotations]
+      .filter(({ id }) => id.startsWith(PREFIX))
+      .map((record) => [
+        record.id,
+        {
+          scene: movedTo(record.data),
+          holds: legacyBeats(record, "") !== null,
+        },
+      ]),
+  );
+
+/** The annotations with a beat in `entries`, as `load` finds them now. */
+export async function loadKeepers(
+  entries: readonly HistoryEntry[],
+  load: (id: string) => Promise<AnnotationRecord | undefined>,
+): Promise<Keepers> {
+  const keys = entries.flatMap(({ records }) =>
+    records
+      .filter(
+        ({ collection, key, parts }) =>
+          collection === "annotations" &&
+          key.startsWith(PREFIX) &&
+          parts.some(holdsBeats),
+      )
+      .map(({ key }) => key),
+  );
+  const found: AnnotationRecord[] = [];
+  for (const key of new Set(keys))
+    found.push(...[(await load(key)) ?? []].flat());
+  return keepersOf(found);
+}
 
 export interface BeatEntries {
   readonly entries: readonly HistoryEntry[];
@@ -79,11 +124,14 @@ export interface BeatEntries {
 /**
  * `entries` with each scene's beats said as its records. A scene whose beats
  * nobody has moved, in the story `rows` or by these entries, is left as the
- * log has it: its annotation is still what holds them.
+ * log has it: its annotation is still what holds them. `keepers` are those
+ * annotations as they are, since the scene linked to a document now need not
+ * be the one that has its beats.
  */
 export function withBeatRows(
   entries: readonly HistoryEntry[],
   rows: Iterable<StoryRow>,
+  keepers: Keepers,
 ): BeatEntries {
   const all = [...rows];
   const scenes = linkedScenes(all);
@@ -95,20 +143,35 @@ export function withBeatRows(
       ),
   );
   const touched = new Set<string>();
-  for (const { records } of entries)
+  /** The scene each annotation gave its beats to, now or in these entries. */
+  const owners = new Map<string, string>();
+  for (const { records } of entries) {
     for (const id of scenesTouched(records)) touched.add(id);
+    for (const { collection, key, parts } of records) {
+      if (collection !== "annotations") continue;
+      const said = parts.find(({ part }) => part === OWNER);
+      const owner = said?.after ?? said?.before;
+      if (typeof owner === "string") owners.set(key, owner);
+    }
+  }
+  for (const [key, { scene }] of keepers) if (scene) owners.set(key, scene);
+  const sceneOf = (key: string): string | undefined => {
+    const owner = owners.get(key);
+    if (owner !== undefined) return owner;
+    const linked = sceneOfBeats({ scenes }, key.slice(PREFIX.length))?.id;
+    if (linked === undefined) return undefined;
+    // One with beats of its own took none of those the annotation has.
+    if (moved.has(linked)) return keepers.get(key)?.holds ? undefined : linked;
+    return touched.has(linked) ? linked : undefined;
+  };
   const said = entries.map((entry) => {
     let records = entry.records;
     for (const change of entry.records) {
       if (change.collection !== "annotations" || !change.key.startsWith(PREFIX))
         continue;
       if (!change.parts.some(holdsBeats)) continue;
-      const scene = sceneOfBeats(
-        { scenes },
-        change.key.slice(PREFIX.length),
-      )?.id;
-      if (scene === undefined || !(moved.has(scene) || touched.has(scene)))
-        continue;
+      const scene = sceneOf(change.key);
+      if (scene === undefined) continue;
       records = asRows(records, change, scene, entry.at) ?? records;
     }
     return records === entry.records ? entry : { ...entry, records };
@@ -207,6 +270,8 @@ function asRows(
   }
   const { before, after } = annotation;
   const parts = annotation.parts.flatMap((change): PartChange[] => {
+    // Whose they are is not taken back: they don't go back in there.
+    if (change.part === OWNER && before !== null && after !== null) return [];
     if (!holdsBeats(change)) return [change];
     // An annotation that came or went still says it holds beats (`plan.ts`).
     if (change.part !== "beats" || (before !== null && after !== null))
@@ -255,6 +320,8 @@ export function moveBeats(
     const old = legacyBeats(annotation, scene.id);
     if (!old) continue;
     const own = beatsOfScene({ scenes, beats }, scene.id);
+    // As `mergeLegacyAnnotationBeats`: a scene with beats takes no others.
+    if (own.length > 0 && movedTo(annotation.data) !== scene.id) continue;
     const all = joinedBeats(scene, own, old);
     for (const beat of old) {
       const row = beatRow(beat, now);
@@ -272,7 +339,7 @@ export function moveBeats(
     });
     emptied.push({
       ...annotation,
-      data: emptiedOfBeats(annotation.data),
+      data: emptiedOfBeats(annotation.data, scene.id),
       updatedAt: now,
     });
   }

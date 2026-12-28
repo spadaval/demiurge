@@ -89,6 +89,8 @@ import {
 import {
   beatsAt,
   documentsOfBeats,
+  type Keepers,
+  loadKeepers,
   moveBeats,
   sceneOfBeatKey,
   withBeatRows,
@@ -240,7 +242,10 @@ const reportId = async (undo: string) => `${REPORTS}/${await hashRecord(undo)}`;
  * What they said is read from the log.
  */
 export function loadStayed(
-  storage: Pick<StorageAdapter, "agentRecords" | "history" | "storyRecords">,
+  storage: Pick<
+    StorageAdapter,
+    "agentRecords" | "annotations" | "history" | "storyRecords"
+  >,
   undo: string,
 ): ResultAsync<readonly Stayed[], StorageError> {
   return ResultAsync.fromSafePromise(reportId(undo))
@@ -253,8 +258,10 @@ export function loadStayed(
         .andThen((entries) =>
           storage.storyRecords
             .list()
-            .map((rows): readonly Stayed[] =>
-              withOlder(entries, report.stayed, rows),
+            .andThen((rows) =>
+              readKeepers(storage, entries).map((keepers): readonly Stayed[] =>
+                withOlder(entries, report.stayed, rows, keepers),
+              ),
             ),
         );
     })
@@ -262,6 +269,26 @@ export function loadStayed(
       error.kind === "not_found" ? okAsync([]) : errAsync(error),
     );
 }
+
+/** The annotations that `entries` have beats in, as they are stored now. */
+export const readKeepers = (
+  storage: Pick<StorageAdapter, "annotations">,
+  entries: readonly HistoryEntry[],
+): ResultAsync<Keepers, StorageError> =>
+  new ResultAsync(
+    (async () => {
+      try {
+        return ok(
+          await loadKeepers(entries, async (id) =>
+            take(absent(storage.annotations.load(id))),
+          ),
+        );
+      } catch (cause) {
+        if (cause instanceof Halt) return err(cause.error as StorageError);
+        throw cause;
+      }
+    })(),
+  );
 
 // ------------------------------------------------------------------ The world
 
@@ -663,6 +690,45 @@ function candidateStory(
     else rows.set(key, next as StoredStoryRecord);
   }
   return rows;
+}
+
+/**
+ * The plan without the paragraphs it would put back on a beat that isn't
+ * there once it is done. Each stays on what it is on, and is listed so.
+ */
+function withoutLostBeats(plan: UndoPlan, world: World, now: number): UndoPlan {
+  const records = new Map(plan.records);
+  const stayed = [...plan.stayed];
+  let story: ReadonlyMap<string, Row> | undefined;
+  for (const [name, record] of plan.records) {
+    const { collection, key, current, next } = record;
+    if (collection !== "annotations" || next === undefined || next === current)
+      continue;
+    if ((next as AnnotationRecord).kind !== PASSAGE_BEATS_KIND) continue;
+    story ??= candidateStory(plan, world);
+    const { documentId } = next as AnnotationRecord;
+    const there = beatsAt(documentId, story.values(), next);
+    const was = splitRecord(collection, current);
+    const parts = new Map(splitRecord(collection, next));
+    let lost = false;
+    for (const [part, beat] of [...parts]) {
+      if (!part.startsWith("anchor:") || samePart(was.get(part), beat))
+        continue;
+      if (typeof beat !== "string" || there.has(beat)) continue;
+      const held = was.get(part);
+      if (held === undefined) parts.delete(part);
+      else parts.set(part, held);
+      stayed.push({ collection, key, part, reason: "missing", older: beat });
+      lost = true;
+    }
+    if (!lost) continue;
+    const changed = joinRecord(collection, key, now, parts);
+    records.set(name, {
+      ...record,
+      next: sameRecord(collection, current, changed) ? current : changed,
+    });
+  }
+  return { records, stayed };
 }
 
 const readStory = (rows: ReadonlyMap<string, Row>) =>
@@ -1360,6 +1426,7 @@ export function undoChange(
       const { entries, scenes } = withBeatRows(
         logged,
         await take(current.storyRecords.list()),
+        await take(readKeepers(current, logged)),
       );
       const world = await withBeats(
         current,
@@ -1374,7 +1441,11 @@ export function undoChange(
       let plan: UndoPlan;
       for (;;) {
         plan = settled(
-          planUndo(entries, world.records, now, keep, used, needed),
+          withoutLostBeats(
+            planUndo(entries, world.records, now, keep, used, needed),
+            world,
+            now,
+          ),
           blankId,
         );
         const holds = [...holdBack(plan, world, isWhole(change))].filter(
@@ -1627,7 +1698,12 @@ export function putBack(
         const held = world.records.get(name);
         const entries = await take(current.history.entries(change));
         const rows = world.story.values();
-        const [stay] = withOlder(entries, [left], rows) as [Stayed];
+        const [stay] = withOlder(
+          entries,
+          [left],
+          rows,
+          await take(readKeepers(current, entries)),
+        ) as [Stayed];
         if (isBack(stay, held)) return new Map();
         if (!canPutBack(stay, held))
           throw new Halt<UndoError>({ kind: "refused", reason: "removed" });
@@ -1842,6 +1918,12 @@ export function restoreMoment(
   );
 }
 
+/** What a record of beats says apart from any beat or paragraph. */
+const isOutline = ([part, value]: readonly [string, JsonValue]) =>
+  part.startsWith("field:") ||
+  part.startsWith("data:") ||
+  (part === "beats" && Array.isArray(value) && value.length === 0);
+
 /**
  * The paragraphs' beats as they are, with those of `blocks` as `then` had
  * them, where the beat is one of the scene's still (`there`).
@@ -1852,15 +1934,17 @@ function beatsBack(
   blocks: readonly string[],
   there: ReadonlySet<string>,
 ): PartMap {
-  const parts = new Map(now);
-  // With no record of which paragraph is on which beat, there is no outline.
-  if (now.size === 0) return parts;
-  for (const id of blocks) {
+  const back = blocks.flatMap((id) => {
     const beat = then.get(`anchor:${id}`);
-    if (typeof beat === "string" && there.has(beat))
-      parts.set(`anchor:${id}`, beat);
-  }
-  return parts;
+    return typeof beat === "string" && there.has(beat)
+      ? [[`anchor:${id}`, beat] as const]
+      : [];
+  });
+  if (back.length === 0) return now;
+  // The record goes when no paragraph is on a beat; the beats stay, and are
+  // the scene's. So it comes back with no beats in it.
+  const record = now.size > 0 ? now : new Map([...then].filter(isOutline));
+  return new Map([...record, ...back]);
 }
 
 /** Where a paragraph that is gone was, before the change. */

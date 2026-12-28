@@ -6,7 +6,7 @@ import { createProviderStore } from "~/generate/providers";
 import { createSharedSettings } from "~/generate/shared-settings";
 import { createLayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
-import { registerTrashGuard } from "~/story/store";
+import { registerTrashGuard, watchBeats } from "~/story/store";
 import { trashedDocuments } from "~/story/trash";
 import { prepareWiki } from "~/story/wiki";
 import { readingBodies } from "~/sync/bodies";
@@ -296,6 +296,7 @@ export async function createAppServices(
     trash.suspended.get().has(documentDraftKey(id)),
   );
   registerTrashGuard(bible.storage, trash.prepare);
+  watchBeats(bible.storage, workspace.refreshBeats);
   const undo = createAppUndo({
     workspace,
     bible,

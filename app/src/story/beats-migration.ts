@@ -16,6 +16,13 @@
  * an older change to an annotation's beats as one to the records
  * (`sync/combine/beats.ts`, `undo/beats.ts`).
  *
+ * The beats are the scene's from then on, whichever document it is linked to
+ * later. So the emptied annotation says which scene has them (`movedTo`), and
+ * an older change to them finds that scene and not the one linked by then. A
+ * scene that has beats takes none from another document it is linked to: those
+ * stay in that document's annotation, and show again once no scene with beats
+ * of its own is linked to it.
+ *
  * A document that is no scene's prose, such as an article or a loose draft,
  * has no scene to give its beats to. They stay in its annotation.
  */
@@ -161,6 +168,17 @@ export function withSceneBeats(
   };
 }
 
+/** The scene that has the beats an annotation held; undefined if none does. */
+export const movedTo = (data: JsonValue | undefined): string | undefined =>
+  isJson(data) && typeof data.movedTo === "string" ? data.movedTo : undefined;
+
+/** Whether the beats still in an annotation are its linked scene's to show. */
+const takes = (
+  sceneId: string,
+  own: readonly Beat[],
+  { data }: Pick<Annotation, "data">,
+): boolean => own.length === 0 || movedTo(data) === sceneId;
+
 /** What the scene lists, then the old ones in their order, then the rest. */
 export function joinedBeats(
   scene: Pick<Scene, "beats">,
@@ -177,9 +195,9 @@ export function joinedBeats(
 }
 
 /**
- * The story with the beats `annotations` still hold among its own. A record
- * wins over an annotation's beat with its ID. This is for reading: saving the
- * result without emptying the annotation would leave each beat in two places.
+ * The story with the beats `annotations` still hold among its own, for scenes
+ * that have none yet. This is for reading: saving the result without emptying
+ * the annotation would leave each beat in two places.
  */
 export function mergeLegacyAnnotationBeats(
   story: Story,
@@ -191,6 +209,7 @@ export function mergeLegacyAnnotationBeats(
     const old = scene && legacyBeats(annotation, scene.id);
     if (!old) continue;
     const own = beatsOfScene(next, scene.id);
+    if (!takes(scene.id, own, annotation)) continue;
     next = withSceneBeats(next, scene.id, joinedBeats(scene, own, old));
   }
   return next;
@@ -264,26 +283,38 @@ export const loadOutline = (
           .filter(({ data }) => isJson(data) && data.sceneId === scene.id)
           .map(({ data }) => parseBeat(data)),
       )
-        .map((beats) =>
-          joinedBeats(scene, beatsOfScene({ scenes, beats }, scene.id), old),
-        )
+        .map((beats) => {
+          const own = beatsOfScene({ scenes, beats }, scene.id);
+          return record && takes(scene.id, own, record)
+            ? joinedBeats(scene, own, old)
+            : own;
+        })
         .mapErr(
           (reason): BeatsUnreadable => ({ kind: "beats_unreadable", reason }),
         );
     });
 
-/** The annotation with its beats taken out and its anchors as they were. */
-export const emptiedOfBeats = (data: JsonValue): JsonValue =>
-  isJson(data) ? { ...data, beats: [] } : data;
+/** The annotation with its beats given to a scene and its anchors as they were. */
+export const emptiedOfBeats = (data: JsonValue, sceneId: string): JsonValue =>
+  isJson(data) ? { ...data, beats: [], movedTo: sceneId } : data;
 
 /** A beat without the scene it is in, as an editor of one document has it. */
 export type OutlineBeat = Omit<Beat, "sceneId">;
+
+/** Which beat each paragraph is on, by the paragraph's ID. */
+type Anchors = Readonly<Record<string, string | null>>;
 
 /** What an editor did to a document's beats: as it had them, and has now. */
 export interface BeatsEdit {
   readonly base: readonly OutlineBeat[];
   readonly outline: readonly OutlineBeat[];
+  /** The same of its paragraphs. Without it, those saved replace the stored. */
+  readonly anchors?: { readonly base: Anchors; readonly now: Anchors };
 }
+
+/** Whether an edit changed a beat or their order, and not only paragraphs. */
+export const changesBeats = ({ base, outline }: BeatsEdit): boolean =>
+  base !== outline && canonicalJson(base) !== canonicalJson(outline);
 
 /** Two edits of one editor, the second made on what the first left, as one. */
 export const joinBeatsEdits = (
@@ -291,8 +322,34 @@ export const joinBeatsEdits = (
   second: BeatsEdit | undefined,
 ): BeatsEdit | undefined =>
   first && second
-    ? { base: first.base, outline: second.outline }
+    ? {
+        base: first.base,
+        outline: second.outline,
+        ...(first.anchors && second.anchors
+          ? { anchors: { base: first.anchors.base, now: second.anchors.now } }
+          : {}),
+      }
     : (second ?? first);
+
+/**
+ * The stored paragraphs' beats with an editor's edit of them made: only the
+ * paragraphs it moved. One moved to a beat that is gone by now (`isGone`)
+ * stays where it is.
+ */
+export function applyAnchorsEdit(
+  stored: JsonValue | undefined,
+  { base, now }: NonNullable<BeatsEdit["anchors"]>,
+  isGone: (beat: string) => boolean,
+): Json {
+  const next: Record<string, JsonValue> = isJson(stored) ? { ...stored } : {};
+  for (const id of new Set([...Object.keys(base), ...Object.keys(now)])) {
+    const beat = now[id];
+    if (beat === base[id]) continue;
+    if (beat === undefined) delete next[id];
+    else if (beat === null || !isGone(beat)) next[id] = beat;
+  }
+  return next;
+}
 
 /**
  * `stored` with an edit made to it. Only what the edit changed is changed, so
@@ -392,9 +449,10 @@ export function ensureSceneBeatsMigrated(
       const merged = mergeLegacyAnnotationBeats(next, [record]);
       if (merged === next) annotations.set(record.id, record);
       else {
+        const scene = sceneOfBeats(next, record.documentId) as Scene;
         annotations.set(record.id, {
           ...record,
-          data: emptiedOfBeats(record.data),
+          data: emptiedOfBeats(record.data, scene.id),
           updatedAt: now,
         });
         moved.add(record.id);

@@ -20,7 +20,7 @@ import {
 import type { JsonValue } from "../storage/types";
 import { isConflictKey } from "../sync/combine/conflicts";
 import { emptyTimeline } from "../time/timeline";
-import { withBeatRows } from "./beats";
+import { type Keepers, withBeatRows } from "./beats";
 import type { StoryRow } from "./references";
 
 /** Why something a change did is still there after an undo. */
@@ -290,16 +290,18 @@ function olderOf(
 
 /**
  * What stayed when the change with `entries` was undone, with what it said.
- * `rows` are the story's records as they are, by which a beat's part can be
+ * `rows` are the story's records as they are, and `keepers` the annotations
+ * that held beats (`loadKeepers`), by which a beat's part can be
  * one that the log has in its document's annotation (`./beats.ts`).
  */
 export function withOlder(
   entries: readonly HistoryEntry[],
   stayed: readonly StayedPart[],
   rows: Iterable<StoryRow>,
+  keepers: Keepers,
 ): Stayed[] {
   const logged = changedRecords(entries);
-  const said = changedRecords(withBeatRows(entries, rows).entries);
+  const said = changedRecords(withBeatRows(entries, rows, keepers).entries);
   return stayed.map(({ collection, key, part, reason }) => {
     const name = recordName(collection, key);
     const has = (changes: readonly RecordChange[] | undefined) =>

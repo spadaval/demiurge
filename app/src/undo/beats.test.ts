@@ -304,6 +304,41 @@ describe.each([
     expect(await w.names("t")).toEqual(["y"]);
   });
 
+  test("a paragraph that comes back is on its beat after no paragraph was on any", async () => {
+    const w = await world();
+    await w.scene("s", "a", "b");
+    await w.edit("add", [], [x], { a: "x", b: null }, ["a", "b"]);
+    const [entry] = (await w.storage.history.entries("add"))._unsafeUnwrap();
+    if (!entry) throw new Error("no entry");
+    await w.edit("cut", [x], [x], { a: null, b: null }, ["b"]);
+    // The record of the paragraphs is gone, as when it said nothing.
+    (
+      await w.as("gone").annotations.delete(beatsAnnotationId("s"))
+    )._unsafeUnwrap();
+    const back = { document: "s", entry, block: "a" };
+    (await restoreMoment(w.storage, back))._unsafeUnwrap();
+    expect(await w.blocks()).toEqual(["a", "b"]);
+    expect(await w.kept()).toMatchObject({ beats: [], anchors: { a: "x" } });
+    expect(await w.names()).toEqual(["x"]);
+  });
+
+  test("Undo puts no paragraph back on a beat that is gone, and says so", async () => {
+    const w = await world();
+    await w.scene("s", "a", "b", "c");
+    await w.old("old", [x, y], on);
+    await w.edit("onto y", [x, y], [x, y], { ...on, a: "y", c: "x" });
+    await w.edit("delete", [x, y], [y], { ...on, a: "y", c: null });
+    const undone = await w.undo("onto y");
+    expect((await w.kept()).anchors).toEqual({ ...on, a: "y" });
+    expect(undone.stayed).toContainEqual({
+      collection: "annotations",
+      key: beatsAnnotationId("s"),
+      part: "anchor:a",
+      reason: "missing",
+      older: "x",
+    });
+  });
+
   test("a world taken back to before the move has the older beats, and its Undo the newer", async () => {
     const w = await world();
     await w.scene("s", "a", "b", "c");

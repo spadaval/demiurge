@@ -12,7 +12,7 @@ import { describeEra } from "../story/eras";
 import { isScratchpadId } from "../story/scratchpad-id";
 import { WORLD_ENTITY_KIND_WORDS, type WorldEntityKind } from "../story/story";
 import { sceneOfEvent, WORLD_FRAME } from "../time/timeline";
-import { withBeatRows } from "./beats";
+import { type Keepers, withBeatRows } from "./beats";
 import { changedRecords, type Stayed, samePart } from "./plan";
 import { idKinds, ownsDocument, type StoryRow } from "./references";
 
@@ -69,7 +69,13 @@ export interface ShownStay {
 export interface Names {
   readonly rows: ReadonlyMap<string, StoryRow>;
   readonly documents: ReadonlyMap<string, Pick<StoredDocument, "title">>;
+  /** Which scene has the beats an annotation held (`loadKeepers`). */
+  readonly keepers?: Keepers;
 }
+
+const beatsAsRows = (entries: readonly HistoryEntry[], names: Names) =>
+  withBeatRows(entries, names.rows.values(), names.keepers ?? new Map())
+    .entries;
 
 type Fields = { readonly [key: string]: JsonValue };
 const isFields = (value: unknown): value is Fields =>
@@ -788,7 +794,7 @@ export function describeChange(
   names: Names,
   annotated: ReadonlyMap<string, string> = new Map(),
 ): ShownChange | null {
-  const said = withBeatRows(entries, names.rows.values()).entries;
+  const said = beatsAsRows(entries, names);
   const folded = fold(said).filter(({ collection, key, created }) => {
     const kind = key.split("/")[0] ?? "";
     return (
@@ -897,7 +903,7 @@ export function describeStay(
   annotated: ReadonlyMap<string, string> = new Map(),
 ): ShownStay {
   const { collection, key, part, older, reason } = stay;
-  const folded = fold(withBeatRows(entries, names.rows.values()).entries);
+  const folded = fold(beatsAsRows(entries, names));
   const subjects = createSubjects(withLogged(folded, names));
   const record = folded.find(
     (f) => f.collection === collection && f.key === key,

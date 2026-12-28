@@ -234,6 +234,7 @@ test("whatever the change did that stays is listed, with what it said before", (
         entries,
         stayed.map(({ older: _, ...part }) => part),
         [],
+        new Map(),
       ),
       label,
     ).toEqual([...stayed]);

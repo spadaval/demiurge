@@ -2252,6 +2252,31 @@ test("a review in a world with the new fields replays, and accepting it keeps th
   storage.close();
 });
 
+test("a typed plan on a scene that relies on a beat finds the beat", async () => {
+  const storage = await beforeSpecFields();
+  await edit(storage, {
+    type: "addBeat",
+    sceneId: "arrival",
+    id: "x",
+    name: "Lamp",
+    summary: "",
+    purpose: "",
+  });
+  await edit(storage, {
+    type: "setSceneReliesOn",
+    id: "arrival",
+    refs: [{ kind: "beat", sceneId: "arrival", id: "x" }],
+  });
+  const plan = planStoryCommands(
+    await value(loadStory(storage)),
+    [{ type: "addFact", id: "who", text: "Mara did.", about: [] }],
+    await value(loadStoryIdentities(storage)),
+    [{ kind: "scene", id: "arrival" }],
+  )._unsafeUnwrap();
+  expect(plan.guards.map(({ id }) => id)).toContain("beat/arrival/x");
+  storage.close();
+});
+
 test("a typed plan guards what a scene relies on, and only where it relies on something", async () => {
   const storage = await beforeSpecFields();
   const guarded = async () => {

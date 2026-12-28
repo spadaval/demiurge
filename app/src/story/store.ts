@@ -62,13 +62,16 @@ import { emptyTimeline } from "../time/timeline";
 import { articleDocumentId, articleNotes, linkText } from "./article-text";
 import {
   annotationWrites,
+  applyAnchorsEdit,
   applyBeatsEdit,
   type BeatsEdit,
   type BeatsMigrated,
   beatsAnnotationId,
   beatToLegacy,
+  changesBeats,
   ensureSceneBeatsMigrated,
   legacyBeats,
+  movedTo,
   sceneOfBeats,
   withSceneBeats,
 } from "./beats-migration";
@@ -78,6 +81,7 @@ import {
   applyStoryCommands,
   type StoryChange,
   type StoryCommand,
+  withoutRefs,
 } from "./commands";
 import {
   containerPosition,
@@ -621,8 +625,58 @@ function loadNow(storage: StorageAdapter) {
     .andThen((records) => storyFromRecords(records));
 }
 
+type BeatsListener = (documentIds: readonly string[]) => void;
+const beatsListeners = new WeakMap<StorageAdapter, BeatsListener>();
+/**
+ * Told, after each story edit on this adapter that changed the beats of a
+ * document's scene, or which scene it is, so that an open editor shows them.
+ * An editor's own save isn't told of, nor what is written under held editors.
+ */
+export function watchBeats(storage: StorageAdapter, listener: BeatsListener) {
+  beatsListeners.set(rootStorage(storage), listener);
+}
+
+function tellBeats(
+  storage: StorageAdapter,
+  story: Story,
+  changes: readonly StoryRecordChange[],
+) {
+  const listener = beatsListeners.get(rootStorage(storage));
+  if (!listener) return;
+  const documents = new Set<string>();
+  const field = (data: JsonValue | null, name: string) =>
+    data !== null && isRecord(data) ? data[name] : undefined;
+  for (const { kind, before, after } of changes) {
+    if (kind === "beat") {
+      const id = field(after ?? before, "sceneId");
+      const scene = story.scenes.find((scene) => scene.id === id);
+      if (scene?.documentId) documents.add(scene.documentId);
+    } else if (kind === "scene") {
+      const said = ["beats", "documentId"].map((name) =>
+        [before, after].map((data) => json(field(data, name) ?? null)),
+      );
+      if (
+        said.every(
+          ([was, is]) => canonical(was ?? null) === canonical(is ?? null),
+        )
+      )
+        continue;
+      for (const id of said[1] ?? [])
+        if (typeof id === "string") documents.add(id);
+    }
+  }
+  if (documents.size > 0) listener([...documents]);
+}
+
+/** `writeStory`, and tells whoever shows beats of those it changed. */
+const saveNow = (...args: Parameters<typeof writeStory>) =>
+  writeStory(...args).map((saved) => {
+    tellBeats(args[0], args[1], saved.changes);
+    return saved;
+  });
+
 /** Saves `story`, with `alongside` written first in the same batch. */
-function saveNow(
+function writeStory(
   storage: StorageAdapter,
   story: Story,
   now: number,
@@ -1720,20 +1774,40 @@ function saveBeats(
     ),
   );
   const given = mine?.kind === "saveAnnotation" ? mine.record : undefined;
-  /** The anchors given, beside the beats an annotation is to go on holding. */
+  /**
+   * The stored annotation with the edit's paragraphs moved, beside the beats
+   * it is to go on holding, or given to `scene`.
+   */
   const held = (
     stored: AnnotationRecord | undefined,
     old: JsonValue,
+    isGone: (beat: string) => boolean = () => false,
+    scene?: string,
   ): BatchWrite[] => {
     const base = given ?? stored;
-    return base === undefined || !isRecord(base.data)
-      ? []
-      : [
-          {
-            kind: "saveAnnotation",
-            record: { ...base, data: { ...base.data, beats: old } },
+    if (base === undefined || !isRecord(base.data)) return [];
+    const was = stored && isRecord(stored.data) ? stored.data : undefined;
+    // Beats a document that is no scene's gets later are its own.
+    const owner =
+      scene ??
+      (Array.isArray(old) && old.length > 0 ? undefined : movedTo(was));
+    const { movedTo: _, ...data } = base.data;
+    return [
+      {
+        kind: "saveAnnotation",
+        record: {
+          ...base,
+          data: {
+            ...data,
+            ...(was && edit?.anchors
+              ? { anchors: applyAnchorsEdit(was.anchors, edit.anchors, isGone) }
+              : {}),
+            beats: old,
+            ...(owner === undefined ? {} : { movedTo: owner }),
           },
-        ];
+        },
+      },
+    ];
   };
   const oldIn = (stored: AnnotationRecord | undefined): JsonValue => {
     const data = stored?.data ?? null;
@@ -1745,7 +1819,7 @@ function saveBeats(
     .orElse((error) =>
       error.kind === "not_found" ? okAsync(undefined) : errAsync(error),
     );
-  if (edit === undefined)
+  if (edit === undefined || !changesBeats(edit))
     return load.andThen((stored) =>
       storage
         .batch([...others, ...held(stored, oldIn(stored))])
@@ -1763,16 +1837,32 @@ function saveBeats(
       }
       return ensureSceneBeatsMigrated(storage, story, [scene.id], now).andThen(
         ({ story: migrated, moved }) => {
-          const next = withSceneBeats(
-            migrated,
-            scene.id,
-            applyBeatsEdit(scene.id, beatsOfScene(migrated, scene.id), edit),
+          const was = beatsOfScene(migrated, scene.id);
+          const beats = applyBeatsEdit(scene.id, was, edit);
+          const there = new Set(beats.map(({ id }) => id));
+          const gone = new Set(
+            was.flatMap(({ id }) => (there.has(id) ? [] : [id])),
           );
-          return saveNow(storage, next, now, [
-            ...others,
-            // What no build can read stays, until the writer discards it.
-            ...held(stored, moved.has(key) ? [] : oldIn(stored)),
-          ]).map(() => undefined);
+          const edited = withSceneBeats(migrated, scene.id, beats);
+          // As `removeBeat` does: what refers to one lets go of it.
+          const next =
+            gone.size === 0
+              ? edited
+              : withoutRefs(
+                  edited,
+                  (ref) =>
+                    ref.kind === "beat" &&
+                    ref.sceneId === scene.id &&
+                    gone.has(ref.id),
+                );
+          const annotation = moved.has(key)
+            ? held(stored, [], (id) => !there.has(id), scene.id)
+            : // What no build can read stays, until the writer discards it, and
+              // so do the beats a document has beside its scene's own.
+              held(stored, oldIn(stored), (id) => !there.has(id));
+          return writeStory(storage, next, now, [...others, ...annotation]).map(
+            () => undefined,
+          );
         },
       );
     }),
