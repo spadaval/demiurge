@@ -38,6 +38,14 @@ export const resize = (width: number) =>
     for (const tell of [...resized]) tell();
   });
 
+/** Closes the page on show, which would otherwise go on taking focus and keys. */
+function close() {
+  act(() => root?.unmount());
+  container?.remove();
+  root = undefined;
+  container = undefined;
+}
+
 /** Lets a test file say how wide its pages are, and clears up after each. */
 export function worldPages() {
   const { ResizeObserver: realObserver } = globalThis;
@@ -65,8 +73,7 @@ export function worldPages() {
     },
   });
   afterEach(() => {
-    act(() => root?.unmount());
-    container?.remove();
+    close();
     pageWidth = NARROW;
   });
   afterAll(() => {
@@ -99,6 +106,7 @@ export async function showWorld(
     rules?: WorldRulesService;
   } = {},
 ) {
+  close();
   storage = createMemoryStorage();
   (await saveStory(storage, story, 1))._unsafeUnwrap();
   const kept = new Map<string, string>(Object.entries(before));

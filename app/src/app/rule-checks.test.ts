@@ -60,24 +60,28 @@ function setup(
   };
   return { checks, ran, save, story, known };
 }
+/** Long enough for a run that shouldn't come to have come. */
 const pause = (ms = SETTLE * 3) => Bun.sleep(ms);
+/** Waits for one that should, however busy the machine, and for no more. */
+async function reaches(ran: readonly unknown[], count: number) {
+  for (let i = 0; i < 400 && ran.length < count; i++) await Bun.sleep(5);
+  await pause();
+  expect(ran).toHaveLength(count);
+}
 
 describe("when the rules run", () => {
   test("as a page opens, and once after several saves in a row", async () => {
     const { checks, ran, save } = setup([rule("a")], () => found("x"));
     const close = checks.watch();
-    await pause();
-    expect(ran).toHaveLength(1);
+    await reaches(ran, 1);
     save({ premise: "One" });
     save({ premise: "Two" });
     save({ premise: "Three" });
     expect(ran).toHaveLength(1);
-    await pause();
-    expect(ran).toHaveLength(2);
+    await reaches(ran, 2);
     // The same story read again isn't another run.
     save({});
-    await pause();
-    expect(ran).toHaveLength(2);
+    await reaches(ran, 2);
     close();
   });
 
@@ -87,18 +91,15 @@ describe("when the rules run", () => {
     await pause();
     expect(ran).toEqual([]);
     const [first, second] = [checks.watch(), checks.watch()];
-    await pause();
-    expect(ran).toHaveLength(1);
+    await reaches(ran, 1);
     first();
     first();
     save({ premise: "Two" });
-    await pause();
     // The other page is still open.
-    expect(ran).toHaveLength(2);
+    await reaches(ran, 2);
     save({ premise: "Three" });
     second();
-    await pause();
-    expect(ran).toHaveLength(2);
+    await reaches(ran, 2);
   });
 
   test("one alone when it is tried, also while it is off", async () => {
@@ -120,15 +121,15 @@ describe("when the rules run", () => {
       () => new Promise((resolve) => waiting.push(resolve)),
     );
     const close = checks.watch();
-    await pause(10);
+    await reaches(waiting, 1);
     save({ premise: "Newer" });
-    await pause();
-    expect(waiting).toHaveLength(2);
+    await reaches(waiting, 2);
     waiting[0]?.(found());
     await pause(5);
     expect(known("a")).toBe("Not run yet");
     waiting[1]?.(found("x", "y"));
-    await pause(5);
+    for (let i = 0; i < 400 && known("a") !== "2 findings"; i++)
+      await Bun.sleep(5);
     expect(known("a")).toBe("2 findings");
     close();
   });
