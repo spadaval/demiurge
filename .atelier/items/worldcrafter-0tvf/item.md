@@ -97,3 +97,14 @@ On the branch with `master` at `8a0d21b3` merged in, which had no conflicts: `bu
 - The reason an edit wasn't checked, and a link that was left out, are in the engine's words and can name a ref.
 - What a change upstream says it would do is from when the run ended. Pressing it plans it again on the story as it is.
 - On the Fold the toast covers part of the scene's bar while it shows, as it does everywhere.
+
+### Round 2
+
+All four findings of round 1 held. Each was reproduced in a test that failed before its fix.
+
+- **A stopped run could start again and never stop** (`1-kx4v.1`). A call that ended a moment after Stop set the run back to running, and the guard then blocked leaving the world. Each Run, and each asking of the Director again, now has one `Work` object in `simulations.ts` that holds its Stop and is the only way to write how far the run is and what came of it. Once the work is over, whatever still settles changes nothing. Tests cover a late call after Stop, Run pressed while stopping and again after, late calls during and after the Director's second answer, and leaving the scene during a run. The stub in `check:simulation` now ends a stopped call 25 ms late.
+- **A new change upstream showed the last answer's check** (`1-kx4v.2`). Each is now keyed by the suggestion itself, and everything a run shows by the run, so a second Run starts with its moves closed. When the Director's second call fails, the first answer's summary, left-out parts and changes stay on purpose, because its beats do.
+- **Write could be drafting a beat that was replaced** (`1-kx4v.3`). While Write works in the scene every beat stays, also one the page hasn't shown yet.
+- **A moved beat could be deleted if two answers gave it the same ID** (`1-kx4v.4`). A beat is compared with the last answer that put it there. Answers that were undone don't count.
+
+`bun run check` (7131 pass, 0 fail), `bun run build` and `check:simulation` at 3840 and 875 pass. `shots`, `check:beats` and `check:first-prose` were not run again.
