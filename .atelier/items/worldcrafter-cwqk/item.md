@@ -191,3 +191,7 @@ Fixed events (canon) it touches:
 Left out of the director's answer:
 - beats[1].reveals[1] (event:the-theft): there is no such record
 ```
+
+### Responses
+
+- 1-6p83.1: fixed in 0f2181822d3c5b3f862990aef5673d845bfe63b4
