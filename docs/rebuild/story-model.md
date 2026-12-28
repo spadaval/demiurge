@@ -1,8 +1,12 @@
 # Story Model
 
-> **No longer sets the product's direction.** This describes the typed story model of the Structure first mission, which ended when two blind comparisons preferred plain notes (decision worldcrafter-03rp). The model, CLI and skill are back in use as the author's bible, separate from the prose, under decision worldcrafter-jeue. The current mission is World first (`docs/strategies/world-demo.md`).
+This describes Demiurge's typed story model: what it is for, what it records, and how the app stores it. The model is the story bible in `app/src/story/`. Its schema is the `Story` type in `story.ts`, and `store.ts` saves it through `StorageAdapter`, one record per item. The writer, the co-author and the story CLI change it through the same commands.
 
-Status: accepted (2026-10-29, decision worldcrafter-ok5a). Strategy: `docs/strategies/structure-first.md`.
+The model is an executable specification of the story, and the prose is written freely within it. [Philosophy](../philosophy.md) gives the reasons and decides what belongs here. [What belongs in the model](#what-belongs-in-the-model) is the short version.
+
+Beats are not in the bible yet. A beat is free text in the annotation record `passage-beats:<documentId>`, so the queries in `app/src/story/` can't read it. Mission `worldcrafter-whvh` plans to make beats typed records, and to add world rules and simulation. Where this page mentions those, it says that they are planned.
+
+History: the model was accepted on 2026-10-29 (decision worldcrafter-ok5a) for the Structure first mission, which ended when two blind comparisons preferred plain notes (decision worldcrafter-03rp). It came back as the author's bible under World first (decision worldcrafter-jeue), and has been the app's typed store since 2026-11-22 (mission worldcrafter-r7vd).
 
 ## Identity
 
@@ -11,6 +15,15 @@ Demiurge is a tool for building stories from the frame out. The world and the pl
 It is about stories, not manuscripts. A story that never reaches the page is still a story, and work on its structure is still progress.
 
 The goal is to make it easier to tell great stories, by making sure a story has what it needs to be interesting before final drafting begins. The user is a team of a human and an agent, so the model has to make sense to both, and an agent using it to write well counts as success. The human's judgment settles whether the result is any good (decision worldcrafter-2y4g). We use AI to assist and enhance the creative process, up to and including writing the story, because we think that's the best way to create compelling stories. We don't see AI-written work as inherently good or bad. Our hunch is that a story needs to be co-authored by a human and an AI to be good, which is a reasonable belief but an unverified one. The product's form, web app or otherwise, follows the results (decision worldcrafter-45an).
+
+## What belongs in the model
+
+- **The model is the specification, and prose is the implementation.** The bible holds what scenes must agree on. Prose is anchored to it and never compiled from it, and holds more than it does.
+- **Model what is non-local.** Record something if another scene could be wrong because of it: events, changes of state, ownership, counts, knowledge and beliefs, what the reader has been told, laws of the world, and events the story must arrive at. Mood, sentence rhythm and ambiguity that each reader settles stay in the prose.
+- **Formalize gradually.** Unconnected and partial records are normal, and completeness is not a goal. `RETIRED_GAP_KINDS` in `story.ts` lists gaps the app stopped reporting because they pushed people to cut or link things only to clear a list.
+- **Subtext is the gap between what the model holds and what the prose says.** `implies` and `withholds` on a scene record it, `leftOpen` keeps a question open for the reader, and `Version` with `Knowledge` holds characters' competing accounts of one event.
+
+[Philosophy](../philosophy.md) explains each of these with examples.
 
 ## Fluidity
 
@@ -42,7 +55,7 @@ So the app keeps the story in its high-dimensional form for as long as possible,
 - **Change things at the highest level where they apply**, and let the change flow down. Editing prose to fix structure is the expensive path.
 - **The outline is not a document.** A list or a document is already linear. The structure is a graph, and lists, grids and outlines are views of it.
 - **Rework in the abstract.** The writer can shift when something happened, change why a character acts, or change the events that made them want it, and see what each change touches. They jump between levels and sides in any order. See [Fluidity](#fluidity).
-- **Prose is anchored, not compiled.** Each passage hangs off the scene or beat it tells. When the structure under it changes, the passage is flagged as stale, and the writer decides whether to rewrite it by hand, redraft it with the AI, or keep it.
+- **Prose is anchored, not compiled.** Each passage hangs off the scene or beat it tells. When a beat that has text changes, the Writing model changes that text as little as it can to match, and the old text is one press away. Without a model, or if that fails, the beat says that its text may not match. After other changes, `traceDependents` lists the prose that may be out of date, and the writer decides whether to rewrite it, redraft it with the AI, or keep it.
 
 The words still matter a great deal: the same structure told differently is a different story. The difference is reach. A structural choice affects every scene it touches, while a sentence mostly matters inside its own scene. That's why prose can hang off the structure without being an afterthought.
 
@@ -66,13 +79,13 @@ The model is film editing, not a compiler. Footage is shot against a script, but
 
 Moving a scene to another chapter, or reordering passages within a scene, changes the arrangement, and the prose travels with it. Chapters are packaging over scenes, not containers that own text. The manuscript is a view assembled from the arrangement, never a stored document. This amends decision worldcrafter-9zj1, which already made the manuscript outline a layer that references scene documents: scenes and entries stay documents, but a scene is a structural unit first, and its prose is a set of passages anchored to its beats (decision worldcrafter-ok5a).
 
-Prose has seams. It refers outward ("later that night", a pronoun whose antecedent was two scenes back, a character acting on something the reader hasn't learned). After a move, the app flags:
+Prose has seams. It refers outward ("later that night", a pronoun whose antecedent was two scenes back, a character acting on something the reader hasn't learned). After a move, these can break:
 
 - **question-order breaks**: a question progressed or answered before it opens
 - **story-time breaks**: constraints in `story-time.md` that the new order contradicts
 - **seam passages**: the openings and closings that tie a scene to its neighbours
 
-Catching a character acting on something the reader hasn't learned needs a record of what a scene relies on. The model doesn't have one yet.
+The app doesn't flag these as a group yet. Catching a character acting on something the reader hasn't learned also needs a record of what a scene relies on. The model doesn't have one; mission `worldcrafter-whvh` plans it.
 
 ## Layers
 
@@ -87,7 +100,7 @@ The story has four layers, each running from coarse to fine (snowflake-style: pr
 
 The world exists before the story to some degree, but only as deep as the story needs (Sanderson's third law: expand what you have before adding something new). World and story shape each other both ways. A story need asks the world a question ("this scene needs a place where X is possible"). A world fact constrains the story ("that can't happen there, because…"). Constraints matter more than decoration (Sanderson's second law: limitations are more interesting than powers).
 
-The unreliable narrator is out of scope. What the telling states is true in the world. Characters can still believe false things; that is character knowledge, not narration.
+The unreliable narrator is out of scope. What the narration itself states is true in the world. Characters can still tell or believe false things, and a scene can reveal such an account: that is a `Version` or a `Knowledge` record, not narration.
 
 ## Primitives
 
@@ -102,6 +115,8 @@ These are what the tools reason about.
 - **World facts** record discrete secrets, truths and rules. The article’s mutable attributes live in `EntityState`.
 - **Deliberate gaps**: a gap the team has judged fine, such as a drive that comes from temperament and no event, or a story-wide one such as having no reader question yet. Each mark names the gap, the record it's about (or the whole story) and a reason, and the story keeps the marks in one list of their own; the gap report stops listing a marked gap.
 
+- **The other records** the bible stores include versions, knowledge, objects, participants, counts, relationships, memberships, entity states, Etudes and World Wiki articles. [Records](#records) and the types in `story.ts` describe them.
+
 ## Lenses
 
 These are what the writer thinks in. They are named, writer-owned groupings over the primitives. The AI can propose them and fill in membership directly, and the writer's corrections win.
@@ -109,23 +124,27 @@ These are what the writer thinks in. They are named, writer-owned groupings over
 - **Threads**: usually anchored on one or more questions, pulling in the actors and drives that push on them and the scenes and events they pass through. A thread can also be a motif or a parallel that has no question. Tools don't need to understand threads, so a thread that fits no pattern breaks nothing. Threads are the rows of the weave grid (scenes × threads).
 - **Arcs**: one actor's drives and state traced across scenes.
 
+Neither is a record of its own. The closest record today is the `Etude`, which follows a situation between events or an arc across scenes ([What holds in a scene](#what-holds-in-a-scene)).
+
 ## Tools this enables
 
-- **What this touches**: from any character, event, drive, question or scene, or from a candidate answer, everything linked to it. It is the review list after any change. For a candidate, it reports the connections the candidate declares, and one step on from each. It follows links only, so what free text merely mentions is out of its reach.
-- **What's missing**: a character with no drive, a drive with no origin, a drive nothing opposes, a scene with no drive under pressure. These are prompts for a sketch, and a first guess at what a story needs to be interesting.
-- **Question ledger**: questions open too long without progress, and promises with no planned payoff.
-- **Collision map**: actors with no opposition, drives that never meet on the page, actors who want the same thing and never share a scene.
-- **Scene check**: lists scenes that move no question and put no drive under pressure. It informs and doesn't judge.
-- **Playing an actor**: "given what X wants and knows at this point, what would X do?", using drives and the story-time knowledge model.
-- **Staleness**: prose anchored to structure that has since changed.
-- **Seam check**: question-order and story-time breaks, and stale transitions, after scenes or passages move.
-- **Weave grid**: threads across scenes, with convergence visible where several questions close together.
+Some of these exist, and some are still ideas. Each says which.
 
-## Effect on the plan
+- **What this touches** (`whatThisTouches`): from any character, event, drive, question or scene, or from a candidate answer, everything linked to it. It is the review list after any change. For a candidate, it reports the connections the candidate declares, and one step on from each. It follows links only, so what free text merely mentions is out of its reach.
+- **What may be out of date** (`traceDependents`): records and prose that may still state the old version after a change, each with the reason it is suspected.
+- **What isn't woven in** (`storyGaps`): a drive with no origin, a drive nothing opposes, a scene with no drive under pressure. These are prompts for a sketch, and any of them can be marked deliberate. A person with no drive is not one of them.
+- **What contradicts** (`storyContradictions`): impossible orders in story time, effects before their causes, knowledge or memberships that end before they start, counts past their totals or moving the wrong way, and open questions marked as conflicts. The set is fixed in code. Rules a writer defines for their own world are planned.
+- **Scene check** (`sceneCheck`): what happened before a scene, what its viewpoint character knows as it opens, and what the reader has been told. It informs and doesn't judge.
+- **What is left hanging** (`looseThreads`): questions, set-ups and wants still open as a scene ends. It feeds What happens next.
+- **Playing an actor** (planned): "given what X wants and knows at this point, what would X do?", answered by a model that is given only what X knows.
+- **Pacing** (planned): questions open too long, set-ups with no payoff, and stretches where nothing structural changes.
+- **Collision map, seam check and weave grid** (ideas, in no current mission): drives that never meet on the page, transitions that a move has broken, and threads across scenes.
+
+## How the plan changed
 
 Adopted on 2026-10-29 (worldcrafter-uicb). The rebuild mission (`.atelier/missions/worldcrafter-3otd/mission.md`) was narrowed to the foundation it had mostly built, and the story model continues as its own mission in `docs/strategies/structure-first.md`. Recognition, discovery and bookkeeping, AI edit proposals and talk pages moved to the backlog, to be re-planned under this model. Story time, AI segments, provenance and stable IDs keep their place.
 
-The first version is headless: a CLI and a skill over one readable file per story, tested by a comparison against the same agent with plain notes (decision worldcrafter-2y4g). A screen comes after a verdict supports it, since how jumping around feels is the part of fluidity a conversation can't test. If a judging panel decides the best stories don't need one, it doesn't get built (decisions worldcrafter-45an and worldcrafter-zybl).
+The first version was headless: a CLI and a skill over one readable file per story, tested by a comparison against the same agent with plain notes (decision worldcrafter-2y4g). A screen was to wait for a verdict that supported it (decisions worldcrafter-45an and worldcrafter-zybl). The 2026-11-22 direction below replaced that plan.
 
 On 2026-11-22 Sumeet directed that the story live in a typed store rather than in files on disk (mission worldcrafter-r7vd). The bible in `app/src/story/` is now the app's story schema, persisted through `StorageAdapter` (memory and IndexedDB) by `app/src/story/store.ts`, and each scene links to the Plate document that holds its prose. The readable file stays the CLI's and the skill's format, and parses into the same `Story`. `app/src/world/`, `app/src/outline/` and `app/src/time/` stay in place for what still reads them: the Wiki's one-time migration of legacy entries, and generation's legacy world context (`gatherWorldContext`), which finds nothing in a world made since.
 
@@ -133,8 +152,8 @@ On 2026-11-22 Sumeet directed that the story live in a typed store rather than i
 
 Decision worldcrafter-ddha settled how the primitives are stored:
 
-- Drives and questions are their own typed records, not entries or facts on entries. Actors stay entry documents. A drive links to its origin events. A changed motivation is a second drive with its own origins, until arcs show whether drives need changes anchored to events.
-- Beats are optional, inside scenes. A passage anchors to a beat if there is one, otherwise to its scene.
+- Drives and questions are their own typed records, not entries or facts on entries. Actors were to stay entry documents; the unification rule below replaced that. A drive links to its origin events. A changed motivation is a second drive with its own origins, until arcs show whether drives need changes anchored to events.
+- Beats are optional, inside scenes, and stored beside the scene's document and not in the bible. A passage anchors to a beat if there is one, otherwise to its scene.
 - A scene is a telling unit that depicts one or more events. `depicts` is descriptive: the scene's own event, placed in story time, alone says when the scene happens. A flashback is placed earlier, and also depicts the earlier events it shows.
 
 The headless file keeps actors and scenes as records (decision worldcrafter-2y4g). A `Fact` is a discrete truth, rule or secret worth tracking through a disclosure. Biography belongs in article notes, a one-off occurrence in an event, and belief in `Knowledge`. Existing facts remain readable.
@@ -156,17 +175,17 @@ Revealing or withholding someone's knowledge also controls when the request may 
 The unification rule of mission worldcrafter-r7vd (approved by Sumeet on 2026-11-22) takes the file's side for the app, superseding ddha's entry-document split. Mission worldcrafter-ux8o finished it, and the boundary it draws is:
 
 - **World** is the diegetic side: what is true in the fiction, whether or not it is ever told. Its records are actors, objects and `WorldEntity` records, each an article of the World Wiki, filed in `WikiFolder`s. An article's structured record has its kind, notes, drives, membership, knowledge, facts that name it, events it takes part in, and counts. Its prose, if any, is a Plate document it links. Facts, events, drives, knowledge and counts are World too: they are what happened and who knows it.
-- **Story** is the narrative side: how the world is told. Its records are scenes in telling order, packaged by `book` and `chapter`, each linking the Plate document of its prose. What a scene does to the reader lives on the scene: `depicts`, `pressures`, `reveals`, `implies`, `withholds`, `plants`, `paysOff`, `viewpoint` and versions told by an actor. An optional `reliesOn` names what the scene takes as established before it opens.
+- **Story** is the narrative side: how the world is told. Its records are scenes in telling order, packaged by `bookId` and `chapterId`, each linking the Plate document of its prose. What a scene does to the reader lives on the scene: `depicts`, `pressures`, `reveals`, `implies`, `withholds`, `plants`, `paysOff`, `viewpoint` and versions told by an actor. An optional `reliesOn` names what the scene takes as established before it opens.
 - The two meet only through refs. A scene names the articles, facts and events it tells; an article finds the scenes that tell it with `entityBacklinks`. Neither holds the other's text. A document belongs to one article or one scene, never both, and folders never change telling order.
 
 The rules in detail:
 
 - Actors and scenes are plain records in the bible, not entry documents.
-- The World Wiki (mission worldcrafter-ux8o, item worldcrafter-htym) settles that: places, cultures, magic systems, technologies, natural laws, species and notes are `WorldEntity` records in the bible, named by an `entity` ref anywhere a ref goes. An actor, object or entity is a Wiki article: its optional `documentId` names the Plate document of its prose, and its optional `folderId` the `WikiFolder` it sits in. Folders nest; removing one moves what it holds up a level, so no article or document is lost. `app/src/story/wiki.ts` makes the starter folders once per world and turns each legacy `worldEntries` record into a bible record linked to the same document, also once. The legacy records stay, since their fields and relations have no home in the bible yet, but nothing writes new ones: the rail's World tree, the Article sheet, mention marks in the prose and the tab strip all read the bible. Mentions also take a migrated entry's stored aliases, read once when the world opens (`loadLegacyAliases` in `app/src/app/world.ts`), since bible records have no aliases yet. The `?demo` world (`app/src/demo/ninefold.ts`) is seeded the same way, with no outline, legacy timeline or world entries: its bible, then `prepareWiki`, then `addArticleDocument` for each article's prose. One document is one article: `setArticleDocument` refuses a document another article or a scene links. Two devices can still migrate one entry differently, each linking a same-named record the other doesn't hold, so after a merge two records can link one document. Every open folds one into the other (`reconcileArticles`), keeping a record migration didn't make and then the lowest ID, and points everything that named it at the survivor. Names alone never fold records: namesakes stay apart. An `alias` record keeps the folded ID resolving (`resolveRef`), so a talk topic or agent session scoped to it still finds the article. `entityBacklinks` in `app/src/story/queries.ts` lists the scenes, facts, events, drives and open questions that name a record.
+- The World Wiki (mission worldcrafter-ux8o, item worldcrafter-htym) settles that: places, cultures, magic systems, technologies, natural laws, species and notes are `WorldEntity` records in the bible, named by an `entity` ref anywhere a ref goes. An actor, object or entity is a Wiki article: its optional `documentId` names the Plate document of its prose, and its optional `folderId` the `WikiFolder` it sits in. Folders nest; removing one moves what it holds up a level, so no article or document is lost. `app/src/story/wiki.ts` makes the starter folders once per world and turns each legacy `worldEntries` record into a bible record linked to the same document, also once. The legacy records stay, since their fields and relations have no home in the bible yet, but nothing writes new ones: the rail's World tree, the Article sheet, mention marks in the prose and the tab strip all read the bible. Mentions use an article's own `aliases`, and also a migrated entry's stored ones, read once when the world opens (`loadLegacyAliases` in `app/src/app/world.ts`). The `?demo` world (`app/src/demo/ninefold.ts`) is seeded the same way, with no outline, legacy timeline or world entries: its bible, then `prepareWiki`, then `addArticleDocument` for each article's prose. One document is one article: `setArticleDocument` refuses a document another article or a scene links. Two devices can still migrate one entry differently, each linking a same-named record the other doesn't hold, so after a merge two records can link one document. Every open folds one into the other (`reconcileArticles`), keeping a record migration didn't make and then the lowest ID, and points everything that named it at the survivor. Names alone never fold records: namesakes stay apart. An `alias` record keeps the folded ID resolving (`resolveRef`), so a talk topic or agent session scoped to it still finds the article. `entityBacklinks` in `app/src/story/queries.ts` lists the scenes, facts, events, drives and open questions that name a record.
 - A `Scene` names the Plate document that holds its prose with `documentId`: a `StoredDocument` whose content tree keeps its block IDs and AI segments. A scene sketched before any prose exists has none, and two scenes never share one (`setSceneDocument`). `sceneDocuments` in `app/src/story/store.ts` reports each scene's prose as linked, unlinked or missing, and any document two scenes share.
-- A scene's optional `book` and `chapter` name the packaging it sits in (`setSceneChapter`). Packaging only: the telling order is the order of the scenes, and a run of scenes with the same book and chapter reads as one chapter.
+- A scene's optional `bookId` and `chapterId` name the `Book` and `Chapter` records it sits in. Packaging only: the telling order is the order of the scenes. See [Durable books and chapters](manuscript-containers.md).
 
-`StorageAdapter.storyRecords` stores the bible one record per item, so devices can sync and merge it record by record (`worldcrafter-4t98`, `worldcrafter-ji5d`). Each record's ID is built from the item's own identity, with its parts URI-encoded: `actor/mara`, `cause/storm/wreck`, `participant/wreck/actor/ivo`, `position/wreck/log`. Drive turns and relations stay inside their drive, and candidates inside their open question. Five records are singletons: `story` (version and premise), `timeline` (its version and world unit), `eraConfig` (the world's eras, only once it has any), `sceneOrder` (the scene IDs in telling order) and `wikiSeeded` (present once the starter folders were made). The starter folders' IDs and the `wikiSeeded` record are the same on every device, so two devices that each seed a world merge into one set. A `migratedEntry` record per document marks a legacy world entry already made a record. A save writes only the records whose content changed, stamped with the caller's `updatedAt`, and deletes the records of items the story no longer has, in one atomic batch. A load assembles the records into the file's shape and checks them with the file's own checks, so a bad record fails the load and names itself. A scene that `sceneOrder` doesn't name loads after the ones it does, by ID, so a bible whose records arrive apart still loads. Adding the collection moved the IndexedDB schema to version 2; a version 1 database upgrades with its records kept. Deleting a record leaves a tombstone with its `deletedAt`, as in every synced collection, so another device can learn of the delete; tombstones moved the schema to version 4.
+`StorageAdapter.storyRecords` stores the bible one record per item, so devices can sync and merge it record by record (`worldcrafter-4t98`, `worldcrafter-ji5d`). Each record's ID is built from the item's own identity, with its parts URI-encoded: `actor/mara`, `cause/storm/wreck`, `participant/wreck/actor/ivo`, `position/wreck/log`. Drive turns and relations stay inside their drive, and candidates inside their open question. These records are singletons: `story` (version and premise), `worldMetadata` (craft defaults and authored times, once it has any), `scratchpad` (once there is one), `timeline` (its version and world unit), `eraConfig` (the world's eras, only once it has any), `sceneOrder` (the scene IDs in telling order) and `wikiSeeded` (present once the starter folders were made). The starter folders' IDs and the `wikiSeeded` record are the same on every device, so two devices that each seed a world merge into one set. A `migratedEntry` record per document marks a legacy world entry already made a record. A save writes only the records whose content changed, stamped with the caller's `updatedAt`, and deletes the records of items the story no longer has, in one atomic batch. A load assembles the records into the file's shape and checks them with the file's own checks, so a bad record fails the load and names itself. A scene that `sceneOrder` doesn't name loads after the ones it does, by ID, so a bible whose records arrive apart still loads. Adding the collection moved the IndexedDB schema to version 2; a version 1 database upgrades with its records kept. Deleting a record leaves a tombstone with its `deletedAt`, as in every synced collection, so another device can learn of the delete; tombstones moved the schema to version 4.
 
 ## Sources
 
