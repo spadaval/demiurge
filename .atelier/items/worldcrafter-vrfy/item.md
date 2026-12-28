@@ -152,3 +152,7 @@ Results, on the merged code:
 - `bun run check`: 6828 pass, 1 skip, 0 fail. `check:beats`, `check:arrows` and `check:undo`: PASS. `check:regenerate` and `check:first-prose`: PASS, before the last fix (scrolling to the caret's line).
 - `bun run shots`: 493 pictures, no failure, also before that fix. The 22 scene and beat pages were taken again after it, on both screens. Text mode has no pixel different from round 1.
 - 30 beats and 150 paragraphs, the middle of three runs: opens in 284 ms on 4K and 249 ms on the Fold, and a key takes 3.4 and 3.2 ms.
+
+### Responses
+
+- 1-b18s.1: fixed in 498375b3044425caf575c658a15fb3df4bb08f3d
