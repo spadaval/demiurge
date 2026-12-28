@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-zdud
 title: Wire typed beats and reliesOn into worldStateAt, sceneCheck, contradictions, trace, and Co-author tools
-status: open
+status: building
 mission: worldcrafter-whvh
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-10u4
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A7045c948-1d89-4160-9acd-d9e933cce0af%3Adelegate-task%3A199a058c-5ca9-4639-8ba2-1ddf5580c8bb
 ready: null
 trivial: null
 caused_by: null
