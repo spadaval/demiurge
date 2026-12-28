@@ -65,7 +65,11 @@ export type Identity = {
   kind: StoryRecordKind;
   id: string;
 };
-const key = (r: Identity) => storyRecordId(r.kind, r.id);
+/** A beat's record is named by its scene too, since its ID is the scene's. */
+const key = (r: Identity & { sceneId?: string }) =>
+  r.kind === "beat" && r.sceneId !== undefined
+    ? storyRecordId("beat", r.sceneId, r.id)
+    : storyRecordId(r.kind, r.id);
 /** The identity as a model writes a ref to it: `actor:helios`. */
 const named = ({ kind, id }: Identity) =>
   `${Object.hasOwn(KIND_NAMES, kind) ? KIND_NAMES[kind as keyof typeof KIND_NAMES] : kind}:${id}`;

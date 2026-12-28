@@ -15,6 +15,7 @@ import { type StoryRecordKind, storyRecordId } from "../story/store";
 import {
   type Actor,
   type ArticleAlias,
+  type Beat,
   type Cause,
   type Count,
   type DeliberateGap,
@@ -76,6 +77,7 @@ interface RecordData {
   fact: Fact;
   readerQuestion: ReaderQuestion;
   scene: Scene;
+  beat: Beat;
   sceneOrder: string[];
   book: Book;
   chapter: Chapter;
@@ -239,8 +241,27 @@ const TYPED_RULES: {
     plants: "ref",
     paysOff: "ref",
     reliesOn: "ref",
+    // Its beats are kept by their own records. It only puts them in order.
+    beats: "text",
     tags: "text",
     status: "text",
+  },
+  beat: {
+    id: "text",
+    sceneId: "scene",
+    name: "text",
+    summary: "text",
+    purpose: "text",
+    learns: "text",
+    holdsBack: "text",
+    depicts: "event",
+    pressures: "drive",
+    reveals: "ref",
+    implies: "ref",
+    withholds: "ref",
+    plants: "ref",
+    paysOff: "ref",
+    reliesOn: "ref",
   },
   // Its scenes are kept by their own records. It only puts them in order.
   sceneOrder: "text",
@@ -454,10 +475,17 @@ export function referencesOf(row: StoryRow): References {
   };
   const addRef = (ref: JsonValue) => {
     if (!isFields(ref)) return;
-    const { kind, id, questionId } = ref;
+    const { kind, id, questionId, sceneId } = ref;
     if (kind === "candidate" && typeof questionId === "string") {
       add("openQuestion", questionId);
       if (typeof id === "string") records.add(candidateId(questionId, id));
+    } else if (
+      kind === "beat" &&
+      typeof sceneId === "string" &&
+      typeof id === "string"
+    ) {
+      const at = storyRecordId("beat", sceneId, id);
+      if (at !== row.id) records.add(at);
     } else if (typeof kind === "string" && isRefKind(kind))
       add(kind as StoryRecordKind, id);
   };

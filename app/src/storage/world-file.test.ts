@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import type { ResultAsync } from "neverthrow";
+import {
+  beatsAnnotationId,
+  loadBeats,
+  PASSAGE_BEATS_KIND,
+} from "../story/beats-migration";
 import { lighthouse } from "../story/fixtures/lighthouse";
 import documentsFile from "../story/fixtures/lighthouse.documents.json";
-import { STORY_RECORD_KINDS, saveStory } from "../story/store";
-import type { Story } from "../story/story";
+import { loadStory, STORY_RECORD_KINDS, saveStory } from "../story/store";
+import { beatsOfScene, type Story } from "../story/story";
 import { contentFixture, emptyWorld } from "./contract";
 import { openIndexedDbStorage } from "./indexeddb";
 import { createMemoryStorage } from "./memory";
@@ -32,9 +37,41 @@ async function failure<T, E>(result: ResultAsync<T, E>): Promise<E> {
 
 const documents: StoredDocument[] = documentsFile;
 
-/** With eras, which the trials' own copy leaves out: an older build stops at them. */
+const [moved, unmoved] = lighthouse.scenes;
+if (!moved?.documentId || !unmoved?.documentId)
+  throw new Error("The lighthouse has two written scenes.");
+const legacyBeat = {
+  id: "b2",
+  name: "The lamp",
+  summary: "It goes out.",
+  purpose: "",
+  learns: "",
+  holdsBack: "Who did it",
+  createdAt: 1,
+  updatedAt: 2,
+};
+
+/**
+ * With eras and beats, which the trials' own copy leaves out: an older build
+ * stops at them. One scene's beats are records. Another's are still in its
+ * document's annotation (`fillWorld`).
+ */
 const story: Story = {
   ...lighthouse,
+  scenes: lighthouse.scenes.map((scene) =>
+    scene === moved ? { ...scene, beats: ["b1"] } : scene,
+  ),
+  beats: [
+    {
+      id: "b1",
+      sceneId: moved.id,
+      name: "Arrival",
+      summary: "",
+      purpose: "To meet the keeper",
+      createdAt: 1,
+      updatedAt: 2,
+    },
+  ],
   eraConfig: {
     eras: [
       {
@@ -82,6 +119,19 @@ async function fillWorld(storage: StorageAdapter): Promise<void> {
       updatedAt: 12,
     }),
   );
+  for (const [documentId, beats] of [
+    [moved?.documentId, []],
+    [unmoved?.documentId, [legacyBeat]],
+  ] as const)
+    await value(
+      storage.annotations.save({
+        id: beatsAnnotationId(documentId ?? ""),
+        documentId: documentId ?? "",
+        kind: PASSAGE_BEATS_KIND,
+        data: { version: 1, beats: [...beats], anchors: { p1: "b1" } },
+        updatedAt: 12,
+      }),
+    );
   await value(
     storage.requests.save({
       id: "req-1",
@@ -194,6 +244,17 @@ describe.each(stores)("the world file over %s storage", (_, open) => {
     expect(imported).toEqual(before);
     expect(await value(target.dump())).toEqual(before);
     expect(await value(exportWorld(target))).toBe(file);
+    // Both scenes have their beats, and reading them moved none.
+    for (const [scene, name] of [
+      [moved, "Arrival"],
+      [unmoved, "The lamp"],
+    ] as const) {
+      const read = await value(loadBeats(target, loadStory));
+      expect(
+        beatsOfScene(read, scene?.id ?? "").map((beat) => beat.name),
+      ).toEqual([name]);
+    }
+    expect(await value(target.dump())).toEqual(before);
     // Records read back through the collections, not just the dump.
     expect(await value(target.documents.list())).toEqual(
       await value(source.documents.list()),

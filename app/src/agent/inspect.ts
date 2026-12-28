@@ -346,7 +346,7 @@ function listedRef(text: string): string | undefined {
 
 /** A ref as stored data, `{ kind, id }`, as text, if it is one. */
 function storedRef(value: Record<string, JsonValue | undefined>) {
-  const { kind, id, questionId } = value;
+  const { kind, id, questionId, sceneId } = value;
   if (typeof kind !== "string" || typeof id !== "string") return undefined;
   if (!Object.hasOwn(KIND_NAMES, kind)) return undefined;
   // Checked against KIND_NAMES just above.
@@ -356,6 +356,8 @@ function storedRef(value: Record<string, JsonValue | undefined>) {
       ? `${name}:${questionId}/${id}`
       : undefined;
   }
+  if (kind === "beat")
+    return typeof sceneId === "string" ? `${name}:${sceneId}/${id}` : undefined;
   return `${name}:${id}`;
 }
 

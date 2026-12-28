@@ -3,7 +3,7 @@ import {
   CRAFT_FIELDS,
   type CraftMetadata,
 } from "./metadata";
-import { type Story, sameStoryRecord, serializeStory } from "./story";
+import { BEAT_KEY, type Story, sameStoryRecord, serializeStory } from "./story";
 
 /** A command supplies time. Readers, seeds, migration and saveStory never do. */
 export function stampAuthoredChange(
@@ -20,10 +20,11 @@ export function stampAuthoredChange(
   const records = <T extends AuthoredTimes & { id: string }>(
     old: T[],
     next: T[],
+    key: (record: T) => string = ({ id }) => id,
   ): T[] => {
-    const byId = new Map(old.map((r) => [r.id, r]));
+    const byId = new Map(old.map((r) => [key(r), r]));
     return next.map((record) => {
-      const previous = byId.get(record.id);
+      const previous = byId.get(key(record));
       return previous !== undefined && sameStoryRecord(previous, record)
         ? record
         : stamp(previous, record);
@@ -39,6 +40,9 @@ export function stampAuthoredChange(
     books: records(before.books, after.books),
     chapters: records(before.chapters, after.chapters),
     scenes: records(before.scenes, after.scenes),
+    beats: records(before.beats, after.beats, (beat) =>
+      JSON.stringify(BEAT_KEY(beat)),
+    ),
     folders: records(before.folders, after.folders),
     actors: records(before.actors, after.actors),
     objects: records(before.objects, after.objects),

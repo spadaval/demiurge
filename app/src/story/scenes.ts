@@ -16,17 +16,12 @@ import {
   SCENE_LINK_WORDS,
   type Scene,
   type Story,
+  sameRef,
 } from "./story";
 import type { UnknownRef } from "./touches";
 
 /** A scene that touches the record, its place in the telling, and each way. */
 export type SceneTouch = { scene: Scene; index: number; how: string[] };
-
-const sameRef = (a: Ref, b: Ref) =>
-  a.kind === b.kind &&
-  a.id === b.id &&
-  (a.kind !== "candidate" ||
-    (b.kind === "candidate" && a.questionId === b.questionId));
 
 /** Every scene that touches `ref`, in telling order; one with none is left out. */
 export function scenesTouching(

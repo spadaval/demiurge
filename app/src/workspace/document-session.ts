@@ -29,6 +29,12 @@ import type {
   StorageError,
   StoredDocument,
 } from "~/storage/types";
+import {
+  type BeatsEdit,
+  changesBeats,
+  joinBeatsEdits,
+  type OutlineBeat,
+} from "~/story/beats-migration";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import {
   assertActiveDocument,
@@ -68,7 +74,8 @@ export interface SessionOptions {
   readonly retryDelayMs: number;
   /** Schedules the save loop's delayed saves. Defaults to `setTimeout`. */
   readonly schedule?: Scheduler;
-  readonly onSaved?: (document: StoredDocument) => void;
+  /** `beats` when the save changed the document's beats, and so the story. */
+  readonly onSaved?: (document: StoredDocument, beats: boolean) => void;
   /**
    * An editor the writer is already typing in that this document's session
    * takes over, rather than making its own (a World Wiki article's first
@@ -97,6 +104,12 @@ export interface SidecarWrites {
    * replaced by a later one with the same ID.
    */
   readonly annotations?: readonly AnnotationRecord[];
+  /**
+   * What the command did to the document's beats. They are records of the
+   * scene, in the story, so the save makes the same change to them as they
+   * are by then, in its own batch (`story/store.ts`, `saveActiveDocumentWrites`).
+   */
+  readonly beats?: BeatsEdit;
 }
 
 /** What something other than this session wrote about its document. */
@@ -106,6 +119,11 @@ export interface OutsideWrite {
   readonly annotations: readonly AnnotationRecord[];
   /** The IDs of annotation records that are gone. */
   readonly removed: readonly string[];
+  /**
+   * The document's beats as they are now, wherever they are kept; absent when
+   * they couldn't be read, and then an editor keeps those it had.
+   */
+  readonly beats?: readonly OutlineBeat[];
 }
 
 /** Why a document can't be written from outside its editor now. */
@@ -174,7 +192,7 @@ export interface DocumentSession {
   generating(live: LiveGeneration): () => void;
   /** Capture editor metadata in the same batch as the exact content it describes.
    * Called even if flush runs before Slate's deferred change notification. */
-  onSaving(collect: () => AnnotationRecord | null): () => void;
+  onSaving(collect: () => SidecarWrites | null): () => void;
   /** Prepare sidecars before capturing content. A failed read must not save
    * edits whose anchor transitions have not been resolved yet. */
   beforeSaving(prepare: () => Promise<Result<void, StorageError>>): () => void;
@@ -275,7 +293,7 @@ function createSession(
   let inFlight: Promise<SaveStatus> | null = null;
   let disposed = false;
 
-  const collectors = new Set<() => AnnotationRecord | null>();
+  const collectors = new Set<() => SidecarWrites | null>();
   const preparations = new Set<() => Promise<Result<void, StorageError>>>();
   const cleanups = new Set<() => void>();
   const outsideListeners = new Set<(write: OutsideWrite) => void>();
@@ -327,6 +345,7 @@ function createSession(
       origin,
       live,
       annotations: new Map([...(joins ? last.annotations : []), ...added]),
+      beats: joinBeatsEdits(joins ? last.beats : undefined, writes.beats),
     });
   };
   const mark = () => {
@@ -392,8 +411,14 @@ function createSession(
       ...newest,
       annotations: new Map([
         ...newest.annotations,
-        ...collected.map((record) => [record.id, record] as const),
+        ...collected.flatMap(({ annotations = [] }) =>
+          annotations.map((record) => [record.id, record] as const),
+        ),
       ]),
+      beats: collected.reduce(
+        (edit, { beats }) => joinBeatsEdits(edit, beats),
+        newest.beats,
+      ),
     });
     status.set({ kind: "saving" });
     for (let left = steps.length; left > 0; left--) {
@@ -437,6 +462,7 @@ function createSession(
         steps[1] = {
           ...next,
           annotations: new Map([...step.annotations, ...next.annotations]),
+          beats: joinBeatsEdits(step.beats, next.beats),
         };
         return ok(null);
       }
@@ -446,6 +472,7 @@ function createSession(
       content,
       title: step.title,
       annotations: [...step.annotations.values()],
+      beats: step.beats,
     };
     const { live: generation } = step;
     const theirs =
@@ -466,7 +493,12 @@ function createSession(
     if (command) {
       const wrote = await write({ ...all, content: theirs, origin: command });
       if (wrote.isErr() || same(all, saved)) return wrote;
-      return write({ ...all, annotations: [], origin: generation.origin });
+      return write({
+        ...all,
+        annotations: [],
+        beats: undefined,
+        origin: generation.origin,
+      });
     }
     if (!same({ ...all, content: theirs }, saved)) {
       const wrote = await write({
@@ -476,7 +508,8 @@ function createSession(
       });
       if (wrote.isErr()) return wrote;
       // The generation added nothing since, and has nothing to go with it.
-      if (same(all, saved) && !all.annotations.length) return wrote;
+      if (same(all, saved) && !all.annotations.length && !all.beats)
+        return wrote;
     }
     return write({
       ...all,
@@ -489,6 +522,7 @@ function createSession(
     readonly title: string;
     readonly origin: ChangeOrigin;
     readonly annotations?: readonly AnnotationRecord[];
+    readonly beats?: BeatsEdit | undefined;
   }): Promise<Result<StoredDocument, StorageError>> => {
     const record: StoredDocument = {
       ...stored,
@@ -510,11 +544,14 @@ function createSession(
       const recorded = recordedAs(storage, next.origin);
       return isScratchpadId(stored.id)
         ? saveScratchpadWrites(recorded, writes)
-        : saveActiveDocumentWrites(recorded, stored.id, writes);
+        : saveActiveDocumentWrites(recorded, stored.id, writes, next.beats);
     });
     if (done.isErr()) return err(done.error);
     saved = { content: record.content, title: record.title };
-    options.onSaved?.(record);
+    options.onSaved?.(
+      record,
+      next.beats !== undefined && changesBeats(next.beats),
+    );
     return ok(record);
   };
 
@@ -566,7 +603,7 @@ function createSession(
         });
       }
       status.set({ kind: "saved" });
-      options.onSaved?.(document);
+      options.onSaved?.(document, false);
     }
     for (const listener of outsideListeners) listener(write);
   };

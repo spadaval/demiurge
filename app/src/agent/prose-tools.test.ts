@@ -764,6 +764,64 @@ test("a commit whose answer was lost is not made, or refused, twice", async () =
   expect(texts(await w.content("one"))).toEqual(["A.", "B."]);
 });
 
+test("editing the text of a scene whose beats are records keeps both", async () => {
+  const w = await world(await open("memory"));
+  await w.scene("one", [p("a", "Alpha."), p("b", "Beta."), p("c", "Gamma.")]);
+  for (const id of ["x", "y"])
+    (
+      await executeStoryCommand(w.storage, {
+        type: "addBeat",
+        sceneId: "one",
+        id,
+        name: id,
+        summary: "",
+        purpose: "",
+      })
+    )._unsafeUnwrap();
+  const anchors = { a: "x", b: "y", c: "y" };
+  (
+    await w.storage.annotations.save({
+      id: beatsAnnotationId("one"),
+      documentId: "one",
+      kind: "passage_beats",
+      data: { version: 1, beats: [], anchors },
+      updatedAt: 1,
+    })
+  )._unsafeUnwrap();
+  const story = async () => {
+    const { beats, scenes } = (await loadStory(w.storage))._unsafeUnwrap();
+    return { beats, order: scenes.map((scene) => scene.beats) };
+  };
+  const kept = async () =>
+    parseBeatsRecord(
+      (
+        await w.storage.annotations.load(beatsAnnotationId("one"))
+      )._unsafeUnwrap(),
+    )._unsafeUnwrap();
+  const before = await story();
+  expect(before.order).toEqual([["x", "y"]]);
+  const { change, results } = await w.say(
+    "Rework it",
+    read("scene:one"),
+    edit("scene:one", "Rework it", {
+      replace: [{ block: "a", text: "Alpha, again." }],
+      insert: [{ after: "b", text: "New." }],
+      delete: ["c"],
+    }),
+    "Done.",
+  );
+  expect(results.map(code)).toEqual([null, null]);
+  const added = ((await w.content("one")) as { id: string }[])[2]?.id as string;
+  expect(await kept()).toMatchObject({
+    beats: [],
+    anchors: { a: "x", b: "y", [added]: "y" },
+  });
+  expect(await story()).toEqual(before);
+  (await undoChange(w.storage, change))._unsafeUnwrap();
+  expect((await kept()).anchors).toMatchObject(anchors);
+  expect(await story()).toEqual(before);
+});
+
 test("beats, alternatives, citations and passages stay on the text that stays", async () => {
   const w = await world(await open("memory"));
   await w.scene("one", [

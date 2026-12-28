@@ -11,7 +11,12 @@
  * Only clusters the server changed are worked out again. An entry that
  * touched none of them is returned as the same object.
  */
-import type { HistoryEntry, RecordChange } from "../../storage/change-log";
+import type {
+  HistoryEntry,
+  LoggedCollectionName,
+  RecordChange,
+} from "../../storage/change-log";
+import { beatsAsRecords } from "./beats";
 import { type Conflict, conflictName, conflictRecord } from "./conflicts";
 import {
   clusterOf,
@@ -29,6 +34,7 @@ import {
   nameOf,
   put,
   type RecordName,
+  type Remembered,
   remember,
   type Source,
   type World,
@@ -50,8 +56,28 @@ export interface Rebased {
  */
 export function rebase(
   agreed: KeptWorld,
-  server: ReturnType<typeof remember>,
+  server: Remembered,
   entries: readonly HistoryEntry[],
+): Rebased {
+  const end = remember(agreed, entries).world;
+  const rows = beatsAsRecords(agreed, server, entries, end);
+  return combine(
+    rows?.agreed ?? agreed,
+    rows?.server ?? server,
+    rows?.entries ?? entries,
+    liveWorld(server.world),
+    rows?.together ?? new Set(),
+  );
+}
+
+function combine(
+  agreed: KeptWorld,
+  server: Remembered,
+  entries: readonly HistoryEntry[],
+  /** The server's records as they are, for the entries to go on from. */
+  world: Map<RecordName, Held>,
+  /** Records an entry writes all of, or none (`./beats.ts`). */
+  together: ReadonlySet<RecordName>,
 ): Rebased {
   const end = remember(agreed, entries);
   const merging: Merging = {
@@ -61,11 +87,17 @@ export function rebase(
     sources: { server: server.sources, local: end.sources },
   };
   const contested = clustersChanged(agreed, server.world);
-  const names = namesByCluster(contested, [agreed, server.world]);
+  const joined = new Set(
+    [...together].map((name) => {
+      const [collection, ...key] = name.split("/");
+      return clusterOf(collection as LoggedCollectionName, key.join("/"));
+    }),
+  );
+  for (const cluster of joined) contested.add(cluster);
+  const names = namesByCluster(contested, [agreed, server.world, world]);
   let local = agreed;
   /** What this device has written up to `local`. */
   const wrote = new Map<string, Source>();
-  const world = liveWorld(server.world);
   const conflicts = new Map<string, () => readonly Conflict[]>();
   const rebased = entries.map((entry): HistoryEntry => {
     const touched = new Set<string>();
@@ -86,6 +118,8 @@ export function rebase(
       }
     }
     if (touched.size === 0) return entry;
+    if ([...touched].some((cluster) => joined.has(cluster)))
+      for (const cluster of joined) touched.add(cluster);
     for (const cluster of touched) {
       const held = names.get(cluster) ?? new Set<RecordName>();
       const merged = mergeCluster(

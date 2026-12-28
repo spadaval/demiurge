@@ -10,7 +10,13 @@ import { type ReactNode, useState } from "react";
 import type { StoryCommand } from "~/story/commands";
 import { countSeries, seriesTexts } from "~/story/counts";
 import { formatRef } from "~/story/refs";
-import { isAnswered, type Ref, refExists, type Story } from "~/story/story";
+import {
+  beatNamed,
+  isAnswered,
+  type Ref,
+  refExists,
+  type Story,
+} from "~/story/story";
 import { refLabel } from "~/story/touches";
 import { inTrash } from "~/story/trash";
 import { RecordTalk } from "./anchored-talk";
@@ -621,6 +627,17 @@ function recordParts(story: Story, ref: Ref): Parts {
                   : "In the running",
           },
           { label: "Would change", refs: c.touches },
+        ],
+      };
+    }
+    case "beat": {
+      const beat = beatNamed(story, ref);
+      if (!beat) return { fields: [] };
+      return {
+        fields: [
+          { label: "Scene", refs: [{ kind: "scene", id: ref.sceneId }] },
+          { label: "What happens", value: words(beat.summary) },
+          { label: "What it is for", value: words(beat.purpose) },
         ],
       };
     }

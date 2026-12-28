@@ -22,6 +22,7 @@ import {
   splitRecord,
 } from "../../storage/change-log";
 import type { JsonValue } from "../../storage/types";
+import { beatName, sceneName } from "./beats";
 import {
   type Conflict,
   combineTexts,
@@ -52,8 +53,8 @@ import {
   namesIn,
   type Parts,
   type RecordName,
+  type Remembered,
   recordOf,
-  type remember,
   type Sources,
   same,
   sameParts,
@@ -547,7 +548,7 @@ function mergeParts(
       into.set(part, Math.max(...times.filter(Number.isFinite)));
       continue;
     }
-    if (isMarkerList(kind, part)) {
+    if (isMarkerList(kind, part) || (kind === "scene" && part === BEATS)) {
       const [a = [], s = [], l = []] = [old, theirs, ours].map((side) =>
         listIn(side, part),
       );
@@ -617,7 +618,7 @@ function mergeRecord(
 
 /**
  * Records that combine together: a discussion with its messages, and the
- * scenes with their order. A conflict goes with the record it is about.
+ * scenes with their beats and their order. A conflict goes with the record it is about.
  */
 export function clusterOf(
   collection: LoggedCollectionName,
@@ -632,10 +633,11 @@ export function clusterOf(
 }
 
 const SCENE_ORDER = "sceneOrder";
-const sceneName = (id: string) =>
-  nameOf("storyRecords", `scene/${encodeURIComponent(id)}`);
+const SCENES = nameOf("storyRecords", "scene/");
+/** A scene's list of its beats, each of which is a record (`mergeSceneBeats`). */
+const BEATS = "data:beats";
 const isSceneRecord = (key: string) =>
-  key === SCENE_ORDER || key.startsWith("scene/");
+  key === SCENE_ORDER || key.startsWith("scene/") || key.startsWith("beat/");
 
 /** The scene order, which has each scene that an edit kept. */
 function mergeSceneOrder(
@@ -677,6 +679,50 @@ function mergeSceneOrder(
   };
 }
 
+/** A scene with every beat it has: each one added, and each an edit kept. */
+function mergeSceneBeats(
+  name: RecordName,
+  agreed: World,
+  server: World,
+  local: World,
+  records: ReadonlyMap<RecordName, Held | undefined>,
+): Held | undefined {
+  const scene = records.get(name);
+  if (scene === undefined) return undefined;
+  const id = decodeURIComponent(scene.key.slice("scene/".length));
+  const listOf = (side: World) => {
+    const held = side.get(name);
+    if (held !== undefined) return listIn(held.parts, BEATS);
+    // Whoever deleted the scene said nothing of its order: what it left of
+    // the beats, and nothing else, stays in it.
+    return listIn(agreed.get(name)?.parts ?? new Map(), BEATS).filter((beat) =>
+      side.has(beatName(id, beat)),
+    );
+  };
+  const [old, there, here] = [listOf(agreed), listOf(server), listOf(local)];
+  const members = mergedMembers(old, there, here, (beat, removedBy) => {
+    const row = beatName(id, beat);
+    return (
+      records.get(row) !== undefined &&
+      !(removedBy === "server" ? server : local).has(row)
+    );
+  });
+  const beats = mergeList(old, there, here, members);
+  // A scene without beats has no list of them, rather than an empty one.
+  const parts = new Map(scene.parts);
+  if (beats.length === 0) parts.delete(BEATS);
+  else parts.set(BEATS, beats);
+  if (sameParts(scene.parts, parts)) return scene;
+  return (
+    [server, local]
+      .map((side) => side.get(name))
+      .find((held) => held && sameParts(held.parts, parts)) ?? {
+      ...scene,
+      parts,
+    }
+  );
+}
+
 // ------------------------------------------------------------------ Merging
 
 /** What a merge starts from. */
@@ -716,7 +762,7 @@ export function mergeCluster(
   cluster: string,
   merging: Merging,
   /** That state, and what this device wrote on the way to it. */
-  { world: local, sources: wrote }: ReturnType<typeof remember>,
+  { world: local, sources: wrote }: Pick<Remembered, "world" | "sources">,
   names: Iterable<RecordName>,
 ): {
   readonly records: ReadonlyMap<RecordName, Held | undefined>;
@@ -795,11 +841,13 @@ export function mergeCluster(
     const order = nameOf("storyRecords", SCENE_ORDER);
     for (const name of plain)
       if (name !== order) records.set(name, merge(name));
-    if (cluster === "scenes")
-      records.set(
-        order,
-        mergeSceneOrder(live(agreed), live(server), live(local), records),
-      );
+    if (cluster === "scenes") {
+      const sides = [live(agreed), live(server), live(local)] as const;
+      for (const name of plain)
+        if (name.startsWith(SCENES))
+          records.set(name, mergeSceneBeats(name, ...sides, records));
+      records.set(order, mergeSceneOrder(...sides, records));
+    }
   }
 
   const listedIn = (world: KeptWorld, name: RecordName) =>

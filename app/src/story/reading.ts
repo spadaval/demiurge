@@ -240,7 +240,13 @@ export function readLines(whole: Story, target: Readable): string[] {
   const shown = showQuery(story, target, UNDER_THE_RECORD).match(
     ({ lines }) =>
       lines
-        .filter((line) => line !== "" && !line.startsWith("article document: "))
+        .filter(
+          (line) =>
+            line !== "" &&
+            !line.startsWith("article document: ") &&
+            // The co-author has no way to read or write a beat yet.
+            !line.startsWith("beats: "),
+        )
         .map((line) => asWritten(story, target, line)),
     ({ message }) => [message],
   );
@@ -347,7 +353,9 @@ export function listAll(story: Story, kind?: SearchKind): string[] {
 export function allOf(whole: Story, kind?: SearchKind): Readable[] {
   const story = activeStory(whole);
   if (kind === undefined) return SEARCH_KINDS.flatMap((k) => allOf(story, k));
-  const refs = <K extends Exclude<Ref["kind"], "candidate"> | ContainerKind>(
+  const refs = <
+    K extends Exclude<Ref["kind"], "candidate" | "beat"> | ContainerKind,
+  >(
     of: K,
     items: readonly { id: string }[],
   ) => items.map(({ id }): Readable => ({ kind: of, id }) as Readable);

@@ -32,6 +32,7 @@ import {
   isBack,
   loadStayed,
   type Moment,
+  readKeepers,
   type UndoError,
   type Undone,
   type UndoState,
@@ -246,6 +247,7 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
         unwrap(await storage.storyRecords.list()).map((row) => [row.id, row]),
       ),
       documents: new Map(workspace.documents.get().map((d) => [d.id, d])),
+      keepers: unwrap(await readKeepers(storage, entries)),
     };
     const annotated = await loadAnnotated(storage, entries);
     const shown = describeChange(entries, names, annotated);
@@ -257,13 +259,23 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
       of === change ? entries : unwrap(await storage.history.entries(of));
     const undoneAnnotated =
       of === change ? annotated : await loadAnnotated(storage, undoneEntries);
+    const keepers =
+      of === change
+        ? (names.keepers ?? new Map())
+        : unwrap(await readKeepers(storage, undoneEntries));
+    const undoneNames = { ...names, keepers };
     const stays: StayView[] = [];
-    for (const stay of withOlder(undoneEntries, stayed)) {
+    for (const stay of withOlder(
+      undoneEntries,
+      stayed,
+      names.rows.values(),
+      keepers,
+    )) {
       const current = unwrap(await loadCurrent(storage, stay));
       if (isBack(stay, current)) continue;
       stays.push({
         key: `${stay.collection}/${stay.key}/${stay.part ?? ""}`,
-        shown: describeStay(stay, undoneEntries, names, undoneAnnotated),
+        shown: describeStay(stay, undoneEntries, undoneNames, undoneAnnotated),
         canPutBack: canPutBack(stay, current),
         stay,
         of,

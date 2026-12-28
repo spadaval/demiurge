@@ -137,7 +137,11 @@ import type {
 } from "~/storage/types";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import type { TimelineStoreError } from "~/time/store";
-import type { DocumentSession, SaveStatus } from "~/workspace/document-session";
+import type {
+  DocumentSession,
+  SaveStatus,
+  SidecarWrites,
+} from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
 import {
   type GenerationOutcome,
@@ -728,12 +732,12 @@ export function createGenerator(options: GeneratorOptions): Generator {
         : null;
     if (replaced) {
       // Saved at once, so the text that left the page is never only in memory.
-      const annotations = replaced.versions.begin(segmentId, {
+      const writes = replaced.versions.begin(segmentId, {
         kind: "rewrite",
         ...(model === null ? {} : { model }),
         request: requestId,
       });
-      void session.saveWith({ annotations }, origin);
+      void session.saveWith(writes, origin);
     }
     return ok({
       segmentId,
@@ -816,11 +820,15 @@ export function createGenerator(options: GeneratorOptions): Generator {
     const stopNoting = session.onSaving(() => {
       if (noted) return null;
       noted = true;
-      return record("interrupted", null);
+      return { annotations: [record("interrupted", null)] };
     });
-    const save = (annotations: readonly AnnotationRecord[]) => {
+    const save = (
+      records: readonly AnnotationRecord[],
+      versions: SidecarWrites = {},
+    ) => {
       stopNoting();
-      return session.saveWith({ annotations }, origin);
+      const annotations = [...records, ...(versions.annotations ?? [])];
+      return session.saveWith({ ...versions, annotations }, origin);
     };
 
     const render = () => {
@@ -931,14 +939,15 @@ export function createGenerator(options: GeneratorOptions): Generator {
       ended();
       // With nothing streaming, an undo elsewhere may be writing the document.
       return session.whenFree(async () => {
-        const records = [record("cancelled", null)];
         const back =
           replaced !== null && segmentIndex(editor, replaced.segmentId) === -1;
+        let versions: SidecarWrites = {};
         if (back) {
           putBackSegment(editor, replaced.node, segmentId, stood);
-          records.push(...replaced.versions.putBack());
+          versions = replaced.versions.putBack();
         }
-        return done("cancelled", null, await save(records), undefined, back);
+        const saved = await save([record("cancelled", null)], versions);
+        return done("cancelled", null, saved, undefined, back);
       });
     };
 
@@ -975,12 +984,14 @@ export function createGenerator(options: GeneratorOptions): Generator {
         ended();
         generation.discard();
         // Its segment may have been saved, and is taken out again.
-        const records = replaced ? replaced.versions.withdraw() : [];
-        if (noted) records.push(record(outcome, error?.message ?? null));
+        const versions = replaced?.versions.withdraw();
         return done(
           outcome,
           null,
-          await save(records),
+          await save(
+            noted ? [record(outcome, error?.message ?? null)] : [],
+            versions,
+          ),
           error,
           replaced !== null,
         );

@@ -6,6 +6,7 @@
  */
 import type { ChangeOrigin } from "~/storage/change-log";
 import type { AnnotationRecord, JsonValue } from "~/storage/types";
+import type { BeatsEdit } from "~/story/beats-migration";
 
 /** A generation streaming into the document. */
 export interface LiveGeneration {
@@ -24,6 +25,8 @@ export interface SaveStep {
   /** Set when a generation was writing then: only its segment is its own. */
   readonly live: LiveGeneration | null;
   readonly annotations: ReadonlyMap<string, AnnotationRecord>;
+  /** What the step did to the document's beats (`SidecarWrites.beats`). */
+  readonly beats?: BeatsEdit | undefined;
 }
 
 const idOf = (block: JsonValue): unknown =>

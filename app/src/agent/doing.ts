@@ -145,6 +145,7 @@ const KINDS: Readonly<
   object: { one: "an object", many: "objects", named: true },
   book: { one: "a book", many: "books", named: true },
   chapter: { one: "a chapter", many: "chapters", named: true },
+  beat: { one: "a beat", many: "beats", named: true },
   scene: { one: "a scene", many: "scenes", named: true },
   event: { one: "an event", many: "events", named: true },
   count: { one: "a quantity", many: "quantities", named: true },
@@ -249,6 +250,8 @@ function storedName(
           q.candidates.map((c) => ({ ...c, at: `${q.id}/${c.id}` })),
         )
         .find((c) => c.at === id)?.answer;
+    case "beat":
+      return whole.beats.find((b) => `${b.sceneId}/${b.id}` === id)?.name;
     // They have no name of their own, so they are only ever counted.
     case "version":
       return at(whole.versions) && null;

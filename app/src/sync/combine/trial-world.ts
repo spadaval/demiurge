@@ -96,9 +96,26 @@ export const branch = (
   updatedAt: 1,
 });
 
-export const beatsRecord = (beats: readonly Json[], anchors: Json = {}) => ({
-  id: "passage-beats:d1",
-  documentId: "d1",
+/** A beat as a record of its scene, with the fields it holds nothing in left out. */
+export const beatRecord = (
+  sceneId: string,
+  id: string,
+  summary: string,
+  updatedAt = 1,
+) =>
+  storyRecord(
+    `beat/${sceneId}/${id}`,
+    { id, sceneId, name: id, summary, purpose: "", createdAt: 1, updatedAt },
+    updatedAt,
+  );
+
+export const beatsRecord = (
+  beats: readonly Json[],
+  anchors: Json = {},
+  documentId = "d1",
+) => ({
+  id: `passage-beats:${documentId}`,
+  documentId,
   kind: "passage_beats",
   data: { version: 1, beats: [...beats], anchors },
   updatedAt: 1,
@@ -203,6 +220,8 @@ export const BASE_RECORDS: {
       b1: "x1",
       b2: null,
     }),
+    // The beats of `d2` are records of its scene, and only its anchors are here.
+    beatsRecord([], { e1: "y1", e2: null }, "d2"),
     branchesRecord([
       branch("r1", [reading("v1", "‹v1›", true), reading("v2", "‹v2›")], "v1"),
     ]),
@@ -222,8 +241,14 @@ export const BASE_RECORDS: {
     }),
     storyRecord("sceneOrder", ["s1", "s2", "s3", "s4"]),
     ...["s1", "s2", "s3", "s4"].map((id) =>
-      sceneRecord(id, { bookId: "k1", chapterId: "h1" }),
+      sceneRecord(id, {
+        bookId: "k1",
+        chapterId: "h1",
+        ...(id === "s2" ? { documentId: "d2", beats: ["y1", "y2"] } : {}),
+      }),
     ),
+    beatRecord("s2", "y1", "‹y1›"),
+    beatRecord("s2", "y2", "‹y2›"),
     storyRecord("count/n1", {
       id: "n1",
       label: "Votes",

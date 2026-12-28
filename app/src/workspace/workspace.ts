@@ -13,6 +13,7 @@ import type {
   StorageError,
   StoredDocument,
 } from "~/storage/types";
+import { beatsAnnotationId, loadDocumentBeats } from "~/story/beats-migration";
 import { isScratchpadId, SCRATCHPAD_ID } from "~/story/scratchpad-id";
 import { loadScratchpad } from "~/story/store";
 import { assertActiveDocument } from "../story/store";
@@ -171,6 +172,15 @@ export interface OutsideRequest<T, E> {
   >;
 }
 
+export type DocumentChange =
+  | {
+      readonly kind: "saved";
+      readonly document: StoredDocument;
+      /** The save also changed its scene's beats, which are the story's. */
+      readonly beats?: true;
+    }
+  | { readonly kind: "refreshed" };
+
 export interface Workspace {
   readonly worldId: string;
   readonly readOnly: boolean;
@@ -180,11 +190,7 @@ export interface Workspace {
   /** Every document in the world, most recently changed first. */
   readonly documents: Store<readonly DocumentSummary[]>;
   /** Durable local saves are distinct from an authoritative document-list read. */
-  readonly documentChanges: Store<
-    | { readonly kind: "saved"; readonly document: StoredDocument }
-    | { readonly kind: "refreshed" }
-    | null
-  >;
+  readonly documentChanges: Store<DocumentChange | null>;
   readonly commands: WorkspaceCommands;
   /**
    * The documents whose sessions are loaded, which `session` returns. Views
@@ -221,6 +227,11 @@ export interface Workspace {
   writeOutside<T, E>(
     request: OutsideRequest<T, E>,
   ): ResultAsync<T, E | OutsideError>;
+  /**
+   * Shows the beats of these documents as they are stored now, where one is
+   * open: a story edit changed them (`watchBeats` in `story/store.ts`).
+   */
+  refreshBeats(documentIds: readonly string[]): void;
   refreshDocuments(): ResultAsync<void, StorageError>;
   /** Whether any open document, or any tracked work, has unsaved changes. */
   hasUnsavedChanges(): boolean;
@@ -285,11 +296,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   const now = options.now ?? Date.now;
   const tabs = createStore(loadTabs(tabStore, worldId));
   const documents = createStore<readonly DocumentSummary[]>([]);
-  const documentChanges = createStore<
-    | { readonly kind: "saved"; readonly document: StoredDocument }
-    | { readonly kind: "refreshed" }
-    | null
-  >(null);
+  const documentChanges = createStore<DocumentChange | null>(null);
   const sessions = new Map<string, DocumentSession>();
   const loaded = createStore<ReadonlySet<string>>(new Set());
   const syncLoaded = () => loaded.set(new Set(sessions.keys()));
@@ -334,10 +341,15 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     saveDelayMs: options.saveDelayMs ?? 600,
     retryDelayMs: options.retryDelayMs ?? 3000,
     ...(options.schedule ? { schedule: options.schedule } : {}),
-    onSaved: (document: StoredDocument) => {
+    onSaved: (document: StoredDocument, beats: boolean) => {
       if (isScratchpadId(document.id)) return;
       upsertSummary(document);
-      documentChanges.set({ kind: "saved", document });
+      documentChanges.set({
+        kind: "saved",
+        document,
+        ...(beats ? { beats } : {}),
+      });
+      if (staleBeats.has(document.id)) refreshBeats([document.id]);
     },
   };
 
@@ -557,8 +569,24 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       }
       syncLoaded();
       const shown = new Set<string>();
-      for (const { session, hold } of taken) {
+      // Their beats are in the story, which may be all that was written. An
+      // editor keeps those it had if they can't be read, and is told later.
+      const outlines = await Promise.all(
+        taken.map(({ session }) =>
+          written.closed.includes(session.documentId)
+            ? null
+            : connection
+                .run((storage) =>
+                  loadDocumentBeats(storage, session.documentId),
+                )
+                .unwrapOr(null),
+        ),
+      );
+      for (const [index, { session, hold }] of taken.entries()) {
         const { documentId } = session;
+        const beats = outlines[index];
+        if (beats === null && !written.closed.includes(documentId))
+          staleBeats.add(documentId);
         shown.add(documentId);
         hold.show({
           document: written.documents.find((d) => d.id === documentId) ?? null,
@@ -566,10 +594,11 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
             (record) => record.documentId === documentId,
           ),
           removed: written.removedAnnotations,
+          ...(beats ? { beats } : {}),
         });
       }
       for (const document of written.documents)
-        if (!shown.has(document.id)) sessionOptions.onSaved(document);
+        if (!shown.has(document.id)) sessionOptions.onSaved(document, false);
       return ok(value);
     } finally {
       for (const { session, lease, hold } of taken) {
@@ -578,6 +607,40 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       }
       for (const id of documents) if (gates.get(id) === gate) gates.delete(id);
       open();
+    }
+  };
+
+  /**
+   * Open documents whose beats were changed by a story edit while they
+   * couldn't be held, as while text is generated into one. Their next save
+   * tries again; until then a save changes only what the editor changed.
+   */
+  const staleBeats = new Set<string>();
+  const refreshBeats = (documentIds: readonly string[]) => {
+    if (readOnly) return;
+    for (const id of documentIds) {
+      staleBeats.delete(id);
+      if (!sessions.has(id) && !loading.has(id)) continue;
+      const key = beatsAnnotationId(id);
+      void writeOutside({
+        documents: new Set([id]),
+        // It is written already: this only shows it.
+        write: () =>
+          connection
+            .run((storage) => storage.annotations.listForDocument(id))
+            .map((records) => {
+              const annotations = records.filter((record) => record.id === key);
+              return {
+                value: undefined,
+                written: {
+                  documents: [],
+                  annotations,
+                  removedAnnotations: annotations.length > 0 ? [] : [key],
+                  closed: [],
+                },
+              };
+            }),
+      }).mapErr(() => staleBeats.add(id));
     }
   };
 
@@ -765,6 +828,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       };
     },
     writeOutside,
+    refreshBeats,
     refreshDocuments: () =>
       connection
         .run((storage) => storage.documents.list())

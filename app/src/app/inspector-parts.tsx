@@ -70,7 +70,7 @@ export const capital = (text: string) =>
 export const event = (id: string): Ref => ({ kind: "event", id });
 export const actor = (id: string): Ref => ({ kind: "actor", id });
 export const drive = (id: string): Ref => ({ kind: "drive", id });
-export const sameRef = (a: Ref, b: Ref) => formatRef(a) === formatRef(b);
+export { sameRef } from "~/story/story";
 
 const KIND_LABELS: Record<Ref["kind"], string> = {
   actor: "Person",
@@ -86,6 +86,7 @@ const KIND_LABELS: Record<Ref["kind"], string> = {
   object: "Object",
   entity: "Article",
   count: "Quantity",
+  beat: "Beat",
 };
 
 export const KIND_GROUPS: Record<Ref["kind"], string> = {
@@ -102,6 +103,7 @@ export const KIND_GROUPS: Record<Ref["kind"], string> = {
   object: "Objects",
   entity: "World",
   count: "Quantities",
+  beat: "Beats",
 };
 
 /** What kind of record `ref` is, in a word: "Character", "Place", "Object". */

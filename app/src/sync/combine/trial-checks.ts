@@ -628,6 +628,7 @@ export class Witness {
       const differs = difference(final, device.world);
       if (differs) fail(`${device.id} and the server differ in ${differs}`);
     }
+    checkBeatOrders(final);
     checkLog(this.first, this.states, final, log);
     const { world: kept } = remember(
       this.states.get(this.first) as World,
@@ -904,6 +905,19 @@ function checkParted(name: string, held: Held): void {
   const said = (of: Held["parts"]) => canonicalJson(Object.fromEntries(of));
   if (said(parts) !== said(held.parts))
     fail(`${name} is in other parts once stored`);
+}
+
+/** Orders of a scene's beats join without a clash, and name each beat once. */
+function checkBeatOrders(world: World): void {
+  for (const held of world.values()) {
+    if (openConflict(held, world)?.unit === "data:beats")
+      fail(`the order of beats is in conflict: ${held.key}`);
+    const beats = held.key.startsWith("scene/")
+      ? held.parts.get("data:beats")
+      : undefined;
+    if (Array.isArray(beats) && new Set(beats).size !== beats.length)
+      fail(`${held.key} has a beat twice`);
+  }
 }
 
 const ITEM = /^(block|beat|branch|version):/;
@@ -1276,7 +1290,7 @@ function checkEntry(world: World, entry: HistoryEntry): void {
 const isComposed = (part: string) =>
   isTime(part) ||
   /^(order|beats|branches|children:.*|versions:.*)$/.test(part) ||
-  /^data:(nodes|messages|answered|session|pending|id|index)$/.test(part);
+  /^data:(beats|nodes|messages|answered|session|pending|id|index)$/.test(part);
 
 /**
  * A rebased entry still says what its change did: each part it kept is left

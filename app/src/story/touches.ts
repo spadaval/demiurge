@@ -11,12 +11,17 @@ import { activeStory } from "./trash";
 
 import { err, ok, type Result } from "neverthrow";
 import {
+  BEAT_LINK_KINDS,
+  type BeatLinkKind,
+  beatNamed,
   describeRef,
   type Ref,
   refExists,
+  refParts,
   SCENE_LINK_KINDS,
   SCENE_LINK_WORDS,
   type Story,
+  sameRef,
 } from "./story";
 
 export type TouchKind = Ref["kind"];
@@ -36,7 +41,11 @@ export const TOUCH_KINDS: readonly TouchKind[] = [
   "object",
   "entity",
   "count",
+  "beat",
 ];
+
+const beatLink = (how: BeatLinkKind) =>
+  how === "reliesOn" ? "relies on" : SCENE_LINK_WORDS[how];
 
 /** A record reached, its name for display, and each way it was reached. */
 export type Touch = { ref: Ref; label: string; how: string[] };
@@ -89,14 +98,7 @@ export function whatThisTouches(
   });
 }
 
-const key = (ref: Ref) =>
-  JSON.stringify([
-    ref.kind,
-    ref.kind === "candidate" ? ref.questionId : "",
-    ref.id,
-  ]);
-
-const sameRef = (a: Ref, b: Ref) => key(a) === key(b);
+const key = (ref: Ref) => JSON.stringify(refParts(ref));
 
 /**
  * The record's name, or its ID if the name is blank. Knowledge has no name of
@@ -137,6 +139,8 @@ export function refLabel(story: Story, ref: Ref, depth = 0): string {
         return story.entities.find((e) => e.id === ref.id)?.name ?? "";
       case "count":
         return story.counts.find((c) => c.id === ref.id)?.label ?? "";
+      case "beat":
+        return beatNamed(story, ref)?.name ?? "";
       case "knowledge": {
         const k = story.knowledge.find((x) => x.id === ref.id);
         if (k === undefined || depth > 2) return "";
@@ -352,6 +356,19 @@ function directLinks(story: Story, ref: Ref): Link[] {
       add("what it would touch", ...candidateTouches(story, ref));
       break;
     }
+    // Its scene doesn't list it back: a beat is a part of its scene.
+    case "beat": {
+      const beat = beatNamed(story, ref);
+      add("the scene it's in", { kind: "scene", id: ref.sceneId });
+      add("an event it depicts", ...(beat?.depicts ?? []).map(eventRef));
+      add(
+        "a drive it puts under pressure",
+        ...(beat?.pressures ?? []).map(driveRef),
+      );
+      for (const how of BEAT_LINK_KINDS)
+        add(`what it ${beatLink(how)}`, ...(beat?.[how] ?? []));
+      break;
+    }
   }
 
   for (const r of story.relationships) {
@@ -447,6 +464,16 @@ function directLinks(story: Story, ref: Ref): Link[] {
     }
     if (scene.reliesOn?.some((linked) => sameRef(linked, ref)))
       add("a scene that relies on it", sceneRef(scene));
+  }
+  for (const beat of story.beats) {
+    const at: Ref = { kind: "beat", sceneId: beat.sceneId, id: beat.id };
+    if (ref.kind === "event" && beat.depicts?.includes(ref.id))
+      add("a beat that depicts it", at);
+    if (ref.kind === "drive" && beat.pressures?.includes(ref.id))
+      add("a beat that puts it under pressure", at);
+    for (const how of BEAT_LINK_KINDS)
+      if (beat[how]?.some((linked) => sameRef(linked, ref)))
+        add(`a beat that ${beatLink(how)} it`, at);
   }
   for (const event of story.timeline.events) {
     if (event.location !== undefined && sameRef(event.location, ref))
@@ -567,6 +594,7 @@ function grouped(story: Story, links: Link[], subject: Ref): TouchGroups {
     object: [],
     entity: [],
     count: [],
+    beat: [],
   };
   const seen = new Map<string, Touch>();
   for (const { ref, how } of links) {

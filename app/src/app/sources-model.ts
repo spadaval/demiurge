@@ -40,6 +40,7 @@ import {
   type Scene,
   type SceneLinkKind,
   type Story,
+  sameRef,
   WORLD_ENTITY_KIND_WORDS,
 } from "~/story/story";
 import { refLabel } from "~/story/touches";
@@ -315,12 +316,6 @@ export interface InternalSourceOption {
 }
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-
-const sameRef = (a: Ref, b: Ref) =>
-  a.kind === b.kind &&
-  a.id === b.id &&
-  (a.kind !== "candidate" ||
-    (b.kind === "candidate" && a.questionId === b.questionId));
 
 function kindLabelOf(story: Story, ref: ArticleRef): string {
   if (ref.kind === "actor") {

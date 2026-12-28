@@ -288,7 +288,14 @@ export function convert<T, U>(
   );
 }
 
-const REF_HELP = `a ref, kind:id, with kind one of ${Object.values(KIND_NAMES).join(", ")}: drive:find-sender, or candidate:question-id/candidate-id for a candidate`;
+// A saved Scratchpad review holds the tools it was offered and is compared
+// with them word for word, so the kinds that came after those were first
+// saved are left out. Such a ref is still taken.
+const REF_HELP = `a ref, kind:id, with kind one of ${Object.values(KIND_NAMES)
+  .filter((name) => name !== KIND_NAMES.beat)
+  .join(
+    ", ",
+  )}: drive:find-sender, or candidate:question-id/candidate-id for a candidate`;
 
 /** A ref written as text, `drive:shut`, parsed to a `Ref`. */
 export function ref(description?: string): Schema<Ref> {

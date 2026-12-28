@@ -3,7 +3,13 @@ import { manuscriptTree, withoutScenes, withTree } from "./arrangement";
 import { containerPosition, preserveSiblingPlacement } from "./containers";
 /** Trash keeps identities, ownership and references in the canonical story.
  * activeStory is a read projection only. Never persist it. */
-import { type Ref, type Story, withReliesOn } from "./story";
+import {
+  BEAT_LINK_KINDS,
+  type Ref,
+  type Story,
+  trimBeat,
+  withReliesOn,
+} from "./story";
 
 export { parseTrash, type TrashTarget } from "./trash-record";
 
@@ -100,7 +106,10 @@ export function activeStory(story: Story): Story {
     for (const r of records)
       if (r.documentId !== undefined && docs.has(r.documentId))
         hidden.add(`${kind}:${r.id}`);
-  const visible = (ref: Ref) => !hidden.has(`${ref.kind}:${ref.id}`);
+  const visible = (ref: Ref) =>
+    ref.kind === "beat"
+      ? !hidden.has(`scene:${ref.sceneId}`)
+      : !hidden.has(`${ref.kind}:${ref.id}`);
   for (const d of story.drives)
     if (d.actorId !== null && !visible({ kind: "actor", id: d.actorId }))
       hidden.add(`drive:${d.id}`);
@@ -157,6 +166,19 @@ export function activeStory(story: Story): Story {
       visible({ kind: "entity", id: a.id }),
     ),
     scenes,
+    // A beat goes with its scene.
+    beats: story.beats
+      .filter((b) => visible({ kind: "scene", id: b.sceneId }))
+      .map((b) => {
+        const next = { ...b };
+        if (next.pressures)
+          next.pressures = next.pressures.filter((id) =>
+            visible({ kind: "drive", id }),
+          );
+        for (const how of BEAT_LINK_KINDS)
+          if (next[how]) next[how] = next[how].filter(visible);
+        return trimBeat(next);
+      }),
     drives: drives.map((d) => ({
       ...d,
       relations: d.relations.filter((r) =>

@@ -2,9 +2,12 @@
  * Pure data model, storage codecs, beat-order rules, and formatting-preserving
  * inline/block helpers for per-document beat outlines and passage alternatives.
  *
- * All persistent state lives in `StorageAdapter.annotations` under
- * document-scoped colon-prefixed IDs (`passage-beats:<documentId>` and
- * `passage-branches:<documentId>`), a prefix no block ID starts with.
+ * Which paragraph is on which beat, and the alternatives, live in
+ * `StorageAdapter.annotations` under document-scoped colon-prefixed IDs
+ * (`passage-beats:<documentId>` and `passage-branches:<documentId>`), a prefix
+ * no block ID starts with. The beats of a scene are records of the story once
+ * anything has changed them, and were in the first of those annotations
+ * before (`story/beats-migration.ts`).
  * Only the active prose lives in the Plate content tree, so projections
  * (`prose`, `addressable`, `plain+map`), writing tools, and readable markdown
  * export see only the active prose, while exact world-file export/import
@@ -23,6 +26,14 @@ import {
   validateDocument,
 } from "~/content/schema";
 import type { AnnotationRecord, JsonValue } from "~/storage/types";
+import {
+  beatsAnnotationId,
+  movedTo,
+  type OutlineBeat,
+  PASSAGE_BEATS_KIND,
+} from "~/story/beats-migration";
+
+export { beatsAnnotationId, PASSAGE_BEATS_KIND };
 
 export {
   inlinesText,
@@ -31,29 +42,34 @@ export {
   spliceInlines,
 } from "~/content/inlines";
 
-export const PASSAGE_BEATS_KIND = "passage_beats";
 export const PASSAGE_BRANCHES_KIND = "passage_branches";
 export const PASSAGES_SCHEMA_VERSION = 1;
-
-export const beatsAnnotationId = (documentId: string): string =>
-  `passage-beats:${documentId}`;
 
 export const branchesAnnotationId = (documentId: string): string =>
   `passage-branches:${documentId}`;
 
-export interface Beat {
-  readonly id: string;
-  readonly name: string;
-  readonly summary: string;
-  readonly purpose: string;
-  readonly learns: string;
-  readonly holdsBack: string;
-  /** The plan changed after its text was written, and nobody has said the
-   * text still fits. Absent otherwise. */
-  readonly outdated?: true;
-  readonly createdAt: number;
-  readonly updatedAt: number;
-}
+/**
+ * A beat as the editor of its document has it. It carries what the editor
+ * doesn't show, such as its links, so that a beat deleted and put back is
+ * whole.
+ */
+export type Beat = Readonly<
+  OutlineBeat &
+    Required<
+      Pick<OutlineBeat, "learns" | "holdsBack" | "createdAt" | "updatedAt">
+    >
+>;
+
+export const outlineBeat = ({
+  sceneId: _,
+  ...beat
+}: OutlineBeat & { readonly sceneId?: string }): Beat => ({
+  ...beat,
+  learns: beat.learns ?? "",
+  holdsBack: beat.holdsBack ?? "",
+  createdAt: beat.createdAt ?? 0,
+  updatedAt: beat.updatedAt ?? 0,
+});
 
 export interface BeatInput {
   /** A new one's, chosen before it is saved so that a retry is the same beat. */
@@ -76,6 +92,8 @@ export interface BeatsData {
   readonly version: typeof PASSAGES_SCHEMA_VERSION;
   readonly beats: readonly Beat[];
   readonly anchors: AnchorMap;
+  /** The scene that has the beats this held (`story/beats-migration.ts`). */
+  readonly movedTo?: string;
 }
 
 export type AlternativeSource =
@@ -886,7 +904,13 @@ export function parseBeatsRecord(
     anchors[blockId] = target;
   }
 
-  return ok({ version: PASSAGES_SCHEMA_VERSION, beats, anchors });
+  const owner = movedTo(record.data);
+  return ok({
+    version: PASSAGES_SCHEMA_VERSION,
+    beats,
+    anchors,
+    ...(owner === undefined ? {} : { movedTo: owner }),
+  });
 }
 
 export function serializeBranchesRecord(

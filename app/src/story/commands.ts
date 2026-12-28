@@ -60,6 +60,11 @@ import { isScratchpadId } from "./scratchpad-id";
 import {
   type ActorKind,
   type Article,
+  BEAT_LINK_KINDS,
+  type Beat,
+  type BeatLinkKind,
+  beatNamed,
+  beatsOfScene,
   type Count,
   type CountDirection,
   type DriveRelationType,
@@ -83,10 +88,14 @@ import {
   type Ref,
   type Relationship,
   refExists,
+  refParts,
   type SceneLinkKind,
   type Story,
   type StoryError,
+  sameRef,
+  trimBeat,
   type WorldEntityKind,
+  withBeats,
   withReliesOn,
 } from "./story";
 import { type ArticleKind, defaultFolder, foldEntityStates } from "./wiki";
@@ -251,6 +260,42 @@ export type StoryCommand =
   | { type: "setSceneLinks"; id: string; how: SceneLinkKind; refs: Ref[] }
   /** What the scene takes as established before it opens; none clears it. */
   | { type: "setSceneReliesOn"; id: string; refs: Ref[] }
+  /**
+   * Adds a beat to a scene, at `index` among its beats or at the end. Its ID
+   * is unique in the scene. A beat an older build wrote is in the scene's
+   * document until these commands move it (`./beats-migration.ts`).
+   */
+  | ({
+      type: "addBeat";
+      sceneId: string;
+      id: string;
+      index?: number;
+    } & BeatText)
+  /** Fields left out are kept; blank text clears learns or holdsBack. */
+  | ({
+      type: "setBeat";
+      sceneId: string;
+      id: string;
+      flashback?: boolean;
+      outdated?: boolean;
+    } & Partial<BeatText>)
+  /** What the beat reveals, implies, relies on and so on; none clears it. */
+  | {
+      type: "setBeatLinks";
+      sceneId: string;
+      id: string;
+      how: BeatLinkKind;
+      refs: Ref[];
+    }
+  | { type: "setBeatEvents"; sceneId: string; id: string; depicts: EventId[] }
+  | {
+      type: "setBeatPressures";
+      sceneId: string;
+      id: string;
+      pressures: string[];
+    }
+  | { type: "moveBeat"; sceneId: string; id: string; index: number }
+  | { type: "removeBeat"; sceneId: string; id: string }
   | {
       type: "addOpenQuestion";
       id: string;
@@ -510,6 +555,15 @@ export type StoryCommand =
       }
     >;
 
+/** What a beat says in words. */
+type BeatText = {
+  name: string;
+  summary: string;
+  purpose: string;
+  learns?: string;
+  holdsBack?: string;
+};
+
 /**
  * The commands that say one thing about the story, which the agent's tools
  * offer. An arrangement is a whole manuscript, worked out by the app.
@@ -735,6 +789,32 @@ function applyCanonicalCommand(
           problems,
         }),
       );
+
+  const beatIndex = (index: number, most: number) =>
+    Number.isInteger(index) && index >= 0 && index <= most
+      ? ok(null)
+      : refuse(
+          "invalid_command",
+          `index must be a whole number from 0 to ${most}`,
+        );
+  /** Changes one beat of a scene that is there and not in Trash. */
+  const onBeat = (
+    sceneId: string,
+    id: string,
+    change: (beat: Beat) => Beat,
+  ): Checked<StoryChange> =>
+    existing("scene", story.scenes, sceneId).andThen(() =>
+      beatNamed(story, { sceneId, id }) === undefined
+        ? refuse("unknown_id", `beat ${id} does not exist in scene ${sceneId}`)
+        : kept({
+            ...story,
+            beats: story.beats.map((beat) =>
+              beat.sceneId === sceneId && beat.id === id
+                ? trimBeat(change(beat))
+                : beat,
+            ),
+          }),
+    );
 
   switch (command.type) {
     case "removeDocument": {
@@ -1161,6 +1241,14 @@ function applyCanonicalCommand(
                 ...scene,
                 pressures: without(scene.pressures, id),
               })),
+              beats: story.beats.map((beat) =>
+                beat.pressures?.includes(id)
+                  ? trimBeat({
+                      ...beat,
+                      pressures: without(beat.pressures, id),
+                    })
+                  : beat,
+              ),
             },
             (ref) => ref.kind === "drive" && ref.id === id,
           ),
@@ -1638,6 +1726,123 @@ function applyCanonicalCommand(
           }),
         );
 
+    case "addBeat": {
+      const { type: _, index, ...beat } = command;
+      const { sceneId, id } = beat;
+      const listed = beatsOfScene(story, sceneId).map((b) => b.id);
+      const at = index ?? listed.length;
+      return existing("scene", story.scenes, sceneId)
+        .andThen(() =>
+          id.trim() === ""
+            ? refuse("invalid_command", "beat ID is empty")
+            : listed.includes(id)
+              ? refuse(
+                  "duplicate_id",
+                  `beat ${id} already exists in scene ${sceneId}`,
+                )
+              : beatIndex(at, listed.length),
+        )
+        .andThen(() =>
+          kept({
+            ...story,
+            scenes: replace(story.scenes, sceneId, (scene) =>
+              withBeats(scene, [
+                ...listed.slice(0, at),
+                id,
+                ...listed.slice(at),
+              ]),
+            ),
+            beats: [...story.beats, trimBeat(beat)],
+          }),
+        );
+    }
+
+    case "setBeat": {
+      const { type: _, sceneId, id, outdated, ...fields } = command;
+      const given = Object.fromEntries(
+        Object.entries(fields).filter(([, value]) => value !== undefined),
+      );
+      return onBeat(sceneId, id, ({ outdated: was, ...beat }) => ({
+        ...beat,
+        ...given,
+        ...((outdated ?? was) ? { outdated: true as const } : {}),
+      }));
+    }
+
+    case "setBeatLinks":
+      return resolveRefs(command.refs).andThen(() =>
+        onBeat(command.sceneId, command.id, (beat) => ({
+          ...beat,
+          [command.how]: editLinks(
+            beat[command.how] ?? [],
+            uniqueRefs(command.refs),
+            available,
+          ),
+        })),
+      );
+
+    case "setBeatEvents":
+      return resolve("event", command.depicts, isEvent).andThen(() =>
+        onBeat(command.sceneId, command.id, (beat) => ({
+          ...beat,
+          depicts: unique(command.depicts),
+        })),
+      );
+
+    case "setBeatPressures":
+      return resolve("drive", command.pressures, isDrive).andThen(() =>
+        onBeat(command.sceneId, command.id, (beat) => ({
+          ...beat,
+          pressures: editLinks(
+            beat.pressures ?? [],
+            unique(command.pressures),
+            isDrive,
+          ),
+        })),
+      );
+
+    case "moveBeat": {
+      const { sceneId, id, index } = command;
+      const others = beatsOfScene(story, sceneId)
+        .map((b) => b.id)
+        .filter((other) => other !== id);
+      return onBeat(sceneId, id, (beat) => beat)
+        .andThen(() => beatIndex(index, others.length))
+        .andThen(() =>
+          kept({
+            ...story,
+            scenes: replace(story.scenes, sceneId, (scene) =>
+              withBeats(scene, [
+                ...others.slice(0, index),
+                id,
+                ...others.slice(index),
+              ]),
+            ),
+          }),
+        );
+    }
+
+    case "removeBeat": {
+      const { sceneId, id } = command;
+      const gone: Ref = { kind: "beat", sceneId, id };
+      return onBeat(sceneId, id, (beat) => beat).andThen(() =>
+        kept(
+          withoutRefs(
+            {
+              ...story,
+              scenes: replace(story.scenes, sceneId, (scene) =>
+                withBeats(scene, without(scene.beats ?? [], id)),
+              ),
+              beats: story.beats.filter(
+                (b) => !sameRef(gone, { kind: "beat", ...b }),
+              ),
+            },
+            (ref) => sameRef(ref, gone),
+          ),
+        ),
+      );
+    }
+
     case "addOpenQuestion": {
       const { id, question, about, conflict } = command;
       return fresh("open question", story.openQuestions, id)
@@ -1878,6 +2083,11 @@ function applyCanonicalCommand(
                 ...scene,
                 depicts: without(scene.depicts, id),
               })),
+              beats: story.beats.map((beat) =>
+                beat.depicts?.includes(id)
+                  ? trimBeat({ ...beat, depicts: without(beat.depicts, id) })
+                  : beat,
+              ),
               causes: story.causes.filter(
                 ({ cause, effect }) => cause !== id && effect !== id,
               ),
@@ -2646,19 +2856,13 @@ export function folderWithin(
   return false;
 }
 
-const refKey = (ref: Ref) => [
-  ref.kind,
-  ref.kind === "candidate" ? ref.questionId : "",
-  ref.id,
-];
-
 const unique = (items: readonly string[]) => [...new Set(items)];
 
 /** Each ref once, where it is first given. */
 function uniqueRefs(refs: readonly Ref[]): Ref[] {
   const seen = new Set<string>();
   return refs.filter((ref) => {
-    const key = JSON.stringify(refKey(ref));
+    const key = JSON.stringify(refParts(ref));
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -2716,6 +2920,14 @@ function superseding(q: OpenQuestion, by?: string): OpenQuestion {
 const hasCause = (story: Story, cause: string, effect: string) =>
   story.causes.some((c) => c.cause === cause && c.effect === effect);
 
+/** The beat with `change` made to each list of refs it has. */
+function withLinks(beat: Beat, change: (refs: Ref[]) => Ref[]): Beat {
+  const next = { ...beat };
+  for (const how of BEAT_LINK_KINDS)
+    if (next[how]) next[how] = change(next[how]);
+  return trimBeat(next);
+}
+
 /** Whether either drive holds a relation to the other. */
 function relationBetween(story: Story, a: string, b: string): boolean {
   return story.drives.some(
@@ -2726,10 +2938,13 @@ function relationBetween(story: Story, a: string, b: string): boolean {
 }
 
 /**
- * Drops the refs `gone` matches from every fact, scene link, open question,
+ * Drops the refs `gone` matches from every fact, scene and beat link, open question,
  * candidate and event's location, and the deliberate gaps on them.
  */
-function withoutRefs(story: Story, removed: (ref: Ref) => boolean): Story {
+export function withoutRefs(
+  story: Story,
+  removed: (ref: Ref) => boolean,
+): Story {
   // A version goes with its event, and knowledge with its actor or what it
   // is of; whatever refers to those goes too, so repeat until nothing more.
   let goneVersions = new Set<string>();
@@ -2793,6 +3008,7 @@ function withoutRefs(story: Story, removed: (ref: Ref) => boolean): Story {
       plants: kept(scene.plants),
       paysOff: kept(scene.paysOff),
     })),
+    beats: story.beats.map((beat) => withLinks(beat, kept)),
     // A participant goes with its event or with who it is.
     participants: story.participants.filter(
       (p) => !gone({ kind: "event", id: p.event }) && !gone(p.who),
@@ -2950,6 +3166,7 @@ export function redirectArticle(
       plants: refs(s.plants),
       paysOff: refs(s.paysOff),
     })),
+    beats: story.beats.map((beat) => withLinks(beat, refs)),
     participants: story.participants
       .map((p) => ({ ...p, who: ref(p.who) }))
       .filter((p) => {

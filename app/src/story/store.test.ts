@@ -48,7 +48,8 @@ describe("the lighthouse fixture", () => {
       ...Object.entries(rest),
       ...Object.entries(timeline).map(([key, v]) => [`timeline.${key}`, v]),
     ].filter(([, v]) => Array.isArray(v) && v.length === 0);
-    expect(empty).toEqual([]);
+    // Older builds refuse a beat, as they do an era: see below.
+    expect(empty).toEqual([["beats", []]]);
     expect(fixture.premise).not.toBe("");
   });
 
@@ -58,9 +59,9 @@ describe("the lighthouse fixture", () => {
         ._unsafeUnwrap()
         .map((record) => record.kind),
     );
-    // The trials open its world in older builds, which stop at eras. They
-    // have their own tests below.
-    expect([...kinds, "eraConfig"].sort()).toEqual(
+    // The trials open its world in older builds, which stop at eras and at
+    // beats. Both have tests of their own.
+    expect([...kinds, "eraConfig", "beat"].sort()).toEqual(
       [...STORY_RECORD_KINDS].sort(),
     );
   });

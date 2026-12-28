@@ -151,12 +151,28 @@ Entries are in the order that device committed them. Don't compare the `seq` or 
 |---|---|
 | Document | The title, the block order, each block, and the blocks each AI segment holds. A block has the same part inside a segment and outside it, so its history goes on after acceptance |
 | Story, tree and talk records | Each field |
-| Passage beats and alternatives | Each beat, assignment or alternative |
+| Passage beats and alternatives | Each assignment or alternative, and each beat that is still kept there ("Beats", below) |
 | Anything else | The whole record |
 
 Two kinds of entry are not edits. A **start** holds a worldline's whole state, as it was when the log first met it: a new or imported world, an upgrade, or a switch to a worldline it hadn't recorded. A worldline started by the writer begins with one too. A **checkout** records a switch to a worldline the log knows, as `switchVersion`. In older logs it can also be `restoreVersion`, `adoptVersion` or `restoreActivity`, from when worldlines ran on Git.
 
 Stored requests and agent sessions are linked and never copied. One that another device wrote is fetched when it is opened ([sync](sync.md), "Requests and sessions"). A link this device wrote must lead to a record the world stores, since entries are never removed; `brokenLinks` in `app/src/test/change-log.ts` checks it in tests. A write that changes nothing is not recorded.
+
+### Beats
+
+A scene's beats are story records: each beat is `beat/<scene>/<beat>`, and `Scene.beats` is their order. Which paragraph belongs to which beat stays in the annotation `passage-beats:<document>`. So one change to a beat can touch three collections, and it is written in one batch: one change, with one Undo and one Redo. That is also so for Ctrl+Z after a reorder, which saves the paragraphs and `Scene.beats` together.
+
+Beats used to be in that annotation too. `app/src/story/beats-migration.ts` has the one way they become records:
+
+- Reading shows them as the scene's beats, and writes nothing.
+- The first write that changes one of a scene's beats moves all of them, in its own batch, and leaves `beats: []` beside the assignments. An edit to the prose or to another field of the scene leaves them where they are.
+- So **a beat still in a scene's annotation is one that nobody has moved or deleted**. Whatever puts an annotation's older beats back into a world with the records would break that, and bring deleted beats back. Undo, `putBack` and combining therefore take an older change to those beats as the same change to the records (`app/src/undo/beats.ts`, `app/src/sync/combine/beats.ts`), and nothing has to remember which beats were deleted.
+- **They stay the scene's when it is linked to another document.** The emptied annotation says which scene has them (`movedTo`), so an older change to them finds that scene, and not whichever is linked by then.
+- A scene that already has beats takes none from another document it is linked to. Those stay in that document's annotation, out of sight, and show again when the scene is unlinked from it.
+- Undoing the change that moved them takes back what the writer did, and leaves them moved. Taking the whole world back to a moment before the move gives the annotation its beats back and removes the records, both in one change.
+- A document that is no scene's, such as an article, has no scene to give its beats to. They stay in its annotation.
+
+History names a beat under its scene and says nothing of the move.
 
 ### Reading it
 
@@ -181,7 +197,7 @@ Stored requests and agent sessions are linked and never copied. One that another
 | `unreadable` | Without it the app couldn't read the result |
 
 - **Where blocks go.** A paragraph that comes back goes beside a neighbour it had. Blocks the change moved go back unless someone has moved them since.
-- **Orders.** The order of paragraphs, scenes, beats or alternatives is a part of its own. One that was changed again stays and is listed like a text.
+- **Orders.** The order of paragraphs, scenes, beats (`Scene.beats`) or alternatives is a part of its own. One that was changed again stays and is listed like a text.
 - **What later work names.** `RULES` in `references.ts` says what every field of a story record that could hold an ID is. It is checked against the record types, so adding such a field without classifying it fails the type check.
 - **What the story needs.** The story that would result is checked by the rules every story edit passes. Whatever would break it stays.
 - **One write.** The decision and the write are one step, in the queues every other command waits in, and everything goes in one storage transaction. A failure changes nothing.
@@ -218,7 +234,7 @@ Dismissing one is a decision of the writer's, so it is stored: an agent record u
 `restoreMoment` in `undo.ts` takes a document or one paragraph back to a moment, through the same queues, checks and single write as undo and `putBack`:
 
 - The whole text goes back. A title goes back only with a loose document, since a scene's or article's name belongs to its story record.
-- A paragraph that comes back gets its beat back, if that beat still exists. AI text that comes back is waiting to be accepted again, with the record of its request.
+- A paragraph that comes back gets its beat back, if that beat still exists. So does one that an Undo puts back on a beat; if the beat is gone, it stays on the one it is on, and that is listed. AI text that comes back is waiting to be accepted again, with the record of its request.
 - Each passage points at the version that is in the text again. One with no version in that text, as from before a regenerated text was first written, is closed: there is nothing to choose for. Undo brings it back, and so does restoring a later moment that had it. That also brings back a passage the writer closed since, because the log can't tell what they would want and a version too many is easier to discard than to find. No beat is removed, and no version of a passage that stays.
 - So after a restore of the whole text, no passage names a block that isn't in it (`undo/passages.ts`). Putting back one paragraph takes nothing out, so it leaves the passages as they are. An agent's edit that deletes all of a passage's text closes it too ("Editing prose" in `story-agent.md`).
 - Writing in Trash or deleted is refused.
@@ -238,6 +254,10 @@ Anything that writes a document in storage without going through its editor uses
 The caret stays in its text while that text survives. The editor's own undo stack is cleared, because its steps refer to blocks that may have moved or gone, so Ctrl+Z reaches only what was typed after.
 
 Never call it from inside the story queue: saving a session waits in that queue.
+
+A story command isn't written under held editors. When it changes the beats of a document's scene, or which scene that is, storage tells the workspace afterwards (`watchBeats` in `app/src/story/store.ts`), and an open session is held only to show it (`Workspace.refreshBeats`). While text generates in it, that waits for its next save. A save made before then loses nothing, because an editor saves what it changed since its last save, for beats and for the paragraphs on them alike.
+
+If the beats can't be read, the editor keeps those it had, and its next save asks again.
 
 ### What it costs
 

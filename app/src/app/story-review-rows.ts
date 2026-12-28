@@ -99,7 +99,11 @@ function naming(records: ReadonlyMap<string, JsonValue>) {
         : undefined;
       return { ref, name: textOf(fieldsOf(answer).answer) || UNTITLED };
     }
-    return { ref, name: nameOf(records.get(storyRecordId(ref.kind, ref.id))) };
+    const at =
+      ref.kind === "beat"
+        ? storyRecordId(ref.kind, ref.sceneId, ref.id)
+        : storyRecordId(ref.kind, ref.id);
+    return { ref, name: nameOf(records.get(at)) };
   };
   /** The records a field's value links to. */
   const linked = (field: string, value: JsonValue | undefined) => {

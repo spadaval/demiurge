@@ -48,7 +48,18 @@ const gone =
 function merge(agreed: World, server: World, local: World) {
   const wrote = (device: string, to: World) => {
     const records = changesBetween(agreed, to);
-    return remember(agreed, [{ device, change: device, records }]);
+    return remember(agreed, [
+      {
+        kind: "edit",
+        device,
+        seq: 1,
+        at: 1,
+        version: "main",
+        change: device,
+        records,
+        links: [],
+      },
+    ]);
   };
   const [theirs, ours] = [wrote("server", server), wrote("local", local)];
   const merging = {

@@ -297,9 +297,94 @@ export type Scene = {
    * Absent when empty: builds before the field existed refuse a scene with it.
    */
   reliesOn?: Ref[];
+  /**
+   * The IDs of the scene's beats in order (`beatsOfScene` reads them). One it
+   * doesn't name, as after a sync, comes after those it does, by ID. Absent
+   * when empty, for the same reason.
+   */
+  beats?: string[];
 } & Record<SceneLinkKind, Ref[]> &
   SceneMetadata &
   AuthoredTimes;
+
+/** The lists of records a beat can name, as its scene can. */
+export const BEAT_LINK_KINDS = [...SCENE_LINK_KINDS, "reliesOn"] as const;
+
+export type BeatLinkKind = (typeof BEAT_LINK_KINDS)[number];
+
+/**
+ * One step of a scene. Its ID is unique in its scene, not in the world. Which
+ * paragraphs belong to it is kept with the scene's document
+ * (`app/passages-model.ts`), and its place in the scene in `Scene.beats`.
+ * Beats written before this record existed are still in that document's
+ * record, until the scene's beats are next changed (`./beats-migration.ts`).
+ */
+export type Beat = {
+  id: string;
+  sceneId: string;
+  name: string;
+  summary: string;
+  purpose: string;
+  /** What the reader learns, and what is held back. Absent when blank. */
+  learns?: string;
+  holdsBack?: string;
+  /** Told out of its place in story time. */
+  flashback?: boolean;
+  /** Its prose changed since the beat was written. */
+  outdated?: true;
+  /** Each list is absent when empty. */
+  depicts?: EventId[];
+  pressures?: string[];
+} & { [K in BeatLinkKind]?: Ref[] } & AuthoredTimes;
+
+/** Every field of a beat that can be absent, in the order files have them. */
+const BEAT_LISTS = ["depicts", "pressures", ...BEAT_LINK_KINDS] as const;
+
+/** The beat with no field for what is blank, empty or false. */
+export function trimBeat(beat: Beat): Beat {
+  const next: Beat = { ...beat };
+  if (!next.learns) delete next.learns;
+  if (!next.holdsBack) delete next.holdsBack;
+  if (!next.flashback) delete next.flashback;
+  if (!next.outdated) delete next.outdated;
+  for (const list of BEAT_LISTS) if (!next[list]?.length) delete next[list];
+  return next;
+}
+
+/** The scene with these beats in order, and no field for none. */
+export function withBeats<T extends { beats?: string[] }>(
+  scene: T,
+  beats: readonly string[],
+): T {
+  if (beats.length > 0) return { ...scene, beats: [...beats] };
+  if (scene.beats === undefined) return scene;
+  const { beats: _, ...rest } = scene;
+  // Only an optional field is left out.
+  return rest as T;
+}
+
+/**
+ * The scene's beats in order: those `Scene.beats` names, then any other by
+ * ID. A name with no beat, which a deletion on another device can leave, is
+ * passed over.
+ */
+export function beatsOfScene(
+  story: {
+    readonly scenes: readonly Pick<Scene, "id" | "beats">[];
+    readonly beats: readonly Beat[];
+  },
+  sceneId: string,
+): Beat[] {
+  const own = new Map(
+    story.beats.flatMap((beat) =>
+      beat.sceneId === sceneId ? [[beat.id, beat] as const] : [],
+    ),
+  );
+  if (own.size === 0) return [];
+  const listed = story.scenes.find(({ id }) => id === sceneId)?.beats ?? [];
+  const ids = new Set([...listed, ...[...own.keys()].sort()]);
+  return [...ids].flatMap((id) => own.get(id) ?? []);
+}
 
 /** The scene relying on `refs`, with no field for none. */
 export function withReliesOn<T extends { reliesOn?: Ref[] }>(
@@ -588,7 +673,29 @@ export const etudeTarget = (ref: Ref) =>
 export const refParts = (ref: Ref): string[] =>
   ref.kind === "candidate"
     ? [ref.kind, ref.questionId, ref.id]
-    : [ref.kind, ref.id];
+    : ref.kind === "beat"
+      ? [ref.kind, ref.sceneId, ref.id]
+      : [ref.kind, ref.id];
+
+/** What a ref's ID is unique in, when that isn't the world. */
+export const refOwner = (ref: Ref): string =>
+  ref.kind === "candidate"
+    ? ref.questionId
+    : ref.kind === "beat"
+      ? ref.sceneId
+      : "";
+
+export type BeatRef = Extract<Ref, { kind: "beat" }>;
+
+export const beatNamed = (
+  story: Pick<Story, "beats">,
+  { sceneId, id }: Pick<BeatRef, "sceneId" | "id">,
+): Beat | undefined =>
+  story.beats.find((beat) => beat.sceneId === sceneId && beat.id === id);
+
+/** Whether two refs name one record. */
+export const sameRef = (a: Ref, b: Ref): boolean =>
+  a.kind === b.kind && a.id === b.id && refOwner(a) === refOwner(b);
 
 export const ENTITY_STATE_KEY = ({
   subject,
@@ -620,6 +727,8 @@ export type Story = {
   readerQuestions: ReaderQuestion[];
   /** In telling order. */
   scenes: Scene[];
+  /** Left out of the file when empty, as `causes` is. */
+  beats: Beat[];
   books: Book[];
   chapters: Chapter[];
   openQuestions: OpenQuestion[];
@@ -699,6 +808,8 @@ export function refExists(story: Story, ref: Ref): boolean {
       const question = story.openQuestions.find((q) => q.id === questionId);
       return question !== undefined && has(question.candidates, id);
     }
+    case "beat":
+      return beatNamed(story, ref) !== undefined;
   }
 }
 
@@ -710,7 +821,11 @@ export function refExists(story: Story, ref: Ref): boolean {
 export function resolveRef(story: Story, ref: Ref): Ref {
   let at = ref;
   const seen = new Set<string>();
-  while (!refExists(story, at) && at.kind !== "candidate") {
+  while (
+    !refExists(story, at) &&
+    at.kind !== "candidate" &&
+    at.kind !== "beat"
+  ) {
     const { kind, id } = at;
     const alias = story.aliases.find((a) => a.kind === kind && a.from === id);
     if (alias === undefined || seen.has(id)) return at;
@@ -729,7 +844,9 @@ export function isAnswered(question: OpenQuestion): boolean {
 export function describeRef(ref: Ref): string {
   return ref.kind === "candidate"
     ? `candidate ${ref.id} of open question ${ref.questionId}`
-    : `${ref.kind} ${ref.id}`;
+    : ref.kind === "beat"
+      ? `beat ${ref.id} of scene ${ref.sceneId}`
+      : `${ref.kind} ${ref.id}`;
 }
 
 export function newStory(premise: string, now?: number): Story {
@@ -742,6 +859,7 @@ export function newStory(premise: string, now?: number): Story {
     facts: [],
     readerQuestions: [],
     scenes: [],
+    beats: [],
     books: [],
     chapters: [],
     openQuestions: [],
@@ -1272,6 +1390,7 @@ function checkScene(v: JsonRecord, at: string): Check<LegacyScene> {
     "bookId",
     "chapterId",
     "reliesOn",
+    "beats",
     ...SCENE_LINK_KINDS,
     ...Object.keys(SCENE_FIELDS),
     ...Object.keys(TIME_FIELDS),
@@ -1298,6 +1417,9 @@ function checkScene(v: JsonRecord, at: string): Check<LegacyScene> {
     v.reliesOn === undefined
       ? ok(undefined)
       : checkRecords(v.reliesOn, `${at}.reliesOn`, checkRef),
+    v.beats === undefined
+      ? ok(undefined)
+      : checkStrings(v.beats, `${at}.beats`),
     readMetadata<SceneMetadata & AuthoredTimes>(v, at, {
       ...SCENE_FIELDS,
       ...TIME_FIELDS,
@@ -1322,6 +1444,7 @@ function checkScene(v: JsonRecord, at: string): Check<LegacyScene> {
       bookId,
       chapterId,
       reliesOn,
+      beats,
       metadata,
     ]) => ({
       ...metadata,
@@ -1343,9 +1466,78 @@ function checkScene(v: JsonRecord, at: string): Check<LegacyScene> {
       plants,
       paysOff,
       ...(reliesOn === undefined ? {} : { reliesOn }),
+      ...(beats === undefined ? {} : { beats }),
     }),
   );
 }
+
+// Its scene may be gone, or not have arrived yet: a sync can bring the rows
+// apart, so an orphan loads.
+function checkBeat(v: JsonRecord, at: string): Check<Beat> {
+  const known = checkKeys(v, at, [
+    "id",
+    "sceneId",
+    "name",
+    "summary",
+    "purpose",
+    "learns",
+    "holdsBack",
+    "flashback",
+    "outdated",
+    ...BEAT_LISTS,
+    ...Object.keys(TIME_FIELDS),
+  ]);
+  if (known.isErr()) return err(known.error);
+  if (v.flashback !== undefined && typeof v.flashback !== "boolean")
+    return err(`${at}.flashback must be true or false`);
+  if (v.outdated !== undefined && v.outdated !== true)
+    return err(`${at}.outdated must be true or absent`);
+  const lists: Pick<Beat, (typeof BEAT_LISTS)[number]> = {};
+  for (const list of ["depicts", "pressures"] as const) {
+    if (v[list] === undefined) continue;
+    const ids = checkStrings(v[list], `${at}.${list}`);
+    if (ids.isErr()) return err(ids.error);
+    lists[list] = ids.value;
+  }
+  for (const list of BEAT_LINK_KINDS) {
+    if (v[list] === undefined) continue;
+    const refs = checkRecords(v[list], `${at}.${list}`, checkRef);
+    if (refs.isErr()) return err(refs.error);
+    lists[list] = refs.value;
+  }
+  const { flashback } = v;
+  return Result.combine([
+    checkString(v.id, `${at}.id`),
+    checkString(v.sceneId, `${at}.sceneId`),
+    checkString(v.name, `${at}.name`),
+    checkString(v.summary, `${at}.summary`),
+    checkString(v.purpose, `${at}.purpose`),
+    checkOptionalString(v.learns, `${at}.learns`),
+    checkOptionalString(v.holdsBack, `${at}.holdsBack`),
+    readMetadata<AuthoredTimes>(v, at, TIME_FIELDS),
+  ]).map(([id, sceneId, name, summary, purpose, learns, holdsBack, times]) => ({
+    ...times,
+    id,
+    sceneId,
+    name,
+    summary,
+    purpose,
+    ...(learns === undefined ? {} : { learns }),
+    ...(holdsBack === undefined ? {} : { holdsBack }),
+    ...(typeof flashback === "boolean" ? { flashback } : {}),
+    ...(v.outdated === true ? { outdated: true as const } : {}),
+    ...lists,
+  }));
+}
+
+/** A stored beat; why not, for data that isn't one. */
+export const parseBeat = (value: unknown): Result<Beat, string> =>
+  isRecord(value) ? checkBeat(value, "beat") : err("beat must be an object");
+
+export const BEAT_KEY = ({ sceneId, id }: Pick<Beat, "sceneId" | "id">) => [
+  sceneId,
+  id,
+];
 
 function checkVersion(v: JsonRecord, at: string): Check<Version> {
   const known = checkKeys(v, at, ["id", "event", "text", "by"]);
@@ -1686,9 +1878,7 @@ export const PARTICIPANT_KEY = ({
 }) => [event, ...refKey(who)];
 
 const refKey = (ref: Ref | null): string[] =>
-  ref === null
-    ? []
-    : [ref.kind, ref.kind === "candidate" ? ref.questionId : "", ref.id];
+  ref === null ? [] : [ref.kind, refOwner(ref), ref.id];
 
 /** Identifies a deliberate gap: one mark per gap and record. */
 export const GAP_MARK_KEY = ({
@@ -1853,6 +2043,7 @@ function checkStory(value: JsonValue): Check<Story> {
     "facts",
     "readerQuestions",
     "scenes",
+    "beats",
     "books",
     "chapters",
     "openQuestions",
@@ -1934,9 +2125,11 @@ function checkStory(value: JsonValue): Check<Story> {
       ? ok([])
       : checkIdentified(value.etudes, "etudes", checkEtude),
     checkKeyed(value.etudeLinks, "etudeLinks", checkEtudeLink, ETUDE_LINK_KEY),
+    checkKeyed(value.beats, "beats", checkBeat, BEAT_KEY),
   ]);
   if (records.isErr()) return err(records.error);
-  const [relationships, entityStates, etudes, etudeLinks] = records.value;
+  const [relationships, entityStates, etudes, etudeLinks, beats] =
+    records.value;
   const parsedTrash =
     value.trash === undefined ? ok([]) : parseTrash(value.trash);
   if (parsedTrash.isErr()) return err(parsedTrash.error);
@@ -2047,6 +2240,7 @@ function checkStory(value: JsonValue): Check<Story> {
         facts,
         readerQuestions,
         scenes,
+        beats,
         books,
         chapters,
         openQuestions,
@@ -2092,15 +2286,12 @@ const byId = <T extends { id: string }>(items: readonly T[]) =>
 const sortedStrings = (items: readonly string[]) =>
   sortedBy(items, (item) => [item]);
 const sortedRefs = (refs: readonly Ref[]) =>
-  sortedBy(refs, (ref) => [
-    ref.kind,
-    ref.kind === "candidate" ? ref.questionId : "",
-    ref.id,
-  ]);
+  sortedBy(refs, (ref) => [ref.kind, refOwner(ref), ref.id]);
 
 /**
  * Sorts every list whose order means nothing, because edits reorder them.
- * Scenes keep their order, which is the telling order.
+ * Scenes keep their order, which is the telling order, and so do the beats a
+ * scene names.
  */
 function normalized(story: Story): Story {
   const { timeline } = story;
@@ -2134,6 +2325,17 @@ function normalized(story: Story): Story {
       paysOff: sortedRefs(scene.paysOff),
       ...(scene.reliesOn ? { reliesOn: sortedRefs(scene.reliesOn) } : {}),
     })),
+    beats: sortedBy(
+      story.beats.map((beat) => {
+        const next = { ...beat };
+        if (next.depicts) next.depicts = sortedStrings(next.depicts);
+        if (next.pressures) next.pressures = sortedStrings(next.pressures);
+        for (const list of BEAT_LINK_KINDS)
+          if (next[list]) next[list] = sortedRefs(next[list]);
+        return next;
+      }),
+      BEAT_KEY,
+    ),
     openQuestions: byId(
       story.openQuestions.map(({ superseded, ...question }) => ({
         ...question,
@@ -2213,6 +2415,7 @@ const KEY_ORDER = [
   "facts",
   "readerQuestions",
   "scenes",
+  "beats",
   "books",
   "chapters",
   "openQuestions",
@@ -2328,6 +2531,7 @@ export function serializeStory(story: Story): string {
     migratedEntries,
     aliases,
     scenes,
+    beats,
     drives,
     ...rest
   } = normalized(story);
@@ -2347,6 +2551,7 @@ export function serializeStory(story: Story): string {
         ]),
       ),
     })),
+    ...(beats.length === 0 ? {} : { beats }),
     ...(causes.length === 0 ? {} : { causes }),
     ...(deliberateGaps.length === 0 ? {} : { deliberateGaps }),
     ...(versions.length === 0 ? {} : { versions }),
