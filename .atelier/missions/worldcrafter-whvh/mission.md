@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: worldcrafter-whvh
 title: "Executable Story Spec: Typed Beats, Notion-Style Beat Editor, World Rules, and Simulation Tools"
-status: open
+status: done
 labels: []
 lead: mcp:launch:082053e945cb760035cddc90ec128ed8eeb2aee0a3c8191b2808ba558886520f
 planners:
