@@ -10,7 +10,11 @@ import {
   type ValueState,
   valueAt,
 } from "../time/holds";
-import { type EventId, sceneEventId } from "../time/timeline";
+import {
+  type EventId,
+  type ScenePlacement,
+  sceneEventId,
+} from "../time/timeline";
 import { toldBefore, toldBeforeBeat } from "./learning";
 import { formatRef, refKey } from "./refs";
 import {
@@ -223,6 +227,19 @@ export const firstOf = (chronology: Chronology, events: readonly EventId[]) =>
     );
   });
 
+const placedAt = (
+  scene: string,
+  opening: EventId | undefined,
+): ScenePlacement => ({
+  scene,
+  continues: false,
+  authority: { level: "asserted" },
+  constraints:
+    opening === undefined
+      ? []
+      : [{ event: opening, relation: "simultaneous", duration: null }],
+});
+
 /** No saved placement? Give the virtual scene its own point at the opening
  * only when the order proves one. Never let default manuscript order date a
  * flashback. This transient placement is never written to the timeline. */
@@ -267,24 +284,7 @@ function anchor(
       ...timeline,
       placements: placement
         ? timeline.placements
-        : [
-            ...timeline.placements,
-            {
-              scene: doc,
-              continues: false,
-              authority: { level: "asserted" },
-              constraints:
-                opening === undefined
-                  ? []
-                  : [
-                      {
-                        event: opening,
-                        relation: "simultaneous",
-                        duration: null,
-                      },
-                    ],
-            },
-          ],
+        : [...timeline.placements, placedAt(doc, opening)],
     },
     scenes,
   );
@@ -431,17 +431,9 @@ function beatView(
   );
 }
 
-function contextOf(
-  story: StoryView,
-  scene: SceneView,
-  index: number,
-  { chronology, eventId, placementHint }: ReturnType<typeof anchor>,
-  reader: ReturnType<typeof toldBefore>,
-  /** The events shown here, which the state has to last through. */
-  shows: readonly EventId[],
-  beat?: string,
-) {
-  const storyEtudes = story.etudes
+/** Where each story-wide arc stands as the scene at `index` opens. */
+function storyEtudesAt(story: StoryView, index: number): Arc[] {
+  return story.etudes
     .filter((e) => e.scope === "story")
     .map((etude): Arc => {
       const linked = new Set(
@@ -466,6 +458,19 @@ function contextOf(
               : "active",
       };
     });
+}
+
+function contextOf(
+  story: StoryView,
+  scene: SceneView,
+  index: number,
+  { chronology, eventId, placementHint }: ReturnType<typeof anchor>,
+  reader: ReturnType<typeof toldBefore>,
+  /** The events shown here, which the state has to last through. */
+  shows: readonly EventId[],
+  beat?: string,
+) {
+  const storyEtudes = storyEtudesAt(story, index);
   const world = snapshot(story, chronology, eventId, shows);
   const visibility = sceneVisibility(story, scene, reader);
   return {
@@ -490,6 +495,65 @@ function contextOf(
 }
 
 export type SceneWorldContext = ReturnType<typeof sceneWorldContext>;
+
+/** What holds as one scene opens, without what may be named in it. */
+export interface SceneOpening {
+  /** The scene with its beats' links among its own. */
+  readonly scene: SceneView;
+  /** The event the scene is in the chronology of `worldStates`. */
+  readonly eventId: EventId;
+  readonly shows: readonly EventId[];
+  /** Whether anything says when it is. If not, all that changes is uncertain. */
+  readonly placed: boolean;
+  readonly storyEtudes: readonly Arc[];
+}
+
+/**
+ * The state at every event and scene, for whoever reads them all. Each says
+ * what `worldStateAt` and `sceneWorldContext` would, but the scenes share one
+ * chronology: `sceneWorldContext` compiles one for each.
+ */
+export function worldStates(source: StoryView) {
+  const story = storyWithBeatLinks(source);
+  const { timeline } = story;
+  const plain = compileChronology(timeline, []);
+  const openings = story.scenes.map((scene, index): SceneOpening => {
+    const documentId = scene.documentId ?? scene.id;
+    const shows = openingEvents(story, scene);
+    return {
+      scene,
+      eventId: sceneEventId(documentId),
+      shows,
+      placed:
+        (timeline.placements.find((p) => p.scene === documentId)?.constraints
+          .length ?? 0) > 0 || firstOf(plain, shows) !== undefined,
+      storyEtudes: storyEtudesAt(story, index),
+    };
+  });
+  // Every scene has a placement here, so none falls in line behind another.
+  const chronology = compileChronology(
+    {
+      ...timeline,
+      placements: [
+        ...timeline.placements,
+        ...openings.flatMap(({ scene, shows }) => {
+          const documentId = scene.documentId ?? scene.id;
+          return timeline.placements.some((p) => p.scene === documentId)
+            ? []
+            : [placedAt(documentId, firstOf(plain, shows))];
+        }),
+      ],
+    },
+    story.scenes.map(sceneRef),
+  );
+  return {
+    story,
+    chronology,
+    openings,
+    at: (event: EventId, through: readonly EventId[] = []) =>
+      snapshot(story, chronology, event, through),
+  };
+}
 
 /** The record a ref stands for, once an alias is followed. */
 export const keyIn = (story: StoryView) => (ref: Ref) =>
