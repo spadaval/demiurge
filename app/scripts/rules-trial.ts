@@ -1,7 +1,8 @@
 /**
  * Tries World rules and Continuity in headless Chrome, over the built app, at
  * 4K with a mouse and on the Fold's inner display with a finger: a starter
- * rule is added, turned off and on, finds what breaks it on Continuity and
+ * rule is added, turned off, when what it found goes, and on, finds what
+ * breaks it on Continuity, in links a finger can press, and
  * leads there, is broken and put right, removed and brought back by Undo, and
  * is the same after a reload. Then it times typing in the code of a rule while
  * the rules run on a book of 200 scenes.
@@ -98,6 +99,15 @@ async function open(width: number) {
         `Math.max(document.documentElement.scrollWidth - innerWidth, document.querySelector(".page").scrollWidth - document.querySelector(".page").clientWidth)`,
       );
       expect(`${where} scrolls sideways at ${width}px`, wide <= 0, wide);
+      if (!touch) return;
+      const small = await call<string[]>(
+        `[...document.querySelectorAll(":is(.findings, .contradictions, .rule-failures, .pacing) .row-body :is(a, button)")].filter((b) => b.offsetWidth > 0 && b.getBoundingClientRect().height < 43.5).map((b) => b.textContent + " " + b.getBoundingClientRect().height)`,
+      );
+      expect(
+        `${where} has links too small for a finger`,
+        small.length === 0,
+        small,
+      );
     },
   };
 }
@@ -121,6 +131,10 @@ async function theRule(width: number) {
       await page.until(
         `${flip}.getAttribute("aria-checked") === "${on}"`,
         "the switch",
+      );
+      await page.until(
+        `${on ? "!!" : "!"}document.querySelector(".rule-found")`,
+        on ? "what it found again" : "what it found to go",
       );
     }
     expect("the rule is stored", (await rules())[0]?.enabled === true);
@@ -147,7 +161,21 @@ async function theRule(width: number) {
     expect("Run saves the code", (await rules())[0]?.code === wrong);
     expect("the error says its line", await call(`!!(${control("Line 2")})`));
     await shot("error");
+    // Long code, with Run at the window's edge and what it says below that.
+    await app.write(`(world) => {\n  return [;\n${"  // more\n".repeat(60)}}`);
+    await page.evaluate(`document.querySelector(".page").scrollTop = 0`);
+    await sleep(80);
+    await press(page, control("Run"), app.touch);
+    await page.until(
+      `(() => { const found = document.querySelector(".rule-found:not([data-stale]) .rule-failure")?.getBoundingClientRect(); return !!found && found.bottom <= document.querySelector(".page").getBoundingClientRect().bottom + 1; })()`,
+      "what went wrong under long code to be in sight",
+    );
+    await shot("error-long");
+    await app.write(wrong);
+    await tap(control("Run"));
+    await status("Can’t be read");
     await go("contradictions", ".rule-failure");
+    await sound("Continuity with a rule that failed");
     expect(
       "Continuity names the rule that can't be read",
       await call(

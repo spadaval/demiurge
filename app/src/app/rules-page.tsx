@@ -15,7 +15,7 @@ import { ActionRow, plural, useInspector } from "./inspector-parts";
 import { MenuButton, menuItems, SEPARATOR } from "./menu";
 import { objectKey } from "./objects";
 import { PlanningPage } from "./planning-page";
-import { rulesInOrder } from "./rule-checks";
+import { lastResultOf, rulesInOrder } from "./rule-checks";
 import { type CodeField, RuleCode } from "./rule-code";
 import { RULE_FIELDS, type RuleField, ruleRef } from "./rule-edits";
 import {
@@ -187,10 +187,22 @@ function RuleBody({
   const { ruleChecks, ruleEdits, workspace } = useServices();
   // What the last run of it said stays beside the code while that is put
   // right. The status is what says whether it still goes for it.
-  const last = useStore(ruleChecks.state).results.get(rule.id);
+  const last = lastResultOf(useStore(ruleChecks.state), rule);
   const code = useRef<CodeField>(null);
   const runs = useRef<HTMLButtonElement>(null);
-  const run = () => void ruleEdits.test(rule.id);
+  /** Whether what comes next is the answer to Run. */
+  const asked = useRef(false);
+  const failure = useRef<HTMLDivElement>(null);
+  const run = () => {
+    asked.current = true;
+    void ruleEdits.test(rule.id);
+  };
+  // Long code leaves what went wrong below the window's edge.
+  useEffect(() => {
+    if (!last || !asked.current) return;
+    asked.current = false;
+    if (last.error) failure.current?.scrollIntoView({ block: "nearest" });
+  }, [last]);
   const stale = status.kind === "idle" || status.kind === "off";
   return (
     <div className="rule-body" id={id}>
@@ -225,7 +237,11 @@ function RuleBody({
         </output>
       </div>
       {last && (
-        <div className="rule-found" data-stale={stale || undefined}>
+        <div
+          className="rule-found"
+          ref={failure}
+          data-stale={stale || undefined}
+        >
           {last.error ? (
             <RuleFailure
               of={last.error}

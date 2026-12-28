@@ -129,10 +129,21 @@ function Strip({
     () => (mode === "scene" ? placeOf(story, documentId) : "placed"),
     [story, documentId, mode],
   );
-  const ready =
-    profile !== null &&
-    actors.length > 0 &&
-    (mode === "next" ? isChosen(story, setup.when) : place === "placed");
+  const placed =
+    mode === "next" ? isChosen(story, setup.when) : place === "placed";
+  const ready = profile !== null && actors.length > 0 && placed;
+  /** Whether it was asked to go on with something missing, which is marked. */
+  const [asked, setAsked] = useState(false);
+  const strip = useRef<HTMLElement>(null);
+  /** Goes to the first thing that is missing. */
+  const ask = () => {
+    setAsked(true);
+    strip.current
+      ?.querySelector<HTMLElement>(
+        "[data-needed]:not(div), div[data-needed] [aria-haspopup]",
+      )
+      ?.focus();
+  };
   const title = useId();
   const head = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -155,12 +166,20 @@ function Strip({
     );
   };
   const start = () => {
-    if (ready && !busy) void simulations.run(documentId, mode);
+    if (busy) return;
+    if (!ready) return ask();
+    setAsked(false);
+    void simulations.run(documentId, mode);
   };
   const again =
     run?.players.some(({ outcome }) => outcome.ok) === true && !busy;
   return (
-    <section className="simulate" aria-labelledby={title}>
+    <section
+      className="simulate"
+      aria-labelledby={title}
+      ref={strip}
+      data-asked={asked || undefined}
+    >
       <h2
         id={title}
         ref={head}
@@ -199,6 +218,8 @@ function Strip({
             mode={mode}
             story={story}
             unordered={place === "unordered"}
+            asked={asked}
+            onMissing={ask}
             onPlaced={() => head.current?.focus({ preventScroll: true })}
           />
         )}
@@ -252,7 +273,7 @@ function Strip({
         <button
           type="button"
           className={canStop ? "button" : "button button-primary"}
-          aria-disabled={canStop ? undefined : !ready || busy || undefined}
+          aria-disabled={(busy && !canStop) || undefined}
           title={
             canStop
               ? "Stop, and keep the moves that came back"
@@ -283,7 +304,12 @@ function Strip({
           </button>
         )}
         {profile === null ? (
-          <Link to="/settings" search={{ section: "defaults" }} className="ref">
+          <Link
+            to="/settings"
+            search={{ section: "defaults" }}
+            className="ref"
+            data-needed=""
+          >
             Set up a model
           </Link>
         ) : (
@@ -319,12 +345,17 @@ function Opens({
   mode,
   story,
   unordered,
+  asked,
+  onMissing,
   onPlaced,
 }: {
   documentId: string;
   mode: SimulationMode;
   story: Story;
   unordered: boolean;
+  /** Whether what is missing here is marked. */
+  asked: boolean;
+  onMissing: () => void;
   onPlaced: () => void;
 }) {
   const { simulations, workspace } = useServices();
@@ -350,6 +381,7 @@ function Opens({
         <button
           type="button"
           className="button button-small"
+          data-needed=""
           onClick={() => workspace.commands.showTab(worldTab("timeline"))}
         >
           Order them on the Timeline
@@ -364,6 +396,8 @@ function Opens({
           <label className="simulate-new">
             <input
               type="checkbox"
+              data-needed={!chosen || undefined}
+              aria-invalid={(asked && !chosen) || undefined}
               checked={saved?.how === "new"}
               onChange={(event) =>
                 simulations.setups.set(documentId, mode, {
@@ -387,6 +421,8 @@ function Opens({
             </select>
             <select
               aria-label="Event"
+              data-needed={!chosen || undefined}
+              aria-invalid={(asked && !chosen) || undefined}
               value={chosen ? when.eventId : ""}
               onChange={(event) => set({ eventId: event.target.value })}
             >
@@ -405,9 +441,11 @@ function Opens({
           <button
             type="button"
             className="button"
-            aria-disabled={!chosen || saving || undefined}
+            data-needed={chosen || undefined}
+            aria-disabled={saving || undefined}
             onClick={() => {
-              if (!chosen || saving) return;
+              if (saving) return;
+              if (!chosen) return onMissing();
               setSaving(true);
               void simulations.place(documentId).then((refused) => {
                 setSaving(false);
@@ -448,7 +486,11 @@ function Characters({
     refLabel(story, { kind: "actor", id }) || "Unnamed";
   const full = chosen.length >= MOST_ACTORS;
   return (
-    <div className="next-links" ref={box}>
+    <div
+      className="next-links"
+      ref={box}
+      data-needed={chosen.length === 0 || undefined}
+    >
       {chosen.map((id) => (
         <button
           key={id}

@@ -29,6 +29,7 @@ import {
   type FocusEvent as ReactFocusEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -107,6 +108,11 @@ interface Placed {
   /** Room kept after a top-level block, or at the top for "". */
   readonly room: ReadonlyMap<string, number>;
 }
+/** How long a finger rests on a grip to take hold of it. A swipe that begins
+ * there scrolls the page, as it does anywhere else. */
+const HOLD_MS = 250;
+/** How far it may waver meanwhile. */
+const WAVER = 8;
 /** How near the page's edge a drag scrolls it. */
 const EDGE = 56;
 /** Fields whose own Ctrl+Z is left to the browser. */
@@ -798,6 +804,16 @@ export function Beats({
     readonly top: number;
   } | null>(null);
   const dragging = useRef<(() => void) | null>(null);
+  /** Whether a finger has hold of a beat, so its moves don't scroll. */
+  const holding = useRef(false);
+  // React's own touch listeners are passive and can't stop a scroll.
+  const holdStill = useCallback((grip: HTMLButtonElement | null) => {
+    const still = (event: TouchEvent) => {
+      if (holding.current && event.cancelable) event.preventDefault();
+    };
+    grip?.addEventListener("touchmove", still, { passive: false });
+    return () => grip?.removeEventListener("touchmove", still);
+  }, []);
   /** Finds the place under the pointer again. */
   const placing = useRef<(() => void) | null>(null);
   useEffect(() => () => dragging.current?.(), []);
@@ -808,8 +824,12 @@ export function Beats({
       event.preventDefault();
       const grip = event.currentTarget;
       const page = grip.closest<HTMLElement>(".page");
-      const { pointerId, clientY: from } = event;
+      const { pointerId, clientX, clientY } = event;
+      const touch = event.pointerType === "touch";
+      let from = clientY;
       let y = from;
+      let held = !touch;
+      let hold: ReturnType<typeof setTimeout> | undefined;
       let moved = false;
       let to: number | null = null;
       let frame = 0;
@@ -860,13 +880,30 @@ export function Beats({
       const over = (event: PointerEvent) => {
         if (event.pointerId !== pointerId) return;
         y = event.clientY;
+        if (!held) {
+          if (Math.hypot(event.clientX - clientX, y - clientY) > WAVER) stop();
+          return;
+        }
         if (!moved && Math.abs(y - from) < 4) return;
         moved = true;
         placing.current = place;
         place();
       };
+      const take = () => {
+        held = true;
+        holding.current = touch;
+        from = y;
+        grip.setPointerCapture?.(pointerId);
+        frame = requestAnimationFrame(scroll);
+        // A finger covers the grip: the line says that it has hold.
+        if (touch) place();
+      };
+      const noMenu = (event: Event) => event.preventDefault();
       const stop = () => {
+        clearTimeout(hold);
+        holding.current = false;
         cancelAnimationFrame(frame);
+        grip.removeEventListener("contextmenu", noMenu);
         grip.removeEventListener("pointermove", over);
         grip.removeEventListener("pointerup", drop);
         grip.removeEventListener("pointercancel", stop);
@@ -886,13 +923,15 @@ export function Beats({
         event.stopPropagation();
         stop();
       };
-      grip.setPointerCapture?.(pointerId);
       grip.addEventListener("pointermove", over);
       grip.addEventListener("pointerup", drop);
       grip.addEventListener("pointercancel", stop);
       document.addEventListener("keydown", giveUp, true);
       dragging.current = stop;
-      frame = requestAnimationFrame(scroll);
+      if (!touch) return take();
+      // A long press would open the browser's menu over the drag.
+      grip.addEventListener("contextmenu", noMenu);
+      hold = setTimeout(take, HOLD_MS);
     };
 
   const afterPress = useAfterPress();
@@ -1046,6 +1085,7 @@ export function Beats({
           <div className="beat-lead">
             {!readOnly && (
               <button
+                ref={holdStill}
                 type="button"
                 className="icon-button beat-grip"
                 aria-label={`Move ${saved.name}`}
