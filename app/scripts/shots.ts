@@ -618,6 +618,12 @@ const SHOTS: readonly Shot[] = [
     act: `document.querySelectorAll(".beat textarea.beat-name")[1].focus(); await wait(300);`,
   },
   {
+    // What it lists before anything is typed: every kind, facts first.
+    name: "beat-picker-all",
+    at: BEATS,
+    act: `document.querySelectorAll(".beat textarea.beat-name")[1].focus(); await wait(300); ${press("Link a record")} await wait(400);`,
+  },
+  {
     name: "beat-picker",
     at: BEATS,
     act: `document.querySelectorAll(".beat textarea.beat-name")[1].focus(); await wait(300); ${press("Link a record")} await wait(200); await typeIn(".beat-picker input", "door"); await wait(200);`,
@@ -648,6 +654,12 @@ const SHOTS: readonly Shot[] = [
     name: "beat-matched",
     at: BEATS,
     act: `const field = document.querySelector(".beat[data-written] textarea"); field.focus(); type(field, "Kesh finds the door already open"); await wait(50); field.blur(); for (let i = 0; i < 100 && !document.querySelector(".beat-matched"); i++) await wait(100); if (!document.querySelector(".beat-matched")) throw new Error("the text was not changed"); await wait(200);`,
+  },
+  {
+    // One with two drafts among those with one: the counts are one column.
+    name: "beats-two-drafts",
+    at: BEATS,
+    act: `const field = document.querySelector(".beat[data-written] textarea"); field.focus(); type(field, "Kesh finds the door already open"); await wait(50); field.blur(); ${until('document.querySelector(".beat-drafts")', "a second draft")} await press("Beats"); await wait(400); document.activeElement.blur(); await wait(200); const ends = new Set([...document.querySelectorAll(".beat-count")].map((e) => Math.round(e.getBoundingClientRect().right))); if (ends.size !== 1) throw new Error("the word counts end at " + [...ends].join(", "));`,
   },
   {
     name: "beat-told",

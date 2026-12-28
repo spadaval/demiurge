@@ -34,10 +34,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
-import type { StoryCommand } from "~/story/commands";
+import { lastBeatsStep } from "~/editor/passage-plugin";
 import { sceneOfDocument } from "~/story/scenes";
 import type { DocumentSession } from "~/workspace/document-session";
+import { useAfterPress } from "./after-press";
 import {
   canMatch,
   draftBeat,
@@ -66,11 +66,11 @@ import {
 import { settleTold, tellingSlot } from "./beat-telling";
 import { beatChanged, beatDraft, beatPatch, beatSlot } from "./beat-work";
 import { useStoryNow } from "./co-author-parts";
-import { describeRefusal } from "./environment";
 import { useServices, useStore } from "./hooks";
 import { MenuButton, type MenuItem, menuItems, SEPARATOR } from "./menu";
 import { OnPageFrame } from "./page-frame";
 import {
+  type BeatLinks as BeatLinksChange,
   beatAnchoredBlocks,
   getPassagesController,
   type PassagesState,
@@ -110,7 +110,26 @@ interface Placed {
 /** How near the page's edge a drag scrolls it. */
 const EDGE = 56;
 /** Fields whose own Ctrl+Z is left to the browser. */
-const OWN_UNDO = ".beat-note, .beat-picker, .beat-field";
+const OWN_UNDO = ".beat-note, .beat-picker";
+/** What has words of its own to take back. */
+const TYPED_IN =
+  "input:not([type=radio], [type=checkbox]), textarea, select, [contenteditable=true], .beat-picker";
+/** The step a key asks for, if it asks for one. */
+const stepOf = ({
+  key,
+  altKey,
+  ctrlKey,
+  metaKey,
+  shiftKey,
+}: Pick<
+  globalThis.KeyboardEvent,
+  "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey"
+>): "undo" | "redo" | null => {
+  if (altKey || !(ctrlKey || metaKey)) return null;
+  const pressed = key.toLowerCase();
+  if (pressed === "y") return "redo";
+  return pressed === "z" ? (shiftKey ? "redo" : "undo") : null;
+};
 /** Where the page ends, among the beats' places. */
 const END = "end";
 /** What was just done, and how the writer takes it back. */
@@ -241,7 +260,11 @@ export function Beats({
   useEffect(() => {
     if (readOnly || state.status !== "ready") return;
     for (const beat of wronglyMarked(work, state))
-      void controller.updateBeat(beat.id, { outdated: !beat.outdated });
+      void controller.updateBeat(
+        beat.id,
+        { outdated: !beat.outdated },
+        { by: "app" },
+      );
   }, [work, state, controller, readOnly]);
 
   const measure = useRef(() => {});
@@ -469,6 +492,29 @@ export function Beats({
     const at = state.beats.findIndex((b) => b.id === id);
     add(state.beats[at + 1]?.id ?? null);
   };
+  /** A notice's Undo for the step just made: the one Ctrl+Z takes back, or
+   * `otherwise` once more was written. */
+  const orUndo = (
+    otherwise: () => ReturnType<typeof controller.deleteBeat>,
+  ) => {
+    const step = lastBeatsStep(editor);
+    return () =>
+      step !== null && editor.history.undos.at(-1) === step
+        ? editor.tf.undo()
+        : void run(otherwise);
+  };
+  /** Says what a beat's text was written for, and with Undo what it was. */
+  const planning = (beat: Beat, plan: string | null) => {
+    const was =
+      planOf(drafting.state.get(), controller.state.get(), beat) ?? null;
+    return (direction: "undo" | "redo") =>
+      setPlan(
+        drafting,
+        controller.state.get(),
+        beat.id,
+        direction === "undo" ? was : plan,
+      );
+  };
   const remove = async (beat: Beat) => {
     const index = state.beats.findIndex((b) => b.id === beat.id);
     const blocks = beatAnchoredBlocks(state, beat.id).map((b) => b.id);
@@ -477,7 +523,7 @@ export function Beats({
     if (await run(() => controller.deleteBeat(beat.id))) {
       setUndo({
         said: `Removed “${beat.name}”.`,
-        undo: () => void run(() => controller.restoreBeat(beat, index, blocks)),
+        undo: orUndo(() => controller.restoreBeat(beat, index, blocks)),
       });
       const near = state.beats[index - 1] ?? state.beats[index + 1];
       if (near && root.current?.contains(document.activeElement))
@@ -494,20 +540,24 @@ export function Beats({
     const order = before.filter((id) => id !== beat.id);
     order.splice(index, 0, beat.id);
     if (order.join() === before.join()) return;
-    if (!(await run(() => controller.reorderBeats(order)))) return;
-    const step = editor.history.undos.at(-1);
-    if (hasText(beatAnchoredBlocks(controller.state.get(), beat.id))) {
-      setPlan(drafting, controller.state.get(), beat.id, null);
-      await controller.updateBeat(beat.id, { outdated: true });
-    }
+    const written = hasText(
+      beatAnchoredBlocks(controller.state.get(), beat.id),
+    );
+    const also = written ? planning(beat, null) : undefined;
+    also?.("redo");
+    if (
+      !(await run(() =>
+        controller.reorderBeats(
+          order,
+          written && also ? { stale: beat.id, also } : {},
+        ),
+      ))
+    )
+      return;
     setUndo({
       said: `Moved “${beat.name}”`,
       brief: true,
-      undo: () =>
-        // The same step Ctrl+Z takes back, unless more was written since.
-        editor.history.undos.at(-1) === step
-          ? editor.tf.undo()
-          : void run(() => controller.reorderBeats(before)),
+      undo: orUndo(() => controller.reorderBeats(before)),
     });
     focusBeat(beat.id, from);
   };
@@ -519,24 +569,26 @@ export function Beats({
       ? Promise.resolve()
       : moveTo(beat, to, from);
   };
-  /** Links or unlinks a record, through the story's own commands. */
-  const editLinks = async (command: StoryCommand, undo?: StoryCommand) => {
+  /** Links or unlinks a record. */
+  const editLinks = async (
+    beatId: string,
+    links: BeatLinksChange,
+    label: string,
+    undo?: BeatLinksChange,
+  ) => {
     setProblem(null);
-    // A beat the editor has only just made is stored first.
-    await controller.flush();
-    const saved = await bible.edit(command);
-    const wrong = saved.isErr()
-      ? describeRefusal(saved.error)
-      : saved.value.ok
-        ? null
-        : saved.value.error.message;
-    if (wrong !== null) {
-      setProblem(`The link wasn’t saved. ${wrong}`);
+    const saved = await controller.linkBeat(beatId, links, label);
+    if (saved.isErr()) {
+      setProblem(`The link wasn’t saved. ${describePassageError(saved.error)}`);
       return false;
     }
     setUndo(
       undo
-        ? { said: "Unlinked.", undo: () => void editLinks(undo), brief: true }
+        ? {
+            said: "Unlinked.",
+            undo: orUndo(() => controller.linkBeat(beatId, undo, label)),
+            brief: true,
+          }
         : null,
     );
     return true;
@@ -621,12 +673,7 @@ export function Beats({
         label: beat.flashback ? "Not a flashback" : "Mark as a flashback",
         icon: History,
         run: () =>
-          void editLinks({
-            type: "setBeat",
-            sceneId: scene.id,
-            id: beat.id,
-            flashback: !beat.flashback,
-          }),
+          void editLinks(beat.id, { flashback: !beat.flashback }, "setBeat"),
       },
       {
         label: blocks.length > 0 ? "Remove the beat, keep its text" : "Remove",
@@ -685,33 +732,64 @@ export function Beats({
       }
     };
 
+  const stepBack = (redo: boolean) => {
+    if (redo) editor.tf.redo();
+    else editor.tf.undo();
+    setUndo(null);
+  };
   /**
    * Ctrl+Z in a header with nothing unsaved in it takes back the last change
    * to the scene, which after a move from there is the move.
    */
   const undoKeys = (item: Item) => (event: KeyboardEvent<HTMLElement>) => {
-    const { key, target } = event;
-    const redo = (key.toLowerCase() === "z" && event.shiftKey) || key === "y";
+    const { target } = event;
+    const step = stepOf(event);
     if (
       readOnly ||
-      event.altKey ||
-      !(event.ctrlKey || event.metaKey) ||
-      (key.toLowerCase() !== "z" && !redo) ||
-      item.kind !== "beat" ||
+      step === null ||
+      item.kind === "suggested" ||
       slot.state.get().editing?.id === item.id ||
       (target instanceof HTMLElement && target.closest(OWN_UNDO))
     )
       return;
+    if (item.kind === "new") {
+      const { adding: now } = slot.state.get();
+      if (!now || now.draft.name !== "" || now.draft.holdsBack !== "") return;
+      // The line Enter opened after the last one goes with it.
+      slot.state.set({ ...slot.state.get(), adding: null });
+    }
     event.preventDefault();
     const from =
       target instanceof HTMLElement && target.matches(".beat-grip")
         ? ".beat-grip"
         : ".beat-name";
-    if (redo) editor.tf.redo();
-    else editor.tf.undo();
-    setUndo(null);
-    focusBeat(item.id, from);
+    stepBack(step === "redo");
+    if (item.kind === "beat") focusBeat(item.id, from);
   };
+  // After a beat is removed or added, focus can be on nothing at all.
+  const pageKeys = useRef((_: globalThis.KeyboardEvent) => {});
+  pageKeys.current = (event) => {
+    const step = stepOf(event);
+    const { target } = event;
+    if (
+      readOnly ||
+      step === null ||
+      event.defaultPrevented ||
+      !(target instanceof Element) ||
+      target.closest(TYPED_IN) ||
+      (target !== document.body &&
+        !root.current?.closest(".page-frame")?.contains(target)) ||
+      document.querySelector("[aria-modal=true], dialog[open]")
+    )
+      return;
+    event.preventDefault();
+    stepBack(step === "redo");
+  };
+  useEffect(() => {
+    const press = (event: globalThis.KeyboardEvent) => pageKeys.current(event);
+    document.addEventListener("keydown", press);
+    return () => document.removeEventListener("keydown", press);
+  }, []);
 
   /** A drag of a beat: which one, and the place it would go to. */
   const [drag, setDrag] = useState<{
@@ -817,58 +895,17 @@ export function Beats({
       frame = requestAnimationFrame(scroll);
     };
 
-  /**
-   * Leaving a header closes it, which moves the text under it. After a press
-   * in that text it waits for the press to end, and then scrolls the page by
-   * as much, so the line that was pressed is still under the pointer.
-   */
-  const pressed = useRef<{ line: Element | null; down: boolean } | null>(null);
-  useEffect(() => {
-    const down = (event: PointerEvent) => {
-      const { target } = event;
-      const line =
-        target instanceof Element ? target.closest(".prose > *") : null;
-      pressed.current = { line, down: true };
-    };
-    const up = () => {
-      const press = pressed.current;
-      if (press) press.down = false;
-      // A finger's press moves focus only after it is lifted.
-      setTimeout(() => {
-        if (pressed.current === press) pressed.current = null;
-      }, 300);
-    };
-    document.addEventListener("pointerdown", down, true);
-    document.addEventListener("pointerup", up, true);
-    document.addEventListener("pointercancel", up, true);
-    return () => {
-      document.removeEventListener("pointerdown", down, true);
-      document.removeEventListener("pointerup", up, true);
-      document.removeEventListener("pointercancel", up, true);
-    };
-  }, []);
+  const afterPress = useAfterPress();
   const leave = (item: Item) => (event: ReactFocusEvent<HTMLDivElement>) => {
     if (event.currentTarget.contains(event.relatedTarget)) return;
-    const close = () => {
-      setFocused((now) => (now === item.id ? null : now));
-      // Another window, not another place on the page.
-      if (!document.hasFocus()) return;
-      void (item.kind === "new" ? saveNew() : saveEdit());
-    };
-    const press = pressed.current;
-    if (!press?.line) return close();
-    const { line } = press;
-    const ended = () =>
-      setTimeout(() => {
-        const before = line.getBoundingClientRect().top;
-        flushSync(close);
-        const page = line.closest(".page");
-        if (page && line.isConnected)
-          page.scrollTop += line.getBoundingClientRect().top - before;
-      });
-    if (press.down)
-      document.addEventListener("pointerup", ended, { once: true });
-    else ended();
+    afterPress(
+      () => setFocused((now) => (now === item.id ? null : now)),
+      () => {
+        // Another window, not another place on the page.
+        if (!document.hasFocus()) return;
+        return item.kind === "new" ? saveNew() : saveEdit();
+      },
+    );
   };
 
   /** The notice stays while the pointer or focus is on it. */
@@ -983,7 +1020,10 @@ export function Beats({
         className="beat"
         data-beat={item.id}
         data-on={on || undefined}
-        data-near={caretBeat === item.id || undefined}
+        // One beat is in use at a time, and focus says more than a caret left.
+        data-near={
+          (active === null && !adding && caretBeat === item.id) || undefined
+        }
         data-written={written || undefined}
         data-folded={folded || undefined}
         data-dragged={drag?.id === item.id || undefined}
@@ -996,7 +1036,8 @@ export function Beats({
         style={{ top: placed.tops.get(item.id) ?? 0 }}
         onFocus={({ target }) => {
           // What moves or folds a beat doesn't open it.
-          if (!target.closest(".beat-lead")) setFocused(item.id);
+          if (target.closest(".beat-lead")) return;
+          afterPress(() => setFocused(item.id));
         }}
         onBlur={leave(item)}
         onKeyDown={undoKeys(item)}
@@ -1054,11 +1095,6 @@ export function Beats({
         />
         {saved && (
           <div className="beat-controls">
-            {words !== null && (
-              <span className="beat-count">
-                {words} {words === 1 ? "word" : "words"}
-              </span>
-            )}
             {told && !writing && !readOnly && (
               <span className="beat-told">
                 <span>Updated</span>
@@ -1067,7 +1103,9 @@ export function Beats({
                   onClick={() => {
                     const { id: _, ...from } = told.from;
                     settleTold(documentWork, documentId, item.id);
-                    void controller.updateBeat(item.id, from);
+                    void run(() =>
+                      controller.updateBeat(item.id, from).map(() => undefined),
+                    );
                   }}
                 >
                   Put it back
@@ -1111,6 +1149,12 @@ export function Beats({
                   </button>
                 </span>
               )}
+            {/* After what only some beats have, so that the counts line up. */}
+            {words !== null && (
+              <span className="beat-count">
+                {words} {words === 1 ? "word" : "words"}
+              </span>
+            )}
             {writing ? (
               <>
                 <span className="beat-progress">
@@ -1150,7 +1194,6 @@ export function Beats({
           <BeatLinks
             beat={saved}
             story={story}
-            sceneId={scene.id}
             on={on}
             edit={
               readOnly || bible.state.get().kind !== "ready"
@@ -1185,11 +1228,12 @@ export function Beats({
                   type="button"
                   className="text-action"
                   onClick={() => {
-                    setPlan(drafting, state, item.id, beatBrief(saved));
+                    const also = planning(saved, beatBrief(saved));
+                    also("redo");
                     seeText(drafting, state, [item.id]);
                     void run(() =>
                       controller
-                        .updateBeat(item.id, { outdated: false })
+                        .updateBeat(item.id, { outdated: false }, { also })
                         .map(() => undefined),
                     );
                   }}
@@ -1390,7 +1434,7 @@ ${heldRule}`}
         ) : unwritten.length > 1 && !busy ? (
           <button
             type="button"
-            className="beats-action"
+            className="beats-action beats-draft-all"
             onClick={() => void draftUnwritten(drafting, generation, session)}
           >
             Draft {unwritten.length} unwritten beats

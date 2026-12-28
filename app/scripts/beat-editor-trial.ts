@@ -5,8 +5,9 @@
  * real caret: the headers over the text change nothing about writing it (the
  * same keys in Text, where there are none, leave the same text and caret, and
  * no line of it moves), hidden text is never typed in or lost, a beat dragged
- * or moved by keyboard is one Ctrl+Z and one Redo, and all of it is there after
- * a reload. The scene has beats with text, with a model's text and with none,
+ * or moved by keyboard is one Ctrl+Z and one Redo, as a beat removed or linked
+ * after some typing is, with the typing kept, and all of it is there after a
+ * reload. The scene has beats with text, with a model's text and with none,
  * and a paragraph of no beat.
  *
  * Run `bun run build` first, then `bun run check:beats`. With a folder as its
@@ -406,15 +407,28 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await looked();
 
     step = "linked";
-    await page.evaluate(`(${card(B)}).querySelector(".beat-name").focus()`);
-    await tap(`(${card(B)}).querySelector(".beat-link-add")`);
-    await page.until(`!!document.querySelector(".beat-picker input")`, "it");
-    await page.evaluate(`document.querySelector(".beat-picker input").focus()`);
-    await type("barrel");
-    await page.until(
-      `document.querySelectorAll(".beat-picker [role=option]").length > 0`,
-      "something to link",
-    );
+    const link = async (typed: string) => {
+      await page.evaluate(`(${card(B)}).querySelector(".beat-name").focus()`);
+      await tap(`(${card(B)}).querySelector(".beat-link-add")`);
+      await page.until(`!!document.querySelector(".beat-picker input")`, "it");
+      await page.evaluate(
+        `document.querySelector(".beat-picker input").focus()`,
+      );
+      if (typed) await type(typed);
+      await page.until(
+        `document.querySelectorAll(".beat-picker [role=option]").length > 0`,
+        "something to link",
+      );
+    };
+    const LINKS = `(${card(B)}).querySelectorAll(".beat-link").length`;
+    const linksAre = async (what: string, count: number) => {
+      await page
+        .until(`${LINKS} === ${count}`, "the links")
+        .catch(async () =>
+          same(`the links after ${what}`, await page.evaluate(LINKS), count),
+        );
+    };
+    await link("barrel");
     const cut = await page.evaluate(`(() => {
       const at = document.querySelector(".beat-picker").getBoundingClientRect();
       return at.left < 0 || at.right > innerWidth;
@@ -422,8 +436,64 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     same("whether the picker is cut off", cut, false);
     await saveShot(page, folder, `beats-${width}-picker`);
     await key(page, "Enter", { type: "keyDown", text: "\r" });
-    await page.until(`!!(${card(B)}).querySelector(".beat-link")`, "the link");
+    await linksAre("Enter", 1);
     await looked();
+
+    step = "Ctrl+Z after a link";
+    const unlinked = await words();
+    await caretTo(0, 0);
+    await type("Kept. ");
+    const typed = await words();
+    await link("");
+    await looked();
+    await saveShot(page, folder, `beats-${width}-picker-all`);
+    await key(page, "Enter", { type: "keyDown", text: "\r" });
+    await linksAre("another", 2);
+    await undo();
+    await linksAre("one Ctrl+Z", 1);
+    same("the text after one Ctrl+Z", await words(), typed);
+    await redo();
+    await linksAre("Redo", 2);
+    await undo();
+    await linksAre("Ctrl+Z again", 1);
+    await undoTo(unlinked);
+
+    step = "Ctrl+Z after a beat is removed";
+    await tap(`document.querySelector(".beat-ghost")`);
+    await sleep(200);
+    await type("Three knocks.");
+    const knocked = await words();
+    same("what was typed", knocked.includes("Three knocks."), true);
+    await tap(labelled(`Actions for ${D}`));
+    await tap(
+      `[...document.querySelectorAll("[role=menuitem]")].find((i) => i.textContent.trim() === "Remove")`,
+    );
+    await orderIs("Remove", [B, A, C, E].join("|"));
+    await undo();
+    await orderIs("one Ctrl+Z", [B, A, C, E, D].join("|"));
+    same("the text after one Ctrl+Z", await words(), knocked);
+    await redo();
+    await orderIs("Redo", [B, A, C, E].join("|"));
+    same("the text after Redo", await words(), knocked);
+    await undo();
+    await orderIs("Ctrl+Z again", [B, A, C, E, D].join("|"));
+    await looked();
+    // What is stored agrees, and the text is still the beat's.
+    await sleep(1200);
+    await reload();
+    await goTo();
+    await orderIs("a reload", [B, A, C, E, D].join("|"));
+    same("the text after a reload", await words(), knocked);
+    same(
+      "whether its beat is written",
+      await page.evaluate(`(${card(E)}).dataset.written !== undefined`),
+      true,
+    );
+    await caretTo(knocked.indexOf("Three knocks."), 13);
+    for (let i = 0; i < 13; i++) await key(page, "Backspace");
+    await key(page, "Backspace");
+    await sleep(200);
+    same("the text without it", await words(), unlinked);
 
     step = "reloaded";
     await sleep(1200);
@@ -501,6 +571,8 @@ const IN_PLACE = `(() => {
     const next = [...blocks, ...all(".beat, .beat-ghost").filter((e) => e !== beat)].map(box).filter((b) => b.bottom > bottom + 1).sort((a, b) => a.top - b.top)[0];
     if (next && (next.top < bottom - 1 || next.top > bottom + 40)) wrong.push(beat.ariaLabel + " is " + px(next.top - bottom) + "px above what follows it");
   }
+  const counts = new Set(all(".beat-count").map((e) => px(box(e).right)));
+  if (counts.size > 1) wrong.push("the word counts end at " + [...counts].join(", "));
   const marked = prose.querySelector('[data-block-id="p-ardelia"]');
   const marks = [...document.querySelectorAll(".agent-mark")];
   const markable = document.querySelector(".agent-marks-anchor").checkVisibility();
@@ -522,6 +594,16 @@ const IN_PLACE = `(() => {
   }
   return [...new Set(wrong)];
 })()`;
+
+/** The beats of the demo's scene, the last two not written yet. */
+const DEMO = [
+  "Ardelia touches the sealed door.",
+  "The door knows her, and Kesh says so.",
+  "Below them, the tide turns.",
+  "Kesh lifts the lamp to see her hand.",
+  "She lies to him about what it means.",
+  "From inside, something knocks.",
+] as const;
 
 /** The demo's scene with notes, speakers and a co-author's paragraph. */
 async function layoutAt(origin: string, width: number): Promise<string[]> {
@@ -552,14 +634,7 @@ async function layoutAt(origin: string, width: number): Promise<string[]> {
       `layout-${width}-${String(++shots).padStart(2, "0")}-${after.replaceAll(" ", "-")}`,
     );
   };
-  const [A, B, C, , E, F] = [
-    "Ardelia touches the sealed door.",
-    "The door knows her, and Kesh says so.",
-    "Below them, the tide turns.",
-    "Kesh lifts the lamp to see her hand.",
-    "She lies to him about what it means.",
-    "From inside, something knocks.",
-  ] as const;
+  const [A, B, C, , E, F] = DEMO;
   const focusOn = (name: string) =>
     page.evaluate(`(${card(name)}).querySelector(".beat-name").focus()`);
   const leave = () => page.evaluate("document.activeElement.blur()");
@@ -715,6 +790,255 @@ async function layoutAt(origin: string, width: number): Promise<string[]> {
   return problems;
 }
 
+/**
+ * Presses each control of the page while another beat's header is open above
+ * it, at the top of the page and scrolled. The header closes and the page
+ * moves, and the press must still do what it says, where it was pressed.
+ */
+async function pressAt(origin: string, width: number): Promise<string[]> {
+  const chrome = await openChrome(
+    `${origin}/?demo&agent#/doc/scene-4-2`,
+    "1400,900",
+  );
+  const { page } = chrome;
+  const touch = isTouched(width);
+  const problems: string[] = [];
+  const [A, B, C, , E, F] = DEMO;
+  const NOTICE = `document.querySelector(".beats-notice")`;
+  const ORDER = [...DEMO].join("|");
+  const written = (name: string) =>
+    `(${card(name)}).dataset.written !== undefined`;
+  const back = async (test: string) => {
+    for (let i = 0; i < 6 && !(await page.evaluate(test)); i++) {
+      await page.evaluate("document.activeElement.blur()");
+      await key(page, "z", { modifiers: CTRL });
+      await sleep(150);
+    }
+    await page.until(test, "it to be taken back");
+  };
+  /** Moves without a press, for the notice that says so. */
+  const moveC = async () => {
+    await page.evaluate(`(${card(C)}).querySelector(".beat-name").focus()`);
+    await key(page, "ArrowUp", { modifiers: ALT });
+    await page.until(`!!${NOTICE} && ${NAMES} !== ${quoted(ORDER)}`, "a move");
+  };
+  interface Press {
+    readonly on: string;
+    /** What is true once the press did what it says. */
+    readonly did: string;
+    readonly undo?: () => Promise<unknown>;
+    readonly prepare?: () => Promise<unknown>;
+    /** Written in the open header first, so that leaving it saves. */
+    readonly typed?: string;
+    /** It goes elsewhere, or is no part of the page that moves. */
+    readonly moves?: true;
+  }
+  const MENU = `document.querySelector("[role=menu]")`;
+  const presses: Readonly<Record<string, Press>> = {
+    "the menu": {
+      on: labelled(`Actions for ${C}`),
+      did: `(() => { const menu = ${MENU}?.getBoundingClientRect(); const at = (${labelled(`Actions for ${C}`)}).getBoundingClientRect(); return !!menu && Math.min(Math.abs(menu.top - at.bottom), Math.abs(at.top - menu.bottom)) < 9; })()`,
+      undo: () => key(page, "Escape"),
+    },
+    "the menu, after a new sentence,": {
+      typed: " Again.",
+      on: labelled(`Actions for ${C}`),
+      did: `!!${MENU}`,
+      undo: async () => {
+        await key(page, "Escape");
+        await sleep(1500);
+        await back(`${NAMES} === ${quoted(ORDER)}`);
+      },
+      moves: true,
+    },
+    "the fold arrow": {
+      on: labelled(`Hide the text of ${C}`),
+      did: `!!${labelled(`Show the text of ${C}`)}`,
+      undo: () =>
+        page.evaluate(`(${labelled(`Show the text of ${C}`)})?.click()`),
+    },
+    "a draft's arrow": {
+      on: `(${card(B)}).querySelector("[aria-label='Previous draft']")`,
+      did: `(${card(B)}).querySelector(".beat-drafts > span").textContent === "1 of 2"`,
+      undo: () =>
+        page.evaluate(
+          `(${card(B)}).querySelector("[aria-label='Next draft']").click()`,
+        ),
+    },
+    "another sentence": {
+      on: `(${card(C)}).querySelector(".beat-name")`,
+      did: `document.activeElement === (${card(C)}).querySelector(".beat-name")`,
+    },
+    "the prose": {
+      on: `document.querySelector('.ai-segment [data-slate-string], [data-ai-segment] [data-slate-string]')`,
+      did: `${CARET} !== "not in the prose"`,
+    },
+    "Type here": {
+      on: `document.querySelector('[data-ghost="' + (${card(F)}).dataset.beat + '"]')`,
+      did: `${CARET} !== "not in the prose" && document.activeElement === ${PROSE}`,
+      undo: () => back(`(${WORDS}).every((line) => line !== "")`),
+      // Its line gets the space a written beat has.
+      moves: true,
+    },
+    Draft: {
+      on: `[...(${card(E)}).querySelectorAll("button")].find((b) => b.textContent === "Draft")`,
+      did: written(E),
+      undo: async () => {
+        await sleep(400);
+        await back(`!(${written(E)})`);
+      },
+      moves: true,
+    },
+    "+ Add a beat": {
+      on: `document.querySelector(".beats-add")`,
+      did: `document.activeElement.matches(".beat-name") && document.activeElement.value === ""`,
+      undo: () => key(page, "Escape"),
+      moves: true,
+    },
+    "a button of the notice": {
+      prepare: moveC,
+      on: `(${NOTICE})?.querySelector(".button")`,
+      did: `${NAMES} === ${quoted(ORDER)}`,
+      moves: true,
+    },
+    "a link's record": {
+      on: `(${card(C)}).querySelector(".beat-link > a")`,
+      did: `location.hash.startsWith("#/world")`,
+      undo: async () => {
+        await page.evaluate("history.back()");
+        await page.until(`!!(${card(A)})`, "the scene");
+        await sleep(300);
+      },
+      moves: true,
+    },
+  };
+  try {
+    await setWidth(page, width);
+    await page.until(
+      `!!${PROSE} && document.fonts.status === "loaded" && document.querySelectorAll(".beat").length === 6`,
+      "the scene",
+    );
+    // Room to scroll in a 4K window too.
+    await page.evaluate(
+      `document.head.append(Object.assign(document.createElement("style"), { textContent: ".sheet { padding-bottom: 3000px !important }" })); true`,
+    );
+    // Another draft of one beat, for its arrows.
+    await page.evaluate(`(${card(B)}).querySelector(".beat-note")`);
+    await page.evaluate(`(${card(B)}).querySelector(".beat-name").focus()`);
+    await page.until(`!!(${card(B)}).querySelector(".beat-note")`, "its note");
+    await page.evaluate(`(${card(B)}).querySelector(".beat-note").focus()`);
+    await page.send("Input.insertText", { text: "Colder" });
+    await key(page, "Enter", { type: "keyDown", text: "\r" });
+    await page.until(`!!(${card(B)}).querySelector(".beat-drafts")`, "a draft");
+    await sleep(500);
+    same(
+      "what unlinks or links on a beat not in use",
+      await page.evaluate(
+        `(() => { document.activeElement.blur(); return document.querySelectorAll(".beat:not([data-on]) :is(.beat-link > button, .beat-link-add)").length; })()`,
+      ),
+      0,
+    );
+    for (const scrolled of [false, true]) {
+      // Everything is in a window this tall without scrolling.
+      if (touch)
+        await page.send("Emulation.setDeviceMetricsOverride", {
+          width,
+          height: scrolled ? 915 : 2400,
+          deviceScaleFactor: 1,
+          mobile: false,
+        });
+      for (const [
+        name,
+        { on, did, undo, prepare, typed, moves },
+      ] of Object.entries(presses)) {
+        const where = `${width}px, ${scrolled ? "scrolled" : "at the top"}, ${name} with another header open`;
+        try {
+          await page.evaluate("document.activeElement.blur()");
+          await prepare?.();
+          await page.evaluate(
+            `(${card(A)}).querySelector(".beat-name").focus({ preventScroll: true })`,
+          );
+          await page.until(`(${card(A)}).dataset.on !== undefined`, "a header");
+          if (typed) await page.send("Input.insertText", { text: typed });
+          await sleep(120);
+          await page.evaluate(
+            scrolled
+              ? `(() => { const page = document.querySelector(".page"); const at = (${on}).getBoundingClientRect(); page.scrollTop = Math.max(150, page.scrollTop + at.top - innerHeight / 2); })()`
+              : `document.querySelector(".page").scrollTop = 0`,
+          );
+          await sleep(120);
+          const top = `(${on})?.getBoundingClientRect().top`;
+          const before = (await page.evaluate(top)) as number;
+          await press(page, on, touch);
+          await page.until(did, "what it does").catch(() => {
+            throw new Error("did nothing");
+          });
+          // What closed the menu came a moment after it opened.
+          await sleep(300);
+          if (!(await page.evaluate(did))) throw new Error("did not last");
+          if (await page.evaluate(`(${card(A)})?.dataset.on !== undefined`))
+            throw new Error("left the other header open");
+          if (!scrolled || moves) continue;
+          const after = (await page.evaluate(top)) as number;
+          if (Math.abs(after - before) > 1.5)
+            throw new Error(`moved by ${Math.round(after - before)}px`);
+        } catch (cause) {
+          problems.push(`${where}: ${String(cause)}`);
+          await saveShot(
+            page,
+            folder,
+            `press-${width}-${scrolled ? "scrolled" : "top"}-${name.replaceAll(/\W+/g, "-")}`,
+          );
+        } finally {
+          await undo?.();
+        }
+        await sleep(100);
+      }
+      // The grip, which opens no header and closes none.
+      await page.evaluate(
+        `(${card(A)}).querySelector(".beat-name").focus({ preventScroll: true })`,
+      );
+      await sleep(100);
+      await page.evaluate(
+        `document.querySelector(".page").scrollTop = ${scrolled ? 150 : 0}`,
+      );
+      await sleep(100);
+      await drag(
+        page,
+        labelled(`Move ${C}`),
+        (await page.evaluate(
+          `(${card(B)}).getBoundingClientRect().top - 8`,
+        )) as number,
+        touch,
+      );
+      await page
+        .until(
+          `${NAMES} === ${quoted([A, C, B, ...DEMO.slice(3)].join("|"))}`,
+          "",
+        )
+        .catch(() =>
+          problems.push(
+            `${width}px, ${scrolled ? "scrolled" : "at the top"}: the grip moved nothing with another header open`,
+          ),
+        );
+      await back(`${NAMES} === ${quoted(ORDER)}`);
+    }
+  } catch (cause) {
+    problems.push(`${width}px, presses: ${String(cause)}`);
+    await saveShot(page, folder, `press-${width}-failed`);
+  } finally {
+    await chrome.close();
+  }
+  return problems;
+
+  function same(what: string, found: unknown, wanted: unknown) {
+    if (quoted(found) !== quoted(wanted))
+      problems.push(
+        `${width}px: ${what} is ${quoted(found)}, not ${quoted(wanted)}`,
+      );
+  }
+}
+
 /** Opening and typing in a long scene, the middle of three runs. */
 async function measureAt(origin: string, width: number) {
   const { page, reload, close } = await openWorld(origin, width);
@@ -752,6 +1076,7 @@ try {
           [3840, 875].flatMap((width) => [
             tryAt(origin, width),
             layoutAt(origin, width),
+            pressAt(origin, width),
           ]),
         )
       ).flat(),
