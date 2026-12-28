@@ -112,3 +112,4 @@ All four findings of round 1 held. Each was reproduced in a test that failed bef
 ### Responses
 
 - 1-kx4v.1: fixed in b7bb49dda9e7559ecd72ddfa70ee0e362c7d54bc
+- 1-kx4v.2: fixed in b7bb49dda9e7559ecd72ddfa70ee0e362c7d54bc
