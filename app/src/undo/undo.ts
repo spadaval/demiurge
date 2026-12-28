@@ -62,6 +62,7 @@ import {
   storyToRecords,
   storyWrites,
 } from "../story/store";
+import { parseBeat } from "../story/story";
 import { type TrashTarget, trashedDocuments } from "../story/trash";
 import {
   type Ended,
@@ -85,6 +86,13 @@ import {
   reachOfRestore,
   reachOfUndo,
 } from "./bases";
+import {
+  beatsAt,
+  documentsOfBeats,
+  moveBeats,
+  sceneOfBeatKey,
+  withBeatRows,
+} from "./beats";
 import { idsIn, missingIn, type PartMap, readingsBack } from "./passages";
 import {
   changedRecords,
@@ -145,6 +153,8 @@ export interface Written {
   readonly removedAnnotations: readonly string[];
   /** Documents that are gone, or are in Trash now. */
   readonly closed: readonly string[];
+  /** Documents whose beats, which are the story's, may have changed. */
+  readonly beatsOf: readonly string[];
   readonly collections: ReadonlySet<LoggedCollectionName>;
   /** The IDs of story records that are gone, or are in Trash now. */
   readonly removedRecords: readonly string[];
@@ -156,6 +166,7 @@ export const NOTHING_WRITTEN: Written = {
   annotations: [],
   removedAnnotations: [],
   closed: [],
+  beatsOf: [],
   collections: new Set(),
 };
 
@@ -229,7 +240,7 @@ const reportId = async (undo: string) => `${REPORTS}/${await hashRecord(undo)}`;
  * What they said is read from the log.
  */
 export function loadStayed(
-  storage: Pick<StorageAdapter, "agentRecords" | "history">,
+  storage: Pick<StorageAdapter, "agentRecords" | "history" | "storyRecords">,
   undo: string,
 ): ResultAsync<readonly Stayed[], StorageError> {
   return ResultAsync.fromSafePromise(reportId(undo))
@@ -239,7 +250,13 @@ export function loadStayed(
       const report = data as unknown as UndoReport;
       return storage.history
         .entries(report.change)
-        .map((entries): readonly Stayed[] => withOlder(entries, report.stayed));
+        .andThen((entries) =>
+          storage.storyRecords
+            .list()
+            .map((rows): readonly Stayed[] =>
+              withOlder(entries, report.stayed, rows),
+            ),
+        );
     })
     .orElse((error) =>
       error.kind === "not_found" ? okAsync([]) : errAsync(error),
@@ -262,6 +279,15 @@ export interface World {
   readonly annotations: readonly AnnotationRecord[];
   /** Every record of a tree the change wrote in. */
   readonly trees: readonly StoredTreeRecord[];
+  /** Where the change is of beats, what moving them out of annotations took. */
+  readonly beats?: {
+    /** The story's records as stored, before `story` had them all. */
+    readonly stored: ReadonlyMap<string, StoredStoryRecord>;
+    /** The annotations that held some, without them. */
+    readonly emptied: readonly AnnotationRecord[];
+    /** Each scene's annotation with the paragraphs of its beats, by document. */
+    readonly anchors: ReadonlyMap<string, AnnotationRecord>;
+  };
 }
 
 const absent = <T>(read: ResultAsync<T, StorageError>) =>
@@ -305,6 +331,39 @@ export const trashedRecord = (target: TrashTarget) =>
   target.kind === "document"
     ? `document/${target.id}`
     : storyRecordId(target.kind, target.id);
+
+/**
+ * The world for a change of these scenes' beats. Any that are still in an
+ * annotation are moved into the story, for the write to save with the rest.
+ */
+async function withBeats(
+  storage: StorageAdapter,
+  world: World,
+  scenes: ReadonlySet<string>,
+  now: number,
+): Promise<World> {
+  if (scenes.size === 0) return world;
+  const kept = (await take(storage.annotations.list())).filter(
+    ({ kind }) => kind === PASSAGE_BEATS_KIND,
+  );
+  const { story, emptied } = moveBeats(world.story, kept, scenes, now);
+  const records = new Map(world.records);
+  for (const row of story.values()) {
+    const name = recordName("storyRecords", row.id);
+    const scene = sceneOfBeatKey(row.id);
+    if (records.has(name) || (scene !== null && scenes.has(scene)))
+      records.set(name, row);
+  }
+  for (const record of emptied) {
+    const name = recordName("annotations", record.id);
+    if (records.has(name)) records.set(name, record);
+  }
+  const anchors = new Map(
+    [...kept, ...emptied].map((record) => [record.documentId, record]),
+  );
+  const beats = { stored: world.story, emptied, anchors };
+  return { ...world, records, story, beats };
+}
 
 async function readWorld(
   storage: StorageAdapter,
@@ -404,7 +463,10 @@ const changes = (plan: UndoPlan, collection: LoggedCollectionName) =>
 function isEmptyPassages(record: AnnotationRecord): boolean {
   if (record.kind === PASSAGE_BEATS_KIND)
     return parseBeatsRecord(record).match(
-      ({ beats }) => beats.length === 0,
+      // Where the beats are records, it is the paragraphs on them that count.
+      ({ beats, anchors }) =>
+        beats.length === 0 &&
+        Object.values(anchors).every((beat) => beat === null),
       () => false,
     );
   return (
@@ -456,6 +518,22 @@ function uses(plan: UndoPlan, world: World): Holds {
         holds.set(recordName("storyRecords", owner), "needed");
       else if (old !== row && !had?.has(id)) holds.set(name, "missing");
     }
+  }
+  for (const [name, { collection, key, current, next }] of plan.records) {
+    if (collection !== "storyRecords" || !current || next !== undefined)
+      continue;
+    const beat = world.story.get(key);
+    const data = beat?.kind === "beat" ? parseBeat(beat.data) : null;
+    if (!data?.isOk()) continue;
+    // A paragraph was put on it since.
+    const scene = world.story.get(storyRecordId("scene", data.value.sceneId));
+    const held = scene && world.beats?.anchors.get(documentOf(scene) ?? "");
+    const left =
+      held && plannedOr(plan, recordName("annotations", held.id), held);
+    const isOn = [...splitRecord("annotations", left)].some(
+      ([part, on]) => part.startsWith("anchor:") && on === data.value.id,
+    );
+    if (isOn) holds.set(name, "needed");
   }
   for (const [
     name,
@@ -859,7 +937,22 @@ export async function writesOf(
       !plan.records.has(recordName("annotations", record.id))
     )
       writes.push({ kind: "deleteAnnotation", id: record.id });
-  if (changes(plan, "storyRecords").length > 0) {
+  // Beats leave an annotation only together with the change that is of them.
+  const emptied =
+    writes.length > 0 || changes(plan, "storyRecords").length > 0
+      ? (world.beats?.emptied ?? [])
+      : [];
+  for (const record of emptied) {
+    const name = recordName("annotations", record.id);
+    const planned = plan.records.get(name);
+    if (planned && planned.next !== planned.current) continue;
+    writes.push({ kind: "saveAnnotation", record });
+    annotations.push(record);
+    collections.add("annotations");
+  }
+  const beatsOf = new Set<string>();
+  const changedStory = changes(plan, "storyRecords");
+  if (changedStory.length > 0 || emptied.length > 0) {
     const candidate = candidateStory(plan, world);
     const story = takeNow(readStory(candidate));
     for (const id of world.story.keys())
@@ -869,9 +962,11 @@ export async function writesOf(
       if (!before.has(trashedRecord(target)))
         removedRecords.push(trashedRecord(target));
     const rows = takeNow(storyToRecords(story));
-    writes.push(...(await storyWrites([...world.story.values()], rows, now)));
+    const stored = world.beats?.stored ?? world.story;
+    writes.push(...(await storyWrites([...stored.values()], rows, now)));
     for (const id of trashedDocuments(story))
       if (!world.trashed.has(id)) closed.add(id);
+    for (const id of documentsOfBeats(world.story, candidate)) beatsOf.add(id);
   }
   return {
     writes,
@@ -880,6 +975,7 @@ export async function writesOf(
       annotations,
       removedAnnotations,
       closed: [...closed],
+      beatsOf: [...beatsOf].filter((id) => !closed.has(id)),
       collections,
       removedRecords,
     },
@@ -887,9 +983,10 @@ export async function writesOf(
 }
 
 /** The documents a write reaches, whose open editors have to be held. */
-export const reached = ({ documents, annotations, closed }: Written) =>
+export const reached = ({ documents, annotations, closed, beatsOf }: Written) =>
   new Set(
     [
+      ...beatsOf,
       ...documents.map(({ id }) => id),
       ...annotations.map(({ documentId }) => documentId),
       ...closed,
@@ -1249,8 +1346,8 @@ export function undoChange(
         const saved = await take(current.history.entries(tried.change));
         if (saved.length > 0) return tried;
       }
-      const entries = await take(current.history.entries(change));
-      if (entries.length === 0)
+      const logged = await take(current.history.entries(change));
+      if (logged.length === 0)
         throw new Halt<UndoError>({ kind: "no_change", change });
       const { undone, latest, times } = await take(undoState(current, change));
       if (undone)
@@ -1260,7 +1357,16 @@ export function undoChange(
           stayed: await take(loadStayed(current, latest as string)),
           written: NOTHING_WRITTEN,
         };
-      const world = await readWorld(current, placesOf(entries));
+      const { entries, scenes } = withBeatRows(
+        logged,
+        await take(current.storyRecords.list()),
+      );
+      const world = await withBeats(
+        current,
+        await readWorld(current, placesOf(entries)),
+        scenes,
+        now,
+      );
       const keep: Holds = new Map();
       const used = new Map<RecordName, Set<string>>();
       const needed = new Map<RecordName, Set<string>>();
@@ -1520,7 +1626,8 @@ export function putBack(
       async next(current, world, now) {
         const held = world.records.get(name);
         const entries = await take(current.history.entries(change));
-        const [stay] = withOlder(entries, [left]) as [Stayed];
+        const rows = world.story.values();
+        const [stay] = withOlder(entries, [left], rows) as [Stayed];
         if (isBack(stay, held)) return new Map();
         if (!canPutBack(stay, held))
           throw new Halt<UndoError>({ kind: "refused", reason: "removed" });
@@ -1690,7 +1797,14 @@ export function restoreMoment(
           if (!sameRecord("annotations", record, changed))
             next.set(name, changed);
         };
-        await annotation(beats, (older, was) => beatsBack(older, was, back));
+        const there = beatsAt(
+          document,
+          world.story.values(),
+          world.records.get(recordName("annotations", beats)),
+        );
+        await annotation(beats, (older, was) =>
+          beatsBack(older, was, back, there),
+        );
         if (block === undefined)
           await annotation(branches, (older, was) =>
             readingsBack(older, was, parts),
@@ -1728,16 +1842,22 @@ export function restoreMoment(
   );
 }
 
-/** The beats as they are, with those of `blocks` as `then` had them. */
+/**
+ * The paragraphs' beats as they are, with those of `blocks` as `then` had
+ * them, where the beat is one of the scene's still (`there`).
+ */
 function beatsBack(
   then: PartMap,
   now: PartMap,
   blocks: readonly string[],
+  there: ReadonlySet<string>,
 ): PartMap {
   const parts = new Map(now);
+  // With no record of which paragraph is on which beat, there is no outline.
+  if (now.size === 0) return parts;
   for (const id of blocks) {
     const beat = then.get(`anchor:${id}`);
-    if (typeof beat === "string" && now.has(`beat:${beat}`))
+    if (typeof beat === "string" && there.has(beat))
       parts.set(`anchor:${id}`, beat);
   }
   return parts;

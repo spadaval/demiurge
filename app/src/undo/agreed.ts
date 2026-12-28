@@ -6,6 +6,7 @@
  * listed. If one has it, it stays.
  */
 import type { JsonValue } from "../storage/types";
+import { basesAsRecords, beatName, sceneName } from "../sync/combine/beats";
 import {
   conflictRecord,
   type ListedText,
@@ -32,7 +33,7 @@ export function agreedBase(
   states: readonly World[],
   sides: readonly [World, World],
 ): World {
-  const [first, ...rest] = states;
+  const [first, ...rest] = basesAsRecords(states);
   if (first && rest.length === 0) return first;
   return withSettled(rest.reduce(agreeOn, first ?? new Map()), states, sides);
 }
@@ -132,8 +133,8 @@ const byKey = (texts: readonly ListedText[]) =>
   new Map(texts.map((text) => [listedKey(text), text]));
 
 const SCENE_ORDER: RecordName = nameOf("storyRecords", "sceneOrder");
-const sceneName = (id: string) =>
-  nameOf("storyRecords", `scene/${encodeURIComponent(id)}`);
+const SCENES = nameOf("storyRecords", "scene/");
+const BEATS = "data:beats";
 
 function agreeOn(a: World, b: World): World {
   const agreed = new Map<RecordName, Held>();
@@ -146,6 +147,21 @@ function agreeOn(a: World, b: World): World {
         : agreedParts(held, other);
     if (parts)
       agreed.set(name, parts === held.parts ? held : { ...held, parts });
+  }
+  // A scene has the beats that both say it has, and that they agree on.
+  for (const [name, held] of agreed) {
+    if (!name.startsWith(SCENES)) continue;
+    const lists = [a, b].map(
+      (world) => namesIn(world.get(name)?.parts.get(BEATS)) ?? [],
+    ) as [string[], string[]];
+    const id = decodeURIComponent(held.key.slice("scene/".length));
+    const beats = both(...lists).filter((beat) =>
+      agreed.has(beatName(id, beat)),
+    );
+    if (beats.length === lists[0].length && held === a.get(name)) continue;
+    const parts = new Map(held.parts).set(BEATS, beats);
+    if (beats.length === 0) parts.delete(BEATS);
+    agreed.set(name, { ...held, parts });
   }
   // A scene they differ on has no place in the order either.
   const order = agreed.get(SCENE_ORDER);

@@ -258,7 +258,7 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
     const undoneAnnotated =
       of === change ? annotated : await loadAnnotated(storage, undoneEntries);
     const stays: StayView[] = [];
-    for (const stay of withOlder(undoneEntries, stayed)) {
+    for (const stay of withOlder(undoneEntries, stayed, names.rows.values())) {
       const current = unwrap(await loadCurrent(storage, stay));
       if (isBack(stay, current)) continue;
       stays.push({

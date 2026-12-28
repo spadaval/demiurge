@@ -20,6 +20,8 @@ import {
 import type { JsonValue } from "../storage/types";
 import { isConflictKey } from "../sync/combine/conflicts";
 import { emptyTimeline } from "../time/timeline";
+import { withBeatRows } from "./beats";
+import type { StoryRow } from "./references";
 
 /** Why something a change did is still there after an undo. */
 export type StayReason =
@@ -129,7 +131,18 @@ export const isListPart = (
   part: string,
 ) =>
   isList(part) ||
-  (collection === "storyRecords" && key === "sceneOrder" && part === "data");
+  (collection === "storyRecords" && key === "sceneOrder" && part === "data") ||
+  isBeatOrder(collection, key, part);
+
+/** A scene's list of its beats, each of which is a record of its own. */
+const isBeatOrder = (
+  collection: LoggedCollectionName,
+  key: string,
+  part: string,
+) =>
+  collection === "storyRecords" &&
+  key.startsWith("scene/") &&
+  part === "data:beats";
 
 /** The part that holds item `id` of `list`. */
 function itemPart(of: string, id: string): string {
@@ -275,19 +288,33 @@ function olderOf(
       );
 }
 
-/** What stayed when the change with `entries` was undone, with what it said. */
+/**
+ * What stayed when the change with `entries` was undone, with what it said.
+ * `rows` are the story's records as they are, by which a beat's part can be
+ * one that the log has in its document's annotation (`./beats.ts`).
+ */
 export function withOlder(
   entries: readonly HistoryEntry[],
   stayed: readonly StayedPart[],
+  rows: Iterable<StoryRow>,
 ): Stayed[] {
-  const records = changedRecords(entries);
-  return stayed.map(({ collection, key, part, reason }) => ({
-    collection,
-    key,
-    part,
-    reason,
-    older: olderOf(records.get(recordName(collection, key)) ?? [], part),
-  }));
+  const logged = changedRecords(entries);
+  const said = changedRecords(withBeatRows(entries, rows).entries);
+  return stayed.map(({ collection, key, part, reason }) => {
+    const name = recordName(collection, key);
+    const has = (changes: readonly RecordChange[] | undefined) =>
+      changes?.some(
+        ({ parts }) => part === null || parts.some((p) => p.part === part),
+      );
+    const changes = has(said.get(name)) ? said.get(name) : logged.get(name);
+    return {
+      collection,
+      key,
+      part,
+      reason,
+      older: olderOf(changes ?? [], part),
+    };
+  });
 }
 
 /** Undoes a record's changes, newest first. */
@@ -300,6 +327,8 @@ function undoRecord(
   used: ReadonlySet<string>,
   /** Parts that stay as they are, because something written since uses them. */
   needed: ReadonlySet<string>,
+  /** Whether a beat of this scene is there once its own record is undone. */
+  hasBeat: (id: string) => boolean,
 ) {
   let state: Parts | null =
     current === undefined ? null : new Map(splitRecord(collection, current));
@@ -539,6 +568,20 @@ function undoRecord(
     for (const change of changed) {
       const { part, before, after } = change;
       if (isList(part)) continue;
+      if (isBeatOrder(collection, key, part)) {
+        const [was, left] = [list(before), list(after)];
+        const { items, movedSince } = restoreList(
+          list(parts.get(part)),
+          was,
+          left,
+          new Set(left.filter((id) => !was.includes(id) && !hasBeat(id))),
+          new Set(was.filter((id) => !left.includes(id) && hasBeat(id))),
+        );
+        if (movedSince) block(part, "changed");
+        if (items.length > 0) parts.set(part, items);
+        else parts.delete(part);
+        continue;
+      }
       if (listed.has(part) && (before === undefined || after === undefined))
         continue;
       plain(parts, change);
@@ -673,7 +716,10 @@ export function changedRecords(
 
 export function planUndo(
   entries: readonly HistoryEntry[],
-  /** Each record in `changedRecords(entries)` as it is; absent when it isn't. */
+  /**
+   * Each record in `changedRecords(entries)` as it is, and every beat of the
+   * scenes among them; absent when it isn't there.
+   */
   current: ReadonlyMap<RecordName, unknown>,
   now: number,
   /** Records to leave as they are, and why. */
@@ -685,8 +731,22 @@ export function planUndo(
 ): UndoPlan {
   const records = new Map<RecordName, RecordPlan>();
   const stayed: Stayed[] = [];
-  for (const [name, changes] of changedRecords(entries)) {
+  // A scene lists the beats that are there, so their records come first.
+  const isScene = ([name]: readonly [RecordName, unknown]) =>
+    Number(name.startsWith("storyRecords/scene/"));
+  const changed = [...changedRecords(entries)].sort(
+    (a, b) => isScene(a) - isScene(b),
+  );
+  for (const [name, changes] of changed) {
     const { collection, key } = changes[0] as RecordChange;
+    const hasBeat = (id: string) => {
+      const beat = recordName(
+        "storyRecords",
+        `${key.replace("scene/", "beat/")}/${encodeURIComponent(id)}`,
+      );
+      const planned = records.get(beat);
+      return planned ? planned.next !== undefined : current.has(beat);
+    };
     const held = current.get(name);
     const newestFirst = [...changes].reverse();
     const created = changes[0]?.before === null;
@@ -697,6 +757,7 @@ export function planUndo(
       newestFirst,
       used.get(name) ?? NONE,
       needed.get(name) ?? NONE,
+      hasBeat,
     );
     const reason = keep.get(name);
     let next: unknown =

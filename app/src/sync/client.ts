@@ -53,6 +53,7 @@ import { checkStoredRecord, type WorldFileError } from "~/storage/world-file";
 import { storyFromRecords } from "~/story/store";
 import { trashedDocuments } from "~/story/trash";
 import { doubtBases, reachOfReceived } from "~/undo/bases";
+import { documentsOfBeats } from "~/undo/beats";
 import { inQueues, NOTHING_WRITTEN, type Written } from "~/undo/undo";
 import type { Unheld } from "~/workspace/workspace";
 import { type BundleError, decodeBundle, encodeBundle } from "./bundle";
@@ -633,22 +634,34 @@ function writtenBy(
   const story = of("storyRecords");
   const trashed = (rows: readonly StoredStoryRecord[]) =>
     storyFromRecords(rows).map(trashedDocuments).unwrapOr(new Set<string>());
-  const hidden = story.some(({ key }) => key.startsWith("trash/"))
+  // Only these can hide a document or change what its editor shows.
+  const shown = story.some(({ key }) => /^(trash|beat|scene)\//.test(key))
     ? stored(storage.storyRecords.list()).map((held) => {
+        const was = new Map(held.map((row) => [row.id, row]));
+        const is = new Map(was);
+        for (const key of gone("storyRecords")) is.delete(key);
+        for (const row of kept<StoredStoryRecord>("storyRecords"))
+          is.set(row.id, row);
+        const beatsOf = documentsOfBeats(was, is);
+        if (!story.some(({ key }) => key.startsWith("trash/")))
+          return { closed: [], beatsOf };
         const before = trashed(held);
-        const changed = new Set(story.map(({ key }) => key));
-        const after = trashed([
-          ...held.filter(({ id }) => !changed.has(id)),
-          ...kept<StoredStoryRecord>("storyRecords"),
-        ]);
-        return [...after].filter((id) => !before.has(id));
+        const after = trashed([...is.values()]);
+        const closed = [...after].filter((id) => !before.has(id));
+        return { closed, beatsOf };
       })
-    : okAsync<string[], SyncError>([]);
-  return hidden.map((closed) => ({
+    : okAsync<{ closed: string[]; beatsOf: string[] }, SyncError>({
+        closed: [],
+        beatsOf: [],
+      });
+  return shown.map(({ closed, beatsOf }) => ({
     documents: kept<StoredDocument>("documents"),
     annotations: kept<AnnotationRecord>("annotations"),
     removedAnnotations: gone("annotations"),
     closed: [...gone("documents"), ...closed],
+    beatsOf: beatsOf.filter(
+      (id) => !closed.includes(id) && !gone("documents").includes(id),
+    ),
     collections: new Set(records.map(({ collection }) => collection)),
     removedRecords: gone("storyRecords"),
   }));

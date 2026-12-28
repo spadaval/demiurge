@@ -162,7 +162,7 @@ export function withSceneBeats(
 }
 
 /** What the scene lists, then the old ones in their order, then the rest. */
-function joined(
+export function joinedBeats(
   scene: Pick<Scene, "beats">,
   own: readonly Beat[],
   old: readonly Beat[],
@@ -191,7 +191,7 @@ export function mergeLegacyAnnotationBeats(
     const old = scene && legacyBeats(annotation, scene.id);
     if (!old) continue;
     const own = beatsOfScene(next, scene.id);
-    next = withSceneBeats(next, scene.id, joined(scene, own, old));
+    next = withSceneBeats(next, scene.id, joinedBeats(scene, own, old));
   }
   return next;
 }
@@ -210,6 +210,25 @@ export const loadBeats = <E>(
         mergeLegacyAnnotationBeats(story, annotations),
       ),
     );
+
+/** What stored story records say of scenes, for `sceneOfBeats`. */
+export const linkedScenes = (
+  rows: Iterable<{ readonly kind: string; readonly data: JsonValue }>,
+) =>
+  [...rows].flatMap(({ kind, data }) =>
+    kind === "scene" && isJson(data) && typeof data.id === "string"
+      ? [
+          {
+            id: data.id,
+            documentId:
+              typeof data.documentId === "string" ? data.documentId : "",
+            beats: (Array.isArray(data.beats) ? data.beats : []).filter(
+              (id) => typeof id === "string",
+            ),
+          },
+        ]
+      : [],
+  );
 
 /** The beats of a stored story couldn't be read. */
 export interface BeatsUnreadable {
@@ -232,20 +251,7 @@ export function loadOutline(
     .listOfKind("scene")
     .mapErr((error): StorageError | BeatsUnreadable => error)
     .andThen((rows) => {
-      const scenes = rows.flatMap(({ data }) =>
-        isJson(data) && typeof data.id === "string"
-          ? [
-              {
-                id: data.id,
-                documentId:
-                  typeof data.documentId === "string" ? data.documentId : "",
-                beats: (Array.isArray(data.beats) ? data.beats : []).filter(
-                  (id) => typeof id === "string",
-                ),
-              },
-            ]
-          : [],
-      );
+      const scenes = linkedScenes(rows);
       const scene = sceneOfBeats({ scenes }, documentId);
       const old = annotation
         ? (legacyBeats(annotation, scene?.id ?? "") ?? [])
@@ -258,7 +264,7 @@ export function loadOutline(
             .map(({ data }) => parseBeat(data)),
         )
           .map((beats) =>
-            joined(scene, beatsOfScene({ scenes, beats }, scene.id), old),
+            joinedBeats(scene, beatsOfScene({ scenes, beats }, scene.id), old),
           )
           .mapErr(
             (reason): BeatsUnreadable => ({ kind: "beats_unreadable", reason }),

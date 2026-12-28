@@ -12,6 +12,7 @@ import { describeEra } from "../story/eras";
 import { isScratchpadId } from "../story/scratchpad-id";
 import { WORLD_ENTITY_KIND_WORDS, type WorldEntityKind } from "../story/story";
 import { sceneOfEvent, WORLD_FRAME } from "../time/timeline";
+import { withBeatRows } from "./beats";
 import { changedRecords, type Stayed, samePart } from "./plan";
 import { idKinds, ownsDocument, type StoryRow } from "./references";
 
@@ -129,6 +130,7 @@ const GROUP_OF: Readonly<Record<string, Group>> = {
 const KINDS: Readonly<Record<string, string>> = {
   object: "Object",
   scene: "Scene",
+  beat: "Beat",
   chapter: "Chapter",
   book: "Book",
   event: "Event",
@@ -191,6 +193,7 @@ const HIDDEN = new Set([
   "updatedAt",
   "kind",
   "documentId",
+  "sceneId",
   "version",
 ]);
 
@@ -239,6 +242,12 @@ function createNaming({ rows, documents }: Names) {
     if (!isFields(value) || typeof value.kind !== "string") return "";
     if (value.kind === "candidate")
       return row("openQuestion", value.questionId);
+    if (value.kind === "beat") {
+      const beat = rows.get(
+        `${rowId("beat", textOf(value.sceneId))}/${encodeURIComponent(textOf(value.id))}`,
+      );
+      return beat ? nameOf(beat) : "something removed since";
+    }
     if (value.kind === "document")
       return documents.has(textOf(value.id)) ? document(textOf(value.id)) : "";
     return depth > 2 ? "" : row(value.kind, value.id);
@@ -385,7 +394,13 @@ const LISTS: Readonly<Record<string, string>> = {
   branches: "Earlier versions",
   versions: "Earlier versions",
 };
-const listName = (part: string) => LISTS[part.split(":")[0] ?? ""];
+const listName = (collection: LoggedCollectionName, part: string) =>
+  // Of a story record only a scene's beats are, which are records themselves.
+  collection === "storyRecords"
+    ? part === "data:beats"
+      ? LISTS.beats
+      : undefined
+    : LISTS[part.split(":")[0] ?? ""];
 
 function reordered(
   before: JsonValue | undefined,
@@ -407,6 +422,7 @@ function describePart(
   names: Naming,
 ): { label: string; say(value: JsonValue): string } | null {
   if (collection === "storyRecords") {
+    if (listName(collection, part) !== undefined) return null;
     if (part === "data")
       return {
         label: kindOf({ id: "", kind, data: null }),
@@ -534,6 +550,8 @@ function createSubjects(names: Names) {
       case "object":
       case "entity":
         return of("article");
+      case "beat":
+        return of("scene", rowId("scene", textOf(data.sceneId)));
       case "placement":
       case "reveal":
         return of("scene", rowId("scene", textOf(data.scene)));
@@ -770,7 +788,8 @@ export function describeChange(
   names: Names,
   annotated: ReadonlyMap<string, string> = new Map(),
 ): ShownChange | null {
-  const folded = fold(entries).filter(({ collection, key, created }) => {
+  const said = withBeatRows(entries, names.rows.values()).entries;
+  const folded = fold(said).filter(({ collection, key, created }) => {
     const kind = key.split("/")[0] ?? "";
     return (
       collection !== "storyRecords" ||
@@ -802,6 +821,9 @@ export function describeChange(
         subjects.naming,
         subject.name,
       );
+      // Only which paragraph is on which beat, which is no news by itself.
+      if (collection === "annotations" && parts.has("beats") && whole === "")
+        continue;
       shown.push({
         key: "whole",
         label:
@@ -815,8 +837,8 @@ export function describeChange(
       });
     } else
       for (const [part, { before, after }] of parts) {
-        const list = listName(part);
-        if (list !== undefined && collection !== "storyRecords") {
+        const list = listName(collection, part);
+        if (list !== undefined) {
           if (reordered(before, after))
             shown.push({ key: part, label: list, before: null, after: null });
           continue;
@@ -875,7 +897,7 @@ export function describeStay(
   annotated: ReadonlyMap<string, string> = new Map(),
 ): ShownStay {
   const { collection, key, part, older, reason } = stay;
-  const folded = fold(entries);
+  const folded = fold(withBeatRows(entries, names.rows.values()).entries);
   const subjects = createSubjects(withLogged(folded, names));
   const record = folded.find(
     (f) => f.collection === collection && f.key === key,
@@ -896,7 +918,7 @@ export function describeStay(
         ? sayWhole(collection, own, Object.entries(older), subjects.naming)
         : null,
     };
-  const list = collection === "storyRecords" ? undefined : listName(part);
+  const list = listName(collection, part);
   const described =
     list === undefined
       ? describePart(collection, own, part, subjects.naming)

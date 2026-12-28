@@ -255,14 +255,22 @@ function keepChange(was: Kept | undefined, change: RecordChange): Kept {
   return lost.size === 0 ? now : { ...now, lost };
 }
 
+/** What `remember` makes of a world and the changes to it. */
+export interface Remembered {
+  readonly world: KeptWorld;
+  readonly sources: Sources;
+  /** The entries that led there. */
+  readonly entries: readonly HistoryEntry[];
+}
+
 /**
  * A world after `entries`, in order, as `replay` makes it, but nothing in it
  * is forgotten: what was deleted keeps its last contents.
  */
 export function remember(
   world: KeptWorld,
-  entries: readonly Pick<HistoryEntry, "records" | "device" | "change">[],
-): { readonly world: KeptWorld; readonly sources: Sources } {
+  entries: readonly HistoryEntry[],
+): Remembered {
   const next = new Map(world);
   const sources = new Map<string, Source>();
   let nth = 0;
@@ -279,5 +287,5 @@ export function remember(
       for (const { part, after } of record.parts)
         note(part, after === undefined);
     }
-  return { world: next, sources };
+  return { world: next, sources, entries };
 }
