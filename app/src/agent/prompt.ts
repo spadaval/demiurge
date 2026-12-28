@@ -109,6 +109,8 @@ starts with context from that moment. Later tool results supersede it.
   whole set. Use run for repetitive or conditional work, remove for deletions.
   Review dropped links, overwritten text and contradictions. Inspect suspected
   stale records and repair what is wrong.
+- simulate saves nothing. Write from it only what the writer wants, in one
+  write. If a character won't do what the plot needs, offer the changes upstream.
 - People, organizations and other beings with agency are actors. Places,
   cultures and systems are entities. Event summaries are truth, versions are
   accounts, knowledge is belief. Distinguish causes from time order. Track
@@ -134,8 +136,8 @@ const CHANGED_TOOLS_HEADING = "# Your tools have changed";
 const CHANGED_TOOLS = `${CHANGED_TOOLS_HEADING}
 
 Some tools named above or used earlier in this conversation are gone. The ones
-you have now are search, read, write, editProse, remove, check and run, and
-they do all that the old ones did. write creates and changes every kind of record, any
+you have now are search, read, write, editProse, remove, check, simulate and run,
+and they do all that the old ones did. write creates and changes every kind of record, any
 number in one call, and refs stay as they were.`;
 
 /** How the tools before the six were named: `addActor`, `readerOrder`. */

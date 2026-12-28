@@ -33,7 +33,6 @@ import {
   isRecord,
   isThere,
   listAll,
-  type Readable,
   readableText,
   readLines,
   SEARCH_KINDS,
@@ -41,7 +40,7 @@ import {
   searchRecords,
   toldLines,
 } from "../story/reading";
-import { formatRef, parseRef } from "../story/refs";
+import { formatRef } from "../story/refs";
 import {
   enabledRules,
   type RuleRun,
@@ -76,20 +75,14 @@ import {
   suspectData,
 } from "../story/tools";
 import { activeStory } from "../story/trash";
-import { isWorldKind } from "../story/world-refs";
-import {
-  beforeRemove,
-  planRemove,
-  planWrite,
-  type Removable,
-} from "../story/write";
+import { beforeRemove, planRemove, planWrite } from "../story/write";
 import {
   compactWriteSchema,
   idOf,
-  isContainer,
   WRITE,
   type WriteArgs,
 } from "../story/write-schema";
+import { readable, removable, SUPPOSE } from "./edit-args";
 import {
   blocksOf,
   EDIT_PROSE,
@@ -97,26 +90,12 @@ import {
   type LiveCall,
   type ProseRead,
   readProse,
+  refused,
 } from "./prose-tools";
 import { runScript } from "./script";
+import { simulate, simulationLines } from "./simulate";
 import { edit, mistakes, unreadLines } from "./story-edit";
 
-/** `actor:mara`, `chapter:one`, `world` or `rules`. */
-const readable: Schema<Readable> = convert(
-  string(),
-  (text): Result<Readable, string> => {
-    if (text === "world" || text === "rules") return ok({ kind: text });
-    const kind = text.slice(0, text.indexOf(":"));
-    if (!isContainer(kind) && !isWorldKind(kind)) return parseRef(text);
-    const id = idOf(kind).parse(text, "");
-    return id.isOk() ? ok({ kind, id: id.value }) : err(`must be ${kind}:id`);
-  },
-);
-const removable: Schema<Removable> = convert(readable, (target) =>
-  target.kind === "world" || target.kind === "rules"
-    ? err(`can't be ${target.kind}`)
-    : ok(target),
-);
 const record: Schema<Ref> = convert(readable, (target) =>
   isRecord(target) ? ok(target) : err(`must be a record, not ${target.kind}`),
 );
@@ -146,26 +125,6 @@ const REMOVE = object(
   { refs: array(removable), restore: array(removable) },
 );
 
-/** An edit to weigh and not make: what `write` takes, and what to remove. */
-const SUPPOSE: Schema<{ write: WriteArgs; remove: Removable[] }> = {
-  json: {
-    type: "object",
-    description:
-      "An edit as write takes it, and remove: refs. Says what it would break, fix or move, and saves nothing",
-  },
-  parse(value, path) {
-    const given: { [key: string]: unknown } =
-      typeof value === "object" && !Array.isArray(value) ? { ...value } : {};
-    const { remove: gone, ...rest } = given;
-    const write = WRITE.parse(Object.keys(given).length ? rest : value, path);
-    const remove = array(removable).parse(gone ?? [], `${path}.remove`);
-    return write.isOk() && remove.isOk()
-      ? ok({ write: write.value, remove: remove.value })
-      : err(
-          [write, remove].flatMap((each) => (each.isErr() ? each.error : [])),
-        );
-  },
-};
 const CHECK = object(
   {},
   {
@@ -174,6 +133,17 @@ const CHECK = object(
       "Instead, what turns in each scene, and set-ups, questions and threads gone quiet",
     ),
     suppose: SUPPOSE,
+  },
+);
+const SIMULATE = object(
+  { actors: array(idOf("actor", "actor ref")) },
+  {
+    atEvent: idOf("event", "What is about to happen"),
+    scene: idOf("scene", "Where beats go. Alone, it needs a dated opening"),
+    situation: string(
+      "What the characters see around them, who is there. They read it, so no secrets",
+    ),
+    directorNotes: string("For the director only"),
   },
 );
 const RUN = object({ code: string("The body of an async function") });
@@ -256,6 +226,13 @@ Give each detail one home. Use actors.memberOf for group ties, relationships for
     "List contradictions, what breaks the world's rules, and gaps. With refs, those about them, and the records and prose that may depend on them. A rule's ref runs it. suppose weighs an edit before you make it.",
     CHECK,
     check,
+  ),
+  tool(
+    "simulate",
+    "query",
+    "Play a moment forward. Each actor is played by a model that has only what they know then, and a director who sees everything makes beats of their moves, or suggests changes upstream. Saves nothing. Costs a model call for each actor and one more, so use it when the writer asks what characters would do. Not for scripts.",
+    SIMULATE,
+    playOut,
   ),
   tool(
     SCRIPT_TOOL,
@@ -735,6 +712,48 @@ function check(
       },
     );
   });
+}
+
+/** Plays a moment out (`./simulate.ts`). What came of it is only told. */
+function playOut(
+  input: LiveCall,
+  { actors, atEvent, scene, situation, directorNotes }: Infer<typeof SIMULATE>,
+): ResultAsync<StoryToolRun, StoryStoreError> {
+  const { model, storage, rules, signal, now } = input;
+  if (model === undefined || input.script)
+    return okAsync(
+      refused("simulate", "not_available", "There is no model to play it."),
+    );
+  return loadBeats(storage, loadStory).andThen((story) =>
+    simulate(
+      story,
+      {
+        actorIds: actors,
+        atEventId: atEvent,
+        sceneId: scene,
+        situation,
+        directorNotes,
+      },
+      { model, storage, sandbox: rules?.sandbox, signal, now },
+    )
+      .map((run) =>
+        answer(input, simulationLines(story, run), {
+          refs: [
+            ...run.players.map(({ actorId }) => `actor:${actorId}`),
+            ...(scene === undefined ? [] : [`scene:${scene}`]),
+          ],
+          status: run.status,
+          // The requests hold what was sent, and these what came back.
+          calls: [
+            ...run.players,
+            ...(run.director === null ? [] : [run.director]),
+          ].map(({ requestId, reply }) => ({ request: requestId, reply })),
+        }),
+      )
+      .orElse(({ path, message }) =>
+        okAsync(mistakes("simulate", [{ path, message }], false)),
+      ),
+  );
 }
 
 /** What a supposed edit would do, as lines, or what is wrong with it. */

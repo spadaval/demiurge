@@ -348,10 +348,10 @@ describe("tools", () => {
     const offered = (
       stub.received[0]?.tools as { function: { name: string } }[]
     ).map((t) => t.function.name);
-    expect(offered).toEqual(["search", "read", "check"]);
+    expect(offered).toEqual(["search", "read", "check", "simulate"]);
     const [edit, query] = toolResults(stub.received[1]);
     expect(edit).toBe(
-      "write is not a tool of this session. The tools are search, read, check.",
+      "write is not a tool of this session. The tools are search, read, check, simulate.",
     );
     expect(query).toContain("name: Mara");
     expect(await actorIds()).not.toContain("z");

@@ -328,6 +328,29 @@ export type ViewpointGap = {
 };
 
 /**
+ * What decides whether someone has something: first their own records of it,
+ * whether or not one holds now; then, for an event, a version of it that they
+ * hold instead; then what the story shows them doing. The simulation goes by
+ * this too (`./actor-sim.ts`), with its own answer to when something holds.
+ */
+export type Standing = "holds" | "not_now" | "version" | "shown" | "never";
+export const standing = (
+  /** Their own records of it, each with whether it holds now. */
+  own: readonly boolean[],
+  version: boolean,
+  shown: () => boolean,
+): Standing =>
+  own.length > 0
+    ? own.includes(true)
+      ? "holds"
+      : "not_now"
+    : version
+      ? "version"
+      : shown()
+        ? "shown"
+        : "never";
+
+/**
  * Whether `actor` doesn't know `ref` as a scene opens at event `at`, before
  * `at` happens, in the scene at `scene` in telling order. A record counts
  * only when the story says who knows it (someone holds knowledge of it or,
@@ -389,26 +412,35 @@ export function viewpointGap(
   const believes = versions.filter((version) =>
     theirs.some((k) => sameRef(k.what, version) && holds(k)),
   );
-  if (of.length > 0) {
-    if (of.some(holds)) return undefined;
-    const ended = of.filter((k) => starts(k) && !lasts(k));
-    return {
-      later: of.some((k) => !starts(k)),
-      ...(ended.length === 0
-        ? {}
-        : {
-            ended: ended.some((k) => k.how === "knows") ? "knows" : "believes",
-          }),
-      believes,
-    };
-  }
-  // Holding a version of the event instead is their own record about it
-  // too: what they are shown doesn't override a recorded belief.
-  if (believes.length > 0) return { later: false, believes };
   // Story-order places from which the actor holds it, by what they do or see.
-  const from = shownFrom(story, actor, ref, scene, place, at);
-  if (from.some((p) => at === undefined || p <= place(at))) return undefined;
-  return { later: from.length > 0, believes };
+  let from: number[] = [];
+  const stands = standing(of.map(holds), believes.length > 0, () => {
+    from = shownFrom(story, actor, ref, scene, place, at);
+    return from.some((p) => at === undefined || p <= place(at));
+  });
+  switch (stands) {
+    case "holds":
+    case "shown":
+      return undefined;
+    case "not_now": {
+      const ended = of.filter((k) => starts(k) && !lasts(k));
+      return {
+        later: of.some((k) => !starts(k)),
+        ...(ended.length === 0
+          ? {}
+          : {
+              ended: ended.some((k) => k.how === "knows")
+                ? "knows"
+                : "believes",
+            }),
+        believes,
+      };
+    }
+    case "version":
+      return { later: false, believes };
+    case "never":
+      return { later: from.length > 0, believes };
+  }
 }
 
 /**

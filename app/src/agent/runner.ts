@@ -1170,6 +1170,13 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
                 log,
                 ...(options.scripts ? { scripts: options.scripts } : {}),
                 ...(options.rules ? { rules: options.rules } : {}),
+                model: {
+                  profile,
+                  ...sampler,
+                  stream: binding.stream,
+                  complete,
+                  fetch: options.fetch,
+                },
                 signal: stopped,
                 doing,
               });

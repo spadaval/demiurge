@@ -519,7 +519,8 @@ export function callNamed(call: TraceCall): Named[] {
   if (result.ok && result.kind === "query" && result.tool !== "trace") {
     // What a check suspects was added above; the rest is what it was about.
     const about =
-      result.tool === "check" && isObject(result.data)
+      (result.tool === "check" || result.tool === "simulate") &&
+      isObject(result.data)
         ? (result.data.refs ?? null)
         : result.data;
     for (const ref of dataRefs(about)) {

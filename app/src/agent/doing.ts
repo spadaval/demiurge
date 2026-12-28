@@ -531,6 +531,12 @@ export function createTeller(story: () => Story | null) {
           true,
         );
       }
+      case "simulate": {
+        const who = joined([both(named(args.actors))], "");
+        return who
+          ? deed(`Playing out ${who.now}`, `Played out ${who.done}`, true)
+          : deed("Playing out a moment", "Played out a moment", true);
+      }
       case "run":
         return deed("Working through the world", "Worked through the world");
       default:

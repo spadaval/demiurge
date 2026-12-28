@@ -88,6 +88,7 @@ import type {
 } from "../workspace/workspace";
 import type { AgentSession } from "./records";
 import type { ScriptHost } from "./script-host";
+import type { SimulationModel } from "./simulate";
 
 /** Where prose is while the agent works: the open editors, or only storage. */
 export interface ProseHost {
@@ -179,6 +180,11 @@ export interface LiveCall {
    * in. Without it `check` says which rules it left out.
    */
   readonly rules?: WorldRulesService;
+  /**
+   * The session's own model, for `simulate` to play characters with. Without
+   * it `simulate` is refused.
+   */
+  readonly model?: SimulationModel;
   /** Aborted when the writer stops the run. */
   readonly signal?: AbortSignal;
   /** Told of each call a script makes, as it begins. */

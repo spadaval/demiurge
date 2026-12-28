@@ -291,6 +291,30 @@ function anchor(
   return { chronology: placed, eventId, placementHint };
 }
 
+/**
+ * The moment a scene opens, in a chronology that has it. Undefined when
+ * neither what it shows nor a placement of its own says when that is: its
+ * place in the telling is no answer, since a scene can be a flashback.
+ */
+export function sceneMoment(
+  source: StoryView,
+  order: Chronology,
+  sceneId: string,
+): { chronology: Chronology; eventId: EventId } | undefined {
+  const story = storyWithBeatLinks(source);
+  const index = story.scenes.findIndex((s) => s.id === sceneId);
+  const scene = story.scenes[index];
+  if (!scene) return undefined;
+  const shows = openingEvents(story, scene);
+  const saved = order.timeline.placements.find(
+    (p) => p.scene === (scene.documentId ?? scene.id),
+  );
+  if (!saved?.constraints.length && firstOf(order, shows) === undefined)
+    return undefined;
+  const { chronology, eventId } = anchor(order, scene, index, shows);
+  return { chronology, eventId };
+}
+
 /** The story as it reads beside one scene: what holds, and what may be named. */
 export function sceneWorldContext(
   source: StoryView,

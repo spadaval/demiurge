@@ -621,7 +621,7 @@ describe("what may be read and edited", () => {
       await runner.start({ id: "q", role: "plan", scope: { kind: "world" } })
     )._unsafeUnwrap();
     (await runner.send("q", "Hi"))._unsafeUnwrap();
-    expect(names[0]).toEqual(["search", "read", "check"]);
+    expect(names[0]).toEqual(["search", "read", "check", "simulate"]);
   });
 });
 

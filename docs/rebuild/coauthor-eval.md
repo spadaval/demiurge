@@ -362,3 +362,12 @@ Key observations from the verbatim `Check scene` audit:
 `13,561`. Mission `worldcrafter-whvh` allows `16,500` for beats, world rules
 and simulation together, so about `2,200` are left. `prompt.test.ts` fails
 above `14,700`; raise it with the next kind. No live models ran.
+
+## Size with simulation (`worldcrafter-cwqk`, 2026-12-28)
+
+`bun scripts/eval-coauthor.ts --measure-only`: `2,098` system prompt +
+`13,853` tool definitions = **`15,951` chars** (`15,960` serialized), from
+`14,907`. `simulate` is `887` of it. About `540` are left of the `16,500`
+that mission `worldcrafter-whvh` allows. `prompt.test.ts` and
+`eval-coauthor.test.ts` fail above `16,000`. No live models ran, so whether
+the proposals are any good hasn't been measured.
