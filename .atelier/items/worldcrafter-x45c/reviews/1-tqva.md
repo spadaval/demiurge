@@ -69,5 +69,6 @@ Confirmed the open limit from the Report in a unit probe: when another record ho
 ## Finding 5: Useful: Undoing a beat's scalar field overwrites a later external edit to that same field
 
 Recommendation: defer
+Dropped by mcp:launch:082053e945cb760035cddc90ec128ed8eeb2aee0a3c8191b2808ba558886520f: Fixed in the item's round 2: undoing a beat's field leaves a later outside edit alone.
 
 In `app/src/app/beat-steps.ts:88-98`, `beatsStep.replay` preserves external edits to anchors (checking `(anchors[id] ?? null) === (from.anchors[id] ?? null)`), merges external additions to link arrays via `mergeLinks`, and refuses to resurrect a beat deleted externally. For scalar fields (`name`, `summary`, `purpose`, `learns`, `holdsBack`, `outdated`, `flashback`), however, it writes `target[field]` unconditionally. In a unit probe where the writer reworded a beat (`"She waits"` -> `"Writer reworded"`) and an outside write then changed the same beat to `"Co-author reworded"`, pressing Ctrl+Z overwrote `"Co-author reworded"` with `"She waits"` and Redo restored `"Writer reworded"`. It does not corrupt beats or act on the wrong beat or scene, and History still has the co-author's edit, so this is deferred.
