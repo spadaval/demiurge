@@ -837,6 +837,14 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
       refs: refs("The records, any kind, candidates included."),
     }),
   ),
+  setSceneReliesOn: mutation(
+    "setSceneReliesOn",
+    "Set the records the scene takes as established before it opens, replacing the list ([] clears it).",
+    object({
+      id: id("scene"),
+      refs: refs("The records, any kind, candidates included."),
+    }),
+  ),
   addOpenQuestion: mutation(
     "addOpenQuestion",
     "Add something undecided, with candidate answers to weigh later. conflict marks it as a contradiction to resolve.",
@@ -920,6 +928,18 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
     "describeEvent",
     "Change an event's label or summary; fields left out are kept.",
     object({ id: id("event") }, { label: string(), summary: string() }),
+  ),
+  setEventDetails: mutation(
+    "setEventDetails",
+    "Set an event's tags, where it happens, or that it is fixed (canon) whatever else changes; null clears one, a field left out is kept.",
+    object(
+      { id: id("event") },
+      {
+        tags: nullable(array(string())),
+        location: nullable(ref("Where it happens, such as entity:harbour")),
+        canon: nullable(boolean()),
+      },
+    ),
   ),
   setEventParent: mutation(
     "setEventParent",
@@ -1151,6 +1171,7 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
         since: id("event"),
         until: id("event"),
         outcome: oneOf(["resolved", "abandoned"]),
+        trajectory: string("What happens next if nobody steps in."),
       },
     ),
   ),

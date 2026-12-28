@@ -267,5 +267,9 @@ export function withFields(
     ...(next.since === "" ? {} : { since: next.since }),
     ...(next.until === "" ? {} : { until: next.until }),
     ...(next.until !== "" && said ? { outcome: next.outcome } : {}),
+    // The form doesn't show it, and saves the whole Etude.
+    ...(etude?.trajectory === undefined
+      ? {}
+      : { trajectory: etude.trajectory }),
   };
 }

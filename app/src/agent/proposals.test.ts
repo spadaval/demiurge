@@ -16,14 +16,19 @@ import { applyStoryCommands } from "../story/commands";
 import { SCRATCHPAD_ID, SCRATCHPAD_PURPOSE } from "../story/scratchpad-id";
 import {
   executeStoryCommand,
+  executeStoryCommands,
   loadStory,
+  loadStoryIdentities,
+  saveStory,
   transactStory,
   updateStory,
 } from "../story/store";
+import { newStory } from "../story/story";
 import { brokenLinks, changesOf } from "../test/change-log";
 import { fromBackup, versionsOf } from "../test/versions";
+import savedByD2b622d0 from "./fixtures/proposal-d2b622d0.json";
 import savedBefore from "./fixtures/proposals-v1.json";
-import { leaveOut, proposalNeeds } from "./proposal-plan";
+import { leaveOut, planStoryCommands, proposalNeeds } from "./proposal-plan";
 import {
   createProposalService,
   loadProposal,
@@ -2104,4 +2109,177 @@ test("an accepted proposal is one change of the agent's, linked to its session",
     why: { session: "staged" },
   });
   expect(await brokenLinks(storage)).toEqual([]);
+});
+
+// `proposal-d2b622d0.json` is what d2b622d0, the last build before events had
+// tags, a location and canon, staged with these commands and answers.
+const beforeSpecFields = async () => {
+  const storage = createMemoryStorage();
+  await value(saveStory(storage, newStory("A harbour"), 1));
+  await value(
+    executeStoryCommands(
+      storage,
+      [
+        {
+          type: "addActor",
+          id: "mara",
+          name: "Mara",
+          kind: "person",
+          notes: "",
+        },
+        {
+          type: "addEntity",
+          id: "quay",
+          kind: "place",
+          name: "The quay",
+          notes: "",
+        },
+        { type: "addEvent", id: "wreck", label: "The wreck", summary: "" },
+        { type: "addFact", id: "lamp", text: "The lamp was out.", about: [] },
+        { type: "addScene", id: "arrival", title: "Arrival", summary: "" },
+        {
+          type: "setSceneLinks",
+          id: "arrival",
+          how: "reveals",
+          refs: [{ kind: "fact", id: "lamp" }],
+        },
+        {
+          type: "setEtude",
+          id: "rot",
+          title: "Rot",
+          summary: "",
+          scope: "world",
+        },
+      ],
+      1,
+    ),
+  );
+  return storage;
+};
+const stageWho = (storage: StorageAdapter) =>
+  value(
+    createProposalService({
+      storage,
+      binding,
+      now: () => 2,
+      complete: sequence(
+        answer(
+          call("q", "show", { ref: "scene:arrival" }),
+          call("e", "describeEvent", { id: "wreck", summary: "At dusk." }),
+          call("f", "addFact", {
+            id: "who",
+            text: "Mara put it out.",
+            about: ["actor:mara", "event:wreck", "scene:arrival"],
+          }),
+        ),
+        { ...answer(), text: "Ready." },
+      ),
+    }).stage({
+      id: "v2-untouched",
+      source: { kind: "test", text: "Say who put out the lamp." },
+    }),
+  );
+/** Each random ID as the place it first comes in. */
+const withoutIds = (record: StoredAgentRecord) => {
+  const seen: string[] = [];
+  return JSON.stringify(record).replace(
+    /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g,
+    (id) => {
+      if (!seen.includes(id)) seen.push(id);
+      return `id-${seen.indexOf(id)}`;
+    },
+  );
+};
+
+test("a review d2b622d0 left waiting replays, and one made now in such a world is the same to the byte", async () => {
+  const old: StoredAgentRecord = savedByD2b622d0;
+  const p = readProposal(old)._unsafeUnwrap();
+  expect(p.state).toBe("pending");
+  expect((await replayProposal(p, binding))._unsafeUnwrap().state).toBe(
+    "pending",
+  );
+  const storage = await beforeSpecFields();
+  const now = proposalRecord(await stageWho(storage));
+  expect(withoutIds(now)).toBe(withoutIds(old));
+  storage.close();
+});
+
+test("a review in a world with the new fields replays, and accepting it keeps them", async () => {
+  const storage = await beforeSpecFields();
+  const lamp = { kind: "fact", id: "lamp" } as const;
+  await edit(
+    storage,
+    {
+      type: "setEventDetails",
+      id: "wreck",
+      tags: ["sea"],
+      location: { kind: "entity", id: "quay" },
+      canon: true,
+    },
+    1,
+  );
+  await edit(
+    storage,
+    { type: "setSceneReliesOn", id: "arrival", refs: [lamp] },
+    1,
+  );
+  await edit(
+    storage,
+    {
+      type: "setEtude",
+      id: "rot",
+      title: "Rot",
+      summary: "",
+      scope: "world",
+      trajectory: "The piles give way.",
+    },
+    1,
+  );
+  const p = await stageWho(storage);
+  expect(p.state).toBe("pending");
+  const loaded = await value(loadProposal(storage, p.id));
+  expect((await replayProposal(loaded, binding))._unsafeUnwrap().state).toBe(
+    "pending",
+  );
+  await value(service(storage).accept(p.id));
+  const story = await value(loadStory(storage));
+  // An edit the review makes to the event leaves its details alone.
+  expect(story.timeline.events[0]).toMatchObject({
+    summary: "At dusk.",
+    tags: ["sea"],
+    canon: true,
+  });
+  storage.close();
+});
+
+test("a typed plan guards what a scene relies on, and only where it relies on something", async () => {
+  const storage = await beforeSpecFields();
+  const guarded = async () => {
+    const story = await value(loadStory(storage));
+    const plan = planStoryCommands(
+      story,
+      [{ type: "addFact", id: "who", text: "Mara did.", about: [] }],
+      await value(loadStoryIdentities(storage)),
+      [{ kind: "scene", id: "arrival" }],
+    )._unsafeUnwrap();
+    return new Map(plan.guards.map(({ id, fields }) => [id, fields]));
+  };
+  // A world without the field gets the guards it always got.
+  const before = await guarded();
+  expect(before.get("scene/arrival")).toHaveProperty("reveals");
+  expect(before.get("scene/arrival")).not.toHaveProperty("reliesOn");
+  expect(before.has("entity/quay")).toBe(false);
+  const quay = { kind: "entity", id: "quay" } as const;
+  await edit(storage, {
+    type: "setSceneReliesOn",
+    id: "arrival",
+    refs: [quay],
+  });
+  const after = await guarded();
+  expect(after.get("scene/arrival")?.reliesOn).toEqual({
+    present: true,
+    value: [quay],
+  });
+  expect(after.has("entity/quay")).toBe(true);
+  storage.close();
 });

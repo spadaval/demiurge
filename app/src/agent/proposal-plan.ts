@@ -507,6 +507,11 @@ function planCommands(
         "withholds",
         "plants",
         "paysOff",
+        // Only a scene that has it, so that a review of any other scene stays
+        // as it was before the field came, and as older builds make it.
+        ...(object(record.data) && "reliesOn" in record.data
+          ? ["reliesOn"]
+          : []),
       ])
         fields.add(f);
     guardFields.set(id, fields);
@@ -596,6 +601,7 @@ function planCommands(
           "withholds",
           "plants",
           "paysOff",
+          "reliesOn",
         ])
           if (Array.isArray(data[name]))
             for (const ref of data[name])

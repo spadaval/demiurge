@@ -2397,6 +2397,8 @@ function writeWorldRecords(draft: Draft, args: WriteArgs) {
       summary: g.summary ?? was?.summary ?? "",
       ...span(g, was),
       ...(outcome ? { outcome } : {}),
+      // Kept, since this sets the whole Etude and can't yet say it.
+      ...(was?.trajectory === undefined ? {} : { trajectory: was.trajectory }),
     };
     save(at, ref, was, next, { type: "setEtude", ...next });
   }

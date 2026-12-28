@@ -50,6 +50,9 @@ import {
   type SceneMetadata,
   TIME_FIELDS,
 } from "./metadata";
+import { checkRef, type Ref, type RefKind } from "./ref";
+
+export { REF_KINDS, type Ref, type RefKind } from "./ref";
 
 export const STORY_VERSION = 2;
 
@@ -288,9 +291,27 @@ export type Scene = {
   chapterId?: string;
   depicts: EventId[];
   pressures: string[];
+  /**
+   * What the scene takes as established, or as told to the reader, before it
+   * opens. It tells the reader nothing itself, so it is no `SceneLinkKind`.
+   * Absent when empty: builds before the field existed refuse a scene with it.
+   */
+  reliesOn?: Ref[];
 } & Record<SceneLinkKind, Ref[]> &
   SceneMetadata &
   AuthoredTimes;
+
+/** The scene relying on `refs`, with no field for none. */
+export function withReliesOn<T extends { reliesOn?: Ref[] }>(
+  scene: T,
+  refs: Ref[],
+): T {
+  if (refs.length > 0) return { ...scene, reliesOn: refs };
+  if (scene.reliesOn === undefined) return scene;
+  const { reliesOn: _, ...rest } = scene;
+  // Only an optional field is left out.
+  return rest as T;
+}
 
 export type Candidate = {
   id: string;
@@ -483,39 +504,6 @@ export const GAP_SUBJECTS: Record<GapKind, RefKind | null> = {
  */
 export type DeliberateGap = { gap: GapKind; ref: Ref | null; reason: string };
 
-export type RefKind =
-  | "actor"
-  | "drive"
-  | "fact"
-  | "readerQuestion"
-  | "event"
-  | "scene"
-  | "openQuestion"
-  | "version"
-  | "knowledge"
-  | "object"
-  | "entity"
-  | "count";
-
-export const REF_KINDS: readonly RefKind[] = [
-  "actor",
-  "drive",
-  "fact",
-  "readerQuestion",
-  "event",
-  "scene",
-  "openQuestion",
-  "version",
-  "knowledge",
-  "object",
-  "entity",
-  "count",
-];
-
-export type Ref =
-  | { kind: RefKind; id: string }
-  | { kind: "candidate"; questionId: string; id: string };
-
 export interface Relationship {
   readonly id: string;
   readonly from: Ref;
@@ -573,6 +561,11 @@ export interface Etude {
   readonly since?: EventId;
   readonly until?: EventId;
   readonly outcome?: "resolved" | "abandoned";
+  /**
+   * What happens next if nobody steps in. Absent when unset: builds before
+   * the field existed refuse an Etude with it.
+   */
+  readonly trajectory?: string;
 }
 
 export interface EtudeLink {
@@ -871,26 +864,6 @@ function checkKeys(
   return unknown === undefined
     ? ok(v)
     : err(`${at}.${unknown} is not a known field`);
-}
-
-function checkRef(v: JsonRecord, at: string): Check<Ref> {
-  const keys =
-    v.kind === "candidate" ? ["kind", "questionId", "id"] : ["kind", "id"];
-  return checkKeys(v, at, keys).andThen(() => checkRefFields(v, at));
-}
-
-function checkRefFields(v: JsonRecord, at: string): Check<Ref> {
-  return checkString(v.id, `${at}.id`).andThen((id): Check<Ref> => {
-    if (v.kind === "candidate") {
-      return checkString(v.questionId, `${at}.questionId`).map(
-        (questionId) => ({ kind: "candidate", questionId, id }),
-      );
-    }
-    return checkOneOf(v.kind, REF_KINDS, `${at}.kind`).map((kind) => ({
-      kind,
-      id,
-    }));
-  });
 }
 
 const ARTICLE_KEYS = [
@@ -1298,6 +1271,7 @@ function checkScene(v: JsonRecord, at: string): Check<LegacyScene> {
     "chapter",
     "bookId",
     "chapterId",
+    "reliesOn",
     ...SCENE_LINK_KINDS,
     ...Object.keys(SCENE_FIELDS),
     ...Object.keys(TIME_FIELDS),
@@ -1321,6 +1295,9 @@ function checkScene(v: JsonRecord, at: string): Check<LegacyScene> {
     checkOptionalString(v.chapter, `${at}.chapter`),
     checkOptionalString(v.bookId, `${at}.bookId`),
     checkOptionalString(v.chapterId, `${at}.chapterId`),
+    v.reliesOn === undefined
+      ? ok(undefined)
+      : checkRecords(v.reliesOn, `${at}.reliesOn`, checkRef),
     readMetadata<SceneMetadata & AuthoredTimes>(v, at, {
       ...SCENE_FIELDS,
       ...TIME_FIELDS,
@@ -1344,6 +1321,7 @@ function checkScene(v: JsonRecord, at: string): Check<LegacyScene> {
       chapter,
       bookId,
       chapterId,
+      reliesOn,
       metadata,
     ]) => ({
       ...metadata,
@@ -1364,6 +1342,7 @@ function checkScene(v: JsonRecord, at: string): Check<LegacyScene> {
       withholds,
       plants,
       paysOff,
+      ...(reliesOn === undefined ? {} : { reliesOn }),
     }),
   );
 }
@@ -1497,6 +1476,7 @@ function checkEtude(v: JsonRecord, at: string): Check<Etude> {
           ["resolved", "abandoned"] as const,
           `${at}.outcome`,
         ),
+    checkOptionalString(v.trajectory, `${at}.trajectory`),
     checkKeys(v, at, [
       "id",
       "title",
@@ -1505,14 +1485,16 @@ function checkEtude(v: JsonRecord, at: string): Check<Etude> {
       "since",
       "until",
       "outcome",
+      "trajectory",
     ]),
-  ]).map(([id, title, summary, scope, span, outcome]) => ({
+  ]).map(([id, title, summary, scope, span, outcome, trajectory]) => ({
     id,
     title,
     summary,
     scope,
     ...span,
     ...(outcome === undefined ? {} : { outcome }),
+    ...(trajectory === undefined ? {} : { trajectory }),
   }));
 }
 
@@ -1758,6 +1740,9 @@ function checkEventKeys(timeline: JsonValue | undefined): Check<null> {
       "label",
       "summary",
       "parentEventId",
+      "tags",
+      "location",
+      "canon",
     ]);
     if (known.isErr()) return err(known.error);
   }
@@ -2147,6 +2132,7 @@ function normalized(story: Story): Story {
       withholds: sortedRefs(scene.withholds),
       plants: sortedRefs(scene.plants),
       paysOff: sortedRefs(scene.paysOff),
+      ...(scene.reliesOn ? { reliesOn: sortedRefs(scene.reliesOn) } : {}),
     })),
     openQuestions: byId(
       story.openQuestions.map(({ superseded, ...question }) => ({

@@ -390,7 +390,10 @@ If the database itself was damaged, Cloudflare's Time Travel can put all of it b
 
 Records are checked strictly, so a build stops syncing a world once another device writes a kind of record or a field it doesn't know. It says "Another device uses a newer Demiurge. Reload this page to update, and sync goes on. Nothing here was changed." It takes nothing in and sends nothing, and its own writing waits there until the reload. A world that never uses the new field goes on syncing with older builds, so write a new field only when the writer uses it.
 
-Builds up to `405ec020` stop at the `eraConfig` record and at an event's `parentEventId`. `scripts/sync-builds-trial.ts` tries both, up to the reload that brings the newer build.
+Two sets of builds stop at what came after them. `scripts/sync-builds-trial.ts --base <commit>` tries each entry, up to the reload that brings the newer build:
+
+- Builds up to `405ec020` stop at the `eraConfig`, `relationship`, `entityState`, `etude` and `etudeLink` records, at an event's `parentEventId` and at a count's `about`.
+- Builds up to `d2b622d0` stop at an event's `tags`, `location` or `canon`, at a scene's `reliesOn` and at an Etude's `trajectory`. A field that is cleared again leaves its record, so those builds can then read the world.
 
 ### A revision a device refuses
 

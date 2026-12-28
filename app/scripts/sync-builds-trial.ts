@@ -8,18 +8,26 @@
  * turn left unfinished on one does the other no harm, and that messages which
  * say what they are about stop neither, answered or not.
  *
- * It ends where the two builds have to part. Builds up to 405ec020 cannot
- * read nested events, eras, count subjects or world state records. The
- * other build then has to ask for a reload and take nothing in, the server
- * has to keep what it holds, and the reload that brings this build has to
- * open the same world with everything in it. `--boundary` runs only that.
+ * It ends where the two builds have to part, which depends on how old the
+ * other one is, so `--base` names its commit (`READERS` below says what each
+ * can't read). For each such record or field, the other build has to ask for
+ * a reload and take nothing in, the server has to keep what it holds, and the
+ * reload that brings this build has to open the same world with everything in
+ * it. `--boundary` runs only that.
+ *
+ * - 405ec020 can't read nested events, eras, count subjects or world state.
+ * - d2b622d0 reads those, and can't read an event's tags, location or canon,
+ *   what a scene relies on, or an Etude's trajectory. With it the trial also
+ *   makes a Scratchpad review with this build, and takes it in with that one.
  *
  * To build the other commit, copy its `app/` somewhere (`git archive <commit>
  * app | tar -x -C <folder>`), and run `bun install` and `bunx vite build`
- * there. Then run `bun run build` here, and
- * `bun scripts/sync-builds-trial.ts <folder>/app/dist [screenshots]`.
+ * there. Then run `bun run build` here, and `bun scripts/sync-builds-trial.ts
+ * --base <commit> <folder>/app/dist [screenshots]`. When a record or field is
+ * added, build the last commit without it, and give it an entry in `READERS`.
  */
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { streamed, streamedToolCalls } from "../src/agent/stub-llm";
 import type { StoryCommand } from "../src/story/commands";
 import { openChrome, press, saveShot, setWidth, sleep } from "./chrome";
@@ -38,10 +46,193 @@ import {
 } from "./sync-devices";
 
 const quoted = JSON.stringify;
-const args = process.argv.slice(2);
-const boundaryOnly = args.includes("--boundary");
-const [folder, shots] = args.filter((arg) => arg !== "--boundary");
+const { values: options, positionals } = parseArgs({
+  args: process.argv.slice(2),
+  options: { base: { type: "string" }, boundary: { type: "boolean" } },
+  allowPositionals: true,
+});
+const boundaryOnly = options.boundary === true;
+const [folder, shots] = positionals;
 if (!folder) throw new Error("name the folder with the other build's dist/");
+
+/** Something the other build can't read, and how to write it and clear it. */
+type Boundary = {
+  name: string;
+  /** What it needs and the other build reads, written and synced first. */
+  first?: StoryCommand[];
+  commands: StoryCommand[];
+  /** What the stored rows say once it is written. */
+  markers: string[];
+  /** The last one of a reader leaves its records in the world. */
+  clear?: StoryCommand[];
+};
+type Reader = {
+  kinds: readonly string[];
+  /** The fields of the kinds it does know, by kind. */
+  fields: Readonly<Record<string, readonly string[]>>;
+  /** Whether it was offered the same story tools, and so reads our reviews. */
+  reviews: boolean;
+  boundaries: readonly Boundary[];
+};
+
+const mara = { kind: "actor", id: "mara" } as const;
+const guild = { kind: "actor", id: "guild" } as const;
+const lamp = { kind: "object", id: "lamp" } as const;
+const NEST: StoryCommand = {
+  type: "setEventParent",
+  event: "wreck",
+  parentEventId: "storm",
+};
+const ERAS: StoryCommand = {
+  type: "setEraConfig",
+  eras: [
+    {
+      id: "before",
+      label: "BL",
+      name: "Before the light",
+      direction: "backward",
+      epoch: 0,
+    },
+    {
+      id: "after",
+      label: "AL",
+      name: "After the light",
+      direction: "forward",
+      epoch: 0,
+    },
+  ],
+};
+
+const DEBT = {
+  type: "setEtude",
+  id: "debt",
+  title: "Debt",
+  summary: "",
+  scope: "world",
+  since: "wreck",
+} satisfies StoryCommand;
+const wreck = (details: {
+  tags?: string[] | null;
+  location?: typeof lamp | null;
+  canon?: boolean | null;
+}): StoryCommand => ({ type: "setEventDetails", id: "wreck", ...details });
+
+const NEWEST_FIELDS = {
+  event: ["tags", "location", "canon"],
+  scene: ["reliesOn"],
+  etude: ["trajectory"],
+};
+const READERS: Readonly<Record<string, Reader>> = {
+  "405ec020": {
+    kinds: ["eraConfig", "relationship", "entityState", "etude", "etudeLink"],
+    fields: {
+      ...NEWEST_FIELDS,
+      event: ["parentEventId", ...NEWEST_FIELDS.event],
+      count: ["about"],
+    },
+    reviews: false,
+    boundaries: [
+      {
+        name: "nesting an event",
+        commands: [NEST],
+        markers: ['"parentEventId":"storm"'],
+        clear: [{ ...NEST, parentEventId: null }],
+      },
+      {
+        name: "naming the eras",
+        commands: [ERAS],
+        markers: ['"eraConfig"'],
+        clear: [{ type: "setEraConfig", eras: [] }],
+      },
+      {
+        name: "linking a count",
+        commands: [{ type: "updateCount", id: "berths", about: [guild, mara] }],
+        markers: [
+          '"about":[{"id":"guild","kind":"actor"},{"id":"mara","kind":"actor"}]',
+        ],
+        clear: [{ type: "updateCount", id: "berths", about: null }],
+      },
+      {
+        name: "recording world state",
+        commands: [
+          {
+            type: "setRelationship",
+            id: "tie",
+            from: mara,
+            to: guild,
+            kind: "owes",
+            note: "A debt",
+          },
+          {
+            type: "setEntityState",
+            id: "before",
+            subject: mara,
+            attribute: "status",
+            value: "free",
+          },
+          {
+            type: "setEntityState",
+            id: "after",
+            subject: mara,
+            attribute: "status",
+            event: "wreck",
+            value: "bound",
+          },
+          DEBT,
+          { type: "setEtudeLink", etudeId: "debt", target: mara },
+        ],
+        markers: [
+          "relationship/tie",
+          "entityState/actor/mara/status/baseline",
+          "entityState/actor/mara/status/event/wreck",
+          "etude/debt",
+          "etudeLink/debt/actor/mara",
+        ],
+      },
+    ],
+  },
+  d2b622d0: {
+    kinds: [],
+    fields: NEWEST_FIELDS,
+    reviews: true,
+    boundaries: [
+      {
+        name: "tagging an event",
+        commands: [wreck({ tags: ["loss", "sea"] })],
+        markers: ['"tags":["loss","sea"]'],
+        clear: [wreck({ tags: null })],
+      },
+      {
+        name: "placing an event",
+        commands: [wreck({ location: lamp })],
+        markers: ['"location":{"id":"lamp","kind":"object"}'],
+        clear: [wreck({ location: null })],
+      },
+      {
+        name: "fixing an event in canon",
+        commands: [wreck({ canon: true })],
+        markers: ['"canon":true'],
+        clear: [wreck({ canon: null })],
+      },
+      {
+        name: "what a scene relies on",
+        commands: [{ type: "setSceneReliesOn", id: "arrival", refs: [lamp] }],
+        markers: ['"reliesOn":[{"id":"lamp","kind":"object"}]'],
+        clear: [{ type: "setSceneReliesOn", id: "arrival", refs: [] }],
+      },
+      {
+        name: "a trajectory",
+        // It reads the Etude itself, and only the trajectory stops it.
+        first: [DEBT],
+        commands: [{ ...DEBT, trajectory: "The guild calls it in." }],
+        markers: ['"trajectory":"The guild calls it in."'],
+      },
+    ],
+  },
+};
+const KNOWN = Object.keys(READERS).join(" or ");
+const reader = READERS[options.base ?? ""] as Reader;
+if (!reader) throw new Error(`say which build it is: --base ${KNOWN}`);
 
 const built = await Bun.build({
   entrypoints: [
@@ -361,6 +552,77 @@ async function interop(now: Device) {
   );
 }
 
+/**
+ * A Scratchpad review stays on its device, so the other build meets one of
+ * ours in a browser that goes back to it. It checks every key of the story
+ * kept in the review, and has to open it and take it into the world.
+ */
+async function review(now: Device) {
+  const build = `[...document.scripts].map((e) => e.src).join()`;
+  released = true;
+  const other = await join(theirs, "the browser that goes back");
+  const newer = await other.page.evaluate(build);
+  const state = await other.page.evaluate(
+    `${inPage}; trial.stage("trial-review", ${quoted([
+      {
+        name: "describeEvent",
+        args: { id: "wreck", summary: "Reviewed: at dusk." },
+      },
+      {
+        name: "addFact",
+        args: {
+          id: "who",
+          text: "Mara put it out.",
+          about: ["actor:mara", "event:wreck"],
+        },
+      },
+    ])})`,
+  );
+  expect(state === "pending", `the review made here is ${state}`);
+  released = false;
+  // `vite build` alone makes no `sw.js`, so nothing would replace this build's
+  // worker, which goes on opening the build it keeps for offline use.
+  await other.page.evaluate(
+    `navigator.serviceWorker.getRegistrations().then((all) => Promise.all(all.map((one) => one.unregister()))).then(() => true)`,
+  );
+  await other.reload();
+  expect(
+    (await other.page.evaluate(build)) !== newer,
+    "the browser still runs this build",
+  );
+  await other.go("#/scratchpad");
+  const waiting = "Process, changes are waiting";
+  // Discuss comes beside it a moment later, and moves it.
+  await other.page.until(`!!(${named("Discuss")})`, "the Scratchpad's tools");
+  await other.tap(waiting);
+  const item = `[...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent.trim() === "Review the changes waiting")`;
+  await other.page.until(`!!${item}`, "the review in the other build's menu");
+  await press(other.page, item, false);
+  await other.page.until(
+    `document.querySelectorAll(".review-row").length === 2`,
+    "both changes of the review in the other build",
+  );
+  await shot(other, "review");
+  await other.tap("Add 2 to the world");
+  await other.page.until(
+    `(document.querySelector(".review-outcome")?.textContent ?? "").includes("Added to the world.")`,
+    "the other build to take the review in",
+  );
+  await syncUntil(
+    [other, now],
+    async () => {
+      const here = await stored(now);
+      return here.includes("Reviewed: at dusk.") && here.includes("fact/who");
+    },
+    "what the other build took in",
+  );
+  same(await stored(other), await stored(now), "the review differs");
+  await chromes.pop()?.close();
+  console.log(
+    "The other build opened a Scratchpad review this build made and took it in.",
+  );
+}
+
 /** The records and documents a device holds. This build's code reads both. */
 const stored = async ({ page }: Device) =>
   String(await page.evaluate(`${inPage}; trial.stored()`));
@@ -378,22 +640,15 @@ function same(one: string, other: string, problem: string) {
   const near = (text: string) => text.slice(Math.max(at - 150, 0), at + 150);
   throw new Error(`${problem}:\n…${near(one)}…\nand\n…${near(other)}…`);
 }
-// Other kinds already have an "about" field. Check it only on counts.
+/** The rows `reader` can't read. */
 function incompatibleRows(stored: string) {
   const [rows]: [{ kind: string; data: unknown }[]] = JSON.parse(stored);
   return rows.filter(
     ({ kind, data }) =>
-      [
-        "eraConfig",
-        "relationship",
-        "entityState",
-        "etude",
-        "etudeLink",
-      ].includes(kind) ||
+      reader.kinds.includes(kind) ||
       (typeof data === "object" &&
         data !== null &&
-        ((kind === "count" && "about" in data) ||
-          (kind === "event" && "parentEventId" in data))),
+        (reader.fields[kind] ?? []).some((field) => field in data)),
   );
 }
 const untouched = (stored: string) => incompatibleRows(stored).length === 0;
@@ -411,41 +666,11 @@ async function syncUntil(
   }
 }
 
-const NEST: StoryCommand = {
-  type: "setEventParent",
-  event: "wreck",
-  parentEventId: "storm",
-};
-const ERAS: StoryCommand = {
-  type: "setEraConfig",
-  eras: [
-    {
-      id: "before",
-      label: "BL",
-      name: "Before the light",
-      direction: "backward",
-      epoch: 0,
-    },
-    {
-      id: "after",
-      label: "AL",
-      name: "After the light",
-      direction: "forward",
-      epoch: 0,
-    },
-  ],
-};
-
 /**
  * One feature is written while the other build is open on the same
  * world. All its markers must survive the update.
  */
-async function boundary(
-  now: Device,
-  name: string,
-  commands: readonly StoryCommand[],
-  markers: string[],
-) {
+async function boundary(now: Device, { name, commands, markers }: Boundary) {
   released = false;
   const old = await join(theirs, `the other build, before ${name}`);
   const before = await stored(old);
@@ -537,89 +762,38 @@ try {
   const now = await begin();
   if (!boundaryOnly) {
     await interop(now);
+    if (reader.reviews) await review(now);
     const held = await stored(now);
     expect(
       untouched(held) && untouched(await onServer()),
       "an untouched world has new fields or records",
     );
   }
-  // Leave just one incompatible feature on the server for each old reader.
-  const clear = async (...commands: StoryCommand[]) => {
-    const undone = await now.page.evaluate(
+  /** Writes what the other build reads, and leaves nothing it can't. */
+  const write = async (commands: readonly StoryCommand[]) => {
+    const refused = await now.page.evaluate(
       `${inPage}; trial.run(${quoted(commands)})`,
     );
-    expect(undone === null, `could not clear the last edit: ${undone}`);
+    expect(refused === null, `couldn't write or clear: ${refused}`);
     await now.reload();
     await syncUntil(
       [now],
       () => now.page.evaluate(status("Synced")),
-      "clearing the edit",
+      "what lies between two boundaries",
     );
     expect(
       untouched(await onServer()),
       "the server still has new fields or records",
     );
   };
-  await boundary(now, "nesting an event", [NEST], ['"parentEventId":"storm"']);
-  await clear({ ...NEST, parentEventId: null });
-  await boundary(now, "naming the eras", [ERAS], ['"eraConfig"']);
-  await clear({ type: "setEraConfig", eras: [] });
-  const mara = { kind: "actor", id: "mara" } as const;
-  const guild = { kind: "actor", id: "guild" } as const;
-  await boundary(
-    now,
-    "linking a count",
-    [{ type: "updateCount", id: "berths", about: [guild, mara] }],
-    ['"about":[{"id":"guild","kind":"actor"},{"id":"mara","kind":"actor"}]'],
-  );
-  await clear({ type: "updateCount", id: "berths", about: null });
-  await boundary(
-    now,
-    "recording world state",
-    [
-      {
-        type: "setRelationship",
-        id: "tie",
-        from: mara,
-        to: guild,
-        kind: "owes",
-        note: "A debt",
-      },
-      {
-        type: "setEntityState",
-        id: "before",
-        subject: mara,
-        attribute: "status",
-        value: "free",
-      },
-      {
-        type: "setEntityState",
-        id: "after",
-        subject: mara,
-        attribute: "status",
-        event: "wreck",
-        value: "bound",
-      },
-      {
-        type: "setEtude",
-        id: "debt",
-        title: "Debt",
-        summary: "",
-        scope: "world",
-        since: "wreck",
-      },
-      { type: "setEtudeLink", etudeId: "debt", target: mara },
-    ],
-    [
-      "relationship/tie",
-      "entityState/actor/mara/status/baseline",
-      "entityState/actor/mara/status/event/wreck",
-      "etude/debt",
-      "etudeLink/debt/actor/mara",
-    ],
-  );
+  // Only one new thing is on the server for each old reader.
+  for (const each of reader.boundaries) {
+    if (each.first) await write(each.first);
+    await boundary(now, each);
+    if (each.clear) await write(each.clear);
+  }
   console.log(
-    "Each older reader asked for an update, kept local writing and left the server intact. After updating, both devices and the server agreed.",
+    `${reader.boundaries.length} times ${options.base} asked for an update, kept local writing and left the server intact. After updating, both devices and the server agreed.`,
   );
 } catch (cause) {
   for (const [index, { page }] of chromes.entries())

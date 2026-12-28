@@ -305,6 +305,9 @@ function showRecord(
         ...(position === undefined
           ? ["position: none"]
           : [`position: ${eventTime(story, event.id) ?? ""}`]),
+        ...(event.tags?.length ? [`tags: ${event.tags.join(", ")}`] : []),
+        ...refs("location", event.location ? [event.location] : []),
+        ...(event.canon ? ["canon: fixed"] : []),
         ...ids("part of", "event", [parents.get(event.id) ?? []].flat()),
         ...ids("parts", "event", children.get(event.id) ?? []),
         ...story.participants
@@ -374,6 +377,7 @@ function showRecord(
         ...ids("depicts", "event", scene.depicts),
         ...ids("pressures", "drive", scene.pressures),
         ...SCENE_LINK_KINDS.flatMap((how) => refs(how, scene[how])),
+        ...refs("reliesOn", scene.reliesOn ?? []),
         source.proseLine(scene),
       ];
     }
@@ -1182,8 +1186,11 @@ function worldLinks(story: Story, ref: Ref): string[] {
       .filter((e) => linked.has(e.id) || anchored(e.since) || anchored(e.until))
       .map(
         (e) =>
-          `Etude ${e.id}: ${e.title} (${e.scope})${span(e)}${e.outcome ? ` ${e.outcome}` : ""}. ${e.summary}`,
+          `Etude ${e.id}: ${e.title} (${e.scope})${span(e)}${e.outcome ? ` ${e.outcome}` : ""}. ${e.summary}${e.trajectory === undefined ? "" : ` If nobody steps in: ${e.trajectory}`}`,
       ),
+    ...story.timeline.events
+      .filter((e) => e.location !== undefined && matches(e.location))
+      .map((e) => `location of: ${at(e.id)}`),
     ...story.counts
       .filter((c) => c.about?.some(matches))
       .map((c) => `count: ${name({ kind: "count", id: c.id })}`),
@@ -1535,6 +1542,7 @@ export type SceneBacklinkKind =
   | "viewpoint"
   | "depicts"
   | "pressures"
+  | "reliesOn"
   | SceneLinkKind;
 
 /** A scene that names a record, with each way it does. */
@@ -1593,6 +1601,7 @@ export function entityBacklinks(story: Story, ref: Ref): EntityBacklinks {
         ? ["pressures" as const]
         : []),
       ...SCENE_LINK_KINDS.filter((how) => scene[how].some(same)),
+      ...(scene.reliesOn?.some(same) ? ["reliesOn" as const] : []),
     ];
     return links.length === 0
       ? []
@@ -1616,11 +1625,16 @@ export function entityBacklinks(story: Story, ref: Ref): EntityBacklinks {
 
   const events = story.timeline.events.map((event) => ({
     id: event.id,
-    how: story.participants
-      .filter((p) => p.event === event.id && same(p.who))
-      .map((p) =>
-        p.role.trim() === "" ? "participant" : `participant (${p.role})`,
-      ),
+    how: [
+      ...story.participants
+        .filter((p) => p.event === event.id && same(p.who))
+        .map((p) =>
+          p.role.trim() === "" ? "participant" : `participant (${p.role})`,
+        ),
+      ...(event.location !== undefined && same(event.location)
+        ? ["location"]
+        : []),
+    ],
   }));
 
   const drives = story.drives.map((drive) => ({
@@ -1669,6 +1683,7 @@ export function articleSceneCounts(story: Story): ReadonlyMap<string, number> {
         id == null ? [] : [{ kind: "actor", id }],
       ),
       ...SCENE_LINK_KINDS.flatMap((how) => scene[how]),
+      ...(scene.reliesOn ?? []),
     ];
     const articles = named.filter(
       ({ kind }) => kind === "actor" || kind === "object" || kind === "entity",

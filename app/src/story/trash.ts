@@ -3,7 +3,7 @@ import { manuscriptTree, withoutScenes, withTree } from "./arrangement";
 import { containerPosition, preserveSiblingPlacement } from "./containers";
 /** Trash keeps identities, ownership and references in the canonical story.
  * activeStory is a read projection only. Never persist it. */
-import type { Ref, Story } from "./story";
+import { type Ref, type Story, withReliesOn } from "./story";
 
 export { parseTrash, type TrashTarget } from "./trash-record";
 
@@ -132,7 +132,7 @@ export function activeStory(story: Story): Story {
     .map((s) => {
       const { viewpoint, ...rest } = s;
       return {
-        ...rest,
+        ...withReliesOn(rest, (s.reliesOn ?? []).filter(visible)),
         ...(viewpoint !== undefined && visible({ kind: "actor", id: viewpoint })
           ? { viewpoint }
           : {}),
@@ -214,6 +214,10 @@ export function activeStory(story: Story): Story {
     ),
     timeline: {
       ...story.timeline,
+      events: story.timeline.events.map((event) => {
+        const { location, ...rest } = event;
+        return location === undefined || visible(location) ? event : rest;
+      }),
       placements: story.timeline.placements.filter((p) =>
         visible({ kind: "scene", id: p.scene }),
       ),

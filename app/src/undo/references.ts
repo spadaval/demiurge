@@ -238,6 +238,7 @@ const TYPED_RULES: {
     withholds: "ref",
     plants: "ref",
     paysOff: "ref",
+    reliesOn: "ref",
     tags: "text",
     status: "text",
   },
@@ -295,6 +296,7 @@ const TYPED_RULES: {
     summary: "text",
     since: "event",
     until: "event",
+    trajectory: "text",
   },
   etudeLink: { etudeId: "etude", target: "ref" },
   count: {
@@ -329,6 +331,8 @@ const TYPED_RULES: {
     label: "text",
     summary: "text",
     parentEventId: "event",
+    tags: "text",
+    location: "ref",
   },
   position: {
     event: "event",

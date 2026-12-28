@@ -412,3 +412,47 @@ test("changing only a relationship predicate shows both verbs", async () => {
     },
   ]);
 });
+
+test("names an event's details, what a scene relies on and a trajectory", async () => {
+  const w = await world();
+  const { storage } = w;
+  const etude = {
+    type: "setEtude",
+    id: "rot",
+    title: "Rot",
+    summary: "",
+    scope: "world",
+  } as const;
+  for (const command of [
+    { type: "addFact", id: "lamp", text: "The lamp was out.", about: [] },
+    { type: "addEvent", id: "e", label: "The wreck", summary: "" },
+    { type: "addScene", id: "s", title: "Arrival", summary: "" },
+    etude,
+  ] satisfies StoryCommand[])
+    await w.command(command, storage);
+  const lamp = { kind: "fact", id: "lamp" } as const;
+  await w.command({
+    type: "setEventDetails",
+    id: "e",
+    tags: ["loss", "sea"],
+    location: lamp,
+    canon: true,
+  });
+  await w.command({ type: "setSceneReliesOn", id: "s", refs: [lamp] });
+  await w.command({ ...etude, trajectory: "The piles give way." });
+  const parts = Object.fromEntries(
+    (await w.describe())?.records.map(({ key, parts }) => [
+      key,
+      parts.map(({ label, after }) => [label, after]),
+    ]) ?? [],
+  );
+  expect(parts).toEqual({
+    "storyRecords/event/e": expect.arrayContaining([
+      ["Tags", "loss, sea"],
+      ["Location", "The lamp was out."],
+      ["Fixed in canon", "Yes"],
+    ]),
+    "storyRecords/scene/s": [["Relies on", "The lamp was out."]],
+    "storyRecords/etude/rot": [["Trajectory", "The piles give way."]],
+  });
+});

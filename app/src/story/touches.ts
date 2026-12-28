@@ -234,6 +234,10 @@ function directLinks(story: Story, ref: Ref): Link[] {
         for (const part of children.get(id) ?? [])
           add("a part of it", eventRef(part));
       }
+      {
+        const at = story.timeline.events.find((e) => e.id === id)?.location;
+        if (at !== undefined) add("where it happens", at);
+      }
       for (const { cause, effect } of story.causes) {
         if (cause === id) add("an event it caused", eventRef(effect));
         if (effect === id) add("an event that caused it", eventRef(cause));
@@ -280,6 +284,7 @@ function directLinks(story: Story, ref: Ref): Link[] {
       for (const how of SCENE_LINK_KINDS) {
         add(`what it ${SCENE_LINK_WORDS[how]}`, ...(scene?.[how] ?? []));
       }
+      add("what it relies on", ...(scene?.reliesOn ?? []));
       for (const question of story.readerQuestions) {
         const qRef: Ref = { kind: "readerQuestion", id: question.id };
         if (question.opensAt === id) add("a reader question it opens", qRef);
@@ -440,6 +445,12 @@ function directLinks(story: Story, ref: Ref): Link[] {
         add(`a scene that ${SCENE_LINK_WORDS[how]} it`, sceneRef(scene));
       }
     }
+    if (scene.reliesOn?.some((linked) => sameRef(linked, ref)))
+      add("a scene that relies on it", sceneRef(scene));
+  }
+  for (const event of story.timeline.events) {
+    if (event.location !== undefined && sameRef(event.location, ref))
+      add("an event that happens there", eventRef(event.id));
   }
   for (const fact of story.facts) {
     if (fact.about.some((about) => sameRef(about, ref))) {

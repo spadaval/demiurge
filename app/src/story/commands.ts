@@ -30,7 +30,7 @@ import {
   type TimelineCommand,
 } from "../time/commands";
 import { withoutEvent } from "../time/hierarchy";
-import type { EventId } from "../time/timeline";
+import type { EventId, TimeEvent } from "../time/timeline";
 import { type Arrangement, rearrange } from "./arrangement";
 import { stampAuthoredChange } from "./authoring";
 import {
@@ -87,6 +87,7 @@ import {
   type Story,
   type StoryError,
   type WorldEntityKind,
+  withReliesOn,
 } from "./story";
 import { type ArticleKind, defaultFolder, foldEntityStates } from "./wiki";
 
@@ -248,6 +249,8 @@ export type StoryCommand =
   | { type: "setScenePressures"; id: string; pressures: string[] }
   /** The records the scene reveals, implies or withholds (`SceneLinkKind`). */
   | { type: "setSceneLinks"; id: string; how: SceneLinkKind; refs: Ref[] }
+  /** What the scene takes as established before it opens; none clears it. */
+  | { type: "setSceneReliesOn"; id: string; refs: Ref[] }
   | {
       type: "addOpenQuestion";
       id: string;
@@ -308,6 +311,18 @@ export type StoryCommand =
   | { type: "leaveForReader"; id: string; reason: string | null }
   | { type: "addEvent"; id: EventId; label: string; summary: string }
   | { type: "describeEvent"; id: EventId; label?: string; summary?: string }
+  /**
+   * An event's tags, where it happens and whether it is fixed. Omission keeps
+   * a field; null, no tags or false clears it. It is apart from
+   * `describeEvent`, whose tool definition saved proposals are compared with.
+   */
+  | {
+      type: "setEventDetails";
+      id: EventId;
+      tags?: string[] | null;
+      location?: Ref | null;
+      canon?: boolean | null;
+    }
   /**
    * `effect` happened because of `cause`. A cycle of causes, or an effect
    * placed before its cause, is kept and listed by `storyContradictions`.
@@ -954,7 +969,8 @@ function applyCanonicalCommand(
         );
     }
     case "setEtude": {
-      const { type: _, ...etude } = command;
+      const { type: _, trajectory, ...rest } = command;
+      const etude: Etude = trajectory?.trim() ? { ...rest, trajectory } : rest;
       if (!etude.id.trim())
         return refuse("invalid_command", "Etude ID is empty.");
       return resolve(
@@ -1594,20 +1610,31 @@ function applyCanonicalCommand(
             ...story,
             scenes: replace(story.scenes, command.id, (scene) => ({
               ...scene,
-              // A ref given twice is linked once.
               [command.how]: editLinks(
                 scene[command.how],
-                command.refs.filter(
-                  (ref, i) =>
-                    command.refs.findIndex(
-                      (other) =>
-                        JSON.stringify(refKey(other)) ===
-                        JSON.stringify(refKey(ref)),
-                    ) === i,
-                ),
+                uniqueRefs(command.refs),
                 available,
               ),
             })),
+          }),
+        );
+
+    case "setSceneReliesOn":
+      return existing("scene", story.scenes, command.id)
+        .andThen(() => resolveRefs(command.refs))
+        .andThen(() =>
+          kept({
+            ...story,
+            scenes: replace(story.scenes, command.id, (scene) =>
+              withReliesOn(
+                scene,
+                editLinks(
+                  scene.reliesOn ?? [],
+                  uniqueRefs(command.refs),
+                  available,
+                ),
+              ),
+            ),
           }),
         );
 
@@ -1813,6 +1840,27 @@ function applyCanonicalCommand(
             },
           }),
       );
+
+    case "setEventDetails": {
+      const { id, tags, location, canon } = command;
+      return existing("event", story.timeline.events, id)
+        .andThen(() => resolveRefs(location ? [location] : []))
+        .andThen(() =>
+          kept({
+            ...story,
+            timeline: {
+              ...story.timeline,
+              events: replace(story.timeline.events, id, (event) =>
+                patchMetadata(event, {
+                  tags: tags?.length === 0 ? null : tags,
+                  location,
+                  canon: canon === false ? null : canon,
+                }),
+              ),
+            },
+          }),
+        );
+    }
 
     case "removeEvent": {
       const { id } = command;
@@ -2606,6 +2654,28 @@ const refKey = (ref: Ref) => [
 
 const unique = (items: readonly string[]) => [...new Set(items)];
 
+/** Each ref once, where it is first given. */
+function uniqueRefs(refs: readonly Ref[]): Ref[] {
+  const seen = new Set<string>();
+  return refs.filter((ref) => {
+    const key = JSON.stringify(refKey(ref));
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** The event with its location as `change` leaves it, if it has one. */
+function withLocation(
+  event: TimeEvent,
+  change: (location: Ref) => Ref | undefined,
+): TimeEvent {
+  const { location, ...rest } = event;
+  if (location === undefined) return event;
+  const next = change(location);
+  return next === undefined ? rest : { ...rest, location: next };
+}
+
 const without = (items: readonly string[], id: string) =>
   items.filter((item) => item !== id);
 
@@ -2656,8 +2726,8 @@ function relationBetween(story: Story, a: string, b: string): boolean {
 }
 
 /**
- * Drops the refs `gone` matches from every fact, scene link, open question and
- * candidate, and the deliberate gaps on them.
+ * Drops the refs `gone` matches from every fact, scene link, open question,
+ * candidate and event's location, and the deliberate gaps on them.
  */
 function withoutRefs(story: Story, removed: (ref: Ref) => boolean): Story {
   // A version goes with its event, and knowledge with its actor or what it
@@ -2706,8 +2776,14 @@ function withoutRefs(story: Story, removed: (ref: Ref) => boolean): Story {
       ({ ref }) => ref === null || !gone(ref),
     ),
     facts: story.facts.map((fact) => ({ ...fact, about: kept(fact.about) })),
+    timeline: {
+      ...story.timeline,
+      events: story.timeline.events.map((e) =>
+        withLocation(e, (at) => (gone(at) ? undefined : at)),
+      ),
+    },
     scenes: story.scenes.map(({ viewpoint, ...scene }) => ({
-      ...scene,
+      ...withReliesOn(scene, kept(scene.reliesOn ?? [])),
       ...(viewpoint === undefined || gone({ kind: "actor", id: viewpoint })
         ? {}
         : { viewpoint }),
@@ -2835,15 +2911,7 @@ export function redirectArticle(
 ): Story {
   const ref = (r: Ref): Ref =>
     r.kind === kind && r.id === from ? { kind, id: to } : r;
-  const refs = (list: readonly Ref[]): Ref[] => {
-    const seen = new Set<string>();
-    return list.map(ref).filter((r) => {
-      const key = JSON.stringify(refKey(r));
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  };
+  const refs = (list: readonly Ref[]) => uniqueRefs(list.map(ref));
   const id = (x: string) => (kind === "actor" && x === from ? to : x);
   const ids = (list: readonly string[]) => unique(list.map(id));
   const participants = new Set<string>();
@@ -2868,8 +2936,12 @@ export function redirectArticle(
     deliberateGaps: story.deliberateGaps
       .map((g) => ({ ...g, ref: g.ref === null ? null : ref(g.ref) }))
       .filter((g, i, all) => all.findIndex((h) => sameMark(g, h)) === i),
+    timeline: {
+      ...story.timeline,
+      events: story.timeline.events.map((e) => withLocation(e, ref)),
+    },
     scenes: story.scenes.map(({ viewpoint, ...s }) => ({
-      ...s,
+      ...withReliesOn(s, refs(s.reliesOn ?? [])),
       ...(viewpoint === undefined ? {} : { viewpoint: id(viewpoint) }),
       actors: ids(s.actors),
       reveals: refs(s.reveals),

@@ -13,6 +13,7 @@ Status: proposal (2026-10-17). Settles the story-position decision (`worldcrafte
 ### Events and happens-before
 
 - An **event** is anything that happens: a scene, a battle, a birth, the founding of a city. A non-scene event has a label and a summary. Every **scene is an event** by default. Backstory events don't need a scene.
+- An event can have `tags`, a `location` (a ref to the record it happens at) and `canon: true`, which says it happens whatever else changes. Each is optional and is left out of the record while it is unset. `setEventDetails` sets and clears them.
 - Events are ordered by **happens-before** constraints: `before`, `after`, `during`, `simultaneous`, optionally with a duration ("three days after"). This is a partial order. Two events with no path between them are *unordered*, and the model treats their relative order as unknown.
 - An event can be **part of** another: a duel in a battle, a battle in a war. `TimeEvent.parentEventId` names the bigger one, to any depth, and an event is part of one other at most. Chronology reads it as `during`, so a part lies within the whole, and a date that says otherwise is a contradiction. Use a `during` constraint, not a parent, for an event that only happens while another goes on. An event can have both.
   - Removing an event moves its parts up to what it was part of. A command refuses a parent that doesn't exist or that would make a loop.

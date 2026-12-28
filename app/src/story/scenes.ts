@@ -2,9 +2,9 @@ import { activeStory } from "./trash";
 /**
  * The scenes that touch a record, in telling order: the scenes it is in or
  * told through the eyes of, that depict it or put it under pressure, that
- * open or answer it, and that reveal, imply or withhold it, or a version of
- * an event or what an actor knows or believes. A scene's prose isn't read:
- * only what its record declares counts.
+ * open or answer it, that rely on it, and that reveal, imply or withhold it,
+ * or a version of an event or what an actor knows or believes. A scene's prose
+ * isn't read: only what its record declares counts.
  */
 
 import { err, ok, type Result } from "neverthrow";
@@ -66,6 +66,8 @@ function sceneHow(story: Story, scene: Scene, ref: Ref): string[] {
     if (question?.opensAt === scene.id) how.push("opens it");
     if (question?.answeredAt === scene.id) how.push("answers it");
   }
+  if (scene.reliesOn?.some((linked) => sameRef(linked, ref)))
+    how.push("relies on it");
   for (const kind of SCENE_LINK_KINDS) {
     for (const linked of scene[kind]) {
       if (sameRef(linked, ref)) how.push(`${SCENE_LINK_WORDS[kind]} it`);

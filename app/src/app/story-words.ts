@@ -21,6 +21,7 @@ const LINKS: Readonly<Record<string, string>> = {
   "what it withholds": "held back here",
   "what it plants": "planted here",
   "what it pays off": "paid off here",
+  "what it relies on": "relied on here",
   "a scene that implies it": "a scene that hints at it",
   "a scene that withholds it": "a scene that holds it back",
   "a version it tells": "an account they give",
@@ -60,6 +61,7 @@ export const SCENE_ROLES: Record<SceneBacklinkKind, string> = {
   withholds: "held back here",
   plants: "planted here",
   paysOff: "paid off here",
+  reliesOn: "relied on here",
 };
 
 /** A gap on the page of the record it is about, which needn't name it. */
