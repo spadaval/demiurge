@@ -47,6 +47,7 @@
  */
 
 import type { SceneRef } from "../outline/outline";
+import { components } from "./clashes";
 import { type Interval, referenceIntervals } from "./frames";
 import { resolveEventHierarchy } from "./hierarchy";
 import {
@@ -87,8 +88,6 @@ export type TimelineProblem =
       events: EventId[];
       /** One cycle, in order, for display. */
       cycle: Origin[];
-      /** Every ordering in the cycle's events that can't hold. */
-      conflicting: Origin[];
       message: string;
     }
   | {
@@ -185,6 +184,8 @@ export interface Chronology {
    * events that are part of each other.
    */
   readonly problems: readonly TimelineProblem[];
+  /** What puts each point before others, by the point it starts from. */
+  readonly orderings: readonly (readonly Edge[])[];
   /** Default placements to confirm, in narrative order. */
   readonly hints: readonly PlacementHint[];
   hasEvent(event: EventId): boolean;
@@ -210,7 +211,7 @@ export interface Chronology {
   interval(event: EventId, frame: FrameId): Interval | undefined;
 }
 
-type Edge = { to: number; strict: boolean; origin: Origin };
+export type Edge = { to: number; strict: boolean; origin: Origin };
 
 /** 0: no path. 1: a path, all `<=`. 2: a path with a `<`. */
 type Reach = Uint8Array;
@@ -552,6 +553,7 @@ export function compileChronology(
     timeline,
     scenes,
     problems,
+    orderings: out,
     hints,
     position: (event, frame) => positions.get(JSON.stringify([event, frame])),
     interval(event, frame) {
@@ -623,24 +625,6 @@ export function describeOrigin(origin: Origin): string {
   }
 }
 
-/**
- * Identifies a problem across compiles of the same timeline, so a command
- * can be rejected for the problems it adds but not for ones already there. A
- * contradiction is identified by each ordering in it that can't hold, so
- * growing a contradiction counts as adding one, and shrinking it does not.
- */
-export function problemKeys(problem: TimelineProblem): string[] {
-  switch (problem.kind) {
-    case "contradiction":
-      return problem.conflicting.map((origin) => JSON.stringify(origin));
-    case "inconsistent_duration":
-      // Not the message: it quotes ranges that other edits can change.
-      return [`the duration of ${problem.referencedBy}`];
-    default:
-      return [problem.message];
-  }
-}
-
 /** Walks from `from` along `adjacency`, recording the strongest path to each point. */
 function sweep(adjacency: Edge[][], from: number): Reach {
   const level = new Uint8Array(adjacency.length);
@@ -657,70 +641,6 @@ function sweep(adjacency: Edge[][], from: number): Reach {
     }
   }
   return level;
-}
-
-/**
- * The strongly connected component of each point. A path from one component to
- * another always leads to the lower number. Tarjan's algorithm, iterative so
- * long chains don't overflow the stack.
- */
-function components(out: Edge[][]): Int32Array {
-  const n = out.length;
-  const index = new Int32Array(n).fill(-1);
-  const low = new Int32Array(n);
-  const component = new Int32Array(n).fill(-1);
-  const onStack = new Uint8Array(n);
-  const stack: number[] = [];
-  let counter = 0;
-  let count = 0;
-  for (let root = 0; root < n; root++) {
-    if ((index[root] ?? 0) !== -1) continue;
-    const work: { node: number; edge: number }[] = [{ node: root, edge: 0 }];
-    index[root] = counter;
-    low[root] = counter;
-    counter += 1;
-    stack.push(root);
-    onStack[root] = 1;
-    while (work.length > 0) {
-      const frame = work[work.length - 1];
-      if (frame === undefined) break;
-      const edges = out[frame.node] ?? [];
-      const edge = edges[frame.edge];
-      if (edge !== undefined) {
-        frame.edge += 1;
-        const v = edge.to;
-        if ((index[v] ?? 0) === -1) {
-          index[v] = counter;
-          low[v] = counter;
-          counter += 1;
-          stack.push(v);
-          onStack[v] = 1;
-          work.push({ node: v, edge: 0 });
-        } else if (onStack[v]) {
-          low[frame.node] = Math.min(low[frame.node] ?? 0, index[v] ?? 0);
-        }
-        continue;
-      }
-      work.pop();
-      const parent = work[work.length - 1];
-      if (parent !== undefined) {
-        low[parent.node] = Math.min(
-          low[parent.node] ?? 0,
-          low[frame.node] ?? 0,
-        );
-      }
-      if (low[frame.node] === index[frame.node]) {
-        for (let v = stack.pop(); v !== undefined; v = stack.pop()) {
-          onStack[v] = 0;
-          component[v] = count;
-          if (v === frame.node) break;
-        }
-        count += 1;
-      }
-    }
-  }
-
-  return component;
 }
 
 /** One problem per strongly connected component that contains a strict edge. */
@@ -756,12 +676,10 @@ function contradictions(
       first.edge.origin,
       ...pathWithin(out, component, c, first.edge.to, first.from),
     ].filter((origin) => origin.kind !== "span");
-    const conflicting = unique(strict.map(({ edge }) => edge.origin));
     problems.push({
       kind: "contradiction",
       events,
       cycle: unique(cycle),
-      conflicting,
       message: `Events ${events.join(", ")} cannot be ordered: ${unique(cycle)
         .map(describeOrigin)
         .join("; ")} contradict each other`,

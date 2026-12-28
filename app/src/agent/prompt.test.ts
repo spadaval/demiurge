@@ -91,10 +91,11 @@ test("the definitions stay small: they go with every request", () => {
   const sent = JSON.stringify(CO_AUTHOR_TOOLS.map(coAuthorToolDefinition));
   expect(estimateTokens(sent)).toBeLessThan(6700);
   // The mission that added beats allows 16,500 for them, world rules and
-  // simulation together (`docs/rebuild/coauthor-eval.md`). Beats leave the
-  // other two 1,800 of it.
+  // simulation together (`docs/rebuild/coauthor-eval.md`). With pacing and
+  // supposed edits in `check` they come to 14,915, which leaves simulation
+  // about 1,500.
   expect(defaultSystemPrompt("plan").length + sent.length).toBeLessThanOrEqual(
-    14700,
+    15000,
   );
 });
 

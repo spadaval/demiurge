@@ -348,6 +348,8 @@ export interface WorldRulesState extends RuleRun {
  * The last run of a world's rules, kept in memory and nowhere else.
  */
 export interface WorldRulesService {
+  /** Where it runs them, for whoever compares runs of their own. */
+  readonly sandbox: RuleSandbox;
   readonly state: Store<WorldRulesState>;
   /**
    * Runs the rules that are on, unless the last run was of the same story and
@@ -390,6 +392,7 @@ export function createWorldRules({
   });
   const running = new Map<string, Promise<RuleRun>>();
   return {
+    sandbox,
     state,
     async run(story, { again = false } = {}) {
       const key = await worldRulesKey(story);

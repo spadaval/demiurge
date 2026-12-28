@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { ninefoldStory } from "../demo/ninefold-story";
 import { applyStoryCommands, type StoryCommand } from "./commands";
 import {
+  allEventChanges,
   type ChangePart,
   changesOf,
   eventChanges,
   startingStates,
 } from "./event-changes";
+import { longTypedStory } from "./fixtures/long-story";
 import { type EntityState, newStory, type Ref, type Story } from "./story";
 import { refLabel } from "./touches";
 import { activeStory } from "./trash";
@@ -464,4 +467,13 @@ test("a page's own words for joining, learning and wanting", () => {
     oath: ["joined by Sena"],
     breach: ["left by Sena"],
   });
+});
+
+test("what every event turns is what each turns when asked alone", () => {
+  for (const each of [ninefoldStory(), longTypedStory(20, 3)]) {
+    const all = allEventChanges(each);
+    for (const { id } of each.timeline.events)
+      expect(all.get(id) ?? []).toEqual(eventChanges(each, id));
+    expect([...all.values()].flat().length).toBeGreaterThan(0);
+  }
 });

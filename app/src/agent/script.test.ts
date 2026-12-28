@@ -96,6 +96,17 @@ describe("what a script gets", () => {
     `);
     expect(said).toBe("1\nobject:lamp\nstring");
   });
+
+  test("check weighs an edit for a script, and saves nothing", async () => {
+    const { said, result } = await run(`
+      const suppose = { events: [{ ref: "event:storm", causes: ["event:tide"] }] };
+      const lines = await check({ suppose });
+      return lines.filter((line) => line.startsWith("- "));
+    `);
+    expect(result).toMatchObject({ ok: true, write: null });
+    expect(said).toContain('"The storm" happens before "The spring tide"');
+    expect(batches).toBe(0);
+  });
 });
 
 describe("what a script reads and gives back", () => {
