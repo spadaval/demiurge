@@ -262,10 +262,9 @@
   :is(.findings, .contradictions, .rule-failures, .pacing)
     .row-body
     :is(.ref, .row-link, .text-action) {
-    display: inline-flex;
-    align-items: center;
+    display: inline-block;
     max-width: 100%;
-    min-height: 44px;
+    padding-block: calc((44px - 1lh) / 2);
   }
 
   .rule[data-open] .rule-open::after {

@@ -237,6 +237,23 @@ async function theTyping(width: number) {
       `!document.querySelector("[data-status=running]")`,
       "the first run to end",
     );
+    // As a flex box, a link would lose the space between a scene's number and name.
+    await go("contradictions", ".findings > li");
+    await app.sound("Continuity on a long book");
+    const gaps = await call<number[]>(
+      `[...document.querySelectorAll(".findings a:has(.num)")].map((a) => {
+        const number = a.querySelector(".num");
+        const range = document.createRange();
+        range.selectNodeContents(a.lastChild);
+        return range.getClientRects()[0].left - number.getBoundingClientRect().right;
+      })`,
+    );
+    expect(
+      `at ${width}px a finding's scene has a space after its number`,
+      gaps.length > 0 && gaps.every((gap) => gap > 1),
+      [gaps.length, Math.min(...gaps)],
+    );
+    await go("rules", ".rule-code");
     await tap(`document.querySelector(".rule-code")`);
     await page.evaluate(TIMED);
     const type = async (count: number) => {
