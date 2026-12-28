@@ -181,3 +181,7 @@ Finding `1-6os6.1` held, both ways, and the cause was wider than the shared cloc
 **Also fixed.** The test "dry CLI saves before and after audit files" ran past its 15 seconds in one full check. It gave its child an empty home folder, so every run downloaded all the packages of an old build. It now uses the machine's package cache, and takes 1.0 s instead of 2.5 s.
 
 **Checks.** `bun run check`: 6924 pass, 1 skip, 0 fail. `bun run build`: "✓ built in 1.54s". `bun scripts/eval-coauthor.ts --measure-only`: 14,907 characters, as before. I didn't rerun `check:co-author` or `check:script`: neither the co-author's page nor the sandbox changed.
+
+### Responses
+
+- 1-6os6.1: fixed in 82a808fd1466dacc808be08c68c86ea564c1a8c1
