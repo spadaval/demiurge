@@ -219,3 +219,19 @@ Every new `StoryRecordKind` (`beat`, `rule`) and every new `Ref`-carrying field 
 - `story.ts`, `store.ts`, `commands.ts`, `undo/*`, `sync/combine/*`, `agent/proposals.ts`, `write-schema.ts`: strictly linear `worldcrafter-8xec` -> `worldcrafter-10u4` -> `worldcrafter-zdud` -> `worldcrafter-dgiq` -> `worldcrafter-meyc` -> `worldcrafter-cwqk`.
 - `beats.tsx`, `passages-controller.ts`, `passages-model.ts`, `gloss.tsx`, `document-editor.ts`: `worldcrafter-10u4` -> `worldcrafter-zdud` -> `worldcrafter-vrfy` -> `worldcrafter-0tvf`.
 - `DESIGN.md`, `styles.css`, `controls.css`: `worldcrafter-vrfy` -> `worldcrafter-oblq` -> `worldcrafter-0tvf`.
+
+---
+
+## 10. As landed (lead's notes, newest last)
+
+Where this section disagrees with a section above, this one is right: it is written from merged code.
+
+### `worldcrafter-8xec`, merged at `0ab42292`
+
+- **Whole-record savers drop fields they don't know.** `story/write.ts` and `withFields` in `app/etudes-model.ts` each rebuilt a whole `Etude` and would have lost `trajectory`. Before adding a field or a list to a record, grep for every place that builds that record from parts (`write.ts`, the `*-model.ts` forms, `proposal-plan.ts`, `scenes.ts`) and test that a save through each keeps it. This matters most for `Scene.beats` in `worldcrafter-10u4`.
+- **Saved Scratchpad reviews compare the tools they were offered exactly.** Widening an existing command's parameters makes every saved review unreadable. New fields get commands of their own: `setEventDetails` (tags, location, canon) and `setSceneReliesOn`. `setEtude` takes `trajectory`, because reviews never offer it. `app/src/agent/fixtures/proposal-d2b622d0.json` is a review written by `d2b622d0` and must keep replaying.
+- **Untouched worlds are pinned by a hash.** `app/src/story/spec-fields.test.ts` pins the stored rows of the lighthouse story. A later item that changes what an untouched world stores fails there; that is the point of the test, so don't update the hash to pass.
+- **`sync-builds-trial.ts` takes `--base <commit>`.** Run both `--base 405ec020` and `--base d2b622d0`; each takes under two minutes. The `d2b622d0` suite writes each new field once and checks the older build asks for an update and loses nothing. Add each new kind or field there.
+- **Names the plan had wrong:** `recordsToStory` is `storyFromRecords`; History's field names are in `LABELS` in `undo/describe.ts` (`KINDS` names records); article folding rewrites refs in `redirectArticle` in `commands.ts` (`wiki.ts` only calls it); `Ref` lives in `story/ref.ts`.
+- **Needed no code:** `store.ts` and `sync/combine/merge.ts`, since rows are whole records and each field merges on its own. Two devices that change the same scene's `reliesOn` or the same event's `tags` while apart get one list and a listed conflict, as `reveals` does. That is a known limit, not a defect.
+- **Not wired yet, owed by `worldcrafter-zdud`:** the co-author can't read or write the five fields; `scene-evidence.ts`, `learning.ts` and `context/gather.ts` don't use them; and `setEventDetails` is missing from `changedRef` in `story/edit-report.ts`, so changing an event's location, tags or canon skips the stale-dependents trace (review finding `worldcrafter-8xec/1-mi2x.1`).

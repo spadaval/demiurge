@@ -32,5 +32,6 @@ The value is worth the complexity and risk.
 ## Finding 1: Useful: `setEventDetails` does not trigger stale-dependent tracing in `editReport`
 
 Recommendation: defer
+Dropped by mcp:launch:082053e945cb760035cddc90ec128ed8eeb2aee0a3c8191b2808ba558886520f: Written into worldcrafter-zdud, which owns edit-report and trace wiring
 
 In `app/src/story/edit-report.ts` (`changedRef`, lines 68-73), `setPosition`, `setEventParent`, and `describeEvent` return `{ kind: "event", id }` so `editReport` runs `traceDependents` when an event changes, but `setEventDetails` is missing from the switch. Changing an event's `location`, `tags`, or `canon` via `setEventDetails` (currently CLI and commands only, and planned for Co-author `write` in `worldcrafter-zdud`) therefore skips stale-record and stale-prose suspect reporting. Because `setEventDetails` does not lose or corrupt data and is not yet exposed to the Co-author, this is safe to defer and pick up when `worldcrafter-zdud` wires these fields into Co-author tools.
