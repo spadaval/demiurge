@@ -65,6 +65,7 @@ This breaks the requirement that each retcon button accurately shows what its ch
 ## Finding 3: Useful: Regenerate Director replaces beats while Write & revise is actively drafting one
 
 Recommendation: defer
+Dropped by mcp:launch:082053e945cb760035cddc90ec128ed8eeb2aee0a3c8191b2808ba558886520f: Fixed in b7bb49dd, round 2 of worldcrafter-0tvf; respond refused it because it was not a fix-now finding
 
 In `app/src/app/simulations.ts` (`inUse`, lines 272-277), protection during active text generation checks `generation.active(documentId).get() !== null || draftingSlot(documentWork, documentId).busy()` and returns `new Set(controller.state.get().beats.map(({ id }) => id))`. It does not check `writingSlot(documentWork, documentId).busy()` (the Write & revise panel's "Draft beat" job runs through `generation.tryText`, which leaves `generation.active(documentId)` null), nor does it protect beats that landed while `refreshBeats` was deferred during generation (`staleBeats` in `workspace.ts`).
 
@@ -73,6 +74,7 @@ Reproduced in a probe test: while `writingSlot` is busy drafting Beat A, pressin
 ## Finding 4: Useful: sinceLanded can delete a writer-moved beat if a second take reused the same beat ID and text
 
 Recommendation: defer
+Dropped by mcp:launch:082053e945cb760035cddc90ec128ed8eeb2aee0a3c8191b2808ba558886520f: Fixed in b7bb49dd, round 2 of worldcrafter-0tvf; respond refused it because it was not a fix-now finding
 
 In `app/src/app/simulation-plan.ts` (`sinceLanded`, lines 245-257), a beat is considered untouched if any earlier take in `takes` matches its text and order (`takes.some((take, i) => take.beats.get(beat.id) === said(beat) && !moved[i]?.has(beat.id))`).
 
