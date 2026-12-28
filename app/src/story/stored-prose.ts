@@ -11,15 +11,16 @@
  * what it says.
  */
 
-import type { ResultAsync } from "neverthrow";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { type Projection, projectProse } from "../content/projections";
 import type { ContentError } from "../content/schema";
 import type { StorageAdapter, StorageError } from "../storage/types";
+import { beatsAnnotationId, blockBeats } from "./beats-migration";
 import type { ProseSource } from "./queries";
 import { wordCount } from "./render";
 import { sceneDocuments } from "./store";
 import type { Story } from "./story";
-import type { Prose } from "./trace";
+import { type Prose, paragraphs } from "./trace";
 
 /** A linked scene whose prose couldn't be read, and why. */
 export type ProseNotRead = {
@@ -79,13 +80,40 @@ const contentProblem = (error: ContentError) =>
     ? `${error.path} ${error.reason}`
     : `line ${error.line}: ${error.reason}`;
 
+/** The beat each block was written for, by document, for scenes with beats. */
+function beatsOfBlocks(
+  storage: StorageAdapter,
+  story: Story,
+): ResultAsync<Map<string, ReadonlyMap<string, string>>, StorageError> {
+  const withBeats = new Set(story.beats.map(({ sceneId }) => sceneId));
+  const documents = story.scenes.flatMap(({ id, documentId }) =>
+    documentId !== undefined && withBeats.has(id) ? [documentId] : [],
+  );
+  return ResultAsync.combine(
+    documents.map((id) =>
+      storage.annotations
+        .load(beatsAnnotationId(id))
+        .map(({ data }) => blockBeats(data))
+        .orElse((error) =>
+          error.kind === "not_found"
+            ? okAsync(new Map<string, string>())
+            : errAsync(error),
+        )
+        .map((beats) => [id, beats] as const),
+    ),
+  ).map((found) => new Map(found));
+}
+
 /** The prose of each scene in `story` that links to a document. */
 export function storedProse(
   storage: StorageAdapter,
   story: Story,
   options: { includeWordCount?: boolean } = {},
 ): ResultAsync<StoredProse, StorageError> {
-  return sceneDocuments(storage, story).map(({ scenes, shared }) => {
+  return ResultAsync.combine([
+    sceneDocuments(storage, story),
+    beatsOfBlocks(storage, story),
+  ]).map(([{ scenes, shared }, beatOf]) => {
     const read = new Map<string, Read>();
     const notRead: ProseNotRead[] = [];
     for (const found of scenes) {
@@ -117,10 +145,19 @@ export function storedProse(
         projection: projection.value,
       });
     }
-    const prose: Prose[] = [...read].map(([scene, { projection }]) => ({
-      scene,
-      text: projection.text,
-    }));
+    const prose: Prose[] = [...read].map(
+      ([scene, { projection, documentId }]) => {
+        const text = { scene, text: projection.text };
+        const anchors = beatOf.get(documentId);
+        if (anchors === undefined) return text;
+        const beats = new Map<number, string>();
+        for (const { line } of paragraphs(text)) {
+          const beat = anchors.get(blockAtLine(projection, line) ?? "");
+          if (beat !== undefined) beats.set(line, beat);
+        }
+        return beats.size === 0 ? text : { ...text, beats };
+      },
+    );
     const place = (scene: string, line: number): ProsePlace | undefined => {
       const found = read.get(scene);
       if (found === undefined) return undefined;

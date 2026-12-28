@@ -1215,11 +1215,17 @@ export function executeStoryPlan<E extends { readonly kind: string } = never>(
   {
     removals,
     plan,
+    beatsOf = [],
     alongside,
     now,
     log,
   }: {
     removals: readonly StoryCommand[];
+    /**
+     * Scenes whose beats the plan needs to see. Those an older build wrote
+     * are in the story it is given, and move only if a command names one.
+     */
+    beatsOf?: readonly string[];
     plan: (story: Story) => Result<readonly StoryCommand[], E>;
     /** What else goes in the same batch, given the bible before the edit. */
     alongside?: (story: Story) => readonly BatchWrite[];
@@ -1228,42 +1234,63 @@ export function executeStoryPlan<E extends { readonly kind: string } = never>(
   },
 ): ResultAsync<StoryExecuted, E | StoryStoreError> {
   type Failure = E | StoryStoreError;
-  const save = (
-    story: Story,
-    moved?: BeatsMigrated,
-  ): ResultAsync<StoryExecuted, Failure> =>
-    plan(story)
-      .mapErr((error): Failure => error)
-      .asyncAndThen((commands): ResultAsync<StoryExecuted, Failure> => {
-        const scenes = moved ? [] : scenesOfBeatCommands(commands);
+  const migrate = (story: Story, scenes: readonly string[]) =>
+    ensureSceneBeatsMigrated(storage, story, scenes, now).mapErr(
+      (error): Failure => error,
+    );
+  const planned = (story: Story) =>
+    plan(story).mapErr((error): Failure => error);
+  const apply = (
+    moved: BeatsMigrated,
+    commands: readonly StoryCommand[],
+  ): ResultAsync<StoryExecuted, Failure> => {
+    const { story } = moved;
+    return validateLoose(storage, story, commands).andThen(() => {
+      const change = applyStoryCommands(story, commands, now);
+      if (change.isErr()) return errAsync<StoryExecuted, Failure>(change.error);
+      const executed = (
+        changes: readonly StoryRecordChange[],
+      ): StoryExecuted => ({ ...change.value, before: story, changes });
+      const beside = alongside?.(story) ?? [];
+      // A script gives the annotation as its own copy of this left it.
+      const given = new Set(
+        beside.flatMap((write) =>
+          write.kind === "saveAnnotation" ? [write.record.id] : [],
+        ),
+      );
+      return saveNow(
+        storage,
+        change.value.story,
+        now,
+        [
+          ...annotationWrites(moved, change.value.story, now).filter(
+            (write) =>
+              write.kind !== "saveAnnotation" || !given.has(write.record.id),
+          ),
+          ...beside,
+        ],
+        log ? (changes) => log(executed(changes)) : undefined,
+      )
+        .map(({ changes }) => executed(changes))
+        .mapErr((error): Failure => error);
+    });
+  };
+  const save = (story: Story): ResultAsync<StoryExecuted, Failure> =>
+    migrate(story, beatsOf).andThen((seen) =>
+      planned(seen.story).asyncAndThen((commands) => {
+        const scenes = scenesOfBeats(commands);
+        if (scenes.every((id) => beatsOf.includes(id)))
+          return migrate(story, scenes).andThen((moved) =>
+            apply(moved, commands),
+          );
         // Planned again with these scenes' beats all in the story.
-        if (scenes.length > 0)
-          return ensureSceneBeatsMigrated(storage, story, scenes, now)
-            .mapErr((error): Failure => error)
-            .andThen((migrated) => save(migrated.story, migrated));
-        return validateLoose(storage, story, commands).andThen(() => {
-          const change = applyStoryCommands(story, commands, now);
-          if (change.isErr())
-            return errAsync<StoryExecuted, Failure>(change.error);
-          const executed = (
-            changes: readonly StoryRecordChange[],
-          ): StoryExecuted => ({ ...change.value, before: story, changes });
-          return saveNow(
-            storage,
-            change.value.story,
-            now,
-            [
-              ...(moved
-                ? annotationWrites(moved, change.value.story, now)
-                : []),
-              ...(alongside?.(story) ?? []),
-            ],
-            log ? (changes) => log(executed(changes)) : undefined,
-          )
-            .map(({ changes }) => executed(changes))
-            .mapErr((error): Failure => error);
-        });
-      });
+        return migrate(story, [...beatsOf, ...scenes]).andThen((moved) =>
+          moved.story === seen.story
+            ? apply(moved, commands)
+            : planned(moved.story).asyncAndThen((again) => apply(moved, again)),
+        );
+      }),
+    );
   return withRemovals<StoryExecuted, E>(storage, removals, () =>
     serialised(
       storage,
@@ -1276,22 +1303,32 @@ export function executeStoryPlan<E extends { readonly kind: string } = never>(
   );
 }
 
-/** The scenes whose beats these commands change. */
-const scenesOfBeatCommands = (commands: readonly StoryCommand[]) =>
-  commands.flatMap((command) => {
-    switch (command.type) {
-      case "addBeat":
-      case "setBeat":
-      case "setBeatLinks":
-      case "setBeatEvents":
-      case "setBeatPressures":
-      case "moveBeat":
-      case "removeBeat":
-        return [command.sceneId];
-      default:
-        return [];
-    }
-  });
+/** The scenes whose beats `value`, a command or its parts, changes or names. */
+export function scenesOfBeats(value: unknown): string[] {
+  const scenes = new Set<string>();
+  const visit = (each: unknown) => {
+    if (typeof each !== "object" || each === null) return;
+    const { type, kind, sceneId }: { [key: string]: unknown } = { ...each };
+    if (
+      typeof sceneId === "string" &&
+      (kind === "beat" || (typeof type === "string" && BEAT_COMMANDS.has(type)))
+    )
+      scenes.add(sceneId);
+    for (const part of Object.values(each)) visit(part);
+  };
+  visit(value);
+  return [...scenes];
+}
+
+const BEAT_COMMANDS: ReadonlySet<string> = new Set([
+  "addBeat",
+  "setBeat",
+  "setBeatLinks",
+  "setBeatEvents",
+  "setBeatPressures",
+  "moveBeat",
+  "removeBeat",
+] satisfies StoryCommand["type"][]);
 
 /**
  * Closes the editors of what `removals` take away, runs `work`, and lets go of

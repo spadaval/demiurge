@@ -14,9 +14,10 @@ import {
 import { timelineProblems } from "../time/commands";
 import { eventCycleMessage } from "../time/hierarchy";
 import type { EventId } from "../time/timeline";
+import { beatContradictions } from "./beat-contradictions";
 import { describeMismatch } from "./calendar";
 import { countProblems } from "./counts";
-import { questionState, type Ref, type Story } from "./story";
+import { questionState, type Ref, type StoryView } from "./story";
 import { refLabel } from "./touches";
 
 export type Contradiction =
@@ -44,7 +45,23 @@ export type Contradiction =
   /** A membership that ends before it starts, as knowledge can. */
   | { source: "membership"; id: string; message: string }
   /** A count above its total or moving against its direction (`./counts.ts`). */
-  | { source: "count"; ref: Ref; at: EventId; message: string };
+  | { source: "count"; ref: Ref; at: EventId; message: string }
+  /**
+   * A beat that works against the order of its scene's beats: `out_of_order`
+   * shows `ref`, an event before what the earlier beat `other` shows, and isn't
+   * a flashback; `set_up_late` pays off or relies on `ref`, which the later
+   * beat `other` is the first to plant or reveal.
+   */
+  | {
+      source: "beat";
+      kind: "out_of_order" | "set_up_late";
+      beat: Ref;
+      other: Ref;
+      ref: Ref;
+      message: string;
+    }
+  /** What a scene or beat (`at`) relies on, with nothing to establish it. */
+  | { source: "reliesOn"; at: Ref; ref: Ref; message: string };
 
 /**
  * A timeline problem's message, with a duration in a year-based story said
@@ -53,7 +70,7 @@ export type Contradiction =
  * events that are part of each other by their labels.
  */
 export function timelineProblemMessage(
-  story: Story,
+  story: StoryView,
   problem: TimelineProblem,
 ): string {
   story = activeStory(story);
@@ -86,9 +103,10 @@ export function timelineProblemMessage(
 /**
  * The timeline's problems, then the causes', then knowledge and memberships
  * that end before they start, then counts above their totals or moving
- * against their direction, then the open conflicts.
+ * against their direction, then beats out of order and unmet `reliesOn`, then
+ * the open conflicts.
  */
-export function storyContradictions(story: Story): Contradiction[] {
+export function storyContradictions(story: StoryView): Contradiction[] {
   story = activeStory(story);
   // Story scenes aren't in the timeline, as in `applyStoryCommand`.
   const chronology = compileChronology(story.timeline, []);
@@ -154,12 +172,13 @@ export function storyContradictions(story: Story): Contradiction[] {
         message,
       }),
     ),
+    ...beatContradictions(story, chronology),
     ...conflicts,
   ];
 }
 
 function causeContradictions(
-  story: Story,
+  story: StoryView,
   chronology: Chronology,
 ): Contradiction[] {
   const events = new Set(story.timeline.events.map(({ id }) => id));

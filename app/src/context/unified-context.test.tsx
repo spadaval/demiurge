@@ -15,6 +15,7 @@ import type { BackendProfile } from "~/llm/types";
 import { runOutlineCommand } from "~/outline/store";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
+import { applyStoryCommands } from "~/story/commands";
 import {
   addArticleDocument,
   addSceneWithDocument,
@@ -693,4 +694,37 @@ test("outgoing slips separate a retelling from a reveal, a loose scene and a tra
   expect(crossing).toContain("several events");
   for (const text of [loose, crossing]) expect(text).not.toContain("West Quay");
   expect(await slip("reveal")).toContain("East Citadel");
+});
+
+test("what a beat relies on is linked while that beat is written, not another", async () => {
+  const beat = { sceneId: "s", id: "one" };
+  const story = applyStoryCommands(newStory("", 1), [
+    { type: "addObject", id: "lamp", name: "Brass Lamp", notes: "" },
+    { type: "addScene", id: "s", title: "S", summary: "" },
+    { type: "addBeat", ...beat, name: "One", summary: "", purpose: "" },
+    { type: "addBeat", ...beat, id: "two", name: "", summary: "", purpose: "" },
+    {
+      type: "setBeatLinks",
+      ...beat,
+      how: "reliesOn",
+      refs: [{ kind: "object", id: "lamp" }],
+    },
+    { type: "setSceneDocument", id: "s", documentId: "s" },
+  ])._unsafeUnwrap().story;
+  (
+    await storage.documents.save({
+      id: "s",
+      title: "S",
+      content: [],
+      updatedAt: 1,
+    })
+  )._unsafeUnwrap();
+  (await saveStory(storage, story, 1))._unsafeUnwrap();
+  const linked = async (id: string) =>
+    (await gatherWorldContext(world, timeline, "s", storage, id))
+      ._unsafeUnwrap()
+      .entries.find((entry) => entry.wiki?.ref === "object:lamp")?.wiki
+      ?.linkedToScene;
+  expect(await linked("one")).toBe(true);
+  expect(await linked("two")).toBe(false);
 });

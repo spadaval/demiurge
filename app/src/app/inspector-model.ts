@@ -9,6 +9,7 @@ import type { Contradiction } from "~/story/contradictions";
 import { eventsInStoryOrder } from "~/story/order";
 import { formatRef, parseRef } from "~/story/refs";
 import { describePosition } from "~/story/render";
+import { openingEvents, storyWithBeatLinks } from "~/story/scene-links";
 import {
   BEAT_LINK_KINDS,
   beatNamed,
@@ -17,7 +18,9 @@ import {
   type Ref,
   refExists,
   type Scene,
+  type SceneView,
   type Story,
+  type StoryView,
 } from "~/story/story";
 import { TOUCH_KINDS, type Touch, whatThisTouches } from "~/story/touches";
 import { resolveEventHierarchy } from "~/time/hierarchy";
@@ -75,7 +78,7 @@ export const viewTitle = (view: InspectorView): string =>
 // ── Time ─────────────────────────────────────────────────────────────────
 
 export const worldPosition = (
-  story: Story,
+  story: StoryView,
   event: string,
 ): Position | undefined =>
   story.timeline.positions.find(
@@ -90,7 +93,7 @@ export function scenePosition(
   story: Story,
   scene: Scene,
 ): Position | undefined {
-  return scene.depicts
+  return openingEvents(story, scene)
     .flatMap((event) => worldPosition(story, event) ?? [])
     .sort((a, b) => b.start - a.start)[0];
 }
@@ -179,14 +182,14 @@ export function reach(story: Story, ref: Ref): number {
 export type EventRow = {
   readonly event: TimeEvent;
   readonly position: Position | undefined;
-  readonly depictedBy: readonly Scene[];
+  readonly depictedBy: readonly SceneView[];
   readonly causes: readonly string[];
   readonly contradictions: number;
 };
 
 export type EventLinks = Omit<EventRow, "contradictions">;
 
-const linksOf = (story: Story, event: TimeEvent): EventLinks => ({
+const linksOf = (story: StoryView, event: TimeEvent): EventLinks => ({
   event,
   position: worldPosition(story, event.id),
   depictedBy: story.scenes.filter((s) => s.depicts.includes(event.id)),
@@ -210,9 +213,10 @@ export function eventRows(
   story: Story,
   contradictions: readonly Contradiction[],
 ): { placed: EventRow[]; unplaced: EventRow[] } {
+  const told = storyWithBeatLinks(story);
   const rows = eventsInStoryOrder(story).map(
     (event): EventRow => ({
-      ...linksOf(story, event),
+      ...linksOf(told, event),
       contradictions: contradictions.filter((c) =>
         contradictionRefs(story, c).some(
           (ref) => ref.kind === "event" && ref.id === event.id,
@@ -380,6 +384,12 @@ export function contradictionKind(c: Contradiction): string {
       return "Membership ends before it starts";
     case "count":
       return "Count";
+    case "beat":
+      return c.kind === "out_of_order"
+        ? "Beat out of order"
+        : "Set up too late";
+    case "reliesOn":
+      return "Relies on something not established";
   }
 }
 
@@ -421,6 +431,10 @@ export function contradictionRefs(story: Story, c: Contradiction): Ref[] {
       }
       case "count":
         return [c.ref, ...events([c.at])];
+      case "beat":
+        return [c.beat, c.other, c.ref];
+      case "reliesOn":
+        return [c.at, c.ref];
     }
   })();
   const seen = new Set<string>();

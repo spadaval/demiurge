@@ -4,7 +4,7 @@ This describes Demiurge's typed story model: what it is for, what it records, an
 
 The model is an executable specification of the story, and the prose is written freely within it. [Philosophy](../philosophy.md) gives the reasons and decides what belongs here. [What belongs in the model](#what-belongs-in-the-model) is the short version.
 
-A beat is a story record of its scene (`Beat` in `app/src/story/story.ts`), with typed links beside its text. Beats written before that are still in the annotation record `passage-beats:<documentId>`, and move when a beat of their scene is changed ([history](history.md), "Beats"). The world state, contradictions and the co-author don't read beats yet: mission `worldcrafter-whvh` plans that, and world rules and simulation. Where this page mentions those, it says that they are planned.
+A beat is a story record of its scene (`Beat` in `app/src/story/story.ts`), with typed links beside its text. Beats written before that are still in the annotation record `passage-beats:<documentId>`, and move when a beat of their scene is changed ([history](history.md), "Beats"). What a beat links counts for its scene ([What a scene's beats tell](#what-a-scenes-beats-tell)). Mission `worldcrafter-whvh` plans world rules and simulation on top of them. Where this page mentions those, it says that they are planned.
 
 History: the model was accepted on 2026-10-29 (decision worldcrafter-ok5a) for the Structure first mission, which ended when two blind comparisons preferred plain notes (decision worldcrafter-03rp). It came back as the author's bible under World first (decision worldcrafter-jeue), and has been the app's typed store since 2026-11-22 (mission worldcrafter-r7vd).
 
@@ -131,14 +131,26 @@ Neither is a record of its own. The closest record today is the `Etude`, which f
 Some of these exist, and some are still ideas. Each says which.
 
 - **What this touches** (`whatThisTouches`): from any character, event, drive, question or scene, or from a candidate answer, everything linked to it. It is the review list after any change. For a candidate, it reports the connections the candidate declares, and one step on from each. It follows links only, so what free text merely mentions is out of its reach.
-- **What may be out of date** (`traceDependents`): records and prose that may still state the old version after a change, each with the reason it is suspected.
+- **What may be out of date** (`traceDependents`): records and prose that may still state the old version after a change, each with the reason it is suspected. A beat that links the record comes first, with the paragraphs written for it, before text that only shares words with it.
 - **What isn't woven in** (`storyGaps`): a drive with no origin, a drive nothing opposes, a scene with no drive under pressure. These are prompts for a sketch, and any of them can be marked deliberate. A person with no drive is not one of them.
-- **What contradicts** (`storyContradictions`): impossible orders in story time, effects before their causes, knowledge or memberships that end before they start, counts past their totals or moving the wrong way, and open questions marked as conflicts. The set is fixed in code. Rules a writer defines for their own world are planned.
+- **What contradicts** (`storyContradictions`): impossible orders in story time, effects before their causes, knowledge or memberships that end before they start, counts past their totals or moving the wrong way, open questions marked as conflicts, a beat that shows something earlier than the beat before it did without being a flashback, a set-up that follows its payoff or reveal within a scene, and a `reliesOn` that nothing told before has established. Only beats with links are checked. The set is fixed in code. Rules a writer defines for their own world are planned.
 - **Scene check** (`sceneCheck`): what happened before a scene, what its viewpoint character knows as it opens, and what the reader has been told. It informs and doesn't judge.
 - **What is left hanging** (`looseThreads`): questions, set-ups and wants still open as a scene ends. It feeds What happens next.
+- **Drafting a beat** (`beatWorldContext`): what prose for one beat may be written from. It is the scene as that beat finds it, so nothing that a later beat tells is in it, and what a later beat reveals is withheld.
 - **Playing an actor** (planned): "given what X wants and knows at this point, what would X do?", answered by a model that is given only what X knows.
 - **Pacing** (planned): questions open too long, set-ups with no payoff, and stretches where nothing structural changes.
 - **Collision map, seam check and weave grid** (ideas, in no current mission): drives that never meet on the page, transitions that a move has broken, and threads across scenes.
+
+## What a scene's beats tell
+
+`app/src/story/scene-links.ts` puts a scene's beats and its own links together, and everything that asks what a scene tells reads the result (`storyWithBeatLinks`). A story whose beats have no links comes back as the same object, so it behaves as it did before beats had any.
+
+- **For later scenes**, a scene tells what it links itself and what any of its beats does.
+- **For a beat**, the reader has been told what the scenes before it tell, and what the beats before it in its scene do (`toldBeforeBeat`). Reordering the beats changes that.
+- **The scene's own time** leaves out events that only a flashback beat shows, so a memory doesn't move when the scene opens.
+- **`reliesOn`** of a beat counts for its scene unless an earlier beat of the scene told it.
+
+Only reading works this way. Editing a scene, and showing its record, use the links the scene itself has. The types hold to it: `storyWithBeatLinks` gives a `StoryView` of `SceneView`s, which can't be passed where a `Story` or `Scene` is wanted, so a scene with its beats' links can't be saved as the scene's own. A function that hands back a scene to edit, such as `sceneOfDocument`, returns the stored `Scene`. A paragraph that belongs to no beat is written from the whole scene's view.
 
 ## How the plan changed
 

@@ -37,8 +37,8 @@ import { deliberateGaps, storyGaps } from "./gaps";
 import {
   type FirstTold,
   knowledgeAlways,
-  sceneNow,
-  sceneSpan,
+  latestPlaced,
+  spanOf,
   type Telling,
   type TellingHow,
   type ToldSoFar,
@@ -65,6 +65,11 @@ import {
   RENDER_SECTION_NAMES,
   renderStory,
 } from "./render";
+import {
+  effectiveSceneLinks,
+  openingEvents,
+  storyWithBeatLinks,
+} from "./scene-links";
 import { scenesTouching } from "./scenes";
 import {
   type Article,
@@ -83,9 +88,9 @@ import {
   type RefKind,
   refExists,
   SCENE_LINK_KINDS,
-  type Scene,
   type SceneLinkKind,
-  type Story,
+  type SceneView,
+  type StoryView,
   sameRef,
 } from "./story";
 import { TOUCH_KINDS, type TouchGroups, whatThisTouches } from "./touches";
@@ -100,7 +105,7 @@ export interface ProseSource {
   /** Each scene's prose there is, as `traceDependents` reads it. */
   readonly prose: readonly Prose[];
   /** The `show` line for a scene's prose: `prose: scenes/storm.md (1840 words)`. */
-  proseLine(scene: Scene): string;
+  proseLine(scene: SceneView): string;
   /**
    * Where a scene's prose is, at a line (from 1) of the text in `prose`, or
    * as a whole for line 0: `scenes/harbour.md:3`.
@@ -167,7 +172,7 @@ export const GAPS_ADVISORY =
  * Where an actor, object or entity sits in the World Wiki: its folder, and
  * the document holding its article, if one is linked.
  */
-function articleLines(story: Story, article: Article): string[] {
+function articleLines(story: StoryView, article: Article): string[] {
   const { folderId, documentId } = article;
   const folder =
     folderId === undefined
@@ -194,7 +199,7 @@ function articleLines(story: Story, article: Article): string[] {
 }
 
 function showRecord(
-  story: Story,
+  story: StoryView,
   ref: Ref,
   source: ProseSource,
   drives: readonly Drive[],
@@ -451,8 +456,8 @@ function showRecord(
       const object = story.objects.find((o) => o.id === ref.id);
       if (object === undefined) return head;
       const scenesWith = (how: "plants" | "paysOff") =>
-        story.scenes
-          .filter((scene) =>
+        storyWithBeatLinks(story)
+          .scenes.filter((scene) =>
             scene[how].some((r) => r.kind === "object" && r.id === object.id),
           )
           .map((scene) => scene.id);
@@ -571,7 +576,7 @@ function candidateMark(q: OpenQuestion, c: Candidate): string {
 /** `in event: event:wreck ("The wreck") (at the helm)`, for each event it's in. */
 /** `event:wreck ("The wreck") at 12 October 1954: 3 of 12 (Nine drowned)`. */
 function countStepLine(
-  story: Story,
+  story: StoryView,
   step: CountStep | undefined,
   text: string,
 ): string {
@@ -581,7 +586,7 @@ function countStepLine(
 }
 
 /** The counts set at an event, with the value they take then. */
-function countsAt(story: Story, event: string): string[] {
+function countsAt(story: StoryView, event: string): string[] {
   return story.counts.flatMap((count) =>
     countSeries(story, count)
       .filter((step) => step.at === event)
@@ -597,7 +602,7 @@ function countsAt(story: Story, event: string): string[] {
  * (membership ivo-crew)` for each group the actor belongs to, and `member:`
  * for each member of the actor as a group, each in story order.
  */
-function membershipLines(story: Story, actor: string): string[] {
+function membershipLines(story: StoryView, actor: string): string[] {
   const line = (name: string, m: Membership, who: string) =>
     `${name}: ${describe(story, { kind: "actor", id: who })}${m.since === undefined ? "" : ` since ${describe(story, { kind: "event", id: m.since })}`}${m.until === undefined ? "" : ` until ${describe(story, { kind: "event", id: m.until })}`} (membership ${m.id})`;
   const sorted = membershipsInStoryOrder(story);
@@ -611,7 +616,7 @@ function membershipLines(story: Story, actor: string): string[] {
   ];
 }
 
-function participations(story: Story, ref: Ref): string[] {
+function participations(story: StoryView, ref: Ref): string[] {
   return story.participants
     .filter((p) => p.who.kind === ref.kind && p.who.id === ref.id)
     .map(
@@ -621,7 +626,7 @@ function participations(story: Story, ref: Ref): string[] {
 }
 
 /** `drive turn: drive:find-sender satisfied`, for each drive that turns at it. */
-function turnsAt(story: Story, event: string): string[] {
+function turnsAt(story: StoryView, event: string): string[] {
   return story.drives.flatMap((drive) =>
     drive.turns
       .filter((turn) => turn.at === event)
@@ -633,14 +638,14 @@ function turnsAt(story: Story, event: string): string[] {
 }
 
 /** The record's deliberate gaps, with their reasons. */
-function markLines(story: Story, ref: Ref): string[] {
+function markLines(story: StoryView, ref: Ref): string[] {
   return story.deliberateGaps
     .filter((m) => m.ref !== null && formatRef(m.ref) === formatRef(ref))
     .map((m) => `deliberate gap: ${gapName(m.gap)} (${m.reason})`);
 }
 
 function constraintLine(
-  story: Story,
+  story: StoryView,
   c: {
     id: string;
     a: string;
@@ -659,7 +664,10 @@ function constraintLine(
   return `${c.id}: ${c.a} ${c.relation} ${c.b}${gap}`;
 }
 
-function listLines(story: Story, kind: (typeof LIST_KINDS)[number]): string[] {
+function listLines(
+  story: StoryView,
+  kind: (typeof LIST_KINDS)[number],
+): string[] {
   const line = (ref: Ref) => describe(story, ref);
   switch (kind) {
     case "actor":
@@ -766,7 +774,7 @@ function listLines(story: Story, kind: (typeof LIST_KINDS)[number]): string[] {
 }
 
 /** ` at year 30`, or nothing for a record with no place in story time. */
-function storyTime(story: Story, ref: Ref): string {
+function storyTime(story: StoryView, ref: Ref): string {
   const at = (id: string | undefined) => {
     if (id === undefined) return undefined;
     return eventTime(story, id) ?? "an unplaced time";
@@ -793,7 +801,7 @@ function storyTime(story: Story, ref: Ref): string {
   }
 }
 
-function firstToldText(story: Story, first: FirstTold | undefined): string {
+function firstToldText(story: StoryView, first: FirstTold | undefined): string {
   if (first === undefined) return "no scene tells the reader";
   const scene = `${first.index + 1}. ${describe(story, { kind: "scene", id: first.scene.id })}`;
   const account =
@@ -804,7 +812,7 @@ function firstToldText(story: Story, first: FirstTold | undefined): string {
 }
 
 /** Telling order, then true order, as `reader-order` prints them. */
-function readerOrderLines(story: Story): string[] {
+function readerOrderLines(story: StoryView): string[] {
   const telling = tellingOrder(story).flatMap(({ scene, index, told }) => [
     `${index + 1}. ${describe(story, { kind: "scene", id: scene.id })}`,
     ...(told.length === 0
@@ -844,19 +852,19 @@ function readerOrderLines(story: Story): string[] {
 }
 
 /** `event:wreck ("The wreck") at 12 October 1954`. */
-function placedEvent(story: Story, id: string): string {
+function placedEvent(story: StoryView, id: string): string {
   const at = eventTime(story, id);
   return `${shortDescribe(story, { kind: "event", id })}${at === undefined ? "" : ` at ${at}`}`;
 }
 
 /** The world position's start of an event, if it has one. */
-const startOf = (story: Story, id: string) =>
+const startOf = (story: StoryView, id: string) =>
   story.timeline.positions.find(
     (p) => p.event === id && p.frame === WORLD_FRAME,
   )?.start;
 
 /** The world position of an event, if it has one. */
-const positionOf = (story: Story, id: string) =>
+const positionOf = (story: StoryView, id: string) =>
   story.timeline.positions.find(
     (p) => p.event === id && p.frame === WORLD_FRAME,
   );
@@ -867,7 +875,7 @@ const positionOf = (story: Story, id: string) =>
  * `back` and `on` say the two directions.
  */
 function rangeText(
-  story: Story,
+  story: StoryView,
   from: string,
   to: string,
   back: string,
@@ -885,7 +893,7 @@ function rangeText(
 }
 
 /** `From … to …: 27 days.`, saying which way it runs. */
-function spanLine(story: Story, from: string, to: string): string {
+function spanLine(story: StoryView, from: string, to: string): string {
   const a = startOf(story, from) ?? 0;
   const b = startOf(story, to) ?? 0;
   const ranged = [from, to].some((id) => {
@@ -904,7 +912,7 @@ function spanLine(story: Story, from: string, to: string): string {
 }
 
 /** The event a told record happens at: itself, a version's, knowledge's start. */
-function eventOf(story: Story, ref: Ref): string | undefined {
+function eventOf(story: StoryView, ref: Ref): string | undefined {
   switch (ref.kind) {
     case "event":
       return ref.id;
@@ -928,7 +936,7 @@ const TOLD_WORDS: Record<TellingHow, string> = {
 };
 
 /** `planted in 10, revealed and paid off in 24`. */
-function tellingsText(tellings: readonly Telling[]): string {
+function tellingsText(tellings: readonly Telling[], here?: number): string {
   const scenes = [...new Set(tellings.map((t) => t.index))];
   return scenes
     .map(
@@ -936,20 +944,23 @@ function tellingsText(tellings: readonly Telling[]): string {
         `${tellings
           .filter((t) => t.index === at)
           .map((t) => TOLD_WORDS[t.how])
-          .join(" and ")} in ${at + 1}`,
+          .join(
+            " and ",
+          )} ${at === here ? "earlier in this scene" : `in ${at + 1}`}`,
     )
     .join(", ");
 }
 
 /** `reader-order --before`: what the scenes before it have told, briefly. */
 export function toldBeforeLines(
-  story: Story,
+  story: StoryView,
   index: number,
   prose?: SceneWorldContext,
 ): string[] {
   const scene = story.scenes[index];
   if (scene === undefined) return [];
-  const anchor = sceneNow(story, scene);
+  const shows = prose?.shows ?? openingEvents(story, scene);
+  const anchor = latestPlaced(story, shows);
   const now = anchor === undefined ? undefined : startOf(story, anchor);
   // Only planning gets the withheld text and count history. Prose gets
   // resolved counts separately, and no backlinks to future disclosures.
@@ -960,7 +971,8 @@ export function toldBeforeLines(
   const withheld = prose ? [] : reader.withheld;
   const line = ({ ref, tellings }: ToldSoFar) => {
     const key = formatRef(ref);
-    if (prose?.concealed.has(key)) return `- ${key}: ${tellingsText(tellings)}`;
+    if (prose?.concealed.has(key))
+      return `- ${key}: ${tellingsText(tellings, index)}`;
     const at = eventOf(story, ref);
     const event = at && prose?.concealed.has(`event:${at}`) ? undefined : at;
     const when = event === undefined ? undefined : eventTime(story, event);
@@ -980,7 +992,7 @@ export function toldBeforeLines(
     const description = prose
       ? describe(story, ref)
       : shortDescribe(story, ref);
-    return `- ${description}${when === undefined ? "" : ` at ${when}`}${ago}: ${tellingsText(tellings)}${unawareText(ref)}`;
+    return `- ${description}${when === undefined ? "" : ` at ${when}`}${ago}: ${tellingsText(tellings, index)}${unawareText(ref, tellings)}`;
   };
   const viewpoint =
     scene.viewpoint === undefined
@@ -994,13 +1006,22 @@ export function toldBeforeLines(
         : viewpoint.name;
   // Marks are taken as the scene opens, by story order, so a scene whose
   // events have no position is still placed.
-  const opens = sceneSpan(story, scene)?.opens;
+  const opens = spanOf(story, shows)?.opens;
   /**
    * `; Mara doesn't know yet`, from the knowledge records, then what changes
    * during the scene: `; Mara believes until event:bell, in this scene`.
    */
-  const unawareText = (ref: Ref) => {
+  const unawareText = (ref: Ref, tellings: readonly Telling[]) => {
     if (viewpoint === undefined) return "";
+    // An earlier beat told it through their own eyes, so they hold it too,
+    // unless a record of what they know says otherwise.
+    if (
+      tellings.some((t) => t.index === index) &&
+      !story.knowledge.some(
+        (k) => k.actor === viewpoint.id && sameRef(k.what, ref),
+      )
+    )
+      return "";
     const gap = viewpointGap(story, viewpoint.id, ref, opens, index);
     const how =
       gap === undefined
@@ -1045,7 +1066,7 @@ export function toldBeforeLines(
       ? ""
       : ` as it opens at ${placedEvent(story, opens)}`;
   return [
-    `Before ${index + 1}. ${shortDescribe(story, { kind: "scene", id: scene.id })}${viewpoint === undefined ? "" : `, through the eyes of ${name}${opening}`}${anchor === undefined ? "" : `, at ${placedEvent(story, anchor)} (the latest event it shows)`}, the reader has been told:`,
+    `Before ${prose?.beat === undefined ? "" : "this beat of "}${index + 1}. ${shortDescribe(story, { kind: "scene", id: scene.id })}${viewpoint === undefined ? "" : `, through the eyes of ${name}${opening}`}${anchor === undefined ? "" : `, at ${placedEvent(story, anchor)} (the latest event it shows)`}, the reader has been told:`,
     ...(told.length === 0 ? ["(nothing yet)"] : told.map(line)),
     ...(withheld.length === 0
       ? []
@@ -1063,13 +1084,14 @@ export function toldBeforeLines(
  * event to its latest: `402, since event:surge at …; then 261 at
  * event:confession`.
  */
-function countsBefore(story: Story, scene: Scene): string[] {
-  if (scene.depicts.length === 0) return [];
+function countsBefore(story: StoryView, scene: SceneView): string[] {
+  const { depicts } = effectiveSceneLinks(story, scene);
+  if (depicts.length === 0) return [];
   const lines = story.counts.flatMap((count) => {
     const { entering, during } = stepsAround(
       story,
       countSeries(story, count),
-      scene.depicts,
+      depicts,
     );
     if (entering === undefined && during.length === 0) return [];
     const at =
@@ -1092,7 +1114,7 @@ function countsBefore(story: Story, scene: Scene): string[] {
 }
 
 /** `- scene:docks summary: "twenty years ago" (may state when this happened)`. */
-function mentionLines(story: Story, found: readonly Mention[]): string[] {
+function mentionLines(story: StoryView, found: readonly Mention[]): string[] {
   return found.map(
     (m) => `- ${describe(story, m.ref)} ${m.field}: "${m.text}" (${m.how})`,
   );
@@ -1100,7 +1122,7 @@ function mentionLines(story: Story, found: readonly Mention[]): string[] {
 
 /** `- 2. scenes/harbour.md:3 "Twenty years…": reason; reason`. */
 export function suspectLines(
-  story: Story,
+  story: StoryView,
   source: Pick<ProseSource, "locate">,
   found: readonly Suspect[],
 ): string[] {
@@ -1133,7 +1155,7 @@ function touchLines(groups: TouchGroups): string[] {
  * The record a ref names, as the story holds it; an event with its world
  * position. Undefined when the story has no such record.
  */
-export function storyRecord(story: Story, ref: Ref): unknown {
+export function storyRecord(story: StoryView, ref: Ref): unknown {
   story = activeStory(story);
   const find = <T extends { id: string }>(items: readonly T[]) =>
     items.find((item) => item.id === ref.id);
@@ -1184,7 +1206,7 @@ export function storyRecord(story: Story, ref: Ref): unknown {
 const missing = (ref: Ref) => refused(`${formatRef(ref)} does not exist`);
 
 /** Recorded changes, without guessing what holds at a particular time. */
-function worldLinks(story: Story, ref: Ref): string[] {
+function worldLinks(story: StoryView, ref: Ref): string[] {
   const key = refKey(ref);
   const matches = (r: Ref) => refKey(r) === key;
   const name = (r: Ref) => describe(story, r);
@@ -1241,7 +1263,7 @@ function worldLinks(story: Story, ref: Ref): string[] {
 
 /** `show <ref>`: one record with its IDs and links. */
 export function showQuery(
-  story: Story,
+  story: StoryView,
   ref: Ref,
   source: ProseSource = NO_PROSE,
   /** The wants an actor is said to have, when not all of them. */
@@ -1261,7 +1283,7 @@ export function showQuery(
 
 /** `list [kind]`: the records of one kind, or of every kind under headings. */
 export function listQuery(
-  story: Story,
+  story: StoryView,
   kind?: ListKind,
 ): QueryResult<{ kind: ListKind; lines: string[] }[]> {
   story = activeStory(story);
@@ -1292,7 +1314,7 @@ const touchData = (groups: TouchGroups): TouchData[] =>
 
 /** `touches <ref>`: declared links, and one step further. */
 export function touchesQuery(
-  story: Story,
+  story: StoryView,
   ref: Ref,
 ): Result<
   QueryResult<{ ref: string; direct: TouchData[]; further: TouchData[] }>,
@@ -1319,7 +1341,7 @@ export function touchesQuery(
 
 /** `scenes <ref>`: the scenes that touch a record, in telling order, and how. */
 export function scenesQuery(
-  story: Story,
+  story: StoryView,
   ref: Ref,
 ): Result<
   QueryResult<{ scene: string; position: number; how: string[] }[]>,
@@ -1359,7 +1381,7 @@ export type ToldBeforeData = {
  * `before`, only what the scenes before that one have told.
  */
 export function readerOrderQuery(
-  story: Story,
+  story: StoryView,
   before?: string,
 ): Result<QueryResult<ToldBeforeData | null>, QueryError> {
   story = activeStory(story);
@@ -1388,7 +1410,7 @@ export function readerOrderQuery(
  * start. `years` is in the timeline's world unit; negative runs back.
  */
 export function spanQuery(
-  story: Story,
+  story: StoryView,
   from: string,
   to: string,
 ): Result<
@@ -1418,7 +1440,7 @@ export function spanQuery(
 
 /** `trace <ref>`: what may depend on a record, likeliest first. */
 export function traceQuery(
-  story: Story,
+  story: StoryView,
   ref: Ref,
   source: ProseSource = NO_PROSE,
 ): Result<QueryResult<Suspect[]>, QueryError> {
@@ -1442,7 +1464,7 @@ export type MentionData = Omit<Mention, "ref"> & { ref: string };
 
 /** `mentions <ref>`: the free text that mentions a record. */
 export function mentionsQuery(
-  story: Story,
+  story: StoryView,
   ref: Ref,
 ): Result<QueryResult<MentionData[]>, QueryError> {
   story = activeStory(story);
@@ -1469,7 +1491,7 @@ const gapWhere = (g: { kind: GapKind; ref: Ref | null }) =>
   `${gapName(g.kind)} ${g.ref === null ? "story" : formatRef(g.ref)}`;
 
 /** `gaps`: optional prompts, and those marked deliberate. */
-export function gapsQuery(story: Story): QueryResult<{
+export function gapsQuery(story: StoryView): QueryResult<{
   gaps: GapData[];
   deliberate: (GapData & { reason: string })[];
 }> {
@@ -1522,7 +1544,11 @@ export function contradictionData(c: Contradiction): ContradictionData {
       ? formatRef(c.ref)
       : c.source === "membership"
         ? `membership ${c.id}`
-        : undefined;
+        : c.source === "beat"
+          ? formatRef(c.beat)
+          : c.source === "reliesOn"
+            ? formatRef(c.at)
+            : undefined;
   return {
     source: c.source,
     message: c.message,
@@ -1533,10 +1559,11 @@ export function contradictionData(c: Contradiction): ContradictionData {
 /**
  * `contradictions`: timeline problems, effects before causes, circles of
  * causes, knowledge or memberships that end before they start, counts past
- * their totals, and open questions marked as conflicts.
+ * their totals, beats out of order, unmet `reliesOn`, and open questions
+ * marked as conflicts.
  */
 export function contradictionsQuery(
-  story: Story,
+  story: StoryView,
 ): QueryResult<ContradictionData[]> {
   return contradictionReport(storyContradictions(story));
 }
@@ -1559,7 +1586,7 @@ export function contradictionReport(
 
 /** `render`: the bible as readable text, or only the sections named. */
 export function renderQuery(
-  story: Story,
+  story: StoryView,
   sections?: readonly string[],
 ): Result<QueryResult<null>, QueryError> {
   story = activeStory(story);
@@ -1618,8 +1645,8 @@ export type EntityBacklinks = {
  * bible's links are read: a scene whose prose mentions the record by name
  * without linking it is not found here (`./mentions.ts` reads prose).
  */
-export function entityBacklinks(story: Story, ref: Ref): EntityBacklinks {
-  story = activeStory(story);
+export function entityBacklinks(story: StoryView, ref: Ref): EntityBacklinks {
+  story = storyWithBeatLinks(story);
   const same = (other: Ref) => sameRef(other, ref);
   const is = (kind: Ref["kind"], id: string | null | undefined) =>
     ref.kind === kind && ref.id === id;
@@ -1713,9 +1740,11 @@ export function entityBacklinks(story: Story, ref: Ref): EntityBacklinks {
  * articles, in one pass over the scenes. A scene that names an article in
  * several ways is one scene.
  */
-export function articleSceneCounts(story: Story): ReadonlyMap<string, number> {
+export function articleSceneCounts(
+  story: StoryView,
+): ReadonlyMap<string, number> {
   const counts = new Map<string, number>();
-  for (const scene of activeStory(story).scenes) {
+  for (const scene of storyWithBeatLinks(story).scenes) {
     const named: Ref[] = [
       ...[...scene.actors, scene.viewpoint].flatMap((id): Ref[] =>
         id == null ? [] : [{ kind: "actor", id }],
@@ -1734,7 +1763,7 @@ export function articleSceneCounts(story: Story): ReadonlyMap<string, number> {
 
 /** `backlinks <ref>`: everything in the bible that names a record, and how. */
 export function backlinksQuery(
-  story: Story,
+  story: StoryView,
   ref: Ref,
 ): Result<QueryResult<EntityBacklinks>, QueryError> {
   story = activeStory(story);
@@ -1792,7 +1821,7 @@ const articleRef = ({ kind, record }: WikiArticle) =>
  * `wiki`: the World Wiki's folders as a tree, with their IDs and the
  * articles in each; the articles in no folder come last.
  */
-export function wikiQuery(story: Story): QueryResult<{
+export function wikiQuery(story: StoryView): QueryResult<{
   folders: WikiFolderData[];
   articles: string[];
 }> {

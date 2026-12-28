@@ -5,9 +5,13 @@
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync, okAsync } from "neverthrow";
+import { runCoAuthorTool, toolTurnContent } from "~/agent/co-author-tools";
+import { type LiveCall, STORED_PROSE } from "~/agent/prose-tools";
+import { scriptInPlace } from "~/agent/script-in-place";
 import type { HistoryEntry } from "~/storage/change-log";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
+import { recordedAs } from "~/storage/origin";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
 import { loadBeats, type OutlineBeat } from "~/story/beats-migration";
 import type { StoryCommand } from "~/story/commands";
@@ -18,6 +22,7 @@ import {
   watchBeats,
 } from "~/story/store";
 import { beatsOfScene } from "~/story/story";
+import { undoChange } from "~/undo/undo";
 import { undoInWorkspace } from "~/undo/workspace";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import { createStorageConnection } from "~/workspace/connection";
@@ -481,6 +486,195 @@ describe.each([
     expect(now.beats[1]).toMatchObject({ name: "New", summary: "Told here" });
     const { content } = (await stable.documents.load("s"))._unsafeUnwrap();
     expect(JSON.stringify(content)).toContain('"a!"');
+  });
+
+  const co = async (storage: StorageAdapter, name: string, args: unknown) => {
+    const { result } = (
+      await runCoAuthorTool({
+        storage: recordedAs(storage, {
+          who: "agent",
+          change: `co:${crypto.randomUUID()}`,
+        }),
+        host: STORED_PROSE,
+        session: { id: "c", runs: [] } as unknown as LiveCall["session"],
+        call: {
+          id: "call",
+          type: "function",
+          function: { name, arguments: JSON.stringify(args) },
+        },
+        now: () => 7,
+        log: () => [],
+        scripts: scriptInPlace,
+      })
+    )._unsafeUnwrap();
+    return { ok: result.ok, said: toolTurnContent(result) };
+  };
+  const newest = async (storage: StorageAdapter) =>
+    (await storage.history.changes({ limit: 100 }))._unsafeUnwrap().changes;
+
+  test("the co-author reads a closed scene's older beats, and moves none by it", async () => {
+    const storage = await world();
+    const before = [await all(storage), await entries(storage)];
+    const { said } = await co(storage, "read", {
+      refs: ["scene:s", "beat:s/x"],
+    });
+    expect(said).toContain('beats: beat:s/x ("Beat x")');
+    expect(said).toContain("holdsBack: x is held back");
+    expect((await co(storage, "search", { text: "about y" })).said).toContain(
+      'beat:s/y ("Beat y") summary:',
+    );
+    // Neither does a write that changes nothing in them, or names none.
+    expect(
+      (
+        await co(storage, "write", {
+          beats: [{ ref: "beat:s/x", name: "Beat x", learns: "x is learned" }],
+        })
+      ).said,
+    ).toStartWith("Nothing changed");
+    expect((await stored(storage)).rows).toEqual([]);
+    expect(before[0]).toEqual(await all(storage));
+    await co(storage, "write", {
+      scenes: [{ ref: "scene:s", summary: "Wet." }],
+      beats: [{ ref: "beat:s/x", name: "Beat x" }],
+    });
+    expect(await stored(storage)).toMatchObject({
+      rows: [],
+      ids: ["x", "y", "z"],
+    });
+  });
+
+  test("the co-author's write to a closed scene with older beats is one change, and one Undo", async () => {
+    const storage = await world();
+    const count = (await newest(storage)).length;
+    const { ok, said } = await co(storage, "write", {
+      facts: [
+        { ref: "fact:f", text: "The boat is late.", about: ["beat:s/y"] },
+      ],
+      beats: [
+        {
+          ref: "beat:s/n",
+          name: "New",
+          after: "beat:s/x",
+          reveals: ["fact:f"],
+        },
+        { ref: "beat:s/z", after: "start", learns: "", withholds: ["fact:f"] },
+      ],
+    });
+    expect([ok, said]).toEqual([true, expect.stringContaining("beat:s/n")]);
+    expect(await stored(storage)).toMatchObject({
+      ids: ["z", "x", "n", "y"],
+      order: ["z", "x", "n", "y"],
+      legacy: [],
+      anchors: { a: "x", b: "y", c: "z" },
+    });
+    const changes = await newest(storage);
+    expect(changes).toHaveLength(count + 1);
+    (await undoChange(storage, changes[0]?.id as string))._unsafeUnwrap();
+    const after = await stored(storage);
+    expect(after.ids).toEqual(["x", "y", "z"]);
+    expect(after.beats.map(({ updatedAt: _, ...beat }) => beat)).toEqual(
+      ["x", "y", "z"].map((id) => {
+        const { updatedAt: _, ...beat } = old(id);
+        return beat;
+      }),
+    );
+    expect(after.anchors).toMatchObject({ a: "x", b: "y", c: "z" });
+    expect((await loadStory(storage))._unsafeUnwrap().facts).toEqual([]);
+  });
+
+  test("a fact about an older beat moves the beats it names, and no more", async () => {
+    const storage = await world();
+    expect(
+      (
+        await co(storage, "write", {
+          facts: [{ ref: "fact:f", text: "Late.", about: ["beat:s/y"] }],
+        })
+      ).ok,
+    ).toBe(true);
+    expect(await stored(storage)).toMatchObject({
+      ids: ["x", "y", "z"],
+      legacy: [],
+    });
+  });
+
+  test("the co-author removes an older beat, and its paragraphs let go of it", async () => {
+    const storage = await world();
+    const { said } = await co(storage, "remove", { refs: ["beat:s/y"] });
+    expect(said).toStartWith("Removed beat:s/y.");
+    expect(await stored(storage)).toMatchObject({
+      ids: ["x", "z"],
+      anchors: { a: "x", b: null, c: "z" },
+    });
+  });
+
+  test("a script writes to older beats, as one change", async () => {
+    const storage = await world();
+    const count = (await newest(storage)).length;
+    const { ok, said } = await co(storage, "run", {
+      code: `
+        for (const { ref } of await search({ kind: "beat" })) {
+          const [{ list, record }] = await read({ refs: [ref] });
+          record.purpose += "!";
+          await write({ [list]: [record] });
+        }
+        await write({ beats: [{ ref: "beat:s/n", name: "New" }] });
+        await remove({ refs: ["beat:s/y"] });
+      `,
+    });
+    expect([ok, said]).toEqual([true, expect.stringContaining("Saved")]);
+    const now = await stored(storage);
+    expect(now).toMatchObject({
+      ids: ["x", "z", "n"],
+      legacy: [],
+      anchors: { a: "x", b: null, c: "z" },
+    });
+    expect(now.beats[0]?.purpose).toBe("Why x!");
+    expect(await newest(storage)).toHaveLength(count + 1);
+  });
+
+  test("the co-author's beats show in the open editor, and go with one Undo", async () => {
+    const { stable, storage, workspace, session, beats, shown, ids } =
+      await working();
+    // Typed, and not saved yet.
+    session.editor.tf.insertText("!", { at: { path: [0, 0], offset: 1 } });
+    await co(storage, "write", {
+      facts: [{ ref: "fact:f", text: "Late." }],
+      beats: [
+        { ref: "beat:s/n", name: "New", after: "start", reveals: ["fact:f"] },
+        { ref: "beat:s/x", name: "First" },
+      ],
+    });
+    await shown();
+    expect(ids()).toEqual(["n", "x", "y", "z"]);
+    expect(beats.state.get().beats[1]?.name).toBe("First");
+    const own = (await newest(stable)).filter(({ who }) => who === "agent");
+    expect(own).toHaveLength(1);
+    const [change] = own;
+    // The next save of the open editor keeps both, links included.
+    (await beats.updateBeat("n", { summary: "Told here" }))._unsafeUnwrap();
+    await beats.flush();
+    await session.flush();
+    expect((await stored(stable)).beats[0]).toMatchObject({
+      name: "New",
+      summary: "Told here",
+      reveals: [{ kind: "fact", id: "f" }],
+    });
+    (
+      await undoInWorkspace(
+        workspace,
+        storage,
+        (
+          await newest(stable)
+        )[0]?.id as string,
+      )
+    )._unsafeUnwrap();
+    (
+      await undoInWorkspace(workspace, storage, change?.id as string)
+    )._unsafeUnwrap();
+    await shown();
+    expect(ids()).toEqual(["x", "y", "z"]);
+    expect(beats.state.get().beats[0]?.name).toBe("Beat x");
+    expect((await loadStory(stable))._unsafeUnwrap().facts).toEqual([]);
   });
 
   test("one made while text is generated shows once that is saved", async () => {

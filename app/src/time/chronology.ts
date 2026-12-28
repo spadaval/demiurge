@@ -195,6 +195,11 @@ export interface Chronology {
    * comparing many points with one, pass that one as `p`.
    */
   comparePoints(p: number, q: number): PointOrder;
+  /**
+   * Whether `p` is known not to be strictly before `q`. It asks for no walk, so
+   * it is the question to ask first of many pairs. A false answer says nothing.
+   */
+  notBefore(p: number, q: number): boolean;
   /** The event's position in the frame, if it has one. */
   position(event: EventId, frame: FrameId): Position | undefined;
   /**
@@ -506,7 +511,8 @@ export function compileChronology(
     }
   }
 
-  problems.push(...contradictions(out, eventIds));
+  const component = components(out);
+  problems.push(...contradictions(out, component, eventIds));
 
   const forward = new Map<number, Reach>();
   const backward = new Map<number, Reach>();
@@ -559,6 +565,8 @@ export function compileChronology(
       return end === "start" ? startOf(i) : endOf(i);
     },
     comparePoints,
+    // Components are numbered from the last to the first (`components`).
+    notBefore: (p, q) => (component[p] ?? 0) <= (component[q] ?? 0),
   };
 }
 
@@ -652,10 +660,11 @@ function sweep(adjacency: Edge[][], from: number): Reach {
 }
 
 /**
- * One problem per strongly connected component that contains a strict edge.
- * Tarjan's algorithm, iterative so long chains don't overflow the stack.
+ * The strongly connected component of each point. A path from one component to
+ * another always leads to the lower number. Tarjan's algorithm, iterative so
+ * long chains don't overflow the stack.
  */
-function contradictions(out: Edge[][], eventIds: EventId[]): TimelineProblem[] {
+function components(out: Edge[][]): Int32Array {
   const n = out.length;
   const index = new Int32Array(n).fill(-1);
   const low = new Int32Array(n);
@@ -663,7 +672,7 @@ function contradictions(out: Edge[][], eventIds: EventId[]): TimelineProblem[] {
   const onStack = new Uint8Array(n);
   const stack: number[] = [];
   let counter = 0;
-  let components = 0;
+  let count = 0;
   for (let root = 0; root < n; root++) {
     if ((index[root] ?? 0) !== -1) continue;
     const work: { node: number; edge: number }[] = [{ node: root, edge: 0 }];
@@ -703,14 +712,23 @@ function contradictions(out: Edge[][], eventIds: EventId[]): TimelineProblem[] {
       if (low[frame.node] === index[frame.node]) {
         for (let v = stack.pop(); v !== undefined; v = stack.pop()) {
           onStack[v] = 0;
-          component[v] = components;
+          component[v] = count;
           if (v === frame.node) break;
         }
-        components += 1;
+        count += 1;
       }
     }
   }
 
+  return component;
+}
+
+/** One problem per strongly connected component that contains a strict edge. */
+function contradictions(
+  out: Edge[][],
+  component: Int32Array,
+  eventIds: EventId[],
+): TimelineProblem[] {
   const strictInside = new Map<number, { from: number; edge: Edge }[]>();
   out.forEach((edges, from) => {
     for (const edge of edges) {

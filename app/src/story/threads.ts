@@ -5,19 +5,19 @@
  */
 import { drivesAt } from "./learning";
 import { formatRef } from "./refs";
-import { questionState, type Ref, type Story } from "./story";
+import { storyWithBeatLinks } from "./scene-links";
+import { questionState, type Ref, type StoryView } from "./story";
 import { refLabel } from "./touches";
-import { activeStory } from "./trash";
 
 /** Of each kind, the newest few: a long list would crowd out the story. */
 const OF_EACH = 4;
 
 /** What the scenes up to `scene` planted and none has paid off, oldest first. */
 export function unusedSetUps(
-  story: Story,
+  story: StoryView,
   scene: number,
 ): { ref: Ref; title: string }[] {
-  const told = activeStory(story).scenes.slice(0, scene + 1);
+  const told = storyWithBeatLinks(story).scenes.slice(0, scene + 1);
   const paid = new Set(told.flatMap((s) => s.paysOff.map(formatRef)));
   const planted = new Map<string, { ref: Ref; title: string }>();
   for (const { plants, title } of told)
@@ -28,8 +28,8 @@ export function unusedSetUps(
 }
 
 /** The threads left open after the scene at `scene` in telling order. */
-export function looseThreads(story: Story, scene: number): string[] {
-  story = activeStory(story);
+export function looseThreads(story: StoryView, scene: number): string[] {
+  story = storyWithBeatLinks(story);
   const told = story.scenes.slice(0, scene + 1);
   const placeOf = (id: string | undefined) =>
     id === undefined ? -1 : told.findIndex((s) => s.id === id);

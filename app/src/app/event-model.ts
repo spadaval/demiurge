@@ -3,10 +3,12 @@
  * event can be linked with, and what names it that the editor has no field
  * for. No React, so tests call it directly.
  */
+
 import { eraAt, erasOf } from "~/story/eras";
 import type { EventChange } from "~/story/event-changes";
 import { eventsInStoryOrder } from "~/story/order";
 import { formatRef } from "~/story/refs";
+import { storyWithBeatLinks } from "~/story/scene-links";
 import { numberedScene } from "~/story/scene-numbers";
 import {
   type Ref,
@@ -169,7 +171,7 @@ export function eventMentions(
   for (const k of story.knowledge)
     if (names([k.what]))
       add({ kind: "knowledge", id: k.id }, `someone who ${k.how} it`);
-  for (const scene of story.scenes)
+  for (const scene of storyWithBeatLinks(story).scenes)
     for (const how of SCENE_LINK_KINDS)
       if (names(scene[how]))
         add(

@@ -118,7 +118,7 @@ function EditWarningLines({ warnings: w }: { warnings: EditWarnings }) {
     ...(w.droppedLinks === null
       ? []
       : [
-          `Dropped from ${w.droppedLinks.scene}: ${w.droppedLinks.refs.join(", ")}.`,
+          `Dropped from ${w.droppedLinks.beat ?? w.droppedLinks.scene}: ${w.droppedLinks.refs.join(", ")}.`,
         ]),
     ...w.crossedLinks.map(
       ({ scene, how, ref }) =>

@@ -19,6 +19,8 @@ import { activeStory } from "./trash";
  *   record's distinctive words, weighted by how rare each is;
  * - prose: for a scene that touches the record, its prose file, and any span
  *   or season in it when the record is an event;
+ * - beats: one that links the record, and the paragraphs written for it, which
+ *   come before all else, since the writer said that they depend on it;
  * - a replaced answer: a scene that reveals an answer the question no longer
  *   has.
  *
@@ -33,19 +35,29 @@ import {
   terms,
   whatMentions,
 } from "./mentions";
+import { formatRef } from "./refs";
+import { orderedBeats, storyWithBeatLinks } from "./scene-links";
 import { scenesTouching } from "./scenes";
 import {
+  type Beat,
   describeRef,
   isAnswered,
   type Ref,
   refExists,
   refOwner,
-  type Story,
+  SCENE_LINK_KINDS,
+  SCENE_LINK_WORDS,
+  type StoryView,
 } from "./story";
 import { TOUCH_KINDS, type UnknownRef, whatThisTouches } from "./touches";
 
 /** A scene's prose, as read from its file. */
-export type Prose = { scene: string; text: string };
+export type Prose = {
+  scene: string;
+  text: string;
+  /** The beat a paragraph was written for, by the line it starts on. */
+  beats?: ReadonlyMap<number, string>;
+};
 
 /** What is suspected: a record (and the field, when the reason is text) or a paragraph of prose. */
 export type SuspectTarget =
@@ -67,6 +79,11 @@ export type Suspect = {
   inText: boolean;
   /** The part of `score` from reasons in its text. */
   textScore: number;
+  /**
+   * Set for a beat that links the record, or an account or knowledge of it,
+   * and for the paragraphs written for that beat. These come first.
+   */
+  affected?: true;
 };
 
 const WEIGHT = {
@@ -178,7 +195,7 @@ const refKey = (ref: Ref) => JSON.stringify([ref.kind, refOwner(ref), ref.id]);
 const sameRef = (a: Ref, b: Ref) => refKey(a) === refKey(b);
 
 /** The text a record states, from `story`: what dependents would echo. */
-function sourceText(story: Story, ref: Ref): string {
+function sourceText(story: StoryView, ref: Ref): string {
   const own = storyTexts(story)
     .filter((t) => sameRef(t.ref, ref))
     .map((t) => t.value);
@@ -198,7 +215,7 @@ function sourceText(story: Story, ref: Ref): string {
 }
 
 /** A prose file's paragraphs, with the line each starts on. */
-function paragraphs(prose: Prose): { line: number; text: string }[] {
+export function paragraphs(prose: Prose): { line: number; text: string }[] {
   const found: { line: number; text: string }[] = [];
   let start = 0;
   let lines: string[] = [];
@@ -249,8 +266,8 @@ const NUMBER_WORDS: Record<string, number> = {
  * wreck and The letter arrives`. A span the change left true isn't stale.
  */
 function gapStated(
-  story: Story,
-  after: Story,
+  story: StoryView,
+  after: StoryView,
   event: string,
   phrase: string,
 ): string | undefined {
@@ -261,7 +278,7 @@ function gapStated(
     ? Number(word)
     : NUMBER_WORDS[word];
   if (count === undefined) return undefined;
-  const holds = (s: Story, other: string) => {
+  const holds = (s: StoryView, other: string) => {
     const at = (id: string) =>
       s.timeline.positions.find((p) => p.event === id && p.frame === "world")
         ?.start;
@@ -286,6 +303,59 @@ function gapStated(
     : `${count} years between ${label(event)} and ${label(other.id)}`;
 }
 
+/**
+ * The beats that link `ref`, in telling order, with how (`depicts it`): itself,
+ * or for an event an account of it, or knowledge of either. A beat asked about
+ * is there too, with nothing said, for the paragraphs written for it.
+ */
+function beatsLinking(
+  story: StoryView,
+  ref: Ref,
+): [Beat, string | undefined][] {
+  const versions = story.versions.filter(
+    (v) => ref.kind === "event" && v.event === ref.id,
+  );
+  const names = new Map([
+    [refKey(ref), "it"],
+    ...versions.map(({ id }): [string, string] => [
+      refKey({ kind: "version", id }),
+      `its version ${id}`,
+    ]),
+  ]);
+  for (const { id, what } of story.knowledge)
+    if (names.has(refKey(what)))
+      names.set(refKey({ kind: "knowledge", id }), `knowledge of it (${id})`);
+  const link = (word: string, refs: readonly Ref[] | undefined) =>
+    (refs ?? []).flatMap((r) => {
+      const name = names.get(refKey(r));
+      return name === undefined ? [] : [`${word} ${name}`];
+    });
+  return story.scenes.flatMap((scene) =>
+    orderedBeats(story, scene).flatMap((beat): [Beat, string | undefined][] => {
+      const how = [
+        ...link(
+          "depicts",
+          beat.depicts?.map((id): Ref => ({ kind: "event", id })),
+        ),
+        ...link(
+          "puts under pressure",
+          beat.pressures?.map((id): Ref => ({ kind: "drive", id })),
+        ),
+        ...SCENE_LINK_KINDS.flatMap((kind) =>
+          link(SCENE_LINK_WORDS[kind], beat[kind]),
+        ),
+        ...link("relies on", beat.reliesOn),
+      ];
+      if (how.length > 0) return [[beat, how.join("; ")]];
+      return ref.kind === "beat" &&
+        beat.id === ref.id &&
+        beat.sceneId === ref.sceneId
+        ? [[beat, undefined]]
+        : [];
+    }),
+  );
+}
+
 const targetKey = (target: SuspectTarget) =>
   target.kind === "record"
     ? `r${refKey(target.ref)}`
@@ -299,19 +369,19 @@ const targetKey = (target: SuspectTarget) =>
  * isn't stale. Without it, everything the record states is looked for.
  */
 export function traceDependents(
-  story: Story,
+  story: StoryView,
   ref: Ref,
-  { was, prose = [] }: { was?: Story; prose?: readonly Prose[] } = {},
+  { was, prose = [] }: { was?: StoryView; prose?: readonly Prose[] } = {},
 ): Result<Suspect[], UnknownRef> {
   story = activeStory(story);
   const before = was ?? story;
   // Text is matched whatever its capitals, so a change of those is none.
-  const termKey = (s: Story) =>
+  const termKey = (s: StoryView) =>
     JSON.stringify(
       terms(s, ref).map((t) => [t.pattern.source, t.how]),
     ).toLowerCase();
   const nameChanged = was === undefined || termKey(was) !== termKey(story);
-  const position = (s: Story) =>
+  const position = (s: StoryView) =>
     JSON.stringify(
       s.timeline.positions.find(
         (p) => p.event === ref.id && p.frame === "world",
@@ -404,6 +474,28 @@ export function traceDependents(
           );
         }
       }
+    }
+  }
+
+  // The beats that link it, and what was written for them.
+  const affect = (target: SuspectTarget, reason: string) => {
+    // Its links already say how for a beat's own record.
+    if (!suspects.has(targetKey(target)))
+      suspect(target, WEIGHT.direct, reason, false);
+    const found = suspects.get(targetKey(target));
+    if (found) found.affected = true;
+  };
+  for (const [beat, how] of beatsLinking(story, ref)) {
+    const its: Ref = { kind: "beat", sceneId: beat.sceneId, id: beat.id };
+    if (how !== undefined) affect(record(its), `the beat ${how}`);
+    for (const p of prose) {
+      if (p.scene !== beat.sceneId || !p.beats) continue;
+      for (const { line, text } of paragraphs(p))
+        if (p.beats.get(line) === beat.id)
+          affect(
+            { kind: "prose", scene: p.scene, line, text },
+            `written for ${formatRef(its)}${how === undefined ? "" : `, which ${how}`}`,
+          );
     }
   }
 
@@ -589,7 +681,7 @@ export function traceDependents(
     const replaced = (question.superseded ?? [])
       .map((old) => old.candidate)
       .filter((id) => !(isAnswered(question) && id === question.answer));
-    for (const scene of story.scenes) {
+    for (const scene of storyWithBeatLinks(story).scenes) {
       for (const linked of scene.reveals) {
         if (
           linked.kind === "candidate" &&
@@ -615,10 +707,12 @@ export function traceDependents(
     }
   }
 
-  // After a change, what states the old version in its text comes first.
+  // What the writer linked comes first. Then, after a change, what states the
+  // old version in its text.
   return ok(
     [...suspects.values()].sort(
       (a, b) =>
+        Number(b.affected ?? false) - Number(a.affected ?? false) ||
         (was === undefined ? 0 : b.textScore - a.textScore) ||
         b.score - a.score ||
         targetKey(a.target).localeCompare(targetKey(b.target)),

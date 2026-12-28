@@ -6,7 +6,7 @@
  * Every field is there, empty ones too, so a script can add to a list without
  * asking whether there is one. Two things are left out, since a script that
  * moves a record would otherwise have to change them as well: `after`, because
- * search lists scenes, books and chapters in order already, and the book of a
+ * search lists scenes, beats, books and chapters in order already, and the book of a
  * scene in a chapter, which is its chapter's.
  */
 
@@ -19,6 +19,8 @@ import type { Readable } from "./reading";
 import { formatRef } from "./refs";
 import {
   type Article,
+  BEAT_LINK_KINDS,
+  beatNamed,
   type Ref,
   SCENE_LINK_KINDS,
   type Story,
@@ -119,9 +121,20 @@ export function asWritten(
         };
   const texts = (refs: readonly Ref[]) => refs.map(formatRef);
   switch (target.kind) {
-    // The co-author can't write one yet.
     case "beat":
-      return undefined;
+      return made("beats", beatNamed(story, target), (beat) => ({
+        name: beat.name,
+        summary: beat.summary,
+        purpose: beat.purpose,
+        learns: beat.learns ?? "",
+        holdsBack: beat.holdsBack ?? "",
+        flashback: beat.flashback ?? false,
+        depicts: refsOf("event", beat.depicts ?? []),
+        pressures: refsOf("drive", beat.pressures ?? []),
+        ...Object.fromEntries(
+          BEAT_LINK_KINDS.map((how) => [how, texts(beat[how] ?? [])]),
+        ),
+      }));
     case "folder":
       return made("folders", byId(story.folders), (folder) => ({
         name: folder.name,
@@ -183,6 +196,9 @@ export function asWritten(
               event: nameOf("event", b),
               ...gapOf(duration),
             })),
+          tags: event.tags ?? [],
+          location: event.location ? formatRef(event.location) : null,
+          canon: event.canon ?? false,
         };
       });
     case "drive":
@@ -242,6 +258,7 @@ export function asWritten(
         scope: e.scope,
         summary: e.summary,
         outcome: e.outcome ?? null,
+        trajectory: e.trajectory ?? "",
         ...during(e),
       }));
     case "entity-state": {
@@ -355,6 +372,7 @@ export function asWritten(
         ...Object.fromEntries(
           SCENE_LINK_KINDS.map((how) => [how, texts(scene[how])]),
         ),
+        reliesOn: texts(scene.reliesOn ?? []),
         tags: scene.tags ?? [],
         status: scene.status ?? "",
       }));

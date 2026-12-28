@@ -36,6 +36,7 @@ import {
 } from "../story/queries";
 import { formatRef, parseRef } from "../story/refs";
 import { projectScene, sceneEvidence } from "../story/scene-evidence";
+import { effectiveSceneLinks } from "../story/scene-links";
 import { linkedSources } from "../story/sources";
 import {
   articleDocument,
@@ -86,6 +87,9 @@ export type PacketOptions = {
    * writing the next lines.
    */
   touches?: boolean;
+  /** The beat of the scene the prose is for, which sees nothing a later one
+   * tells (`beatWorldContext`). Only prose reads it. */
+  beat?: string;
   /** Prose sees only resolved scene state. Planning sees the full history. */
   forProse?: boolean;
 };
@@ -279,17 +283,16 @@ function sceneSections(
   story: Story,
   prose: StoredProse,
   id: string,
-  { forProse }: PacketOptions,
+  { forProse, beat }: PacketOptions,
 ): ContextSection[] {
   const scene = story.scenes.find((s) => s.id === id);
   if (scene === undefined) return [];
   // Planning can consult the full record. A prose request must never inherit
   // showQuery's backlinks, which include later changes and disclosures.
   if (forProse) {
-    const context = projectScene(story, id);
+    const context = projectScene(story, id, beat);
     const { lines, peopleLines, depicted, visible, name } = sceneEvidence(
       story,
-      scene,
       context,
     );
     return [
@@ -329,7 +332,7 @@ function sceneSections(
     {
       title: "Events it depicts",
       lines: orNone(
-        scene.depicts.flatMap((event, i) => [
+        effectiveSceneLinks(story, scene).depicts.flatMap((event, i) => [
           ...(i === 0 ? [] : [""]),
           ...show({ kind: "event", id: event }),
         ]),

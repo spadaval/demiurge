@@ -20,7 +20,7 @@ import {
   refParts,
   SCENE_LINK_KINDS,
   SCENE_LINK_WORDS,
-  type Story,
+  type StoryView,
   sameRef,
 } from "./story";
 
@@ -75,7 +75,7 @@ type Link = { ref: Ref; how: string };
  * would report: its direct links and the step past them.
  */
 export function whatThisTouches(
-  story: Story,
+  story: StoryView,
   ref: Ref,
 ): Result<Touches, UnknownRef> {
   story = activeStory(story);
@@ -105,7 +105,7 @@ const key = (ref: Ref) => JSON.stringify(refParts(ref));
  * its own: it is named for its actor and what they know, which can itself be
  * knowledge, so `depth` stops a circle.
  */
-export function refLabel(story: Story, ref: Ref, depth = 0): string {
+export function refLabel(story: StoryView, ref: Ref, depth = 0): string {
   story = activeStory(story);
   const label = ((): string => {
     switch (ref.kind) {
@@ -159,7 +159,7 @@ const RELATION_HOW = {
 } as const;
 
 /** Links to and from `ref`, dangling ones included: `grouped` drops those. */
-function directLinks(story: Story, ref: Ref): Link[] {
+function directLinks(story: StoryView, ref: Ref): Link[] {
   const links: Link[] = [];
   const add = (how: string, ...refs: Ref[]) => {
     for (const to of refs) links.push({ ref: to, how });
@@ -505,7 +505,7 @@ function directLinks(story: Story, ref: Ref): Link[] {
 }
 
 /** The step past `directLinks` where a change plainly carries. */
-function carriedLinks(story: Story, ref: Ref): Link[] {
+function carriedLinks(story: StoryView, ref: Ref): Link[] {
   const { id } = ref;
   switch (ref.kind) {
     case "drive": {
@@ -569,7 +569,7 @@ function carriedLinks(story: Story, ref: Ref): Link[] {
   }
 }
 
-function candidateTouches(story: Story, ref: Ref): Ref[] {
+function candidateTouches(story: StoryView, ref: Ref): Ref[] {
   if (ref.kind !== "candidate") return [];
   return (
     story.openQuestions
@@ -579,7 +579,7 @@ function candidateTouches(story: Story, ref: Ref): Ref[] {
 }
 
 /** Drops dangling links and `subject`, and merges links to the same record. */
-function grouped(story: Story, links: Link[], subject: Ref): TouchGroups {
+function grouped(story: StoryView, links: Link[], subject: Ref): TouchGroups {
   const groups: TouchGroups = {
     actor: [],
     drive: [],

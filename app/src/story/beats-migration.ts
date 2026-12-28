@@ -298,6 +298,16 @@ export const loadOutline = (
 export const emptiedOfBeats = (data: JsonValue, sceneId: string): JsonValue =>
   isJson(data) ? { ...data, beats: [], movedTo: sceneId } : data;
 
+/** The beat each block of a document was written for, from its annotation. */
+export const blockBeats = (data: JsonValue): Map<string, string> =>
+  new Map(
+    Object.entries(
+      isJson(data) && isJson(data.anchors) ? data.anchors : {},
+    ).flatMap(([block, beat]) =>
+      typeof beat === "string" ? [[block, beat] as const] : [],
+    ),
+  );
+
 /** A beat without the scene it is in, as an editor of one document has it. */
 export type OutlineBeat = Omit<Beat, "sceneId">;
 

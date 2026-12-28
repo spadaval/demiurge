@@ -19,6 +19,7 @@ import {
   executeStoryPlan,
   type StoryExecuted,
   type StoryStoreError,
+  scenesOfBeats,
 } from "../story/store";
 import {
   type StoredProse,
@@ -111,6 +112,8 @@ export function edit(
   removals: readonly StoryCommand[],
   plan: (story: Story) => Result<StoryPlan, Issue[]>,
   starting: Starting = new Map(),
+  /** What the call named, for the beats among it (`executeStoryPlan`). */
+  named: unknown = removals,
 ): ResultAsync<StoryToolRun, StoryStoreError> {
   const { name } = call.function;
   const at = now();
@@ -126,6 +129,7 @@ export function edit(
   const save = () =>
     executeStoryPlan<Mistaken>(storage, {
       removals,
+      beatsOf: scenesOfBeats(named),
       now: at,
       alongside: () =>
         texts().map((record): BatchWrite => ({ kind: "saveDocument", record })),

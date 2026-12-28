@@ -440,6 +440,37 @@ describe.each([
     await click(remove as HTMLButtonElement);
     await stored(({ scenes }) => scenes[0]?.depicts.join() === "gate");
   });
+
+  test("a scene is linked and unlinked without taking its beats' events", async () => {
+    const story = applyStoryCommands(base, [
+      {
+        type: "addBeat",
+        sceneId: "wall",
+        id: "watch",
+        name: "The watch",
+        summary: "",
+        purpose: "",
+      },
+      {
+        type: "setBeatEvents",
+        sceneId: "wall",
+        id: "watch",
+        depicts: ["gate"],
+      },
+    ])._unsafeUnwrap().story;
+    const { view } = await open(story);
+    await add(view, "Scene");
+    await fill(field(form(view), "Scene"), "wall");
+    await click(button(form(view), "Add"));
+    await stored(({ scenes }) => scenes[0]?.depicts.join() === "flood");
+    await until(() => property(view, "Scenes")?.querySelector("li") !== null);
+    const remove = buttons(editor(view)).find((b) =>
+      b.getAttribute("aria-label")?.startsWith("Remove scene"),
+    );
+    await click(remove as HTMLButtonElement);
+    const after = await stored(({ scenes }) => scenes[0]?.depicts.length === 0);
+    expect(after.beats[0]?.depicts).toEqual(["gate"]);
+  });
 });
 
 /** The one choice that is a field by itself. */

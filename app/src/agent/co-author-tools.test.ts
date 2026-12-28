@@ -72,6 +72,8 @@ describe("search", () => {
   });
 
   test("lists a kind, or everything, by refs that read takes", async () => {
+    // The fixture is older than beats.
+    await run("write", { beats: [{ ref: "beat:arrival/row", name: "Row" }] });
     const all = (await run("search", {})).said;
     for (const kind of SEARCH_KINDS) {
       const { said } = await run("search", { kind });

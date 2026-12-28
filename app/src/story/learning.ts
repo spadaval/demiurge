@@ -1,14 +1,20 @@
-import { activeStory } from "./trash";
 /**
  * The order the reader learns things in, set beside the order they happen.
  * The telling order is the scenes' order and what each shows, reveals,
  * implies or withholds; the true order is story time. A scene that reveals a
  * version of an event, or someone's knowledge of it, tells the reader about
- * the event too, though perhaps not the truth of it.
+ * the event too, though perhaps not the truth of it. What a scene's beats show
+ * or tell counts as the scene's (`./scene-links.ts`).
  */
 
 import { type TimeEvent, WORLD_FRAME } from "../time/timeline";
 import { eventsInStoryOrder } from "./order";
+import {
+  effectiveSceneLinks,
+  openingEvents,
+  orderedBeats,
+  storyWithBeatLinks,
+} from "./scene-links";
 import {
   type Drive,
   type Knowledge,
@@ -17,9 +23,9 @@ import {
   refExists,
   SCENE_LINK_KINDS,
   SCENE_LINK_WORDS,
-  type Scene,
   type SceneLinkKind,
-  type Story,
+  type SceneView,
+  type StoryView,
   sameRef,
 } from "./story";
 
@@ -29,31 +35,33 @@ export type TellingHow = "shows" | SceneLinkKind;
 export type Told = { how: TellingHow; ref: Ref };
 
 /** One scene in telling order, with what it puts before the reader. */
-export type TellingStep = { scene: Scene; index: number; told: Told[] };
+export type TellingStep = { scene: SceneView; index: number; told: Told[] };
+
+/** What a scene or beat shows, reveals, implies or withholds. */
+const toldBy = (
+  links: Partial<Pick<SceneView, "depicts" | SceneLinkKind>>,
+): Told[] => [
+  ...(links.depicts ?? []).map(
+    (id): Told => ({ how: "shows", ref: { kind: "event", id } }),
+  ),
+  ...SCENE_LINK_KINDS.flatMap((how) =>
+    (links[how] ?? []).map((ref): Told => ({ how, ref })),
+  ),
+];
 
 /** Each scene in telling order, with what it shows, reveals, implies or withholds. */
-export function tellingOrder(story: Story): TellingStep[] {
-  story = activeStory(story);
+export function tellingOrder(story: StoryView): TellingStep[] {
+  story = storyWithBeatLinks(story);
   return story.scenes.map((scene, index) => ({
     scene,
     index,
-    told: [
-      ...scene.depicts.map(
-        (id): Told => ({
-          how: "shows",
-          ref: { kind: "event", id },
-        }),
-      ),
-      ...SCENE_LINK_KINDS.flatMap((how) =>
-        scene[how].map((ref): Told => ({ how, ref })),
-      ),
-    ],
+    told: toldBy(scene),
   }));
 }
 
 /** The first scene that tells the reader of something, and how. */
 export type FirstTold = {
-  scene: Scene;
+  scene: SceneView;
   index: number;
   how: TellingHow;
   /** The record the scene names: the event itself, a version or knowledge. */
@@ -85,7 +93,10 @@ export const tellingWords = (how: TellingHow): string =>
   how === "shows" ? "shows" : SCENE_LINK_WORDS[how];
 
 /** The first scene that shows, reveals or implies any of `refs`. */
-function firstTold(story: Story, refs: readonly Ref[]): FirstTold | undefined {
+function firstTold(
+  story: StoryView,
+  refs: readonly Ref[],
+): FirstTold | undefined {
   for (const step of tellingOrder(story)) {
     const told = step.told.find(
       ({ how, ref }) =>
@@ -104,7 +115,7 @@ function firstTold(story: Story, refs: readonly Ref[]): FirstTold | undefined {
 }
 
 /** What tells the reader of an event: itself, its versions, and knowledge of either. */
-function aboutEvent(story: Story, id: string): Ref[] {
+function aboutEvent(story: StoryView, id: string): Ref[] {
   const direct: Ref[] = [
     { kind: "event", id },
     ...story.versions
@@ -120,8 +131,8 @@ function aboutEvent(story: Story, id: string): Ref[] {
 }
 
 /** Events in story order, each with where the reader first learns of it. */
-export function trueOrder(story: Story): TrueStep[] {
-  story = activeStory(story);
+export function trueOrder(story: StoryView): TrueStep[] {
+  story = storyWithBeatLinks(story);
   return eventsInStoryOrder(story).map((event) => {
     const first = firstTold(story, aboutEvent(story, event.id));
     return {
@@ -141,9 +152,9 @@ export function trueOrder(story: Story): TrueStep[] {
 
 /** Knowledge with no `since`, held from the start, with where the reader learns it. */
 export function knowledgeAlways(
-  story: Story,
+  story: StoryView,
 ): { knowledge: Knowledge; first?: FirstTold }[] {
-  story = activeStory(story);
+  story = storyWithBeatLinks(story);
   return story.knowledge
     .filter((k) => k.since === undefined)
     .map((knowledge) => {
@@ -170,13 +181,45 @@ export type ToldSoFar = { ref: Ref; tellings: Telling[] };
  * chosen answer once a scene reveals the question.
  */
 export function toldBefore(
-  story: Story,
+  story: StoryView,
   index: number,
 ): { told: ToldSoFar[]; withheld: Ref[] } {
-  story = activeStory(story);
+  return toldIn(story, tellingOrder(story).slice(0, Math.max(0, index)));
+}
+
+/**
+ * `toldBefore` for one beat of a scene: what the scenes before it and the
+ * beats ahead of it in the scene have told. A later beat's disclosure never
+ * counts. What the scene links itself is in no beat, so it isn't here.
+ */
+export function toldBeforeBeat(
+  story: StoryView,
+  sceneId: string,
+  beatId: string,
+): { told: ToldSoFar[]; withheld: Ref[] } {
+  const steps = tellingOrder(story);
+  const index = steps.findIndex(({ scene }) => scene.id === sceneId);
+  const scene = steps[index]?.scene;
+  if (scene === undefined) return { told: [], withheld: [] };
+  const beats = orderedBeats(storyWithBeatLinks(story), scene);
+  const at = beats.findIndex(({ id }) => id === beatId);
+  return toldIn(story, [
+    ...steps.slice(0, index),
+    ...beats
+      .slice(0, Math.max(0, at))
+      .map((beat) => ({ index, told: toldBy(beat) })),
+  ]);
+}
+
+/** What these steps, in order, have told, and held back without telling yet. */
+function toldIn(
+  story: StoryView,
+  steps: readonly Pick<TellingStep, "index" | "told">[],
+): { told: ToldSoFar[]; withheld: Ref[] } {
+  story = storyWithBeatLinks(story);
   const told: ToldSoFar[] = [];
   const withheld: Ref[] = [];
-  for (const step of tellingOrder(story).slice(0, Math.max(0, index))) {
+  for (const step of steps) {
     for (const { how, ref } of step.told) {
       if (LEARNING.includes(how)) {
         const known = told.find((x) => sameRef(x.ref, ref));
@@ -215,16 +258,27 @@ export function toldBefore(
 
 /**
  * The scene's now: the latest placed event it shows, by its start. Earlier
- * ones it shows are flashbacks.
+ * ones it shows are flashbacks, and so is what only a flashback beat shows.
  */
-export function sceneNow(story: Story, scene: Scene): string | undefined {
-  story = activeStory(story);
+export function sceneNow(
+  story: StoryView,
+  scene: SceneView,
+): string | undefined {
+  story = storyWithBeatLinks(story);
   if (!story.scenes.some((s) => s.id === scene.id)) return undefined;
+  return latestPlaced(story, openingEvents(story, scene));
+}
+
+/** The latest of these events that has a place on the world clock. */
+export function latestPlaced(
+  story: StoryView,
+  events: readonly string[],
+): string | undefined {
   const start = (id: string) =>
     story.timeline.positions.find(
       (p) => p.event === id && p.frame === WORLD_FRAME,
     )?.start;
-  return scene.depicts
+  return events
     .filter((id) => start(id) !== undefined)
     .sort((a, b) => (start(b) ?? 0) - (start(a) ?? 0))[0];
 }
@@ -236,17 +290,21 @@ export function sceneNow(story: Story, scene: Scene): string | undefined {
  * that shows no event.
  */
 export function sceneSpan(
-  story: Story,
-  scene: Scene,
+  story: StoryView,
+  scene: SceneView,
 ): { opens: string; latest: string } | undefined {
-  story = activeStory(story);
+  story = storyWithBeatLinks(story);
   if (!story.scenes.some((s) => s.id === scene.id)) return undefined;
-  return spanBy(scene, storyPlaces(story));
+  return spanOf(story, openingEvents(story, scene));
 }
+
+/** The first and last of these events in story order. */
+export const spanOf = (story: StoryView, events: readonly string[]) =>
+  spanBy({ depicts: events }, storyPlaces(story));
 
 /** `sceneSpan` with the places in story order already worked out. */
 function spanBy(
-  scene: Pick<Scene, "depicts">,
+  scene: { readonly depicts: readonly string[] },
   place: (id: string) => number,
 ): { opens: string; latest: string } | undefined {
   const ordered = [...scene.depicts].sort((a, b) => place(a) - place(b));
@@ -295,13 +353,13 @@ export type ViewpointGap = {
  * one. Undefined when the actor holds it, or it isn't tracked.
  */
 export function viewpointGap(
-  story: Story,
+  story: StoryView,
   actor: string,
   ref: Ref,
   at: string | undefined,
   scene: number = story.scenes.length,
 ): ViewpointGap | undefined {
-  story = activeStory(story);
+  story = storyWithBeatLinks(story);
   if (!story.actors.some((a) => a.id === actor) || !refExists(story, ref))
     return undefined;
   if (ref.kind === "knowledge") {
@@ -369,22 +427,22 @@ export type ViewpointTurn = {
 
 /** The actor's own records of `ref` that start or end at an event `scene` shows, in story order. */
 export function viewpointTurns(
-  story: Story,
+  story: StoryView,
   actor: string,
   ref: Ref,
-  scene: Scene,
+  scene: SceneView,
 ): ViewpointTurn[] {
-  story = activeStory(story);
+  story = storyWithBeatLinks(story);
   return turnsBy(story, actor, ref, scene, storyPlaces(story));
 }
 
 /** Per-check queries: event order is supplied once, with no retained world state. */
-export function sceneLearning(story: Story, events: readonly TimeEvent[]) {
-  story = activeStory(story);
+export function sceneLearning(story: StoryView, events: readonly TimeEvent[]) {
+  story = storyWithBeatLinks(story);
   const places = new Map(events.map((e, i) => [e.id, i]));
   const place = (id: string) => places.get(id) ?? Number.POSITIVE_INFINITY;
   return {
-    turns: (actor: string, ref: Ref, scene: Scene) =>
+    turns: (actor: string, ref: Ref, scene: SceneView) =>
       turnsBy(story, actor, ref, scene, place),
     evidence: (actor: string, ref: Ref, scene: number, isThem: Presence) =>
       shownEvidence(story, actor, ref, scene, isThem),
@@ -392,10 +450,10 @@ export function sceneLearning(story: Story, events: readonly TimeEvent[]) {
 }
 
 function turnsBy(
-  story: Story,
+  story: StoryView,
   actor: string,
   ref: Ref,
-  scene: Scene,
+  scene: SceneView,
   place: (id: string) => number,
 ): ViewpointTurn[] {
   if (
@@ -404,7 +462,7 @@ function turnsBy(
     !story.scenes.some((s) => s.id === scene.id)
   )
     return [];
-  const shown = new Set(scene.depicts);
+  const shown = new Set(effectiveSceneLinks(story, scene).depicts);
   const of = (what: Ref) =>
     sameRef(what, ref) ||
     (ref.kind === "event" &&
@@ -436,11 +494,12 @@ function turnsBy(
  * has no time, so it counts as past. In a scene that shows no event, a turn is
  * past once an earlier scene has shown it.
  */
-export function drivesAt(story: Story, scene: number): Drive[] {
-  story = activeStory(story);
+export function drivesAt(story: StoryView, scene: number): Drive[] {
+  story = storyWithBeatLinks(story);
   const place = storyPlaces(story);
   const here = story.scenes[scene];
-  const opens = here && spanBy(here, place)?.opens;
+  const opens =
+    here && spanBy({ depicts: openingEvents(story, here) }, place)?.opens;
   const past = (event: string) =>
     opens === undefined
       ? story.scenes
@@ -454,7 +513,7 @@ export function drivesAt(story: Story, scene: number): Drive[] {
 }
 
 /** Each event's place in story order; an unknown one comes last. */
-function storyPlaces(story: Story): (id: string) => number {
+function storyPlaces(story: StoryView): (id: string) => number {
   const index = new Map(eventsInStoryOrder(story).map((e, i) => [e.id, i]));
   return (id) => index.get(id) ?? Number.POSITIVE_INFINITY;
 }
@@ -467,7 +526,7 @@ function storyPlaces(story: Story): (id: string) => number {
  * first.
  */
 function shownFrom(
-  story: Story,
+  story: StoryView,
   actor: string,
   ref: Ref,
   scene: number,
@@ -498,7 +557,7 @@ function shownFrom(
     return isThem(id, span?.opens, span?.latest);
   }).flatMap((e) => {
     if ("event" in e) return [place(e.event)];
-    const span = spanBy(e.scene, place);
+    const span = spanBy({ depicts: openingEvents(story, e.scene) }, place);
     if (at === undefined || span === undefined)
       return e.index < scene ? [Number.NEGATIVE_INFINITY] : [];
     return [place(span.latest) + 0.5];
@@ -506,11 +565,11 @@ function shownFrom(
 }
 
 type Presence = (id: string, events: readonly string[]) => boolean;
-type ShownEvidence = { event: string } | { scene: Scene; index: number };
+type ShownEvidence = { event: string } | { scene: SceneView; index: number };
 
 /** The same typed participation/disclosure sources, before assigning display ranks. */
 function shownEvidence(
-  story: Story,
+  story: StoryView,
   actor: string,
   ref: Ref,
   scene: number,
@@ -546,8 +605,9 @@ function shownEvidence(
   const told = (r: Ref) =>
     sameRef(r, ref) || records.some((record) => sameRef(r, record));
   // Paying something off brings it back before the people in the scene.
-  const reveals = (s: Scene) => s.reveals.some(told) || s.paysOff.some(told);
-  const implies = (s: Scene) => s.implies.some((r) => sameRef(r, ref));
+  const reveals = (s: SceneView) =>
+    s.reveals.some(told) || s.paysOff.some(told);
+  const implies = (s: SceneView) => s.implies.some((r) => sameRef(r, ref));
   const seen = story.scenes.flatMap((s, i): ShownEvidence[] => {
     if (i === scene) return [];
     // Through their eyes: what the scene shows, reveals, pays off or

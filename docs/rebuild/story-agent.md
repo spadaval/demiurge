@@ -97,6 +97,8 @@ The agent has six tools (`agent/co-author-tools.ts`), and `run`, which calls the
 
 **How it is saved.** `executeStoryPlan` (`story/store.ts`) plans and saves in the story's queue, so no other edit comes between. The records, the session and the step go in one batch, which is one entry in the change log. The answer covers the whole set once: what was created and changed, what the lists dropped, what a text that was written over used to say, contradictions it added, and what may still say the old version. The model gets it as plain lines.
 
+**Beats** go in the same way, under `beat:scene-id/its-id`. A new one goes last unless `after` places it, and `after` names a beat of the same scene. Beats that an older build left with the scene's document are read like any other, and a write or removal that names one moves them into the story in the same batch ([history](history.md), "Beats"). Reading them, or a write that changes nothing in them, moves nothing.
+
 The one-per-command tools (`STORY_TOOLS`) are still what Process, bookkeeping and the story CLI use.
 
 ### Commands no tool gives
@@ -106,9 +108,6 @@ Every other story command can be reached through `write` or `remove`; a test com
 - `moveBook`, `moveChapter`, `moveScene` and `setSceneChapter`: a book, chapter or scene is put in its place with `after`, `chapter` and `book`, which make one `arrangeManuscript`.
 - `setSceneDocument` and `setArticleDocument`: which document holds a record's text is the app's to say. `editProse` makes and links one when it starts a text.
 - `removeDocument` and `restoreDocument`: these are for loose text the bible has no record of, which the agent isn't shown.
-- `setRelationship`, `removeRelationship`, `setEntityState`, `removeEntityState`, `setEtude`, `removeEtude`, `setEtudeLink` and `removeEtudeLink` are available through the story CLI. Co-author access and count subjects await the shared story-time and scene projections in `worldcrafter-nxmx`, so the model can read what holds when it writes a change.
-- `setEventDetails` and `setSceneReliesOn`, and an Etude's `trajectory`, are also CLI only until `worldcrafter-zdud` gives them to the co-author. `write` keeps a trajectory it can't see.
-- `addBeat`, `setBeat`, `setBeatLinks`, `setBeatEvents`, `setBeatPressures`, `moveBeat` and `removeBeat` are CLI only until `worldcrafter-zdud` too. `read`, `remove` and `check` refuse a beat's ref, and `write` keeps a scene's beats.
 
 Three queries have no counterpart. `span` is answered by the dates `read` prints, `render` was for the CLI's own output, and `check` on a record says what `touches` did, with the prose besides.
 

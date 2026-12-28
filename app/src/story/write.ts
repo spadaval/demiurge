@@ -36,6 +36,9 @@ import { placeContainer, placeScene } from "./manuscript-moves";
 import { describe, formatRef } from "./refs";
 import {
   type Article,
+  BEAT_LINK_KINDS,
+  beatNamed,
+  beatsOfScene,
   type DriveRelationType,
   type EntityState,
   type Etude,
@@ -295,7 +298,7 @@ class Draft {
       this.fail(
         path,
         ref.kind === "candidate" || ref.kind === "beat"
-          ? `${text} does not exist.`
+          ? `${text} does not exist. Add it in the same call, or correct the ref.`
           : this.absent(text, ref.kind, ref.id),
       );
     return undefined;
@@ -390,7 +393,8 @@ function entries<R extends { ref: string }>(
  */
 function create<R extends object>(
   draft: Draft,
-  kind: WriteKind,
+  /** Null for a kind whose IDs are unique only under another record. */
+  kind: WriteKind | null,
   entry: Entry<R>,
   needs: readonly (keyof R & string)[],
   command: () => StoryCommand | undefined,
@@ -400,7 +404,7 @@ function create<R extends object>(
   if (lacking.length > 0) {
     draft.fail(
       entry.at,
-      `${entry.ref} is new, so it needs ${lacking.join(" and ")}. If you meant one that is there, correct the ref.${likely(draft.active, kind, entry.id)}`,
+      `${entry.ref} is new, so it needs ${lacking.join(" and ")}. If you meant one that is there, correct the ref.${kind === null ? "" : likely(draft.active, kind, entry.id)}`,
     );
   } else {
     const make = command();
@@ -1064,6 +1068,40 @@ function writeEvent(draft: Draft, entry: Entry<Written<"events">>) {
   }
 
   if (given.order !== undefined) writeOrder(draft, entry, given.order);
+  writeEventDetails(draft, entry);
+}
+
+function writeEventDetails(draft: Draft, entry: Entry<Written<"events">>) {
+  const { at, id, ref, given } = entry;
+  const event = find(draft.active.timeline.events, id);
+  if (event === undefined) return;
+  replaceList(
+    draft,
+    entry,
+    "tags",
+    event.tags ?? [],
+    given.tags && distinct(given.tags),
+    (tag) => tag,
+    (tags) => ({ type: "setEventDetails", id, tags }),
+  );
+  if (given.location !== undefined) {
+    const location =
+      given.location === null
+        ? null
+        : draft.ref(`${at}.location`, given.location);
+    if (location !== undefined && !same(location, event.location ?? null))
+      draft.change(`${at}.location`, ref, "location", {
+        type: "setEventDetails",
+        id,
+        location,
+      });
+  }
+  if (given.canon !== undefined && given.canon !== (event.canon ?? false))
+    draft.change(`${at}.canon`, ref, "canon", {
+      type: "setEventDetails",
+      id,
+      canon: given.canon,
+    });
 }
 
 /** The constraints an event states about itself. One stated by the other
@@ -1613,6 +1651,15 @@ function writeSceneLinks(
     replaceList(
       draft,
       entry,
+      "reliesOn",
+      scene.reliesOn ?? [],
+      given.reliesOn && draft.refs(`${at}.reliesOn`, given.reliesOn),
+      formatRef,
+      (refs) => ({ type: "setSceneReliesOn", id, refs }),
+    );
+    replaceList(
+      draft,
+      entry,
       "tags",
       scene.tags ?? [],
       given.tags && distinct(given.tags),
@@ -1628,6 +1675,144 @@ function writeSceneLinks(
       id,
       ...changed,
     }));
+  }
+}
+
+type BeatEntry = Entry<Written<"beats">> & { sceneId: string };
+
+/** New beats, and each one that is given a place put there. */
+function makeBeats(
+  draft: Draft,
+  records: WriteArgs["beats"] = [],
+): BeatEntry[] {
+  const first = new Map<string, number>();
+  const byScene = new Map<string, BeatEntry[]>();
+  for (const [i, given] of records.entries()) {
+    const at = `beats[${i}]`;
+    const { id } = given.ref;
+    const sceneId = draft.one(`${at}.ref`, "scene", given.ref.sceneId);
+    if (sceneId === undefined) {
+      draft.failed.add(formatRef(given.ref));
+      continue;
+    }
+    const ref = formatRef({ kind: "beat", sceneId, id });
+    const earlier = first.get(ref);
+    if (earlier !== undefined) {
+      draft.fail(
+        at,
+        `${ref} is also beats[${earlier}]. Give each record once.`,
+      );
+      continue;
+    }
+    first.set(ref, i);
+    const isNew = beatNamed(draft.active, { sceneId, id }) === undefined;
+    byScene.set(sceneId, [
+      ...(byScene.get(sceneId) ?? []),
+      { at, id, ref, isNew, given, sceneId },
+    ]);
+  }
+  const all = [...byScene.values()].flat();
+  const beside = ({ after }: Written<"beats">) =>
+    after === undefined || after === "start" ? undefined : after;
+  for (const [sceneId, own] of byScene)
+    for (const { at, id, ref, isNew, given } of inOrder(
+      draft,
+      own,
+      "after",
+      (given) => beside(given)?.id,
+    )) {
+      const order = beatsOfScene(draft.active, sceneId).map((beat) => beat.id);
+      const others = order.filter((other) => other !== id);
+      const follows = beside(given);
+      const index =
+        given.after === undefined
+          ? others.length
+          : follows === undefined
+            ? 0
+            : draft.current("scene", follows.sceneId) === sceneId
+              ? others.indexOf(follows.id) + 1
+              : 0;
+      if (follows !== undefined && index === 0) {
+        if (isNew) draft.failed.add(ref);
+        const beside = formatRef(follows);
+        if (!draft.failed.has(beside))
+          draft.fail(
+            `${at}.after`,
+            `${beside} is not another beat of ${nameOf("scene", sceneId)}. Give a beat of the same scene, or "start" for first.`,
+          );
+        continue;
+      }
+      if (isNew)
+        create(draft, null, { at, id, ref, isNew, given }, ["name"], () => ({
+          type: "addBeat",
+          sceneId,
+          id,
+          index,
+          name: given.name ?? "",
+          summary: given.summary ?? "",
+          purpose: given.purpose ?? "",
+          ...(given.learns ? { learns: given.learns } : {}),
+          ...(given.holdsBack ? { holdsBack: given.holdsBack } : {}),
+        }));
+      else if (given.after !== undefined && order.indexOf(id) !== index)
+        draft.change(`${at}.after`, ref, "place", {
+          type: "moveBeat",
+          sceneId,
+          id,
+          index,
+        });
+    }
+  return all;
+}
+
+function writeBeats(draft: Draft, all: readonly BeatEntry[]) {
+  for (const entry of all) {
+    const { at, id, sceneId, given } = entry;
+    const beat = beatNamed(draft.active, { sceneId, id });
+    if (beat === undefined) continue;
+    patch(
+      draft,
+      entry,
+      { ...beat, flashback: beat.flashback ?? false },
+      ["name", "summary", "purpose", "learns", "holdsBack", "flashback"],
+      ({ learns, holdsBack, ...changed }) => ({
+        type: "setBeat",
+        sceneId,
+        id,
+        ...changed,
+        ...(learns === undefined ? {} : { learns: learns ?? "" }),
+        ...(holdsBack === undefined ? {} : { holdsBack: holdsBack ?? "" }),
+      }),
+    );
+    replaceList(
+      draft,
+      entry,
+      "depicts",
+      beat.depicts ?? [],
+      given.depicts && draft.many(`${at}.depicts`, "event", given.depicts),
+      eventRef,
+      (depicts) => ({ type: "setBeatEvents", sceneId, id, depicts }),
+    );
+    replaceList(
+      draft,
+      entry,
+      "pressures",
+      beat.pressures ?? [],
+      given.pressures &&
+        draft.many(`${at}.pressures`, "drive", given.pressures),
+      (drive) => nameOf("drive", drive),
+      (pressures) => ({ type: "setBeatPressures", sceneId, id, pressures }),
+    );
+    for (const how of BEAT_LINK_KINDS)
+      replaceList(
+        draft,
+        entry,
+        how,
+        beat[how] ?? [],
+        given[how] && draft.refs(`${at}.${how}`, given[how]),
+        formatRef,
+        (refs) => ({ type: "setBeatLinks", sceneId, id, how, refs }),
+      );
   }
 }
 
@@ -2070,6 +2255,7 @@ export function planWrite(
   writeContainers(draft, "book", args.books);
   writeContainers(draft, "chapter", args.chapters);
   const scenes = writeScenes(draft, args.scenes);
+  const beats = makeBeats(draft, args.beats);
   const counts = makeCounts(draft, args);
   const statements = makeStatements(draft, args);
 
@@ -2080,6 +2266,7 @@ export function planWrite(
   writeCounts(draft, counts);
   writeStatements(draft, statements);
   writeSceneLinks(draft, scenes);
+  writeBeats(draft, beats);
   writeWorldRecords(draft, args);
   writeGaps(draft, args.deliberateGaps);
   return draft.plan();
@@ -2088,13 +2275,10 @@ export function planWrite(
 // -------------------------------------------------------------- Taking away
 
 /** A ref `remove` takes: any record's, or a book's, chapter's or folder's. */
-export type Removable =
-  | Exclude<Ref, { kind: "beat" }>
-  | WorldTarget
-  | { kind: ContainerKind; id: string };
+export type Removable = Ref | WorldTarget | { kind: ContainerKind; id: string };
 
 export const removableText = (target: Removable): string =>
-  target.kind === "candidate"
+  target.kind === "candidate" || target.kind === "beat"
     ? formatRef(target)
     : nameOf(target.kind, target.id);
 
@@ -2159,6 +2343,8 @@ function removeCommand(
         questionId: target.questionId,
         id: target.id,
       };
+    case "beat":
+      return { type: "removeBeat", sceneId: target.sceneId, id: target.id };
     default:
       return { type: REMOVES[target.kind], id: target.id };
   }
@@ -2176,6 +2362,12 @@ export const removedBy = (command: StoryCommand): string | undefined => {
     return formatRef({
       kind: "candidate",
       questionId: command.questionId,
+      id: command.id,
+    });
+  if (command.type === "removeBeat")
+    return formatRef({
+      kind: "beat",
+      sceneId: command.sceneId,
       id: command.id,
     });
   const kind = (Object.keys(REMOVES) as (keyof typeof REMOVES)[]).find(
@@ -2258,7 +2450,7 @@ export function planRemove(
 ): Result<StoryPlan, Issue[]> {
   const draft = new Draft(story);
   const known = (target: Removable) =>
-    target.kind === "candidate"
+    target.kind === "candidate" || target.kind === "beat"
       ? refExists(draft.active, target)
       : draft.has(target.kind, target.id);
   const there = new Set(refs.filter(known).map(removableText));
@@ -2280,7 +2472,7 @@ export function planRemove(
     const text = removableText(target);
     const path = `refs[${i}]`;
     if (!there.has(text)) {
-      if (target.kind === "candidate")
+      if (target.kind === "candidate" || target.kind === "beat")
         draft.fail(path, `${text} does not exist.`);
       else {
         // Not there before the restores, and found now.
@@ -2393,6 +2585,8 @@ function writeWorldRecords(draft: Draft, args: WriteArgs) {
       continue;
     }
     const outcome = g.outcome === undefined ? was?.outcome : g.outcome;
+    const trajectory =
+      g.trajectory === undefined ? was?.trajectory : g.trajectory;
     const next = {
       id,
       title,
@@ -2400,8 +2594,7 @@ function writeWorldRecords(draft: Draft, args: WriteArgs) {
       summary: g.summary ?? was?.summary ?? "",
       ...span(g, was),
       ...(outcome ? { outcome } : {}),
-      // Kept, since this sets the whole Etude and can't yet say it.
-      ...(was?.trajectory === undefined ? {} : { trajectory: was.trajectory }),
+      ...(trajectory ? { trajectory } : {}),
     };
     save(at, ref, was, next, { type: "setEtude", ...next });
   }

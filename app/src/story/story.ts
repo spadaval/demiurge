@@ -1,4 +1,5 @@
-import { activeStory, parseTrash } from "./trash";
+import { storyWithBeatLinks } from "./scene-links";
+import { parseTrash } from "./trash";
 /**
  * A story sketch held in one file a person can read and git can diff
  * (docs/rebuild/story-model.md, decision worldcrafter-2y4g), and the parser
@@ -307,6 +308,24 @@ export type Scene = {
   SceneMetadata &
   AuthoredTimes;
 
+/** The lists of what a scene links, which its beats can add to for a reader. */
+type SceneLinks = "depicts" | "pressures" | SceneLinkKind | "reliesOn";
+
+/**
+ * A scene to read, whose links may have its beats' among them
+ * (`./scene-links.ts`). It isn't a `Scene`, which is what commands are made
+ * from, so its links can't be saved as the scene's own. A `Scene` will do
+ * wherever this is asked for.
+ */
+export type SceneView = Readonly<Omit<Scene, SceneLinks>> & {
+  readonly [K in Exclude<SceneLinks, "reliesOn">]: Readonly<Scene[K]>;
+} & { readonly reliesOn?: readonly Ref[] };
+
+/** A story to read, whose scenes may have their beats' links among theirs. */
+export type StoryView = Omit<Story, "scenes"> & {
+  readonly scenes: readonly SceneView[];
+};
+
 /** The lists of records a beat can name, as its scene can. */
 export const BEAT_LINK_KINDS = [...SCENE_LINK_KINDS, "reliesOn"] as const;
 
@@ -387,7 +406,7 @@ export function beatsOfScene(
 }
 
 /** The scene relying on `refs`, with no field for none. */
-export function withReliesOn<T extends { reliesOn?: Ref[] }>(
+export function withReliesOn<T extends { reliesOn?: readonly Ref[] }>(
   scene: T,
   refs: Ref[],
 ): T {
@@ -462,8 +481,11 @@ export type QuestionState =
   | { state: "left_open"; reason: string }
   | { state: "revealed"; scene: string };
 
-export function questionState(story: Story, q: OpenQuestion): QuestionState {
-  story = activeStory(story);
+export function questionState(
+  story: StoryView,
+  q: OpenQuestion,
+): QuestionState {
+  story = storyWithBeatLinks(story);
   if (isAnswered(q)) {
     const revealing = story.scenes.find((scene) =>
       scene.reveals.some(
@@ -777,7 +799,7 @@ const has = (items: readonly { id: string }[], id: string) =>
   items.some((item) => item.id === id);
 
 /** Whether the record `ref` names is in the story. */
-export function refExists(story: Story, ref: Ref): boolean {
+export function refExists(story: StoryView, ref: Ref): boolean {
   switch (ref.kind) {
     case "actor":
       return has(story.actors, ref.id);
@@ -818,7 +840,7 @@ export function refExists(story: Story, ref: Ref): boolean {
  * record it names is gone. A ref that names a record, or no alias, is
  * returned as it is.
  */
-export function resolveRef(story: Story, ref: Ref): Ref {
+export function resolveRef(story: StoryView, ref: Ref): Ref {
   let at = ref;
   const seen = new Set<string>();
   while (

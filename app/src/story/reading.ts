@@ -29,7 +29,7 @@ import {
   wikiQuery,
 } from "./queries";
 import { describe, formatRef, gapName, parseRef, refKey } from "./refs";
-import { type Ref, refExists, type Story } from "./story";
+import { beatsOfScene, type Ref, refExists, type Story } from "./story";
 import type { Prose, Suspect } from "./trace";
 import { activeStory } from "./trash";
 import {
@@ -183,6 +183,7 @@ const AS_WRITTEN: Partial<Record<Ref["kind"], readonly [RegExp, string][]>> = {
     [/^part of: /, "parent: "],
     [/^participant: /, "who: "],
     [/^because of: /, "causes: "],
+    [/^canon: fixed$/, "canon: true"],
   ],
   readerQuestion: [
     [/^opens at: /, "opensAt: "],
@@ -191,6 +192,11 @@ const AS_WRITTEN: Partial<Record<Ref["kind"], readonly [RegExp, string][]>> = {
   openQuestion: [[/^left open for the reader: /, "leftOpen: "]],
   version: [[/^told by: /, "by: "]],
   candidate: [[/^ruled out: /, "rejected: "]],
+  beat: [
+    [/^the reader learns: /, "learns: "],
+    [/^held back: /, "holdsBack: "],
+    [/^flashback: yes$/, "flashback: true"],
+  ],
 };
 
 function asWritten(story: Story, ref: Ref, line: string): string {
@@ -240,13 +246,7 @@ export function readLines(whole: Story, target: Readable): string[] {
   const shown = showQuery(story, target, UNDER_THE_RECORD).match(
     ({ lines }) =>
       lines
-        .filter(
-          (line) =>
-            line !== "" &&
-            !line.startsWith("article document: ") &&
-            // The co-author has no way to read or write a beat yet.
-            !line.startsWith("beats: "),
-        )
+        .filter((line) => line !== "" && !line.startsWith("article document: "))
         .map((line) => asWritten(story, target, line)),
     ({ message }) => [message],
   );
@@ -303,6 +303,8 @@ export const SEARCH_KINDS = [
   "entity",
   "count",
   "folder",
+  // Last, since a world can have more of them than one answer lists.
+  "beat",
 ] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 
@@ -409,6 +411,12 @@ export function allOf(whole: Story, kind?: SearchKind): Readable[] {
       return refs("count", story.counts);
     case "folder":
       return refs("folder", story.folders);
+    case "beat":
+      return story.scenes.flatMap((scene) =>
+        beatsOfScene(story, scene.id).map(
+          ({ sceneId, id }): Readable => ({ kind: "beat", sceneId, id }),
+        ),
+      );
   }
 }
 
@@ -517,6 +525,24 @@ export function searchRecords(
         add({ kind: "count", id: count.id }, "about", describe(story, ref));
   for (const { ref, field: name, value } of storyTexts(story))
     if (wanted(named(ref))) add(ref, name, value);
+  if (wanted("event"))
+    for (const { id, tags, location } of story.timeline.events) {
+      const ref: Ref = { kind: "event", id };
+      add(ref, "tags", tags?.join(", ") ?? "");
+      if (location) add(ref, "location", describe(story, location));
+    }
+  if (wanted("beat"))
+    for (const beat of story.beats) {
+      const ref: Ref = { kind: "beat", sceneId: beat.sceneId, id: beat.id };
+      for (const field of [
+        "name",
+        "summary",
+        "purpose",
+        "learns",
+        "holdsBack",
+      ] as const)
+        add(ref, field, beat[field] ?? "");
+    }
   for (const [of, articles] of [
     ["actor", story.actors],
     ["object", story.objects],
@@ -574,6 +600,19 @@ export function searchRecords(
 
 // ----------------------------------------------------------------- Checking
 
+/** Whether anything in `value` is this record's ref, or has its ID. */
+function names(value: unknown, ref: Ref): boolean {
+  if (ref.kind !== "beat")
+    return JSON.stringify(value).includes(JSON.stringify(ref.id));
+  // A beat's ID is only its own within its scene.
+  if (typeof value !== "object" || value === null) return false;
+  const { kind, sceneId, id }: { [key: string]: unknown } = { ...value };
+  return (
+    (kind === "beat" && sceneId === ref.sceneId && id === ref.id) ||
+    Object.values(value).some((each) => names(each, ref))
+  );
+}
+
 /**
  * Everything that disagrees and every gap, or only what is about `refs`, with
  * what may depend on them.
@@ -599,10 +638,7 @@ export function checkStory(
   const suspects: Suspect[] = [];
   const lines = refs.flatMap((ref, i) => {
     // A contradiction holds the IDs of what it is between, wherever it does.
-    const id = JSON.stringify(ref.id);
-    const between = all.filter(({ message: _, ...found }) =>
-      JSON.stringify(found).includes(id),
-    );
+    const between = all.filter(({ message: _, ...found }) => names(found, ref));
     const gaps = storyGaps(story).filter(
       (gap) => gap.ref !== null && refKey(gap.ref) === refKey(ref),
     );

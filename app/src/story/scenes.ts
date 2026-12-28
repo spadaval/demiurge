@@ -1,4 +1,3 @@
-import { activeStory } from "./trash";
 /**
  * The scenes that touch a record, in telling order: the scenes it is in or
  * told through the eyes of, that depict it or put it under pressure, that
@@ -8,6 +7,7 @@ import { activeStory } from "./trash";
  */
 
 import { err, ok, type Result } from "neverthrow";
+import { storyWithBeatLinks } from "./scene-links";
 import {
   describeRef,
   type Ref,
@@ -15,20 +15,23 @@ import {
   SCENE_LINK_KINDS,
   SCENE_LINK_WORDS,
   type Scene,
+  type SceneView,
   type Story,
+  type StoryView,
   sameRef,
 } from "./story";
 import type { UnknownRef } from "./touches";
+import { activeStory } from "./trash";
 
-/** A scene that touches the record, its place in the telling, and each way. */
-export type SceneTouch = { scene: Scene; index: number; how: string[] };
+/** A scene that touches the record, to read (`storyWithBeatLinks`), its place in the telling, and each way. */
+export type SceneTouch = { scene: SceneView; index: number; how: string[] };
 
 /** Every scene that touches `ref`, in telling order; one with none is left out. */
 export function scenesTouching(
-  story: Story,
+  story: StoryView,
   ref: Ref,
 ): Result<SceneTouch[], UnknownRef> {
-  story = activeStory(story);
+  story = storyWithBeatLinks(story);
   if (!refExists(story, ref)) {
     return err({
       kind: "unknown_ref",
@@ -43,7 +46,7 @@ export function scenesTouching(
   );
 }
 
-function sceneHow(story: Story, scene: Scene, ref: Ref): string[] {
+function sceneHow(story: StoryView, scene: SceneView, ref: Ref): string[] {
   const how: string[] = [];
   const { id } = ref;
   if (ref.kind === "actor" && scene.actors.includes(id)) how.push("is in it");
@@ -102,12 +105,14 @@ function sceneHow(story: Story, scene: Scene, ref: Ref): string[] {
 /**
  * The scene whose prose `documentId` holds, if one does. While the link
  * exists the scene's title is the document's name: the document's own
- * stored title is not read.
+ * stored title is not read. It is the scene as stored, since the pages that
+ * ask for it edit it.
  */
 export function sceneOfDocument(
   story: Story,
   documentId: string,
 ): Scene | undefined {
-  story = activeStory(story);
-  return story.scenes.find((scene) => scene.documentId === documentId);
+  return activeStory(story).scenes.find(
+    (scene) => scene.documentId === documentId,
+  );
 }

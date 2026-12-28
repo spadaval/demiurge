@@ -6,7 +6,7 @@
  */
 import { useCallback, useMemo } from "react";
 import { formatRef } from "~/story/refs";
-import type { Ref } from "~/story/story";
+import type { Ref, Story } from "~/story/story";
 import { activeStory } from "~/story/trash";
 import {
   type ArticleKind,
@@ -39,10 +39,7 @@ const isUnused = ({ folder, folders, articles }: WikiTreeFolder) =>
   STARTER_FOLDERS.some((s) => s.id === folder.id && s.name === folder.name);
 
 /** What must be open for a folder or an article's row to show. */
-export function worldFolds(
-  story: Parameters<typeof wikiTree>[0],
-  target: Filed,
-): string[] {
+export function worldFolds(story: Story, target: Filed): string[] {
   const tree = wikiTree(story);
   if (
     target.kind === "folder" &&

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { TellingHow } from "~/story/learning";
 import { refKey } from "~/story/refs";
 import { sceneCheck, viewpointTurnKey } from "~/story/scene-check";
-import type { Ref, Story } from "~/story/story";
+import type { Ref, Story, StoryView } from "~/story/story";
 import { refLabel } from "~/story/touches";
 import { useServices, useStore } from "./hooks";
 import { RecordRef } from "./inspector-parts";
@@ -43,7 +43,7 @@ export function SceneCheck({ sceneId }: { sceneId: string }) {
   );
 }
 
-function EvidenceRef({ story, subject }: { story: Story; subject: Ref }) {
+function EvidenceRef({ story, subject }: { story: StoryView; subject: Ref }) {
   return (
     <RecordRef subject={subject}>
       {refLabel(story, subject).replace(/\.$/, "")}

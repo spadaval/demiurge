@@ -1,4 +1,3 @@
-import { activeStory } from "../story/trash";
 /**
  * The story bible's apparatus for one scene (`DESIGN.md`, Gloss Note): what
  * the bible knows about the scene whose prose is a document, as gloss notes
@@ -40,7 +39,8 @@ import {
 } from "~/story/learning";
 import { numberPattern, numberWordsPattern, terms } from "~/story/mentions";
 import { formatRef } from "~/story/refs";
-import type { Ref, Scene, Story } from "~/story/story";
+import { paidWithin, storyWithBeatLinks } from "~/story/scene-links";
+import type { Ref, SceneView, StoryView } from "~/story/story";
 import { refLabel } from "~/story/touches";
 import { type Position, WORLD_FRAME } from "~/time/timeline";
 import {
@@ -88,7 +88,7 @@ export interface TextBlock {
 
 const AUTHORITY = "story bible" as const;
 
-const scenes = new WeakMap<Story, Map<string, BibleScene | null>>();
+const scenes = new WeakMap<StoryView, Map<string, BibleScene | null>>();
 
 /**
  * The bible's view of the scene that `documentId` holds the prose of, or
@@ -96,10 +96,10 @@ const scenes = new WeakMap<Story, Map<string, BibleScene | null>>();
  * views that read it from one bible share its notes.
  */
 export function bibleScene(
-  story: Story,
+  story: StoryView,
   documentId: string,
 ): BibleScene | null {
-  story = activeStory(story);
+  story = storyWithBeatLinks(story);
   let byDocument = scenes.get(story);
   if (byDocument === undefined) {
     byDocument = new Map();
@@ -112,7 +112,7 @@ export function bibleScene(
   return computed;
 }
 
-function computeScene(story: Story, documentId: string): BibleScene | null {
+function computeScene(story: StoryView, documentId: string): BibleScene | null {
   const index = story.scenes.findIndex((s) => s.documentId === documentId);
   const scene = story.scenes[index];
   if (scene === undefined) return null;
@@ -254,27 +254,27 @@ function note(
 const strong = (text: string): NoteRun => ({ text, strong: true });
 
 /** A record's name inside a note's sentence, in its ink, that opens it. */
-const mention = (story: Story, ref: Ref): NoteRun => ({
+const mention = (story: StoryView, ref: Ref): NoteRun => ({
   text: labelOf(story, ref),
   ref: formatRef(ref),
 });
 
 /** Records named in a run, "a and b", each opening its record. */
-const mentions = (story: Story, refs: readonly Ref[]): NoteRun[] =>
+const mentions = (story: StoryView, refs: readonly Ref[]): NoteRun[] =>
   refs.flatMap((ref, i) => [
     ...(i === 0 ? [] : [{ text: " and " }]),
     mention(story, ref),
   ]);
 
 /** A record's name in a note, in full ink, that opens the record. */
-const named = (story: Story, ref: Ref): NoteRun => ({
+const named = (story: StoryView, ref: Ref): NoteRun => ({
   text: labelOf(story, ref),
   strong: true,
   ref: formatRef(ref),
 });
 
 /** Words in the prose that name `ref`: its name, label or text. */
-const namesOf = (story: Story, ref: Ref): RegExp[] =>
+const namesOf = (story: StoryView, ref: Ref): RegExp[] =>
   terms(story, ref)
     .filter((term) => term.match === "direct" && term.from !== undefined)
     .map((term) => term.pattern);
@@ -296,25 +296,25 @@ const stop = (text: string): string =>
 const sentence = (text: string): string => `${text}${stop(text)}`;
 
 /** A record's label, to set inside a sentence: without a closing full stop. */
-const labelOf = (story: Story, ref: Ref): string => {
+const labelOf = (story: StoryView, ref: Ref): string => {
   const label = refLabel(story, ref)
     .trim()
     .replace(/(?<!\.)\.$/, "");
   return label === "" ? ref.id : label;
 };
 
-const eventLabel = (story: Story, id: string) =>
+const eventLabel = (story: StoryView, id: string) =>
   labelOf(story, { kind: "event", id });
 
 const sameRef = (a: Ref, b: Ref) => formatRef(a) === formatRef(b);
 
-const positionOf = (story: Story, id: string): Position | undefined =>
+const positionOf = (story: StoryView, id: string): Position | undefined =>
   story.timeline.positions.find(
     (p) => p.event === id && p.frame === WORLD_FRAME,
   );
 
 /** `12 October 1954 · night`, or `day 3 to 6` in another world unit. */
-function whenText(story: Story, position: Position): string {
+function whenText(story: StoryView, position: Position): string {
   const { worldUnit } = story.timeline;
   const when =
     worldUnit === "year"
@@ -328,7 +328,7 @@ function whenText(story: Story, position: Position): string {
     : `${when} · ${precision}`;
 }
 
-function stampOf(story: Story, event: string): BibleStamp | null {
+function stampOf(story: StoryView, event: string): BibleStamp | null {
   const position = positionOf(story, event);
   return position === undefined
     ? null
@@ -346,7 +346,7 @@ function stampOf(story: Story, event: string): BibleStamp | null {
  * they start together.
  */
 function between(
-  story: Story,
+  story: StoryView,
   from: string,
   to: string,
 ): { text: string; later?: boolean } | undefined {
@@ -375,7 +375,7 @@ function between(
 }
 
 /** A scene by its title, as the reader meets it: `“Night Market”`. */
-const sceneTitle = (story: Story, index: number) =>
+const sceneTitle = (story: StoryView, index: number) =>
   `“${labelOf(story, { kind: "scene", id: story.scenes[index]?.id ?? "" })}”`;
 
 const TOLD_WORDS: Record<TellingHow, string> = {
@@ -388,7 +388,7 @@ const TOLD_WORDS: Record<TellingHow, string> = {
 };
 
 /** `planted in “Arrival”, revealed and paid off in “Confession”`. */
-function tellingsText(story: Story, tellings: readonly Telling[]): string {
+function tellingsText(story: StoryView, tellings: readonly Telling[]): string {
   return [...new Set(tellings.map((t) => t.index))]
     .map(
       (at) =>
@@ -401,7 +401,7 @@ function tellingsText(story: Story, tellings: readonly Telling[]): string {
 }
 
 /** How long after the scene before it in telling order (or before, told out of order). */
-function sinceNotes(story: Story, index: number): BibleNote[] {
+function sinceNotes(story: StoryView, index: number): BibleNote[] {
   const scene = story.scenes[index];
   if (scene === undefined) return [];
   const now = sceneNow(story, scene);
@@ -442,8 +442,8 @@ function sinceNotes(story: Story, index: number): BibleNote[] {
 
 /** When each event the scene shows happens, and how far a flashback goes back. */
 function eventNotes(
-  story: Story,
-  scene: Scene,
+  story: StoryView,
+  scene: SceneView,
   now: string | undefined,
 ): BibleNote[] {
   return scene.depicts.map((id) => {
@@ -480,7 +480,7 @@ function eventNotes(
 }
 
 /** Each count's value as the scene opens, then each change during it. */
-function countNotes(story: Story, scene: Scene): BibleNote[] {
+function countNotes(story: StoryView, scene: SceneView): BibleNote[] {
   if (scene.depicts.length === 0) return [];
   return story.counts.flatMap((count) => {
     const { entering, during } = stepsAround(
@@ -520,7 +520,7 @@ function countNotes(story: Story, scene: Scene): BibleNote[] {
  * Each version of an event the scene shows or links, set beside the event's
  * summary, which is what really happened.
  */
-function versionNotes(story: Story, scene: Scene): BibleNote[] {
+function versionNotes(story: StoryView, scene: SceneView): BibleNote[] {
   const linked = (ref: Ref) =>
     (["reveals", "implies", "withholds", "plants", "paysOff"] as const).some(
       (how) => scene[how].some((r) => sameRef(r, ref)),
@@ -558,7 +558,7 @@ function versionNotes(story: Story, scene: Scene): BibleNote[] {
 }
 
 /** What the scene plants, with where it pays off, and what it pays off. */
-function plantNotes(story: Story, index: number): BibleNote[] {
+function plantNotes(story: StoryView, index: number): BibleNote[] {
   const scene = story.scenes[index];
   if (scene === undefined) return [];
   const where = (found: number) => sceneTitle(story, found);
@@ -573,8 +573,9 @@ function plantNotes(story: Story, index: number): BibleNote[] {
       [
         named(story, ref),
         {
-          text:
-            later === -1
+          text: paidWithin(story, scene, ref)
+            ? " · pays off later in this scene."
+            : later === -1
               ? " · not paid off yet."
               : ` · pays off in ${where(later)}.`,
         },
@@ -594,8 +595,9 @@ function plantNotes(story: Story, index: number): BibleNote[] {
       [
         named(story, ref),
         {
-          text:
-            earlier === -1
+          text: paidWithin(story, scene, ref)
+            ? " · planted earlier in this scene."
+            : earlier === -1
               ? " · planted in no earlier scene."
               : ` · planted in ${where(earlier)}.`,
         },
@@ -611,7 +613,7 @@ function plantNotes(story: Story, index: number): BibleNote[] {
  * the viewpoint doesn't hold as the scene opens, with what the viewpoint
  * believes instead and what changes for them during the scene.
  */
-function ironyNotes(story: Story, index: number): BibleNote[] {
+function ironyNotes(story: StoryView, index: number): BibleNote[] {
   const scene = story.scenes[index];
   if (scene?.viewpoint === undefined) return [];
   const actor = scene.viewpoint;
@@ -686,7 +688,7 @@ function ironyNotes(story: Story, index: number): BibleNote[] {
 }
 
 /** What the scenes before this one held back and none has told yet. */
-function withheldNotes(story: Story, index: number): BibleNote[] {
+function withheldNotes(story: StoryView, index: number): BibleNote[] {
   const { withheld } = toldBefore(story, index);
   const last = withheld[withheld.length - 1];
   if (last === undefined) return [];
