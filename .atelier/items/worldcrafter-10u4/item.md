@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-10u4
 title: Promote Beat to storyRecords with typed links, legacy migration, and History/Undo/Sync support
-status: open
+status: building
 mission: worldcrafter-whvh
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-8xec
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A12ac496d-f9e9-4edb-8d9f-1595a8f8f0a5%3Adelegate-task%3A7995f166-65c3-46bb-a98e-81a4298e7b0f
 ready: null
 trivial: null
 caused_by: null
