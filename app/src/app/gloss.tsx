@@ -52,6 +52,7 @@ import { useServices, useStore } from "./hooks";
 import type { NoteResolution } from "./layers";
 import { WhatNext } from "./next-scene";
 import { proseMoved, useProseMoves } from "./prose-moves";
+import { Simulate } from "./simulation";
 import { entryNames } from "./world";
 
 const NO_BIBLE_NOTES: readonly BibleNote[] = [];
@@ -270,6 +271,7 @@ export function Sheet({
             <BeatTelling key={documentId} session={session} />
           )}
           {scene && <WhatNext session={session} readOnly={readOnly} />}
+          {scene && <Simulate documentId={documentId} readOnly={readOnly} />}
           <InlineGenerate documentId={documentId} readOnly={readOnly} />
           <SelectionToolbar
             session={session}

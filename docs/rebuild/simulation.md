@@ -1,16 +1,20 @@
 # Simulation
 
-A model asked for a whole scene writes characters who act on what the author knows. Here each character is played by a call that is given only what they have to go on, and one more call, the Narrative Director, turns their moves into beats for the scene, or suggests what to change upstream so that another turn becomes believable. The idea is in [Philosophy](../philosophy.md#simulate-forward-check-backward). Nothing it proposes is saved by itself.
+A model asked for a whole scene writes characters who act on what the author knows. Here each character is played by a call that is given only what they have to go on, and one more call, the Narrative Director, turns their moves into beats for the scene, or suggests what to change upstream so that another turn becomes believable. The idea is in [Philosophy](../philosophy.md#simulate-forward-check-backward). The engine saves nothing it proposes. The page adds the beats as one change with Undo, and the co-author's tool leaves them to the co-author.
 
 | Where | What |
 |---|---|
 | `app/src/story/actor-sim.ts` | what one character has to go on (`ActorContext`) |
 | `app/src/story/director-board.ts` | what the Director sees (`DirectorBoard`) |
 | `app/src/story/simulation.ts` | reading the answers, and `proposalCommands`, which turns a proposal's beats into story commands |
-| `app/src/agent/simulate.ts` | the calls, and `simulate` |
+| `app/src/agent/simulate.ts` | the calls: `simulate`, and `directAgain`, which asks only the Director |
 | `app/src/agent/co-author-tools.ts` | the co-author's `simulate` tool |
+| `app/src/app/simulations.ts` | runs on the page: starting, stopping, landing the beats, regenerating, changes upstream |
+| `app/src/app/simulation-plan.ts` | the commands of a landing, and which beats nobody has touched since |
+| `app/src/app/simulation-setup.ts` | who was chosen and what was typed, per world and page, in the key-value store |
+| `app/src/app/simulation.tsx` | the strip at the foot of a scene ([DESIGN.md](../../DESIGN.md#simulate)) |
 
-No page shows it yet. That is `worldcrafter-0tvf`.
+`bun run check:simulation` tries the page in the built app.
 
 ## When it is
 
@@ -78,12 +82,33 @@ An answer is text from a model. One that is empty, cut off or not the JSON asked
 - An edit the Director suggests is run through `evaluateCounterfactual`, so it comes with what it would break, fix or move ([Supposing an edit](story-model.md#supposing-an-edit)). One that can't be made is kept as an idea and marked as not checked.
 - `proposalCommands` makes the commands that add the beats, planned as the co-author's `write` plans them. Saved together they are one change, with one Undo.
 
+## On the page
+
+A run from What happens next adds the scene, its event, what was typed as its plan and the Director's beats, all in one change. A run on a scene adds only the beats, after those it has. The new scene's title is what was typed, or the first sentence of the Director's summary, which becomes its synopsis. A run without a beat writes nothing. Stopping after the Director has answered still adds the beats, because the answer had come.
+
+**Regenerate Director** asks the Director alone, over the same moves and situation, with the notes now in the field. It isn't shown the beats it replaces.
+
+| When | What it does |
+|---|---|
+| a beat is as it landed: same words and links, not moved, nothing written under it, no open edit, nothing else linking to it | it is replaced |
+| a beat was changed, moved, written under, linked to, or is being edited | it stays, and is named. The new beats go after it |
+| text is being generated in the scene | every beat stays |
+| the call fails, is stopped or can't be read | nothing changes, and the failure is shown |
+| the answer has no beats | the old beats stay, and that is said |
+| the run was undone | the scene and the beats are added again |
+
+Beats the writer made are never touched. Of two beats that were swapped, both count as moved. Replacing is one change, and its Undo brings the old beats back.
+
+A change upstream is planned again on the story as it is when it is pressed. What it says it would do is from when the run ended.
+
 ## What is stored
 
-Each call's request, in `requests`, in the shape that generation has always stored, so older builds read it. It is stored before it is sent, and one that can't be stored isn't sent. The answers are in what `simulate` returns, and in the tool result when the co-author ran it. No story record is written.
+Each call's request, in `requests`, in the shape that generation has always stored, so older builds read it. It is stored before it is sent, and one that can't be stored isn't sent. The answers are in what `simulate` returns, and in the tool result when the co-author ran it. On the page the moves, the summary and the changes upstream are in memory and are gone after a reload. `simulate` itself writes no story record.
 
 ## Known limits
 
 - One run plays at most eight characters, once each. They don't hear each other.
+- Running again without Undo adds more beats after the earlier ones, and the strip then has only the newest change's Undo. History has the earlier one.
+- A reason why an edit wasn't checked is the one the co-author would get, so it can name a field or a ref.
 - A long list on the board is cut at 80 lines and says so. A very large world can still be more than a small model takes, and then the Director's call fails.
 - `replayModel` replays a session's own steps and not the calls inside `simulate`.

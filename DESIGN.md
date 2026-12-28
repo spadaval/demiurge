@@ -493,15 +493,27 @@ A beat is one sentence saying what happens. Its text is a draft of it, so the pl
 Under its text and its beats, a scene says where the story goes from there (`next-scene.tsx`). It is one place, on the text's own edges, and it shows one of two things.
 
 - **A scene with another after it** ends with one row: "Next" and that scene's title.
-- **The last scene** ends with **What happens next**, the list a [story tree's](#story-trees) page has: a field, "Suggest" for five ideas, and each idea as one row. Pressing a row, or Enter in the field, adds the scene and writes it at once, with Undo in the corner. A row's pencil puts its words in the field instead. It goes once the writer has typed a plan of their own, which it would replace.
+- **The last scene** ends with **What happens next**, the list a [story tree's](#story-trees) page has: a field, "Suggest" for five ideas, [Simulate](#simulate), and each idea as one row. Pressing a row, or Enter in the field, adds the scene and writes it at once, with Undo in the corner. A row's pencil puts its words in the field instead. It goes once the writer has typed a plan of their own, which it would replace.
 - **The field grows into a plan** and has no other mode. The first line says what happens and each further line is a beat (Shift+Enter, or Enter on touch). The people its words name stand under it as buttons that take them out, and a menu adds others and what an earlier scene set up. None of this shows until something is typed. "Only add" makes the scene and leaves the writing.
 - An idea is never saved, and never said to be a problem the story has. What is left hanging is material the model gets, not a list the writer sees.
 - Nothing is shown while the text is still arriving, or on a last scene with no text.
 - A title that says what happens is a sentence, so the page's title wraps and is never cut off. The tab and the sidebar cut it.
 
+### Simulate
+
+`simulation.tsx` and `simulation.css`, over the pure `simulation-plan.ts` and `simulation-words.ts` ([Simulation](docs/rebuild/simulation.md)). It opens at the foot of the scene, in the page's own flow and under all that is there, so it moves neither the prose nor a beat. Simulate in What happens next is about the scene to come, and Simulate in the bar is about this one. One is open at a time.
+
+- **Two sides, told apart before a word is read.** Characters has who is there and "What they all see and hear". Director stands under it behind a dashed edge, on `raised`, with a crossed-out eye and "Secret from the characters". Neither has a line that explains it. Never put the two fields side by side or under one heading.
+- **When it opens** is asked only where the story doesn't say: for the next scene, and for a scene that has no place, which "Place the scene" gives it. No event is chosen in advance, because a guess could give a character the future.
+- **Run is Stop while it runs**, one button in one place, so the focus stays on it. It sticks to the foot of the window with Regenerate Director, however long the moves are and also over a phone's keyboard. A line beside it says how many have answered.
+- **What came of it** is in the order a writer asks: the Director's summary, what changed with its Undo, the moves, changes upstream, and what was left out. A move is one line that opens to all of it, under Wants, Does, Says or thinks, Why and Would act otherwise if. Each call has "What was sent".
+- **Nothing is offered for approval.** The beats are in the scene when the run ends and are edited there. The strip has no copy of them to edit.
+- **A change upstream** says what it adds, resolves and moves in sentences, by the names of things. Make this change turns into the change, with its Undo. One that couldn't be checked says why and has no button.
+- What fails has the warning icon and a sentence, in the place where its answer would be.
+
 ### The bar and the right column
 
-- At the left are whether the writing is saved, as one mark, and its word count. A failed save is said in words. At the right are Check scene, Details and [History](#history). An article's bar has only History, because its details are on its page. Earlier versions is there while some passage has any that no beat's arrows on the page can reach, and Write while it holds unfinished work.
+- At the left are whether the writing is saved, as one mark, and its word count. A failed save is said in words. At the right are Check scene, Details, [Simulate](#simulate) and [History](#history). An article's bar has only History, because its details are on its page. Earlier versions is there while some passage has any that no beat's arrows on the page can reach, and Write while it holds unfinished work.
 - One thing is open on the right at a time, and it covers the notes. A dot means work is waiting in it, and closing it keeps that work. See [document work](docs/rebuild/document-work.md).
 - An article opened from its name in the text shows its kind, its summary or first paragraph, its facts and its scenes. It is changed on its own page.
 - **Details** (`scene-details.tsx`) is all the story holds about a scene: its summary and viewpoint, the articles it is linked to and those its text mentions, its events, facts and other records, what it cites, its gaps, and "The story so far". A tab that can only read has it too. A written scene has no page besides its text: an address of its record opens the text with Details beside it. Only a planned scene, or one whose text is gone, has these on a page of its own, and every link to the scene leads there. The title of Details stays while the rest scrolls.

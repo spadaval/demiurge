@@ -26,6 +26,7 @@ import type { DocumentSession } from "~/workspace/document-session";
 import { worldTab } from "~/workspace/tabs";
 import { useServices, useStore } from "./hooks";
 import { MenuButton, type MenuItem } from "./menu";
+import { SimulateButton } from "./simulation";
 import {
   linkKey,
   linksOf,
@@ -204,6 +205,7 @@ function NextIdeas({
             {asking ? "Stop" : ideas.length > 0 ? "Suggest others" : "Suggest"}
           </button>
         )}
+        {!planned && <SimulateButton documentId={documentId} />}
         {planned && (
           <div className="next-plan">
             <Links documentId={documentId} story={story} at={at} next={next} />
@@ -214,6 +216,7 @@ function NextIdeas({
                   ? "1 beat"
                   : `${beats.length} beats`}
             </p>
+            <SimulateButton documentId={documentId} />
             <button
               type="button"
               className="button button-ghost button-small"

@@ -1264,6 +1264,21 @@ export function createObjects(input: ObjectsInput) {
       if (made.isErr() && sidebar.drawer.get()) sidebar.drawer.set(false);
     },
 
+    /** Any recorded change that says itself how it is taken back. */
+    changed(
+      entry: Pick<Undoable, "id" | "target" | "text"> & {
+        readonly still: () => boolean;
+        /** Resolves to why it couldn't, or null. */
+        readonly undo: () => Promise<string | null>;
+      },
+    ) {
+      canUndo({
+        ...entry,
+        brief: true,
+        undo: () => inTurn(async () => passing(await entry.undo())),
+      });
+    },
+
     /**
      * A scene written from the end of `after` can be taken back, even while
      * its text is still arriving, and the writer is back where they were.

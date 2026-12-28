@@ -47,6 +47,7 @@ import { createRulesViewStore } from "./rules-view";
 import { createScratchpad } from "./scratchpad";
 import { createScratchpadProcess } from "./scratchpad-process";
 import { createSidebarStore } from "./sidebar";
+import { createSimulations } from "./simulations";
 import { createStorageNoticeStore } from "./storage-notice";
 import { createStoryReviews } from "./story-reviews";
 import { createAppTrees } from "./story-trees";
@@ -398,6 +399,19 @@ export async function createAppServices(
     generation,
     objects,
   });
+  const simulations = createSimulations({
+    keyValue,
+    workspace,
+    bible,
+    undo,
+    objects,
+    documentWork,
+    generation,
+    whatNext,
+    profile: agent,
+    sandbox: rules.sandbox,
+    ...(input.fetch ? { fetch: input.fetch } : {}),
+  });
   const sync = createAppSync({
     workspace,
     bible,
@@ -428,6 +442,7 @@ export async function createAppServices(
     sync,
     account: input.account ?? noAccount,
     whatNext,
+    simulations,
     documentWork,
     writing,
     find: createFind(writing),

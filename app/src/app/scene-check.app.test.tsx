@@ -162,7 +162,12 @@ for (const readOnly of [false, true]) {
     ];
     expect(
       ways().map((b) => b.getAttribute("aria-label") ?? b.textContent),
-    ).toEqual([...(readOnly ? [] : ["Check scene"]), "Details", "History"]);
+    ).toEqual([
+      ...(readOnly ? [] : ["Check scene"]),
+      "Details",
+      ...(readOnly ? [] : ["Simulate"]),
+      "History",
+    ]);
     const before = (await storage.dump())._unsafeUnwrap();
     await act(async () =>
       ways()

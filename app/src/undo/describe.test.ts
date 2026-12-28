@@ -71,6 +71,30 @@ test("counts a scene once, whatever of it changed, and names it", async () => {
   ]);
 });
 
+test("a scene that only got beats goes by its own name", async () => {
+  const w = await world();
+  await w.scene("s", "Arrival");
+  for (const id of ["one", "two"])
+    await w.command({
+      type: "addBeat",
+      sceneId: "s",
+      id,
+      name: `Beat ${id}`,
+      summary: "",
+      purpose: "",
+      learns: "",
+      holdsBack: "",
+    });
+  const shown = await w.describe();
+  expect(shown?.things.map(({ name, kind }) => `${name} ${kind}`)).toEqual([
+    "Arrival Scene",
+  ]);
+  expect(shown?.records.map(({ name }) => name)).toEqual([
+    "Beat one",
+    "Beat two",
+  ]);
+});
+
 test("shows before and after in the order the things are listed in", async () => {
   const w = await world();
   await w.command({ type: "addFact", id: "f", text: "It floods.", about: [] });
