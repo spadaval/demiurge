@@ -225,7 +225,12 @@ test("a fresh world: its name, one switch, and only the chosen half's things, wi
   await until(() => railLines(view, "World").length > 0, "the tree");
   expect(railLines(view, "World")).toEqual(["Empty folders +"]);
   expect(view.querySelector("#sidebar-trees")).toBeNull();
-  expect(lenses(view)).toEqual(["Timeline", "Etudes", "Contradictions"]);
+  expect(lenses(view)).toEqual([
+    "Timeline",
+    "Etudes",
+    "Continuity",
+    "World rules",
+  ]);
   await openMenu(view, "New article or folder");
   expect(menuLabels()).toContain("New place");
   await pressKey(required(document.activeElement ?? undefined), "Escape");

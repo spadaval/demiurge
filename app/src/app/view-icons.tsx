@@ -19,6 +19,7 @@ import {
   MessagesSquare,
   NotebookText,
   PawPrint,
+  Scale,
   Sparkles,
   Spline,
   Split,
@@ -50,6 +51,7 @@ export const viewIcons = {
   contradictions: Split,
   timeline: Timer,
   etudes: Spline,
+  rules: Scale,
 } satisfies Record<InspectorView, LucideIcon>;
 
 /** The one icon each kind of thing has, wherever it shows. */
@@ -104,6 +106,8 @@ function recordIcon(kind: Ref["kind"]): LucideIcon {
     case "candidate":
     case "readerQuestion":
       return viewIcons.questions;
+    case "rule":
+      return viewIcons.rules;
     default:
       return Tag;
   }

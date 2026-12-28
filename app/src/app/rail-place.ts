@@ -17,7 +17,7 @@ import { worldFolds } from "./wiki-tree";
 /** The planning pages at the foot of each half. */
 export const LENSES = {
   manuscript: ["reader-order", "questions"],
-  world: ["timeline", "etudes", "contradictions"],
+  world: ["timeline", "etudes", "contradictions", "rules"],
 } as const satisfies Record<string, readonly InspectorView[]>;
 
 const page = (mode: "manuscript" | "world"): SidebarPlace => ({

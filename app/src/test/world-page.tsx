@@ -13,6 +13,7 @@ import { createAppRouter } from "~/app/router";
 import { createAppServices } from "~/app/services";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
+import type { WorldRulesService } from "~/story/rules";
 import { loadStory, saveStory } from "~/story/store";
 import type { Story } from "~/story/story";
 import { createStorageConnection } from "~/workspace/connection";
@@ -88,11 +89,14 @@ export async function showWorld(
     at = "timeline",
     readOnly = false,
     kept: before = {},
+    rules,
   }: {
     at?: string;
     readOnly?: boolean;
     /** What an earlier visit left in the browser. */
     kept?: Readonly<Record<string, string>>;
+    /** What runs the world's rules: a test's browser has no sandbox. */
+    rules?: WorldRulesService;
   } = {},
 ) {
   storage = createMemoryStorage();
@@ -127,6 +131,7 @@ export async function showWorld(
       storage: "indexeddb",
       worldName: null,
     },
+    ...(rules ? { rules } : {}),
   });
   const router = createAppRouter(
     workspace,

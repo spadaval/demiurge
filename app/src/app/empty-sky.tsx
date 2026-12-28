@@ -3,7 +3,7 @@
  * (nightscape.svg). One land and one set of stars, and in the middle of the
  * sky what the page is about: a path of stars for the order of scenes, the
  * moon's phases for time, a question no star has finished, two moons that
- * agree, and three arcs under way at once.
+ * agree, three arcs under way at once, and a balance that holds.
  */
 import type { ReactNode } from "react";
 import type { InspectorView } from "./inspector-model";
@@ -227,12 +227,37 @@ function Arcs() {
   ));
 }
 
+/** A balance hung from a star, level. */
+function Balance() {
+  const pan = (x: number) => (
+    <g key={x}>
+      <path d={`M${x} 74L${x - 40} 146M${x} 74L${x + 40} 146`} opacity=".7" />
+      <path d={`M${x - 46} 146Q${x} 190 ${x + 46} 146Z`} fill="#242836" />
+      <circle cx={x} cy="132" r="14" fill="url(#empty-moon)" stroke="none" />
+    </g>
+  );
+  return (
+    <>
+      <g stroke="#d1b37a" strokeLinejoin="round">
+        <circle cx="380" cy="104" r="92" strokeDasharray="1 6" opacity=".5" />
+        <path d="M264 74Q380 50 496 74" stroke="#e2c38b" />
+        <path d="M380 62V192M350 196Q380 184 410 196" />
+        {[264, 496].map(pan)}
+      </g>
+      <Star x={380} y={44} size={1.9} />
+      <Star x={264} y={74} size={0.8} />
+      <Star x={496} y={74} size={0.8} />
+    </>
+  );
+}
+
 const skies = {
   "reader-order": ScenePath,
   timeline: Phases,
   questions: Question,
   contradictions: TwoMoons,
   etudes: Arcs,
+  rules: Balance,
 } satisfies Record<InspectorView, () => ReactNode>;
 
 const PINE =

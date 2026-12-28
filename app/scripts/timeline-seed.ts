@@ -9,7 +9,7 @@ import { newStory, type Story } from "../src/story/story";
 import { WORLD_FRAME } from "../src/time/timeline";
 
 /** JavaScript that makes `story` the story of the world a page has open. */
-const seedStory = (story: Story) => `(async () => {
+export const seedStory = (story: Story) => `(async () => {
   const world = new URLSearchParams(location.search).get("world");
   const db = await new Promise((resolve, reject) => {
     const open = indexedDB.open("worldcrafter-" + world);

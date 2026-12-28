@@ -525,7 +525,7 @@ The sidebar shows one half of the world at a time, so a name has the width and t
 - **World** has each top folder as a heading, then articles in no folder. The starter folders that nobody has used wait under one folded heading, Empty folders. A folder the writer made, renamed or described always shows.
 - **Rows** are 32px high and 44px with a coarse pointer. What a heading holds stands flush under it: nothing indents except a folder inside a folder, so names aren't cut off. A row that comes after a chapter but isn't in it has a gap before it. A scene shows its number, an article its kind's icon in the kind's hue, and a folded heading its count. A scene not written yet is quieter.
 - **The last row** of each half adds to it. In World, dropping a row there takes it out of its folder.
-- **Lenses** are the half's planning pages, in sight under the scroll: Scene order, Open questions and Scratchpad, or Timeline, Etudes and Contradictions. Only what waits for an answer is counted: open questions and contradictions.
+- **Lenses** are the half's planning pages, in sight under the scroll: Scene order, Open questions and Scratchpad, or Timeline, Etudes, Continuity and World rules. Only what waits for an answer is counted: open questions, and on Continuity its contradictions with what the world's rules last found. The count never waits for a run of the rules.
 - **Foot:** one row of icons for Home, Worldlines, Trash and Settings, and how sync is going for a world that syncs. Sync counts only what waits to be settled. A line above them says that a demo isn't saved, or which worldline is being written when it isn't Prime.
 - **Creating** a book, chapter or folder starts with its name open for typing. No forms open in the sidebar.
 - **Moving** works by dragging, by the menu, and with Alt+↑ or Alt+↓, which crosses into the next chapter at an edge.
@@ -586,6 +586,25 @@ The Planning pages and the page of each record use `PlanningPage` and the shared
 - **How it stands is worked out** at the moment chosen under “As of”, and never set: active, dormant, ended, or unclear where the order of events doesn't say. Only an active one is in `arc`, with the word beside it.
 - **Two filters**, scope and state, show the matching entries.
 - **At the end are the motivations an Etude could be made of:** those at odds, side by side, and those that are nobody's yet.
+
+### World rules
+
+`rules-page.tsx`, `rule-code.tsx` and `rules.css`. It lists the laws this world has of its own, each a function that finds where the story breaks it ([world rules](docs/rebuild/world-rules.md)).
+
+- **A row** has the rule's name, how it stands and when that was found, its switch and its "⋯". The whole row opens it. One is open at a time, which is kept for each world, and an open one's name is written where it stands.
+- **How it stands** always has an icon and a word: Running, Passing, 7 findings, Not run yet or Off in ink, and a failure in `warn`, such as Can't be read or Took too long. Only a run it passed is Passing. One whose code was changed since is Not run yet.
+- **The code** is plain text in `--font-mono` on `--field`, as wide as the page, and wraps. It saves when the writer leaves it, as the text of every record does, and Run saves it first. Enter keeps the indent, Tab and Shift+Tab move lines, Ctrl or ⌘+Enter runs, and Escape goes on to Run. Unlike elsewhere Escape keeps the words, since a page of code is too much to throw away with one key.
+- **Run** stands at the foot of the code with how the rule stands, and sticks to the window's edge while the code is longer. With a phone's keyboard open the code and Run are both in sight. What it found is under it. A failure's line is a button that goes there.
+- **Every change lands at once** with the toast and Undo of every other action: adding, a switch, words, code and removing. Nothing asks first.
+- **Add rule** offers a blank one and the starters. These are the manual: the page explains nothing.
+
+### Continuity
+
+`planning-continuity.tsx`, at the address `contradictions`, which it had when it held those alone. The contradictions every world is checked for are there at once. Under them is what this world's rules found, when their run is over.
+
+- **World rules** has the time of the run, Run again, the rules that failed by name and why, then the findings. Each finding names its rule, which opens its code, and what it is about, which opens there. What is gone is said to be removed and is no link. Findings have no warning colour, since they are material too. A rule that failed has it.
+- **Long lists come in parts** of 30, and a finding with many links shows eight.
+- **Pacing** is folded away at the end, under its name alone. Open, it states what `story/pacing.ts` noticed, each with its scenes. It isn't counted anywhere, and with nothing to say it isn't there.
 
 ### The event editor
 

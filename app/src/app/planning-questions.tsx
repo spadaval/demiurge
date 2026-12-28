@@ -1,4 +1,4 @@
-/** Open questions, with the answers in the running, and Contradictions. */
+/** Open questions, with the answers in the running. */
 
 import { Check, Circle, Plus, RotateCcw, X } from "lucide-react";
 import { nanoid } from "platejs";
@@ -12,18 +12,12 @@ import {
 import { useBibleEdits } from "./bible-edit";
 import { type OpenForm, useForms } from "./form-drafts";
 import { TextForm } from "./inspector-edits";
-import {
-  contradictionKind,
-  contradictionRefs,
-  questionStatus,
-} from "./inspector-model";
+import { questionStatus } from "./inspector-model";
 import {
   ActionRow,
-  Dotted,
   plural,
   quoted,
   RecordRef,
-  Refs,
   useInspector,
   useRecordMenu,
 } from "./inspector-parts";
@@ -316,43 +310,5 @@ function CandidateRow({
         {form}
       </div>
     </ActionRow>
-  );
-}
-
-export function ContradictionsPage() {
-  const { story, contradictions } = useInspector();
-  return (
-    <PlanningPage
-      view="contradictions"
-      empty={contradictions.length === 0}
-      meta={plural(contradictions.length, "contradiction")}
-    >
-      <ol className="rows contradictions">
-        {contradictions.map((c) => {
-          const refs = contradictionRefs(story, c);
-          return (
-            <li key={c.message} className="record-row">
-              <div className="row-body">
-                {c.source === "openQuestion" ? (
-                  <RecordRef subject={c.ref} className="row-link" />
-                ) : (
-                  <p>{c.message}</p>
-                )}
-                <p className="row-line">
-                  <Dotted
-                    items={[
-                      contradictionKind(c),
-                      c.source !== "openQuestion" && refs.length > 0 && (
-                        <Refs refs={refs} />
-                      ),
-                    ]}
-                  />
-                </p>
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-    </PlanningPage>
   );
 }

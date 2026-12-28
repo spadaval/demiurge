@@ -46,6 +46,18 @@ Four rules run at a time, so one that never ends doesn't hold up the others.
 
 One run is under way at a time. A `run` of another story, or of other rules, stops it: its workers end, and whoever asked for it is told that each of its rules is `not_run`, which nobody may take for a pass. A story that is back at the last run's stops it too, and has its answer already.
 
+## When rules run
+
+`app/src/app/rule-checks.ts` decides, over the service. They run:
+
+- as World rules or Continuity opens, unless the last run was of the same story and rules;
+- one second after the story or a rule was last saved, while one of those pages is open. Several saves in a row are one run, and the timer goes with the page;
+- when the writer presses Run (that rule alone, on or off) or Run again (all that are on), or the co-author checks the world.
+
+They never run on a key, because what is typed isn't stored before its field is left, and never by themselves with neither page open.
+
+What each rule was found to do is kept there with the code it ran as. The pages and the sidebar's count take a result only while the rule is written the same, so a rule that was changed isn't shown as passing. `bun run check:rules` times typing in a rule while the rules run on a book of 200 scenes.
+
 ## Types
 
 `sucrase` takes the types out (`app/src/story/rule-types.ts`). It is in a worker of its own (46 kB compressed), started when a rule is run and never before. That worker is there because code can be written to take hours to read: 40 nested `<T>(a = ` do. In a worker, reading ends with the rule's 2 seconds. It is no sandbox, and needs none, since reading code runs none of it. Nothing checks the types: a wrong name shows as a `runtime` error or as a rule that finds nothing.
@@ -56,5 +68,7 @@ One run is under way at a time. A `run` of another story, or of other rules, sto
 
 ## Known limits
 
+- What the rules found isn't stored, so after a reload the sidebar counts it once World rules or Continuity was opened.
+- A check the co-author makes of an older story can be stopped by the page's run of a newer one. It is told so.
 - A rule can still use a processor for its 2 seconds, and memory with it.
 - An ID written in a rule's code is only text. It isn't changed when that record is folded into another, and nothing says so but the rule finding less.

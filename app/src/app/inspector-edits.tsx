@@ -322,6 +322,23 @@ export function TextForm({
 }
 
 /**
+ * Counts a record's field as on screen, and saves it as it goes: following a
+ * link takes it away before it can lose focus.
+ */
+export function useKeptField(subject: Ref, field: string, save: () => void) {
+  const { records } = useServices();
+  const latest = useRef({ save, show: () => records.show(subject, field) });
+  latest.current.save = save;
+  useEffect(() => {
+    const hide = latest.current.show();
+    return () => {
+      hide();
+      latest.current.save();
+    };
+  }, []);
+}
+
+/**
  * A record's text, written on the page: a summary, notes, the stakes. It
  * saves on Enter or when the writer leaves it, Escape puts it back, and a
  * failed save keeps the words and says so.
@@ -373,16 +390,7 @@ export function RecordText({
       return ok(true);
     });
   };
-  const latest = useRef({ save, show: () => records.show(subject, field) });
-  latest.current.save = save;
-  // Following a link takes the field away before it can lose focus.
-  useEffect(() => {
-    const hide = latest.current.show();
-    return () => {
-      hide();
-      latest.current.save();
-    };
-  }, []);
+  useKeptField(subject, field, save);
   if (!writable)
     return title ? (
       <h1 className="page-title sheet-title">{refLabel(story, subject)}</h1>
