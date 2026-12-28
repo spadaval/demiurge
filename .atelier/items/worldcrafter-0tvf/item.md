@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-0tvf
-title: Wire D&D simulation pass into What happens next and Scene tools, and verify end-to-end
+title: Wire D&D simulation pass into What happens next and Scene tools
 status: open
 mission: worldcrafter-whvh
 labels: []
