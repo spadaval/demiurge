@@ -303,7 +303,7 @@ export async function draftBeat(
       forgetDraft(slot);
       setPlan(slot, state, beatId, beatBrief(beat));
       seeText(slot, state, [beatId]);
-      await controller.updateBeat(beatId, { outdated: false });
+      await controller.updateBeat(beatId, { outdated: false }, { by: "app" });
       return true;
     }
   }
@@ -444,7 +444,11 @@ export async function placeDraft(
   const state = controller.state.get();
   const beat = state.beats.find((b) => b.id === beatId);
   if (beat && wronglyMarked(slot.state.get(), state).includes(beat))
-    await controller.updateBeat(beatId, { outdated: !beat.outdated });
+    await controller.updateBeat(
+      beatId,
+      { outdated: !beat.outdated },
+      { by: "app" },
+    );
   return true;
 }
 
@@ -542,7 +546,11 @@ export async function regenerateText(
   });
   const now = state.beats.find((b) => b.id === beat.id);
   if (now && wronglyMarked(slot.state.get(), state).includes(now))
-    await controller.updateBeat(beat.id, { outdated: !now.outdated });
+    await controller.updateBeat(
+      beat.id,
+      { outdated: !now.outdated },
+      { by: "app" },
+    );
 }
 
 /** Drafts every beat without text in turn, until one fails or is stopped. */

@@ -11,10 +11,10 @@ import {
  * restore both the prose and its beat order or active branch version together.
  */
 export type PassageTransition =
+  /** Beats added, removed, moved or changed, with or without their text. */
   | {
-      readonly kind: "reorder";
-      readonly before: readonly string[];
-      readonly after: readonly string[];
+      readonly kind: "beats";
+      readonly replay: (direction: "undo" | "redo") => void;
     }
   | {
       readonly kind: "branch_switch";
@@ -108,8 +108,9 @@ export function tagLastUndoBatch(
 }
 
 /**
- * An undo step for a change that moved no block, such as the order of two
- * beats without text, so that it is taken back in its turn like any other.
+ * An undo step for a change that moved no block, such as a beat removed or
+ * linked, so that it is taken back in its turn. Without one, Ctrl+Z would
+ * take back what was typed before it. What is typed next is a step of its own.
  */
 export function pushUndoStep(
   editor: SlateEditor,
@@ -117,10 +118,38 @@ export function pushUndoStep(
 ): void {
   editor.history.undos.push({
     operations: [],
-    selectionBefore: editor.selection,
+    // The caret has nothing to do with it, and stays.
+    selectionBefore: null,
   });
   editor.history.redos = [];
   tagLastUndoBatch(editor, transition);
+  editor.tf.setSplittingOnce(true);
+}
+
+/** The last step, if it changed beats; null once more was written. */
+export function lastBeatsStep(editor: SlateEditor): object | null {
+  const last = editor.history.undos.at(-1);
+  return last && readBatchTransition(last)?.kind === "beats" ? last : null;
+}
+
+/** Makes the steps pushed since there were `from` of them a single one. */
+export function joinUndoSteps(editor: SlateEditor, from: number): void {
+  const steps = editor.history.undos.slice(from);
+  const parts = steps.map(readBatchTransition);
+  if (
+    steps.length < 2 ||
+    steps.some(({ operations }) => operations.length > 0) ||
+    !parts.every((part) => part?.kind === "beats")
+  )
+    return;
+  editor.history.undos.length = from;
+  pushUndoStep(editor, {
+    kind: "beats",
+    replay: (direction) => {
+      for (const part of direction === "undo" ? [...parts].reverse() : parts)
+        if (part?.kind === "beats") part.replay(direction);
+    },
+  });
 }
 
 function readBatchTransition(batch: unknown): PassageTransition | undefined {

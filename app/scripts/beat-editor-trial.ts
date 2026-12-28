@@ -5,8 +5,9 @@
  * real caret: the headers over the text change nothing about writing it (the
  * same keys in Text, where there are none, leave the same text and caret, and
  * no line of it moves), hidden text is never typed in or lost, a beat dragged
- * or moved by keyboard is one Ctrl+Z and one Redo, and all of it is there after
- * a reload. The scene has beats with text, with a model's text and with none,
+ * or moved by keyboard is one Ctrl+Z and one Redo, as a beat removed or linked
+ * after some typing is, with the typing kept, and all of it is there after a
+ * reload. The scene has beats with text, with a model's text and with none,
  * and a paragraph of no beat.
  *
  * Run `bun run build` first, then `bun run check:beats`. With a folder as its
@@ -406,15 +407,28 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await looked();
 
     step = "linked";
-    await page.evaluate(`(${card(B)}).querySelector(".beat-name").focus()`);
-    await tap(`(${card(B)}).querySelector(".beat-link-add")`);
-    await page.until(`!!document.querySelector(".beat-picker input")`, "it");
-    await page.evaluate(`document.querySelector(".beat-picker input").focus()`);
-    await type("barrel");
-    await page.until(
-      `document.querySelectorAll(".beat-picker [role=option]").length > 0`,
-      "something to link",
-    );
+    const link = async (typed: string) => {
+      await page.evaluate(`(${card(B)}).querySelector(".beat-name").focus()`);
+      await tap(`(${card(B)}).querySelector(".beat-link-add")`);
+      await page.until(`!!document.querySelector(".beat-picker input")`, "it");
+      await page.evaluate(
+        `document.querySelector(".beat-picker input").focus()`,
+      );
+      if (typed) await type(typed);
+      await page.until(
+        `document.querySelectorAll(".beat-picker [role=option]").length > 0`,
+        "something to link",
+      );
+    };
+    const LINKS = `(${card(B)}).querySelectorAll(".beat-link").length`;
+    const linksAre = async (what: string, count: number) => {
+      await page
+        .until(`${LINKS} === ${count}`, "the links")
+        .catch(async () =>
+          same(`the links after ${what}`, await page.evaluate(LINKS), count),
+        );
+    };
+    await link("barrel");
     const cut = await page.evaluate(`(() => {
       const at = document.querySelector(".beat-picker").getBoundingClientRect();
       return at.left < 0 || at.right > innerWidth;
@@ -422,8 +436,64 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     same("whether the picker is cut off", cut, false);
     await saveShot(page, folder, `beats-${width}-picker`);
     await key(page, "Enter", { type: "keyDown", text: "\r" });
-    await page.until(`!!(${card(B)}).querySelector(".beat-link")`, "the link");
+    await linksAre("Enter", 1);
     await looked();
+
+    step = "Ctrl+Z after a link";
+    const unlinked = await words();
+    await caretTo(0, 0);
+    await type("Kept. ");
+    const typed = await words();
+    await link("");
+    await looked();
+    await saveShot(page, folder, `beats-${width}-picker-all`);
+    await key(page, "Enter", { type: "keyDown", text: "\r" });
+    await linksAre("another", 2);
+    await undo();
+    await linksAre("one Ctrl+Z", 1);
+    same("the text after one Ctrl+Z", await words(), typed);
+    await redo();
+    await linksAre("Redo", 2);
+    await undo();
+    await linksAre("Ctrl+Z again", 1);
+    await undoTo(unlinked);
+
+    step = "Ctrl+Z after a beat is removed";
+    await tap(`document.querySelector(".beat-ghost")`);
+    await sleep(200);
+    await type("Three knocks.");
+    const knocked = await words();
+    same("what was typed", knocked.includes("Three knocks."), true);
+    await tap(labelled(`Actions for ${D}`));
+    await tap(
+      `[...document.querySelectorAll("[role=menuitem]")].find((i) => i.textContent.trim() === "Remove")`,
+    );
+    await orderIs("Remove", [B, A, C, E].join("|"));
+    await undo();
+    await orderIs("one Ctrl+Z", [B, A, C, E, D].join("|"));
+    same("the text after one Ctrl+Z", await words(), knocked);
+    await redo();
+    await orderIs("Redo", [B, A, C, E].join("|"));
+    same("the text after Redo", await words(), knocked);
+    await undo();
+    await orderIs("Ctrl+Z again", [B, A, C, E, D].join("|"));
+    await looked();
+    // What is stored agrees, and the text is still the beat's.
+    await sleep(1200);
+    await reload();
+    await goTo();
+    await orderIs("a reload", [B, A, C, E, D].join("|"));
+    same("the text after a reload", await words(), knocked);
+    same(
+      "whether its beat is written",
+      await page.evaluate(`(${card(E)}).dataset.written !== undefined`),
+      true,
+    );
+    await caretTo(knocked.indexOf("Three knocks."), 13);
+    for (let i = 0; i < 13; i++) await key(page, "Backspace");
+    await key(page, "Backspace");
+    await sleep(200);
+    same("the text without it", await words(), unlinked);
 
     step = "reloaded";
     await sleep(1200);
@@ -501,6 +571,8 @@ const IN_PLACE = `(() => {
     const next = [...blocks, ...all(".beat, .beat-ghost").filter((e) => e !== beat)].map(box).filter((b) => b.bottom > bottom + 1).sort((a, b) => a.top - b.top)[0];
     if (next && (next.top < bottom - 1 || next.top > bottom + 40)) wrong.push(beat.ariaLabel + " is " + px(next.top - bottom) + "px above what follows it");
   }
+  const counts = new Set(all(".beat-count").map((e) => px(box(e).right)));
+  if (counts.size > 1) wrong.push("the word counts end at " + [...counts].join(", "));
   const marked = prose.querySelector('[data-block-id="p-ardelia"]');
   const marks = [...document.querySelectorAll(".agent-mark")];
   const markable = document.querySelector(".agent-marks-anchor").checkVisibility();
