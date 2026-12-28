@@ -13,6 +13,7 @@
  * - The document, its beats and alternatives, the session and its step are one
  *   write, so an edit is never saved without the record of who asked for it.
  */
+
 import {
   err,
   errAsync,
@@ -55,6 +56,7 @@ import type {
 import { articleNotes, linkText, notesDocument } from "../story/article-text";
 import { isArticleRef, type StoryCommand } from "../story/commands";
 import { formatRef, parseRef } from "../story/refs";
+import type { WorldRulesService } from "../story/rules";
 import { hasScratchpadPurpose, isScratchpadId } from "../story/scratchpad-id";
 import {
   articleDocument,
@@ -171,6 +173,12 @@ export interface LiveCall {
   ) => readonly StoredAgentRecord[];
   /** Runs what the model wrote for `run`. Without it `run` isn't offered. */
   readonly scripts?: ScriptHost;
+  /**
+   * Runs the world's rules for `check`, in the browser's sandbox. It is apart
+   * from `scripts`, which outside a browser may be a place that keeps nothing
+   * in. Without it `check` says which rules it left out.
+   */
+  readonly rules?: WorldRulesService;
   /** Aborted when the writer stops the run. */
   readonly signal?: AbortSignal;
   /** Told of each call a script makes, as it begins. */

@@ -31,6 +31,7 @@ import {
   reading,
   sceneRecord,
   segment,
+  storyRecord,
 } from "./trial-world";
 import {
   type Held,
@@ -125,6 +126,47 @@ const inStory =
       return record;
     });
   };
+
+/**
+ * A rule of the world: a new one, or one changed a field at a time or removed.
+ * Like the other steps that make something, it never uses an ID again: a
+ * record made anew under the ID of a deleted one, while another device undoes
+ * that deletion, can lose the older text whatever its kind.
+ */
+const rule: Write = (world, step, at) => {
+  const [which, act, to] = step.pick;
+  const key = choose(keysOf(world, "storyRecords", "rule/"), which);
+  if (key === undefined || act % 6 === 4) {
+    const id = `q${step.id}`;
+    const made = `rule/${id}`;
+    return edited(world, "storyRecords", made, at, () => ({
+      ...storyRecord(
+        made,
+        {
+          id,
+          name: "",
+          description: "",
+          enabled: true,
+          code: textOf(step),
+          createdAt: at,
+          updatedAt: at,
+        },
+        at,
+      ),
+    }));
+  }
+  if (act % 6 === 0)
+    return edited(world, "storyRecords", key, at, () => undefined);
+  return edited(world, "storyRecords", key, at, (record) => {
+    const data = record.data as Json;
+    if (act % 6 === 1) data.enabled = data.enabled !== true;
+    else if (act % 6 === 2) data.tags = [textOf(step)];
+    else if (act % 6 === 3) delete data.tags;
+    else data[to % 3 === 0 ? "name" : "code"] = textOf(step);
+    data.updatedAt = at;
+    return record;
+  });
+};
 
 const inOrder = (
   world: World,
@@ -389,6 +431,7 @@ export const WRITES = {
   premise: inStory("story", (data, step) => {
     data.premise = textOf(step);
   }),
+  rule,
   beat: (world, step, at, own) =>
     (step.pick[0] % 2 ? sceneBeat : looseBeat)(world, step, at, own),
   alternative: inPassages("passage-branches:d1", (data, step) => {
@@ -694,6 +737,7 @@ const WEIGHTS: Readonly<Record<Act, number>> = {
   count: 3,
   position: 3,
   premise: 2,
+  rule: 7,
   beat: 7,
   alternative: 7,
   tree: 5,
@@ -726,6 +770,12 @@ export function randomFrom(seed: number): () => number {
 }
 
 const ACTS = Object.keys(WEIGHTS) as Act[];
+/**
+ * What an ordinary run may be about. A kind that came later is only in runs
+ * that ask for it: one more kind here would change the steps of every seed,
+ * and the seeds known to find a fault would no longer find it.
+ */
+const ORDINARY = ACTS.filter((act) => act !== "rule");
 /** What every run has, whatever else it is about. */
 const ALWAYS: ReadonlySet<Act> = new Set<Act>(["undo", "settle", ...SYNCS]);
 
@@ -744,8 +794,11 @@ export function stepsFrom(
   const about = new Set(
     only ??
       (focus === 0
-        ? ACTS
-        : Array.from({ length: focus }, () => ACTS[random() % ACTS.length])),
+        ? ORDINARY
+        : Array.from(
+            { length: focus },
+            () => ORDINARY[random() % ORDINARY.length] as Act,
+          )),
   );
   const tickets = ACTS.filter(
     (act) => ALWAYS.has(act) || about.has(act),
@@ -780,6 +833,14 @@ export const BEATS: readonly Act[] = [
   "editBlock",
   "editScene",
   "deleteScene",
+  "restore",
+];
+
+/** The world's rules, beside other records of the story. */
+export const RULES: readonly Act[] = [
+  "rule",
+  "editScene",
+  "premise",
   "restore",
 ];
 

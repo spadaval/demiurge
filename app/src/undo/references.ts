@@ -35,6 +35,7 @@ import {
   type Scene,
   type Story,
   type StoryObject,
+  type StoryRule,
   type Version,
   type WikiFolder,
   type WorldEntity,
@@ -78,6 +79,7 @@ interface RecordData {
   readerQuestion: ReaderQuestion;
   scene: Scene;
   beat: Beat;
+  rule: StoryRule;
   sceneOrder: string[];
   book: Book;
   chapter: Chapter;
@@ -262,6 +264,14 @@ const TYPED_RULES: {
     plants: "ref",
     paysOff: "ref",
     reliesOn: "ref",
+  },
+  // Its code names records in words of its own, and only reads them.
+  rule: {
+    id: "text",
+    name: "text",
+    description: "text",
+    code: "text",
+    tags: "text",
   },
   // Its scenes are kept by their own records. It only puts them in order.
   sceneOrder: "text",

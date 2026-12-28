@@ -630,6 +630,16 @@ function recordParts(story: Story, ref: Ref): Parts {
         ],
       };
     }
+    case "rule": {
+      const rule = story.rules.find((x) => x.id === id);
+      if (!rule) return { fields: [] };
+      return {
+        fields: [
+          { label: "What it says", value: words(rule.description) },
+          { label: "Checked", value: rule.enabled ? "Yes" : "No" },
+        ],
+      };
+    }
     case "beat": {
       const beat = beatNamed(story, ref);
       if (!beat) return { fields: [] };

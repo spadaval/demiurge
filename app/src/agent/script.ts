@@ -190,7 +190,7 @@ function answerOf({ result }: StoryToolRun): ScriptAnswer {
 
 /** Answers a script's calls on its copy, and keeps what they did. */
 function answering(
-  { session, call, doing }: LiveCall,
+  { session, call, doing, rules, signal }: LiveCall,
   { storage, documents }: Copy,
   at: number,
   dispatch: Dispatch,
@@ -212,6 +212,8 @@ function answering(
       call: own,
       now: () => at,
       log: () => [],
+      ...(rules ? { rules } : {}),
+      ...(signal ? { signal } : {}),
       script: {
         planned(commands, plan) {
           done.commands.push(...commands);

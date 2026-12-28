@@ -103,6 +103,7 @@ const GROUPS = {
   etudeLink: ["Etude link", "Etude links"],
   membership: ["place in a group", "places in groups"],
   count: ["quantity", "quantities"],
+  rule: ["world rule", "world rules"],
   folder: ["folder", "folders"],
   tree: ["story tree", "story trees"],
   // Of these a world has one, or none a writer would count.
@@ -137,6 +138,7 @@ const KINDS: Readonly<Record<string, string>> = {
   object: "Object",
   scene: "Scene",
   beat: "Beat",
+  rule: "World rule",
   chapter: "Chapter",
   book: "Book",
   event: "Event",

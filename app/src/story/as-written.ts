@@ -89,6 +89,7 @@ export function asWritten(
   target: Readable,
 ): AsWritten | undefined {
   const story = activeStory(whole);
+  if (target.kind === "rules") return undefined;
   if (target.kind === "world")
     return {
       list: "world",
@@ -134,6 +135,14 @@ export function asWritten(
         ...Object.fromEntries(
           BEAT_LINK_KINDS.map((how) => [how, texts(beat[how] ?? [])]),
         ),
+      }));
+    case "rule":
+      return made("rules", byId(story.rules), (rule) => ({
+        name: rule.name,
+        description: rule.description,
+        code: rule.code,
+        enabled: rule.enabled,
+        tags: rule.tags ?? [],
       }));
     case "folder":
       return made("folders", byId(story.folders), (folder) => ({

@@ -31,16 +31,16 @@ Owes mission criterion 8:
   - Pure synchronous `evaluateStoryDiff(before, after)` reporting `addedContradictions`, `resolvedContradictions`, `affectedCanonAnchors`, `shiftedDisclosures`, and `pacingDelta`.
   - Async `evaluateCounterfactual(story, patch, { sandbox? })` applying an explicit hypothetical `WriteArgs` / `StoryCommand[]` patch to an in-memory clone (never touching `StorageAdapter`), running `evaluateStoryDiff`, and optionally running enabled `StoryRule`s via `runWorldRules` while explicitly separating `ruleErrors` and `skippedRules` from `resolvedRuleFindings` (a timed-out or errored rule is never reported as resolved!).
   - Clearly distinguishes choosing an `OpenQuestion` candidate answer (which records the decision/history) from applying an explicit hypothetical patch (which changes world state). Leaves `worldcrafter-9vtb` (proposing downstream repairs) open for Sumeet.
-- Surface a compact **Pacing** fold inside Continuity (with clickable scene links and `shots.ts` fixture) and expose pacing + explicit-patch counterfactual helpers to Co-author `check` / `run` within the `<= 16,500` char mission ceiling.
+- Expose pacing + explicit-patch counterfactual helpers to Co-author `check` / `run` within the `<= 16,500` char mission ceiling. (Lead, 2026-12-28: the **Pacing** fold in Continuity and its `shots.ts` fixture moved to `worldcrafter-oblq`, which owns every change to that page; see `notes.md`. Return the signals in a shape a page can list with scene links.)
 
 ## Ready for review
 
 - [ ] `app/src/story/pacing.ts` deterministically computes per-scene deltas, `zeroDeltaStretches`, `overduePlants`, `staleQuestions`, and `threadGaps` over typed beats and scenes, verified by unit tests.
 - [ ] `app/src/story/counterfactual.ts` separates pure synchronous `evaluateStoryDiff` from async `evaluateCounterfactual`, applies explicit hypothetical patches strictly in memory without touching storage, reports exact diffs for built-in contradictions, custom TS rule findings, `affectedCanonAnchors`, `shiftedDisclosures`, and `pacingDelta`, and explicitly reports `ruleErrors` / `skippedRules` separately from `resolvedRuleFindings` (tested with a timing-out/throwing rule).
-- [ ] Continuity's Pacing fold renders cleanly on 4K and Z Fold (`shots.ts` fixture passes); Co-author tools expose pacing and counterfactual queries with `eval-coauthor.ts --measure-only <= 16,500` chars; `worldcrafter-9vtb` remains untouched.
+- [ ] Co-author tools expose pacing and counterfactual queries with `eval-coauthor.ts --measure-only <= 16,500` chars; `worldcrafter-9vtb` remains untouched.
 - [ ] `cd app && bun run check` and `cd app && bun run build` pass.
 
 ## Scope
 
-In: `pacing.ts`, `counterfactual.ts`, Continuity Pacing fold + `shots.ts` fixture, Co-author query/script integration, and unit/UI tests.
-Out: Standalone `OpenQuestion` candidate-preview UI or downstream-repair automation (`worldcrafter-9vtb`), LLM actor simulation (`worldcrafter-cwqk`), and Simulation UI (`worldcrafter-0tvf`).
+In: `pacing.ts`, `counterfactual.ts`, Co-author query/script integration, and unit tests.
+Out: Standalone `OpenQuestion` candidate-preview UI or downstream-repair automation (`worldcrafter-9vtb`), the Continuity Pacing fold (`worldcrafter-oblq`), LLM actor simulation (`worldcrafter-cwqk`), and Simulation UI (`worldcrafter-0tvf`).

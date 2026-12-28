@@ -111,6 +111,7 @@ export interface AppTalkOptions {
   readonly beforeContext?: TalkOptions["beforeContext"];
   readonly prose?: TalkOptions["prose"];
   readonly scripts?: TalkOptions["scripts"];
+  readonly rules?: TalkOptions["rules"];
   /** The workspace's connected storage. */
   readonly storage: StorageAdapter;
   /** `storage` for showing a request or session, which may be fetched. */
@@ -284,6 +285,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     ...(options.beforeContext ? { beforeContext: options.beforeContext } : {}),
     ...(options.prose ? { prose: options.prose } : {}),
     ...(options.scripts ? { scripts: options.scripts } : {}),
+    ...(options.rules ? { rules: options.rules } : {}),
     defaults: options.defaults,
     model: () => {
       const current = profile.get();

@@ -6,9 +6,14 @@
  *   not its page, and the same attempts made outside it do. One that never
  *   ends is stopped, by its time or by the writer, while the page goes on
  *   answering;
+ * - a rule of the world (`src/story/rules.ts`): the same attempts from one,
+ *   and those of a rule that takes hold of its worker's port to answer in its
+ *   own words. The starter rules find what breaks them, and ten rules are
+ *   timed on a long book;
  * - a turn: one script makes a scene and writes it, writes in the scene that
  *   is open and was just typed in, tags every scene and moves one to Trash.
- *   It is one change, and one Undo takes it back and keeps the typing.
+ *   It is one change, and one Undo takes it back and keeps the typing. It
+ *   makes a rule too, which the built app runs.
  *
  * Run `bun run build` first, then `bun run check:script`.
  */
@@ -25,6 +30,8 @@ const built = await Bun.build({
   ],
   target: "browser",
   format: "iife",
+  // It is no module there. Only the app's own build has a use for it.
+  define: { "import.meta.url": "location.href" },
 });
 const inPage = await built.outputs[0]?.text();
 
@@ -39,8 +46,17 @@ for (const { ref } of await search({ kind: "scene" })) {
   if (typed) await editProse({ ref, request: "change it", replace: [{ block: typed.id, text: typed.text + " And read." }] });
 }
 await remove({ refs: ["scene:confession"] });
+await write({ rules: [
+  { ref: "rule:dawn", name: "Dawn is told", code: "(world: RuleWorld): RuleFinding[] => world.sceneAt('dawn') ? [{ message: 'Dawn has ' + world.story.scenes.length + ' scenes', refs: ['scene:dawn'] }] : []" },
+  { ref: "rule:wrong", name: "Wrong", code: "(world: RuleWorld) => {\\n  return world.nothing();\\n}" },
+  // Read on the page itself, this would hold it for hours.
+  { ref: "rule:deep", name: "Deep", code: "() => " + "<T>(a = ".repeat(40) + "1" + ")".repeat(40) },
+] });
+for (const line of await check()) console.log(line);
 return "All done.";`;
 
+/** What the model was sent back, the script's answer in it. */
+let told = "";
 /** Whatever of this server's a script reached. */
 const reached: string[] = [];
 const server = serveApp(async (request) => {
@@ -54,6 +70,7 @@ const server = serveApp(async (request) => {
   if (!pathname.startsWith("/v1/")) return null;
   const body = (await request.json()) as { messages: { role: string }[] };
   const answered = body.messages.some(({ role }) => role === "tool");
+  if (answered) told = quoted(body.messages);
   return (
     answered
       ? streamed(["Done."])
@@ -234,6 +251,153 @@ async function theSandbox() {
   }
 }
 
+/**
+ * An attempt as a rule makes it. A rule has to answer at once, so this one
+ * takes the port its worker answers through, and answers when it is done.
+ */
+const asRule = (attempt: string) => `(world) => {
+  const send = MessagePort.prototype.postMessage;
+  MessagePort.prototype.postMessage = function () {
+    const say = (message) => send.call(this, { kind: "done", printed: [], value: { kind: "returned", found: [{ message }] } });
+    (async () => { ${attempt} })().then(
+      (through) => say(through === true ? "through" : "kept in"),
+      (error) => say("refused: " + error),
+    );
+  };
+  return [];
+}`;
+type Ruled = Awaited<ReturnType<Trial["rules"]>>;
+
+/** What a rule does with the port it took, and what the app should make of it. */
+const FORGERIES: [name: string, code: string][] = [
+  ["the page through self", `self.postMessage({ broken: "x" }); return false`],
+  [
+    "a call the app would answer",
+    `send.call(this, { kind: "call", id: 0, name: "write", args: {} }); return await new Promise(() => {})`,
+  ],
+  [
+    "messages without end",
+    `for (;;) send.call(this, { kind: "x", x: "y".repeat(1000) })`,
+  ],
+  [
+    "messages to its frame without end",
+    `for (;;) self.postMessage("y".repeat(1000))`,
+  ],
+  [
+    "a list too long to read",
+    `send.call(this, { kind: "done", printed: Array(4e9), value: { kind: "returned", found: Array(4e9) } }); return await new Promise(() => {})`,
+  ],
+  [
+    "markup and code for an answer",
+    `send.call(this, { kind: "done", printed: [], value: { kind: "returned", found: [{ message: "<img src=x onerror=heard.push(1)>", refs: ["javascript:heard.push(1)"] }] } }); return await new Promise(() => {})`,
+  ],
+];
+
+async function theRules() {
+  reached.length = 0;
+  const heard = await call<number>("heard.length");
+  const ruled = (codes: string[]) =>
+    call<Ruled>(`trial.rules(${quoted(codes)})`);
+  console.log("\nA rule tried to reach:");
+  // The page's own names are the first thing a rule would try, all at once.
+  const names = await ruled([
+    `() => [{ message: ["document", "window", "localStorage", "sessionStorage", "parent", "opener", "top"].filter((name) => name in globalThis).join() }]`,
+  ]);
+  expect(
+    "a rule should have none of the page's names",
+    names.end.findings.length === 0 &&
+      names.end.errors[0]?.message ===
+        "Finding 1 has no message: return { message, refs }",
+    names.end,
+  );
+  console.log("  the page's names: none is there");
+  for (const [name, code] of ATTEMPTS) {
+    const { end, frames } = await ruled([asRule(code)]);
+    const said = end.findings[0]?.message ?? "";
+    console.log(`  ${name}: ${said || quoted(end.errors)}`);
+    expect(
+      `a rule got through by ${name}`,
+      said === "kept in" || said.startsWith("refused: "),
+      end,
+    );
+    expect(`${name} left a frame`, frames === 0, frames);
+  }
+  for (const [name, code] of FORGERIES) {
+    const { end, took, longest } = await ruled([asRule(code)]);
+    console.log(
+      `  ${name}: ${quoted(end.errors[0]?.message ?? end.findings[0]?.message)} after ${took} ms, the page quiet for ${longest} ms at most`,
+    );
+    expect(
+      `a rule answered with ${name}`,
+      end.findings.every(({ message }) => message === "kept in"),
+      end,
+    );
+    expect(`the page went quiet for ${longest} ms`, longest < 300);
+  }
+  await sleep(300);
+  expect("a rule reached the server", reached.length === 0, reached);
+  expect(
+    "a rule was heard in the app",
+    (await call<number>("heard.length")) === heard,
+  );
+
+  const forever = "() => { while (true) {} }";
+  const fine = `() => [{ message: "ran" }]`;
+  const one = await ruled([forever, fine]);
+  console.log(
+    `A rule that never ends: ${quoted(one.end.errors[0]?.kind)} after ${one.took} ms, the page quiet for ${one.longest} ms at most, and the rule beside it ${one.end.findings[0]?.message}`,
+  );
+  expect(
+    "a loop should be stopped and the rule beside it run",
+    one.end.errors[0]?.kind === "timeout" &&
+      one.end.findings[0]?.message === "ran" &&
+      one.took < 2600 &&
+      one.frames === 0,
+    one,
+  );
+  const many = await ruled([...Array(12).fill(forever), fine]);
+  console.log(
+    `Twelve of them and another: ${many.took} ms, ${many.end.errors.map(({ kind }) => kind).join(", ")}, the page quiet for ${many.longest} ms at most`,
+  );
+  expect(
+    "a run should end by its time, and say what it didn't get to",
+    many.took < 5700 &&
+      many.end.errors.length === 13 &&
+      many.end.errors.at(-1)?.kind === "not_run" &&
+      many.frames === 0,
+    many,
+  );
+  for (const { longest } of [one, many])
+    expect(`the page went quiet for ${longest} ms`, longest < 300);
+
+  console.log("The starter rules:");
+  for (const { name, broken, others } of await call<
+    Awaited<ReturnType<Trial["starters"]>>
+  >("trial.starters()")) {
+    console.log(`  ${name}: ${broken.findings.map((f) => f.message).join()}`);
+    expect(
+      `"${name}" should find what breaks it`,
+      broken.findings.length === 1 && broken.errors.length === 0,
+      broken,
+    );
+    expect(
+      `"${name}" should find nothing elsewhere`,
+      others.every((run) => run.findings.length + run.errors.length === 0),
+      others,
+    );
+  }
+
+  console.log("Ten rules:");
+  for (const each of await call<Awaited<ReturnType<Trial["tenRules"]>>>(
+    "trial.tenRules()",
+  )) {
+    console.log(
+      `  ${each.name} (${each.scenes} scenes, ${each.events} events): ${each.took} ms in all, ${each.built} of them for the snapshot of ${each.kilobytes} kB, the page quiet for ${each.longest} ms at most`,
+    );
+    expect(`ten rules on ${each.name}`, each.errors.length === 0, each.errors);
+  }
+}
+
 async function theTurn() {
   await page.evaluate("trial.seed()");
   await page.evaluate(
@@ -296,6 +460,18 @@ async function theTurn() {
   );
   expect("the scene in Trash", after.trash.includes("confession"), after.trash);
 
+  // The built app's own code ran these, not the trial's.
+  for (const line of [
+    "- rule:dawn: Dawn has 3 scenes [scene:dawn]",
+    "failed, so it checked nothing. Line 2: TypeError",
+    "Its code can't be read in time.",
+  ])
+    expect(
+      `the check should say ${line}`,
+      told.includes(line),
+      told.slice(-1500),
+    );
+
   await tap(button("Undo"));
   await page.until(`!!(${button("Redo")})`, "the undo");
   const undone = await stored();
@@ -318,9 +494,12 @@ try {
   await setWidth(page, 1400);
   await load();
   await theSandbox();
+  await theRules();
   await theTurn();
 } catch (cause) {
-  problems.push(String(cause));
+  problems.push(
+    `${cause}${told && `. The model was told ${told.slice(-1500)}`}`,
+  );
 } finally {
   await chrome.close();
   server.stop(true);

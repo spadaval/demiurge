@@ -58,6 +58,7 @@ import type {
   StoredAgentRecord,
 } from "../storage/types";
 import { madeAs } from "../storage/versions";
+import type { WorldRulesService } from "../story/rules";
 import type { StoryToolResult, StoryToolRun } from "../story/tools";
 import {
   CO_AUTHOR_TOOLS,
@@ -150,6 +151,8 @@ export type AgentRunnerOptions = {
   prose?: ProseHost;
   /** Runs the scripts the model writes. Without it `run` isn't offered. */
   scripts?: ScriptHost;
+  /** Runs the world's rules for `check`. */
+  rules?: WorldRulesService;
 };
 
 export type SessionSpec = {
@@ -1166,6 +1169,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
                 now,
                 log,
                 ...(options.scripts ? { scripts: options.scripts } : {}),
+                ...(options.rules ? { rules: options.rules } : {}),
                 signal: stopped,
                 doing,
               });

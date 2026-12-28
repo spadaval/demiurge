@@ -306,6 +306,7 @@ const REF_RECORD_KINDS: Record<string, string> = {
   object: "object",
   entity: "entity",
   count: "count",
+  rule: "rule",
   event: "event",
 };
 

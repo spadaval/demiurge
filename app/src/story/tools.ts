@@ -931,6 +931,38 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
     "Remove a beat and every link to it. Its paragraphs stay, in no beat.",
     object({ sceneId: id("scene"), id: id("beat") }),
   ),
+  addRule: mutation(
+    "addRule",
+    "Add a law of the world as code: a TypeScript function that lists where the story breaks it. It is run in the app only.",
+    object(
+      {
+        id: id("rule"),
+        name: string(),
+        description: string(),
+        code: string("(world: RuleWorld) => RuleFinding[]"),
+      },
+      { enabled: boolean(), tags: array(string()) },
+    ),
+  ),
+  updateRule: mutation(
+    "updateRule",
+    "Change a rule, or turn it on or off; fields left out are kept.",
+    object(
+      { id: id("rule") },
+      {
+        name: string(),
+        description: string(),
+        code: string("(world: RuleWorld) => RuleFinding[]"),
+        enabled: boolean(),
+        tags: array(string()),
+      },
+    ),
+  ),
+  removeRule: mutation(
+    "removeRule",
+    "Remove a rule.",
+    object({ id: id("rule") }),
+  ),
   addOpenQuestion: mutation(
     "addOpenQuestion",
     "Add something undecided, with candidate answers to weigh later. conflict marks it as a contradiction to resolve.",

@@ -85,6 +85,16 @@ const timed: Story = applyStoryCommands(
       },
       { ref: "beat:loose/a", name: "First", after: "start" },
     ],
+    rules: [
+      {
+        ref: "rule:tide",
+        name: "Nobody crosses at high tide",
+        description: "The causeway floods.",
+        code: "(world) => []",
+        enabled: false,
+        tags: ["sea"],
+      },
+    ],
     etudes: [
       {
         ref: "etude:drift",

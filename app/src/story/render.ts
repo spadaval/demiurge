@@ -346,6 +346,8 @@ function refName(story: StoryView, ref: Ref): string {
       return named(story.entities.find((e) => e.id === ref.id)?.name);
     case "count":
       return named(story.counts.find((c) => c.id === ref.id)?.label);
+    case "rule":
+      return named(story.rules.find((r) => r.id === ref.id)?.name);
     case "beat":
       return `${shortText(beatNamed(story, ref)?.name)} in the scene "${sceneTitle(story, ref.sceneId)}"`;
   }

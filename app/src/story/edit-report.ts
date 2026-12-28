@@ -172,6 +172,7 @@ export function allRefs(story: Story): string[] {
     ...ids("knowledge", story.knowledge),
     ...ids("object", story.objects),
     ...ids("count", story.counts),
+    ...ids("rule", story.rules),
     ...story.openQuestions.flatMap((q) =>
       q.candidates.map((c) =>
         formatRef({ kind: "candidate", questionId: q.id, id: c.id }),

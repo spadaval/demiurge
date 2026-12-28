@@ -15,7 +15,12 @@ export type ScriptEnd = {
   readonly printed: readonly string[];
 } & (
   | { readonly kind: "done"; readonly value: JsonValue }
-  | { readonly kind: "failed"; readonly message: string }
+  | {
+      readonly kind: "failed";
+      readonly message: string;
+      /** Why it ended, when that wasn't the script failing by itself. */
+      readonly cause?: "timeout" | "stopped" | "unavailable";
+    }
 );
 
 export interface ScriptRun {
@@ -24,6 +29,11 @@ export interface ScriptRun {
   readonly names: readonly string[];
   /** Answers a call of one of `names`. The host makes one at a time. */
   readonly call: (name: string, args: JsonValue) => Promise<ScriptAnswer>;
+  /**
+   * Text the script finds as `given`, for one that gets all it works on at
+   * once. Without it there is no such name.
+   */
+  readonly given?: string;
   /** Stops it, as its time running out does. */
   readonly signal?: AbortSignal | undefined;
 }
@@ -91,12 +101,13 @@ self.onmessage = ({ ports: [port] }) => {
     event.preventDefault();
     lost ??= { error: event.reason };
   };
-  const run = async ({ code, names }) => {
+  const run = async ({ code, names, given }) => {
     const Script = (async () => {}).constructor;
-    const script = new Script(...names, "console", code + "\\n//# sourceURL=script.js");
+    const script = new Script(...names, "console", ...(given === undefined ? [] : ["given"]), code + "\\n//# sourceURL=script.js");
     const value = await script(
       ...names.map(caller),
       { log: print, info: print, warn: print, error: print, debug: print, table: print },
+      ...(given === undefined ? [] : [given]),
     );
     // Calls it didn't wait for are part of what it does.
     while (calls.size > 0)
@@ -118,6 +129,9 @@ self.onmessage = ({ ports: [port] }) => {
 };
 `;
 
+/** As many lines as `SCRIPT_WORKER` keeps. */
+const MOST_PRINTED = 500;
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
@@ -126,7 +140,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * it, hands it `port`, and returns what stops it.
  */
 export function runOver(
-  { code, names, call, signal }: ScriptRun,
+  { code, names, call, given, signal }: ScriptRun,
   connect: (port: MessagePort, broken: (why: string) => void) => () => void,
   ms: number = SCRIPT_MS,
 ): Promise<ScriptEnd> {
@@ -143,30 +157,48 @@ export function runOver(
       stop();
       resolve(result);
     };
-    const failed = (message: string) =>
-      end({ kind: "failed", message, printed: [] });
-    const aborted = () => failed("The writer stopped it.");
+    const failed = (
+      message: string,
+      cause: "timeout" | "stopped" | "unavailable",
+    ) => end({ kind: "failed", message, cause, printed: [] });
+    const broken = (why: string) => failed(why, "unavailable");
+    const aborted = () => failed("The writer stopped it.", "stopped");
     const timer = setTimeout(
       () =>
         failed(
           `It took longer than ${ms / 1000} seconds and was stopped. Do less in one script, or look for a loop that never ends.`,
+          "timeout",
         ),
       ms,
     );
     // One at a time, in the order they were made.
     let last: Promise<unknown> = Promise.resolve();
     port.onmessage = ({ data }: MessageEvent<unknown>) => {
-      if (over || !isRecord(data)) return;
-      const printed = Array.isArray(data.printed)
-        ? data.printed.map(String)
+      if (over) return;
+      // A script can get hold of the port and send what it likes, so only text
+      // is read as text: a list as long as they come would hang the page.
+      const sent = isRecord(data) ? data : {};
+      const printed = Array.isArray(sent.printed)
+        ? sent.printed
+            .slice(0, MOST_PRINTED)
+            .filter((line) => typeof line === "string")
         : [];
-      if (data.kind === "failed")
-        end({ kind: "failed", message: String(data.message), printed });
-      else if (data.kind === "done")
+      if (sent.kind === "failed")
+        end({
+          kind: "failed",
+          message:
+            typeof sent.message === "string" ? sent.message : "It broke.",
+          printed,
+        });
+      else if (sent.kind === "done")
         // It came through JSON on the other side.
-        end({ kind: "done", value: data.value as JsonValue, printed });
-      else if (data.kind === "call") {
-        const { id, name, args } = data;
+        end({ kind: "done", value: sent.value as JsonValue, printed });
+      // With nothing to call, there is nothing else to send. It could go on
+      // without end, and the page would do nothing but hear it.
+      else if (names.length === 0)
+        end({ kind: "failed", message: "It sent what it can't.", printed });
+      else if (sent.kind === "call") {
+        const { id, name, args } = sent;
         last = last.then(async () => {
           if (over) return;
           const answer: ScriptAnswer =
@@ -178,13 +210,15 @@ export function runOver(
                 };
           if (!over) port.postMessage({ kind: "answer", id, ...answer });
         });
-        last.catch((cause: unknown) => failed(String(cause)));
+        last.catch((cause: unknown) =>
+          end({ kind: "failed", message: String(cause), printed: [] }),
+        );
       }
     };
     signal?.addEventListener("abort", aborted);
-    stop = connect(port2, failed);
+    stop = connect(port2, broken);
     if (signal?.aborted) aborted();
     else if (over) stop();
-    else port.postMessage({ kind: "run", code, names });
+    else port.postMessage({ kind: "run", code, names, given });
   });
 }

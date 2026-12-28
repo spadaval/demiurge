@@ -12,6 +12,7 @@ import type { ProviderStore } from "~/generate/providers";
 import type { LayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
 import type { StorageAdapter } from "~/storage/types";
+import type { WorldRulesService } from "~/story/rules";
 import type { Find } from "~/workspace/find";
 import { ReloadGuards } from "~/workspace/reload-guard";
 import type { Store } from "~/workspace/store";
@@ -107,6 +108,8 @@ export interface AppServices {
    * stamp read it, and every writer of the bible goes through its storage.
    */
   readonly bible: Bible;
+  /** Runs the world's rules, and holds what the last run found. */
+  readonly rules: WorldRulesService;
   /** Its storage for showing what was sent, which may be on another device. */
   readonly behindText: StorageAdapter;
   /** Story trees: ideas that aren't canon, and the nodes being written. */

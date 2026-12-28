@@ -128,6 +128,7 @@ export const STORY_RECORD_KINDS = [
   "readerQuestion",
   "scene",
   "beat",
+  "rule",
   "sceneOrder",
   "book",
   "chapter",
@@ -246,8 +247,10 @@ export function storyToRecords(
   each("fact", story.facts, byId);
   each("readerQuestion", story.readerQuestions, byId);
   each("scene", story.scenes, byId);
-  // As with eras, only a world whose beats were changed since has these.
+  // As with eras, only a world that has beats changed since, or
+  // rules, has these.
   each("beat", story.beats, BEAT_KEY);
+  each("rule", story.rules, byId);
   each("book", story.books, byId);
   each("chapter", story.chapters, byId);
   add(
@@ -420,6 +423,7 @@ export function storyFromRecords(
           readerQuestions: all("readerQuestion"),
           scenes,
           beats: all("beat"),
+          ...(all("rule").length ? { rules: all("rule") } : {}),
           ...(version === 1
             ? {}
             : { books: all("book"), chapters: all("chapter") }),
