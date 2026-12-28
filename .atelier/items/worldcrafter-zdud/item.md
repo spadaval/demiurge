@@ -34,6 +34,8 @@ Owes mission criterion 4:
 
 - Lead's note after `worldcrafter-8xec` landed (architecture.md section 10): add `setEventDetails` to `changedRef` in `story/edit-report.ts`, so that changing an event's location, tags or canon traces its stale dependents (review finding `worldcrafter-8xec/1-mi2x.1`), and wire the five fields into `scene-evidence.ts`, `learning.ts` and `context/gather.ts` where they have a use.
 
+- Lead's note after `worldcrafter-10u4` landed (architecture.md section 10): beats are written only with the story commands `addBeat`, `setBeat`, `setBeatLinks`, `setBeatEvents`, `setBeatPressures`, `moveBeat` and `removeBeat` through `executeStoryPlan`, which moves a scene's older beats itself. Two of that item's known limits fall to this one where they are cheap: `setBeatLinks` doesn't report links it dropped, and an edit report doesn't name beats.
+
 ## Ready for review
 
 - [ ] `effectiveSceneLinks` and ordered `beatWorldContext` / `toldBeforeBeat` feed `learning.ts`, `scene-check.ts`, `world-state.ts`, `scene-evidence.ts`, `story.ts:questionState`, `threads.ts:unusedSetUps`, `queries.ts`, `layers/bible.ts`, and `beat-drafting.ts`. Tests verify: (a) Beat 1's draft brief keeps a fact withheld even when Beat 3 reveals it, (b) `questionState` and `unusedSetUps` honor beat-only reveals/plants/payoffs, and (c) reordering beats updates disclosures accurately.
