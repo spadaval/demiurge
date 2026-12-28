@@ -9,12 +9,17 @@ import { createScriptSandbox } from "./script-sandbox";
 const tooLong = (ms: number) =>
   `It took longer than ${Math.max(0.1, Math.round(ms / 100) / 10)} seconds.`;
 
+const STOPPED = "It was stopped.";
+
 /**
  * Reads a rule's code in a worker, which is stopped with its time. It is one
  * of the app's own and no sandbox, since reading code runs none of it.
  */
 const readInWorker: RuleSandbox["read"] = ({ code, ms, signal }) =>
   new Promise((resolve) => {
+    // Nothing tells a listener of a stop that came before it.
+    if (signal?.aborted)
+      return resolve({ kind: "failed", why: "stopped", message: STOPPED });
     const worker = new Worker(
       new URL("./rule-types-worker.ts", import.meta.url),
       { type: "module" },
@@ -29,7 +34,7 @@ const readInWorker: RuleSandbox["read"] = ({ code, ms, signal }) =>
       why: "timeout" | "stopped" | "unavailable",
       message: string,
     ) => end({ kind: "failed", why, message });
-    const stopped = () => failed("stopped", "The writer stopped it.");
+    const stopped = () => failed("stopped", STOPPED);
     const timer = setTimeout(
       () => failed("timeout", `${tooLong(ms)} Its code can't be read in time.`),
       ms,

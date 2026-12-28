@@ -1596,9 +1596,12 @@ function checkRule(v: JsonRecord, at: string): Check<StoryRule> {
     ...Object.keys(TIME_FIELDS),
   ]);
   if (known.isErr()) return err(known.error);
-  const { enabled } = v;
+  const { enabled, code: written } = v;
   if (typeof enabled !== "boolean")
     return err(`${at}.enabled must be true or false`);
+  // A file or another device never went through the commands that refuse it.
+  if (typeof written === "string" && written.length > MAX_RULE_CODE)
+    return err(`${at}.code can have at most ${MAX_RULE_CODE} characters`);
   return Result.combine([
     checkString(v.id, `${at}.id`),
     checkString(v.name, `${at}.name`),

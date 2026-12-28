@@ -188,14 +188,15 @@ export async function ruleWorldSnapshot(
   const short = (_: string, each: unknown) => records.get(each) ?? each;
   const placeOf = (state: ValueState<unknown> | RuleArc): number => {
     // Most of them are certain, and there is one for each record and event.
+    // Quoted, since an event may be called `null`.
     if (state.status === "absent")
-      return placeAs(`absent ${state.since}`, () => state);
+      return placeAs(`absent ${JSON.stringify(state.since)}`, () => state);
     if (state.status === "holds") {
       const value = short("", state.value);
-      return placeAs(`holds ${String(value)} ${state.since}`, () => ({
-        ...state,
-        value,
-      }));
+      return placeAs(
+        `holds ${String(value)} ${JSON.stringify(state.since)}`,
+        () => ({ ...state, value }),
+      );
     }
     const text = JSON.stringify(state, (name, each) =>
       name === "relativeTo" ? undefined : short(name, each),

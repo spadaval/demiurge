@@ -69,6 +69,16 @@ describe("the commands", () => {
     ).toContain("at most");
   });
 
+  test("a file with code past the limit isn't read", () => {
+    const written = JSON.parse(serializeStory(edited(lighthouse, ADD)));
+    written.rules[0].code = "x".repeat(MAX_RULE_CODE);
+    expect(parseStory(JSON.stringify(written)).isOk()).toBe(true);
+    written.rules[0].code += "x";
+    expect(
+      parseStory(JSON.stringify(written))._unsafeUnwrapErr().message,
+    ).toContain("at most 50000 characters");
+  });
+
   test("nothing in the story can link to a rule", () => {
     expect(
       refusal(lighthouse, ADD, {

@@ -13,7 +13,7 @@ import {
   runWorldRules,
   worldRulesKey,
 } from "./rules";
-import type { Story, StoryRule } from "./story";
+import { MAX_RULE_CODE, type Story, type StoryRule } from "./story";
 
 const rule = (id: string, more: Partial<StoryRule> = {}): StoryRule => ({
   id,
@@ -98,6 +98,77 @@ describe("a run", () => {
   });
 });
 
+describe("what reads a rule", () => {
+  const readAs = async (value: unknown) => {
+    const { sandbox, jobs } = answering(() => ({
+      kind: "done",
+      value: { kind: "returned", found: [] },
+    }));
+    const { errors } = await runWorldRules(withRules(rule("a")), {
+      sandbox: { ...sandbox, read: async () => ({ kind: "done", value }) },
+    });
+    return { errors, jobs };
+  };
+
+  test("only code of a length a rule can have is run", async () => {
+    for (const value of [null, undefined, 7, {}, [], { message: 3 }]) {
+      const { errors, jobs } = await readAs(value);
+      expect(errors).toMatchObject([{ kind: "not_run" }]);
+      expect(jobs).toEqual([]);
+    }
+    const long = await readAs("x".repeat(MAX_RULE_CODE + 1));
+    expect(long.errors).toMatchObject([{ kind: "syntax" }]);
+    expect(long.jobs).toEqual([]);
+    expect((await readAs("x".repeat(MAX_RULE_CODE))).jobs).toHaveLength(1);
+  });
+
+  test("a line that isn't a number is left out", async () => {
+    const { errors } = await readAs({ message: "No.", line: "2" });
+    expect(errors[0]).toEqual({
+      ruleId: "a",
+      ruleName: "Rule a",
+      kind: "syntax",
+      message: "No.",
+    });
+  });
+
+  test("no comment in the code names a source or its map", async () => {
+    const { jobs } = await readAs(
+      [
+        "() => {",
+        "//# sourceMappingURL=https://example.com/a.map",
+        "//@ sourceURL=other.js",
+        "/*# sourceMappingURL=b.map */",
+        'return ["//# sourceURL= in words"]; // # a note',
+        "}",
+      ].join("\n"),
+    );
+    const { code } = JSON.parse(jobs[0]?.given ?? "{}");
+    expect(code).not.toMatch(/\/[/*][#@]\s*source/);
+    expect(code.split("\n")).toHaveLength(6);
+    expect(code).toContain("sourceURL= in words");
+    expect(code).toContain("// # a note");
+  });
+
+  test("a run already stopped asks it nothing", async () => {
+    let reads = 0;
+    const { sandbox, jobs } = answering(() => found("x"));
+    const counting: RuleSandbox = {
+      ...sandbox,
+      read: (job) => {
+        reads++;
+        return sandbox.read(job);
+      },
+    };
+    const { errors } = await runWorldRules(withRules(rule("a"), rule("b")), {
+      sandbox: counting,
+      signal: AbortSignal.abort(),
+    });
+    expect(errors.map(({ kind }) => kind)).toEqual(["not_run", "not_run"]);
+    expect([reads, jobs.length]).toEqual([0, 0]);
+  });
+});
+
 describe("the service", () => {
   test("keeps the last run by the story and its rules, and stores nothing", async () => {
     let time = 100;
@@ -133,7 +204,7 @@ describe("the service", () => {
     expect(JSON.stringify(story)).toBe(before);
   });
 
-  test("two asked at once are one run, and a late one never covers a newer", async () => {
+  test("two asked at once are one run, and a newer one stops them", async () => {
     const waiting: ((end: RuleJobEnd) => void)[] = [];
     const { sandbox, jobs } = answering(
       () => new Promise((resolve) => waiting.push(resolve)),
@@ -147,14 +218,58 @@ describe("the service", () => {
     await until(1);
     const newer = service.run({ ...old, premise: "Another." });
     await until(2);
+    expect(jobs.map(({ signal }) => signal?.aborted)).toEqual([true, false]);
     waiting[1]?.(found("new"));
     expect((await newer).findings[0]?.message).toBe("new");
     waiting[0]?.(found("old"));
-    // Whoever asked for the older story is still told about that one.
-    for (const { findings } of await Promise.all(first))
-      expect(findings[0]?.message).toBe("old");
+    // Whoever asked for the older story hears that it was stopped, not a pass.
+    for (const { findings, errors } of await Promise.all(first)) {
+      expect(findings).toEqual([]);
+      expect(errors).toMatchObject([{ ruleName: "Rule a", kind: "not_run" }]);
+    }
     expect(jobs).toHaveLength(2);
-    expect(service.state.get().findings[0]?.message).toBe("new");
+    expect(service.state.get()).toMatchObject({
+      status: "ready",
+      findings: [{ message: "new" }],
+    });
+  });
+
+  test("a story back at the last run's stops the one under way", async () => {
+    const { sandbox, jobs } = answering(({ signal }) =>
+      jobs.length === 1
+        ? found("x")
+        : new Promise((resolve) =>
+            signal?.addEventListener("abort", () =>
+              resolve({ kind: "failed", why: "stopped", message: "" }),
+            ),
+          ),
+    );
+    const service = createWorldRules({ sandbox });
+    const story = withRules(rule("a"));
+    await service.run(story);
+    const other = service.run({ ...story, premise: "Another." });
+    while (jobs.length < 2) await Bun.sleep(1);
+    expect(service.state.get().status).toBe("running");
+    expect((await service.run(story)).findings).toHaveLength(1);
+    expect(service.state.get()).toMatchObject({
+      status: "ready",
+      findings: [{ message: "x" }],
+    });
+    expect((await other).errors[0]?.kind).toBe("not_run");
+    expect(service.state.get().findings).toHaveLength(1);
+  });
+
+  test("a run that breaks leaves the last one, and not one under way", async () => {
+    const { sandbox } = answering(() => found("x"));
+    const service = createWorldRules({ sandbox });
+    const story = withRules(rule("a"));
+    await service.run(story);
+    const broken = { ...story, timeline: null } as unknown as Story;
+    await service.run(broken).catch(() => {});
+    expect(service.state.get()).toMatchObject({
+      status: "ready",
+      findings: [{ message: "x" }],
+    });
   });
 
   test("what wasn't run is tried again the next time", async () => {

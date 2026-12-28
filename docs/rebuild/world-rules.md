@@ -21,6 +21,8 @@ Its code can come from the model, from another device or from a file somebody se
 - Outside a browser there is none, so rules aren't run there. The CLI's `contradictions` and a co-author without a sandbox name the rules that are on as "not executed outside browser sandbox". `script-in-place.ts` keeps nothing in, and is for tests on rules they wrote themselves. The co-author's `rules` is apart from its `scripts` for that reason.
 - A rule can take hold of the port its worker answers through, and send what it likes. That gains it nothing: whatever arrives is read as data, and only plain text and refs are kept of it. The first message that isn't an answer ends the run, since one that never stops sending would keep the page busy.
 - What it returns is never run, shown as HTML or stored.
+- A rule's code has at most 50,000 characters, also in a file or a record from another device, which no command went over. What the types' worker sends back is held to the same length, or it isn't run.
+- `sourceMappingURL` and `sourceURL` comments are unmarked before the code runs, since the browser's tools would fetch the first.
 
 `bun run check:script` tries each of these in Chrome.
 
@@ -41,6 +43,8 @@ Four rules run at a time, so one that never ends doesn't hold up the others.
 ## Keeping the last run
 
 `WorldRulesService` holds the last run in memory, by a digest of the story and of the rules that are on. The same story isn't run twice, and nothing about a run is stored. `run` is for the world as it is. `test` runs given rules, on or off, and leaves the last run alone: it is for trying one rule, and for a story that may never be saved.
+
+One run is under way at a time. A `run` of another story, or of other rules, stops it: its workers end, and whoever asked for it is told that each of its rules is `not_run`, which nobody may take for a pass. A story that is back at the last run's stops it too, and has its answer already.
 
 ## Types
 

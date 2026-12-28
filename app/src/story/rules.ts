@@ -19,7 +19,12 @@ import {
   ruleWorldOf,
   ruleWorldSnapshot,
 } from "./rule-world";
-import type { Ref, StoryRule, StoryView } from "./story";
+import {
+  MAX_RULE_CODE,
+  type Ref,
+  type StoryRule,
+  type StoryView,
+} from "./story";
 import { activeStory } from "./trash";
 
 /** How long one rule may take, and all of them together. */
@@ -219,15 +224,42 @@ function findingsOf(rule: RunnableRule, found: unknown): Outcome {
   return findings;
 }
 
-/** What `readRule` says is wrong with the code. */
-const mistakeOf = (value: unknown): Failure => {
-  const { message, line } = value as RuleMistake;
+/**
+ * The code to run, from what reading it gave. That comes from a worker, so
+ * anything but code of a length a rule can have, or what is wrong with it, is
+ * left alone.
+ */
+function codeOf(value: unknown): string | Failure {
+  if (typeof value === "string")
+    return value.length <= MAX_RULE_CODE
+      ? unmarked(value)
+      : {
+          kind: "syntax",
+          message: `Without its types the code has more than ${MAX_RULE_CODE} characters.`,
+        };
+  const { message, line } = (isRecord(value) ? value : {}) as Partial<
+    Record<keyof RuleMistake, unknown>
+  >;
+  if (typeof message !== "string")
+    return { kind: "not_run", message: "What reads rules gave no answer." };
   return {
     kind: "syntax",
     message: cut(message),
-    ...(line === undefined ? {} : { line }),
+    ...(Number.isSafeInteger(line) ? { line: line as number } : {}),
   };
-};
+}
+
+/**
+ * The code with no `//# sourceURL=` or `//# sourceMappingURL=` in it. The
+ * browser's tools would fetch the address in the second, and the first renames
+ * the script, whose name says the line of an error. Only the mark that makes
+ * them more than comments goes, so the same words in a string stay whole.
+ */
+const unmarked = (code: string): string =>
+  code.replace(
+    /(\/[/*])[#@](?=\s*source(?:Mapping)?URL)/gi,
+    (_, comment: string) => `${comment} `,
+  );
 
 const KINDS: readonly unknown[] = ["syntax", "runtime", "invalid_return"];
 
@@ -290,13 +322,23 @@ export async function runWorldRules(
   if (rules.length === 0) return { findings: [], errors: [] };
   const outcomes = new Map<RunnableRule, Outcome>();
   const notRun = (message: string): Failure => ({ kind: "not_run", message });
+  const stopped = notRun("The run was stopped.");
+  if (signal?.aborted)
+    return {
+      findings: [],
+      errors: rules.map(({ id, name }) => ({
+        ruleId: id,
+        ruleName: name,
+        ...stopped,
+      })),
+    };
   const world = JSON.stringify(
     (await ruleWorldSnapshot(story)) satisfies RuleWorldSnapshot,
   );
   const until = performance.now() + limits.run;
   const work = async (rule: RunnableRule): Promise<Outcome> => {
     const begun = performance.now();
-    if (signal?.aborted) return notRun("The run was stopped.");
+    if (signal?.aborted) return stopped;
     if (until - begun < limits.run * TOO_LITTLE)
       return notRun(
         `The other rules used up the ${limits.run / 1000} seconds of the run.`,
@@ -304,13 +346,18 @@ export async function runWorldRules(
     const last = Math.min(until, begun + limits.rule);
     const left = () => Math.max(1, last - performance.now());
     const read = await sandbox.read({ code: rule.code, ms: left(), signal });
+    if (signal?.aborted) return stopped;
     if (read.kind === "failed") return outcomeOf(rule, read);
-    if (typeof read.value !== "string") return mistakeOf(read.value);
-    const given = `{"code":${JSON.stringify(read.value)},"snapshot":${world}}`;
-    return outcomeOf(
-      rule,
-      await sandbox.run({ program: RULE_PROGRAM, given, ms: left(), signal }),
-    );
+    const code = codeOf(read.value);
+    if (typeof code !== "string") return code;
+    const given = `{"code":${JSON.stringify(code)},"snapshot":${world}}`;
+    const end = await sandbox.run({
+      program: RULE_PROGRAM,
+      given,
+      ms: left(),
+      signal,
+    });
+    return signal?.aborted ? stopped : outcomeOf(rule, end);
   };
   const next = rules.values();
   await Promise.all(
@@ -353,8 +400,9 @@ export interface WorldRulesService {
   readonly state: Store<WorldRulesState>;
   /**
    * Runs the rules that are on, unless the last run was of the same story and
-   * rules, or `again` is set. The answer is always of the story given, also
-   * when another run has begun since and `state` is about that one.
+   * rules, or `again` is set. The answer is always of the story given. A run
+   * of another story or other rules, begun since, stops this one, whose rules
+   * are then all `not_run`.
    */
   run(story: StoryView, options?: { again?: boolean }): Promise<RuleRun>;
   /** Runs these alone, on or off, and leaves `state` as it is. */
@@ -390,34 +438,63 @@ export function createWorldRules({
     errors: [],
     key: null,
   });
-  const running = new Map<string, Promise<RuleRun>>();
+  /** What the last run that wasn't stopped left, for one that fails. */
+  let settled = state.get();
+  /** The one run under way. */
+  let current: {
+    readonly key: string;
+    readonly stop: AbortController;
+    readonly run: Promise<RuleRun>;
+  } | null = null;
+  let asked = 0;
+  /** Which ask the last run begun was for. */
+  let latest = 0;
   return {
     sandbox,
     state,
     async run(story, { again = false } = {}) {
+      const turn = ++asked;
       const key = await worldRulesKey(story);
-      const last = state.get();
+      if (current?.key === key) return current.run;
+      const { status, key: ran, findings, errors } = settled;
       // A rule that wasn't run may well be, the next time.
-      const whole = last.errors.every(({ kind }) => kind !== "not_run");
-      if (!again && last.status === "ready" && last.key === key && whole)
-        return { findings: last.findings, errors: last.errors };
-      state.set({ ...last, status: "running", key });
-      const begun = running.get(key);
-      if (begun) return begun;
-      const run = runWorldRules(story, { sandbox }).then(
+      const whole = errors.every(({ kind }) => kind !== "not_run");
+      const known = !again && status === "ready" && ran === key && whole;
+      // Working out the key takes longer for one story than for another.
+      const late = turn < latest;
+      if (known) {
+        // The story is back at what the last run was of.
+        if (!late && current) {
+          latest = turn;
+          current.stop.abort();
+          current = null;
+          state.set(settled);
+        }
+        return { findings, errors };
+      }
+      if (late)
+        return runWorldRules(story, { sandbox, signal: AbortSignal.abort() });
+      latest = turn;
+      current?.stop.abort();
+      const stop = new AbortController();
+      state.set({ ...settled, status: "running", key });
+      const run = runWorldRules(story, { sandbox, signal: stop.signal }).then(
         (found) => {
-          running.delete(key);
-          if (state.get().key === key)
-            state.set({ status: "ready", lastRunAt: now(), key, ...found });
+          if (stop.signal.aborted) return found;
+          current = null;
+          settled = { status: "ready", lastRunAt: now(), key, ...found };
+          state.set(settled);
           return found;
         },
         (cause: unknown) => {
-          running.delete(key);
-          if (state.get().key === key) state.set(last);
+          if (!stop.signal.aborted) {
+            current = null;
+            state.set(settled);
+          }
           throw cause;
         },
       );
-      running.set(key, run);
+      current = { key, stop, run };
       return run;
     },
     test: (story, rules, signal) =>
