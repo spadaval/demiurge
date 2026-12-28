@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-vrfy
 title: Build Notion-style inline typed beat headers, drag-and-drop reordering, and collapsible Beats view in Plate
-status: in_review
+status: changes_requested
 mission: worldcrafter-whvh
 labels: []
 priority: high
