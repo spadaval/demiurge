@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-meyc
 title: Add deterministic pacing oscilloscope and explicit-patch counterfactual evaluator
-status: open
+status: building
 mission: worldcrafter-whvh
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-zdud
 - worldcrafter-dgiq
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A715dcf4e-6fad-45a4-8067-5f1be8b4504e%3Adelegate-task%3A433533c7-33a6-4e71-a6c1-5e433be4b7e3
 ready: null
 trivial: null
 caused_by: null
