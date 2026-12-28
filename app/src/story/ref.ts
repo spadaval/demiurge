@@ -1,0 +1,63 @@
+/**
+ * How one record names another, and the check for a stored one. It imports
+ * nothing of the story, so that `../time/timeline.ts`, which the story is
+ * made of, can hold refs as well.
+ */
+import { err, ok, type Result } from "neverthrow";
+import type { JsonValue } from "../storage/types";
+
+export type RefKind =
+  | "actor"
+  | "drive"
+  | "fact"
+  | "readerQuestion"
+  | "event"
+  | "scene"
+  | "openQuestion"
+  | "version"
+  | "knowledge"
+  | "object"
+  | "entity"
+  | "count";
+
+export const REF_KINDS: readonly RefKind[] = [
+  "actor",
+  "drive",
+  "fact",
+  "readerQuestion",
+  "event",
+  "scene",
+  "openQuestion",
+  "version",
+  "knowledge",
+  "object",
+  "entity",
+  "count",
+];
+
+export type Ref =
+  | { kind: RefKind; id: string }
+  | { kind: "candidate"; questionId: string; id: string };
+
+/** A stored ref, with no key a ref doesn't have. */
+export function checkRef(
+  v: { [key: string]: JsonValue },
+  at: string,
+): Result<Ref, string> {
+  const { kind, id, questionId, ...others } = v;
+  const [unknown] = [
+    ...Object.keys(others),
+    ...(kind !== "candidate" && questionId !== undefined ? ["questionId"] : []),
+  ];
+  if (unknown !== undefined)
+    return err(`${at}.${unknown} is not a known field`);
+  if (typeof id !== "string") return err(`${at}.id must be a string`);
+  if (kind === "candidate")
+    return typeof questionId === "string"
+      ? ok({ kind, questionId, id })
+      : err(`${at}.questionId must be a string`);
+  const found = REF_KINDS.find((each) => each === kind);
+  return found === undefined
+    ? err(`${at}.kind must be one of ${REF_KINDS.join(", ")}`)
+    : ok({ kind: found, id });
+}

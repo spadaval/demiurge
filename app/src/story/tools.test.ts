@@ -145,6 +145,8 @@ describe("the registry", () => {
     addCause: true,
     removeCause: true,
     removeEvent: true,
+    setEventDetails: true,
+    setSceneReliesOn: true,
     setEventParent: true,
     addVersion: true,
     updateVersion: true,

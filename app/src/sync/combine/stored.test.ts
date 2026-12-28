@@ -2055,6 +2055,102 @@ describe.each([
       expect(await read(each)).toMatchObject({ parents: left, problems: [] });
   });
 
+  /** Both have event a, a scene, an Etude and two facts besides. */
+  const spec = async () => {
+    const all = await begin();
+    for (const one of [
+      { type: "addFact", id: "f1", text: t("one"), about: [] },
+      { type: "addFact", id: "f2", text: t("two"), about: [] },
+      { type: "addScene", id: "sc", title: t("scene"), summary: "" },
+      ETUDE,
+    ] satisfies StoryCommand[])
+      await command(all.a, one);
+    await all.a.sync();
+    await all.b.sync();
+    return all;
+  };
+  const ETUDE = {
+    type: "setEtude",
+    id: "rot",
+    title: "Rot",
+    summary: "",
+    scope: "world",
+  } as const;
+  const fact = (id: string) => ({ kind: "fact", id }) as const;
+  const held = async (device: Device) => {
+    const { timeline, scenes, etudes } = (await read(device)).story;
+    return {
+      event: timeline.events.find(({ id }) => id === "a"),
+      scene: scenes.find(({ id }) => id === "sc"),
+      etude: etudes.find(({ id }) => id === "rot"),
+    };
+  };
+
+  test("an event's tags, location and canon, a scene's reliesOn and a trajectory join what changed beside them", async () => {
+    const { a, b, agree } = await spec();
+    await command(a, { type: "setEventDetails", id: "a", tags: ["sea"] });
+    await command(a, {
+      type: "setSceneReliesOn",
+      id: "sc",
+      refs: [fact("f1")],
+    });
+    await command(a, { ...ETUDE, trajectory: t("falls") });
+    await command(b, {
+      type: "setEventDetails",
+      id: "a",
+      location: fact("f2"),
+      canon: true,
+    });
+    await command(b, { type: "describeEvent", id: "a", summary: t("later") });
+    await command(b, { type: "updateScene", id: "sc", summary: t("lands") });
+    await command(b, { ...ETUDE, summary: t("slow") });
+    const fresh = await agree(a, b);
+    for (const device of [a, b, fresh]) {
+      expect(await held(device)).toMatchObject({
+        event: {
+          tags: ["sea"],
+          location: fact("f2"),
+          canon: true,
+          summary: t("later"),
+        },
+        scene: { reliesOn: [fact("f1")], summary: t("lands") },
+        etude: { trajectory: t("falls"), summary: t("slow") },
+      });
+      expect(await device.listed()).toEqual([]);
+    }
+  });
+
+  test("the same one of them changed on both keeps one and lists the other", async () => {
+    const { a, b, agree } = await spec();
+    for (const [device, tag, ref] of [
+      [a, "sea", "f1"],
+      [b, "land", "f2"],
+    ] as const) {
+      await command(device, { type: "setEventDetails", id: "a", tags: [tag] });
+      await command(device, {
+        type: "setEventDetails",
+        id: "a",
+        location: fact(ref),
+      });
+      await command(device, {
+        type: "setSceneReliesOn",
+        id: "sc",
+        refs: [fact(ref)],
+      });
+      await command(device, { ...ETUDE, trajectory: t(tag) });
+    }
+    const fresh = await agree(a, b);
+    const shown = await held(a);
+    for (const device of [b, fresh]) expect(await held(device)).toEqual(shown);
+    const listed = (await a.listed()).map(([unit]) => unit).sort();
+    expect(listed).toEqual([
+      "storyRecords/etude/rot data:trajectory",
+      "storyRecords/event/a data:location",
+      "storyRecords/event/a data:tags",
+      "storyRecords/scene/sc data:reliesOn",
+    ]);
+  });
+
   test.each([
     ["removed first", true],
     ["filled first", false],

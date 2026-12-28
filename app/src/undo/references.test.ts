@@ -32,6 +32,27 @@ test("finds the IDs that other fields hold inside them", () => {
   ]);
 });
 
+test("finds where an event happens and what a scene relies on", () => {
+  expect(
+    named("event", {
+      id: "e",
+      tags: ["quay"],
+      location: { kind: "entity", id: "quay" },
+      canon: true,
+    }),
+  ).toEqual(["entity/quay"]);
+  expect(
+    named("scene", {
+      id: "s",
+      reliesOn: [
+        { kind: "fact", id: "lamp" },
+        { kind: "event", id: "e" },
+      ],
+    }),
+  ).toEqual(["fact/lamp", "event/e"]);
+  expect(named("etude", { id: "rot", trajectory: "event/e" })).toEqual([]);
+});
+
 test("finds documents and world entries", () => {
   expect(named("follow", { entity: "tam", frame: "lunar" })).toEqual([
     "frame/lunar",

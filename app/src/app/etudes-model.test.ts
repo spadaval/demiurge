@@ -138,6 +138,21 @@ test("a Story one has no ends, and only the events linked with it", () => {
   expect(rot?.links.events).toEqual([{ kind: "event", id: "siege" }]);
 });
 
+test("the form keeps a trajectory, which it doesn't show", () => {
+  const rot: Etude = {
+    id: "rot",
+    title: "Rot",
+    summary: "",
+    scope: "world",
+    trajectory: "The piles give way.",
+  };
+  const was = etudeFields(rot);
+  expect(withFields(rot, "rot", was, { ...was, summary: "Slow." })).toEqual({
+    ...rot,
+    summary: "Slow.",
+  });
+});
+
 test("the form changes only what was changed in it", () => {
   const was = etudeFields({
     id: "rot",

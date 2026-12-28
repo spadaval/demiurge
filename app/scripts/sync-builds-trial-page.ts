@@ -1,5 +1,8 @@
 /** The part of `sync-builds-trial.ts` that runs in the page. */
+import { okAsync } from "neverthrow";
+import { createProposalService } from "../src/agent/proposals";
 import type { ScratchpadScope } from "../src/agent/scope";
+import type { Completion, ToolCall } from "../src/llm/types";
 import { canonicalJson } from "../src/storage/canonical";
 import type { StoryCommand } from "../src/story/commands";
 import { executeStoryCommands } from "../src/story/store";
@@ -80,6 +83,50 @@ const run = (commands: readonly StoryCommand[]) =>
     ),
   );
 
+/**
+ * Leaves a Scratchpad review waiting, as Process does, with a model that asks
+ * for these calls and is then done. Says what state it is in.
+ */
+const stage = (id: string, calls: readonly { name: string; args: object }[]) =>
+  withStorage(async (storage) => {
+    const answer = (toolCalls: ToolCall[]): Completion => ({
+      text: toolCalls.length > 0 ? "" : "Done.",
+      toolCalls,
+      logprobs: null,
+      model: null,
+      finishReason: toolCalls.length > 0 ? "tool_calls" : "stop",
+    });
+    const answers = [
+      calls.map(
+        ({ name, args }, index): ToolCall => ({
+          id: `call-${index}`,
+          type: "function",
+          function: { name, arguments: JSON.stringify(args) },
+        }),
+      ),
+    ];
+    const staged = await createProposalService({
+      storage,
+      binding: {
+        profile: {
+          name: "trial",
+          kind: "generic",
+          baseUrl: "https://example.invalid",
+          model: "fake",
+          sampler: {},
+        },
+      },
+      complete: () => okAsync(answer(answers.shift() ?? [])),
+    }).stage({
+      id,
+      source: { kind: "scratchpad", text: "Who put out the lamp?" },
+    });
+    return staged.match(
+      ({ state, reason }) => (reason ? `${state}: ${reason}` : state),
+      (error) => JSON.stringify(error),
+    );
+  });
+
 /** Every story record and document here as stored, in one order, as text. */
 const stored = () =>
   withStorage(async (storage) => {
@@ -90,4 +137,6 @@ const stored = () =>
     return canonicalJson([[...records].sort(byId), [...documents].sort(byId)]);
   });
 
-Object.assign(globalThis, { trial: { seed, say, abouts, run, stored } });
+Object.assign(globalThis, {
+  trial: { seed, say, abouts, run, stage, stored },
+});

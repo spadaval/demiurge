@@ -1,0 +1,1414 @@
+{
+  "id": "v2-untouched/proposal",
+  "sessionId": "v2-untouched",
+  "kind": "proposal",
+  "data": {
+    "version": 2,
+    "mode": "stage",
+    "id": "v2-untouched",
+    "source": {
+      "kind": "test",
+      "text": "Say who put out the lamp."
+    },
+    "systemPrompt": "Propose connected story changes for the writer to review.",
+    "documents": [],
+    "state": "pending",
+    "reason": null,
+    "snapshot": {
+      "version": 2,
+      "premise": "A harbour",
+      "actors": [
+        {
+          "id": "mara",
+          "name": "Mara",
+          "kind": "person",
+          "notes": "",
+          "createdAt": 1,
+          "updatedAt": 1
+        }
+      ],
+      "drives": [],
+      "facts": [
+        {
+          "id": "lamp",
+          "text": "The lamp was out.",
+          "about": []
+        }
+      ],
+      "readerQuestions": [],
+      "scenes": [
+        {
+          "createdAt": 1,
+          "updatedAt": 1,
+          "id": "arrival",
+          "title": "Arrival",
+          "summary": "",
+          "actors": [],
+          "depicts": [],
+          "pressures": [],
+          "reveals": [
+            {
+              "kind": "fact",
+              "id": "lamp"
+            }
+          ],
+          "implies": [],
+          "withholds": [],
+          "plants": [],
+          "paysOff": []
+        }
+      ],
+      "books": [],
+      "chapters": [],
+      "openQuestions": [],
+      "causes": [],
+      "deliberateGaps": [],
+      "versions": [],
+      "knowledge": [],
+      "objects": [],
+      "participants": [],
+      "counts": [],
+      "etudes": [
+        {
+          "id": "rot",
+          "title": "Rot",
+          "summary": "",
+          "scope": "world"
+        }
+      ],
+      "memberships": [],
+      "entities": [
+        {
+          "id": "quay",
+          "name": "The quay",
+          "kind": "place",
+          "notes": "",
+          "createdAt": 1,
+          "updatedAt": 1
+        }
+      ],
+      "folders": [],
+      "wikiSeeded": false,
+      "migratedEntries": [],
+      "aliases": [],
+      "timeline": {
+        "version": 1,
+        "worldUnit": "year",
+        "events": [
+          {
+            "id": "wreck",
+            "label": "The wreck",
+            "summary": ""
+          }
+        ],
+        "positions": [],
+        "constraints": [],
+        "placements": [],
+        "frames": [],
+        "correspondences": [],
+        "follows": [],
+        "reveals": []
+      }
+    },
+    "generations": {
+      "actor/mara": "885724d1-0880-426b-8080-43fa31477cf3",
+      "entity/quay": "e67976f4-03e3-4ec7-8f52-a8a2ab41336e",
+      "etude/rot": "173813ba-8fe2-4513-9713-920f5ac0643c",
+      "event/wreck": "994afa0e-1a62-4e5e-864b-9e51b2ee04e1",
+      "fact/lamp": "3a940e7f-7b13-48a6-b934-a13f43b3f136",
+      "scene/arrival": "217079a8-12ad-4f09-a729-c6312d593d13",
+      "story": "2b9ad1a1-fdcd-4d20-8d0e-e3dd48d0cbb8"
+    },
+    "offered": [
+      "show",
+      "list",
+      "touches",
+      "scenes",
+      "backlinks",
+      "wiki",
+      "readerOrder",
+      "span",
+      "trace",
+      "mentions",
+      "gaps",
+      "contradictions",
+      "render",
+      "addActor",
+      "updateActor",
+      "addMembership",
+      "updateMembership",
+      "addDrive",
+      "updateDrive",
+      "addFact",
+      "updateFact",
+      "addEvent",
+      "describeEvent",
+      "addObject",
+      "updateObject",
+      "addEntity",
+      "updateEntity",
+      "fileArticle",
+      "addFolder",
+      "renameFolder"
+    ],
+    "maxSteps": 12,
+    "calls": [
+      {
+        "id": "e",
+        "type": "function",
+        "function": {
+          "name": "describeEvent",
+          "arguments": "{\"id\":\"wreck\",\"summary\":\"At dusk.\"}"
+        }
+      },
+      {
+        "id": "f",
+        "type": "function",
+        "function": {
+          "name": "addFact",
+          "arguments": "{\"id\":\"who\",\"text\":\"Mara put it out.\",\"about\":[\"actor:mara\",\"event:wreck\",\"scene:arrival\"]}"
+        }
+      }
+    ],
+    "steps": [
+      {
+        "request": {
+          "profile": "simulation",
+          "endpoint": "chat",
+          "url": "https://example.invalid/chat/completions",
+          "body": {
+            "model": "fixture",
+            "messages": [
+              {
+                "role": "system",
+                "content": "Propose connected story changes for the writer to review.\nStage mode: mutations are queued, never applied. Supply canonical string IDs. A call can refer to a record that exists or to one an earlier call created, so create a record before you link to it. A refused call is not queued: read the reason, correct the call and make it again. Queries read the original active snapshot, without what you have queued. Finish with a tool-free response."
+              },
+              {
+                "role": "user",
+                "content": "Say who put out the lamp."
+              }
+            ],
+            "tools": [
+              {
+                "type": "function",
+                "function": {
+                  "name": "show",
+                  "description": "One record with its IDs and links, and the record as stored. For an actor, object or entity, also its World Wiki folder and whether it has an article document.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string",
+                        "description": "a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                      }
+                    },
+                    "required": ["ref"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "list",
+                  "description": "List records with their IDs or refs: one kind (actor, drive, event, constraint, book, chapter, scene, fact, reader-question, open-question, candidate, version, knowledge, object, entity, count), or everything.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "actor",
+                          "drive",
+                          "event",
+                          "constraint",
+                          "book",
+                          "chapter",
+                          "scene",
+                          "fact",
+                          "reader-question",
+                          "open-question",
+                          "candidate",
+                          "version",
+                          "knowledge",
+                          "object",
+                          "entity",
+                          "count"
+                        ]
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "touches",
+                  "description": "What a record or candidate is connected to: its declared links, plus one step further.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string",
+                        "description": "a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                      }
+                    },
+                    "required": ["ref"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "scenes",
+                  "description": "The scenes that touch a record, in telling order, and how.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string",
+                        "description": "a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                      }
+                    },
+                    "required": ["ref"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "backlinks",
+                  "description": "Everything in the bible that names a record (an article, say): the scenes in telling order with how each links it, and the facts, events, drives and open questions that name it. Links only: mentions and trace read text.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string",
+                        "description": "a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                      }
+                    },
+                    "required": ["ref"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "wiki",
+                  "description": "The World Wiki: its folders as a tree with their IDs, and the articles (actors, objects, entities) in each, then those at the top level.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "readerOrder",
+                  "description": "The order the reader learns things in, beside the order they happen. With before, only what the scenes before that scene have told the reader, what is held back, and each count as the scene opens.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "before": {
+                        "type": "string",
+                        "description": "The scene's ID."
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "span",
+                  "description": "The time from one placed event to another, start to start.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "type": "string",
+                        "description": "The first event's ID."
+                      },
+                      "to": {
+                        "type": "string",
+                        "description": "The second event's ID."
+                      }
+                    },
+                    "required": ["from", "to"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "trace",
+                  "description": "What may depend on a record, likeliest first, each with why it is suspected: links, text naming it, free text and scene prose sharing its words. It suspects and never decides: read each and judge.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string",
+                        "description": "a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                      }
+                    },
+                    "required": ["ref"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "mentions",
+                  "description": "Free text in the records that mentions a record: its name, holder, year, and spans near an event.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string",
+                        "description": "a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                      }
+                    },
+                    "required": ["ref"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "gaps",
+                  "description": "Optional prompts: what could still be linked or added. Advisory, never a reason to cut anything true.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "contradictions",
+                  "description": "Timeline problems, effects before their causes, circles of causes, knowledge or memberships that end before they start, counts past their totals, and open questions marked as conflicts.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "render",
+                  "description": "The whole bible as readable text, or only some sections: premise, craft, eras, people, unheld-wants, events, counts, world, things, knowledge, scenes, reader-questions, undecided, decided, revealed, left-open, contradictions.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "sections": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "addActor",
+                  "description": "Add a person or group (organization).",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The actor's ID."
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": ["person", "organization"]
+                      },
+                      "notes": {
+                        "type": "string"
+                      },
+                      "folderId": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The World Wiki folder's ID (the wiki tool lists them); null files it at the top. Left out, it goes in the starter folder for its kind (People or Organizations) if that folder still exists, else at the top."
+                      }
+                    },
+                    "required": ["id", "name", "kind", "notes"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "updateActor",
+                  "description": "Change an actor; fields left out are kept.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The actor's ID."
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": ["person", "organization"]
+                      },
+                      "notes": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "addMembership",
+                  "description": "Say an actor (member) belongs to a group actor, from event since until event until; either left out means always.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The membership's ID."
+                      },
+                      "member": {
+                        "type": "string",
+                        "description": "The member actor's ID."
+                      },
+                      "group": {
+                        "type": "string",
+                        "description": "The group actor's ID."
+                      },
+                      "since": {
+                        "type": "string",
+                        "description": "The event it starts at's ID."
+                      },
+                      "until": {
+                        "type": "string",
+                        "description": "The event it ends at's ID."
+                      }
+                    },
+                    "required": ["id", "member", "group"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "updateMembership",
+                  "description": "Change when a membership starts or ends; null clears either, a field left out is kept.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The membership's ID."
+                      },
+                      "since": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "until": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["id"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "addDrive",
+                  "description": "Add a want, held by an actor or (actorId null) nobody yet.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The drive's ID."
+                      },
+                      "actorId": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The holder's actor ID."
+                      },
+                      "want": {
+                        "type": "string"
+                      },
+                      "stakes": {
+                        "type": "string"
+                      },
+                      "method": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id", "actorId", "want", "stakes", "method"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "updateDrive",
+                  "description": "Change a drive; fields left out are kept, actorId null clears the holder.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The drive's ID."
+                      },
+                      "actorId": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "want": {
+                        "type": "string"
+                      },
+                      "stakes": {
+                        "type": "string"
+                      },
+                      "method": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "addFact",
+                  "description": "Add a fact about the world, about the records it names.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The fact's ID."
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "about": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                        },
+                        "description": "What it is about."
+                      }
+                    },
+                    "required": ["id", "text", "about"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "updateFact",
+                  "description": "Change a fact; fields left out are kept.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The fact's ID."
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "about": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                        },
+                        "description": "What it is about."
+                      }
+                    },
+                    "required": ["id"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "addEvent",
+                  "description": "Add an event. Place it with setPosition or constrain.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The event's ID."
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "summary": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id", "label", "summary"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "describeEvent",
+                  "description": "Change an event's label or summary; fields left out are kept.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The event's ID."
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "summary": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "addObject",
+                  "description": "Add a thing that matters: a knife, a letter.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The object's ID."
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "notes": {
+                        "type": "string"
+                      },
+                      "folderId": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The World Wiki folder's ID (the wiki tool lists them); null files it at the top. Left out, it goes in the starter folder for its kind (Objects) if that folder still exists, else at the top."
+                      }
+                    },
+                    "required": ["id", "name", "notes"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "updateObject",
+                  "description": "Change an object's name or notes; fields left out are kept.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The object's ID."
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "notes": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "addEntity",
+                  "description": "Add a world entity that isn't a person, group or object: a place, culture, magic system, technology, natural law, species, or a note.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The entity's ID."
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "place",
+                          "culture",
+                          "magic_system",
+                          "technology",
+                          "natural_law",
+                          "species",
+                          "note"
+                        ]
+                      },
+                      "notes": {
+                        "type": "string"
+                      },
+                      "folderId": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The World Wiki folder's ID (the wiki tool lists them); null files it at the top. Left out, it goes in the starter folder for its kind (Places, Cultures or Magic; technology, natural_law, species and note have none) if that folder still exists, else at the top."
+                      }
+                    },
+                    "required": ["id", "name", "kind", "notes"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "updateEntity",
+                  "description": "Change an entity's name, kind or notes; fields left out are kept. Its folder stays: move it with fileArticle.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The entity's ID."
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "place",
+                          "culture",
+                          "magic_system",
+                          "technology",
+                          "natural_law",
+                          "species",
+                          "note"
+                        ]
+                      },
+                      "notes": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "fileArticle",
+                  "description": "Put an actor, object or entity's article in a World Wiki folder; folderId null puts it at the top.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string",
+                        "description": "The actor, object or entity: a ref, kind:id, with kind one of actor, drive, fact, reader-question, event, scene, open-question, candidate, version, knowledge, object, entity, count: drive:find-sender, or candidate:question-id/candidate-id for a candidate"
+                      },
+                      "folderId": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The folder's ID (the wiki tool lists them)."
+                      }
+                    },
+                    "required": ["ref", "folderId"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "addFolder",
+                  "description": "Add a World Wiki folder after its siblings; parentId null puts it at the top.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The folder's ID."
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "parentId": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The parent folder's ID."
+                      }
+                    },
+                    "required": ["id", "name", "parentId"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              {
+                "type": "function",
+                "function": {
+                  "name": "renameFolder",
+                  "description": "Rename a World Wiki folder.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The folder's ID."
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id", "name"],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            ],
+            "stream": false
+          }
+        },
+        "response": {
+          "text": "",
+          "toolCalls": [
+            {
+              "id": "q",
+              "type": "function",
+              "function": {
+                "name": "show",
+                "arguments": "{\"ref\":\"scene:arrival\"}"
+              }
+            },
+            {
+              "id": "e",
+              "type": "function",
+              "function": {
+                "name": "describeEvent",
+                "arguments": "{\"id\":\"wreck\",\"summary\":\"At dusk.\"}"
+              }
+            },
+            {
+              "id": "f",
+              "type": "function",
+              "function": {
+                "name": "addFact",
+                "arguments": "{\"id\":\"who\",\"text\":\"Mara put it out.\",\"about\":[\"actor:mara\",\"event:wreck\",\"scene:arrival\"]}"
+              }
+            }
+          ],
+          "logprobs": null,
+          "finishReason": "tool_calls",
+          "model": null
+        },
+        "answers": [
+          {
+            "role": "tool",
+            "tool_call_id": "q",
+            "content": "{\"ok\":true,\"tool\":\"show\",\"kind\":\"query\",\"lines\":[\"scene:arrival\",\"title: Arrival\",\"telling order: 1 of 1\",\"reveals: fact:lamp (\\\"The lamp was out.\\\")\",\"prose: no document linked (not written yet)\"],\"data\":{\"ref\":\"scene:arrival\",\"record\":{\"createdAt\":1,\"updatedAt\":1,\"id\":\"arrival\",\"title\":\"Arrival\",\"summary\":\"\",\"actors\":[],\"depicts\":[],\"pressures\":[],\"reveals\":[{\"kind\":\"fact\",\"id\":\"lamp\"}],\"implies\":[],\"withholds\":[],\"plants\":[],\"paysOff\":[]}}}"
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "e",
+            "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"describeEvent\",\"applied\":false}"
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "f",
+            "content": "{\"ok\":true,\"kind\":\"queued\",\"tool\":\"addFact\",\"applied\":false}"
+          }
+        ]
+      },
+      {
+        "request": {
+          "profile": "simulation",
+          "endpoint": "chat",
+          "url": "https://example.invalid/chat/completions",
+          "body": {
+            "model": "fixture",
+            "stream": false
+          }
+        },
+        "response": {
+          "text": "Ready.",
+          "toolCalls": [],
+          "logprobs": null,
+          "finishReason": "stop",
+          "model": null
+        },
+        "answers": []
+      }
+    ],
+    "review": {
+      "order": [0, 1],
+      "dependencies": [[], []],
+      "guards": [
+        {
+          "id": "fact/who",
+          "generation": null,
+          "fields": null
+        },
+        {
+          "id": "event/wreck",
+          "generation": "994afa0e-1a62-4e5e-864b-9e51b2ee04e1",
+          "fields": {
+            "id": {
+              "present": true,
+              "value": "wreck"
+            },
+            "kind": {
+              "present": false,
+              "value": null
+            },
+            "createdAt": {
+              "present": false,
+              "value": null
+            },
+            "documentId": {
+              "present": false,
+              "value": null
+            },
+            "since": {
+              "present": false,
+              "value": null
+            },
+            "until": {
+              "present": false,
+              "value": null
+            },
+            "actor": {
+              "present": false,
+              "value": null
+            },
+            "how": {
+              "present": false,
+              "value": null
+            },
+            "actorId": {
+              "present": false,
+              "value": null
+            },
+            "member": {
+              "present": false,
+              "value": null
+            },
+            "group": {
+              "present": false,
+              "value": null
+            },
+            "event": {
+              "present": false,
+              "value": null
+            },
+            "what": {
+              "present": false,
+              "value": null
+            },
+            "by": {
+              "present": false,
+              "value": null
+            },
+            "about": {
+              "present": false,
+              "value": null
+            },
+            "summary": {
+              "present": true,
+              "value": ""
+            },
+            "name": {
+              "present": false,
+              "value": null
+            },
+            "title": {
+              "present": false,
+              "value": null
+            },
+            "label": {
+              "present": true,
+              "value": "The wreck"
+            },
+            "want": {
+              "present": false,
+              "value": null
+            },
+            "text": {
+              "present": false,
+              "value": null
+            },
+            "question": {
+              "present": false,
+              "value": null
+            }
+          }
+        },
+        {
+          "id": "actor/mara",
+          "generation": "885724d1-0880-426b-8080-43fa31477cf3",
+          "fields": {
+            "id": {
+              "present": true,
+              "value": "mara"
+            },
+            "kind": {
+              "present": true,
+              "value": "person"
+            },
+            "createdAt": {
+              "present": true,
+              "value": 1
+            },
+            "documentId": {
+              "present": false,
+              "value": null
+            },
+            "since": {
+              "present": false,
+              "value": null
+            },
+            "until": {
+              "present": false,
+              "value": null
+            },
+            "actor": {
+              "present": false,
+              "value": null
+            },
+            "how": {
+              "present": false,
+              "value": null
+            },
+            "actorId": {
+              "present": false,
+              "value": null
+            },
+            "member": {
+              "present": false,
+              "value": null
+            },
+            "group": {
+              "present": false,
+              "value": null
+            },
+            "event": {
+              "present": false,
+              "value": null
+            },
+            "what": {
+              "present": false,
+              "value": null
+            },
+            "by": {
+              "present": false,
+              "value": null
+            },
+            "about": {
+              "present": false,
+              "value": null
+            },
+            "name": {
+              "present": true,
+              "value": "Mara"
+            },
+            "title": {
+              "present": false,
+              "value": null
+            },
+            "label": {
+              "present": false,
+              "value": null
+            },
+            "want": {
+              "present": false,
+              "value": null
+            },
+            "text": {
+              "present": false,
+              "value": null
+            },
+            "question": {
+              "present": false,
+              "value": null
+            }
+          }
+        },
+        {
+          "id": "scene/arrival",
+          "generation": "217079a8-12ad-4f09-a729-c6312d593d13",
+          "fields": {
+            "id": {
+              "present": true,
+              "value": "arrival"
+            },
+            "kind": {
+              "present": false,
+              "value": null
+            },
+            "createdAt": {
+              "present": true,
+              "value": 1
+            },
+            "documentId": {
+              "present": false,
+              "value": null
+            },
+            "since": {
+              "present": false,
+              "value": null
+            },
+            "until": {
+              "present": false,
+              "value": null
+            },
+            "actor": {
+              "present": false,
+              "value": null
+            },
+            "how": {
+              "present": false,
+              "value": null
+            },
+            "actorId": {
+              "present": false,
+              "value": null
+            },
+            "member": {
+              "present": false,
+              "value": null
+            },
+            "group": {
+              "present": false,
+              "value": null
+            },
+            "event": {
+              "present": false,
+              "value": null
+            },
+            "what": {
+              "present": false,
+              "value": null
+            },
+            "by": {
+              "present": false,
+              "value": null
+            },
+            "about": {
+              "present": false,
+              "value": null
+            },
+            "name": {
+              "present": false,
+              "value": null
+            },
+            "title": {
+              "present": true,
+              "value": "Arrival"
+            },
+            "label": {
+              "present": false,
+              "value": null
+            },
+            "want": {
+              "present": false,
+              "value": null
+            },
+            "text": {
+              "present": false,
+              "value": null
+            },
+            "question": {
+              "present": false,
+              "value": null
+            }
+          }
+        }
+      ],
+      "effects": [
+        {
+          "id": "fact/who",
+          "kind": "fact",
+          "fields": {
+            "id": {
+              "present": true,
+              "value": "who"
+            },
+            "text": {
+              "present": true,
+              "value": "Mara put it out."
+            },
+            "about": {
+              "present": true,
+              "value": [
+                {
+                  "kind": "actor",
+                  "id": "mara"
+                },
+                {
+                  "kind": "event",
+                  "id": "wreck"
+                },
+                {
+                  "kind": "scene",
+                  "id": "arrival"
+                }
+              ]
+            }
+          },
+          "before": null,
+          "after": {
+            "id": "who",
+            "text": "Mara put it out.",
+            "about": [
+              {
+                "kind": "actor",
+                "id": "mara"
+              },
+              {
+                "kind": "event",
+                "id": "wreck"
+              },
+              {
+                "kind": "scene",
+                "id": "arrival"
+              }
+            ]
+          }
+        },
+        {
+          "id": "event/wreck",
+          "kind": "event",
+          "fields": {
+            "summary": {
+              "present": true,
+              "value": "At dusk."
+            }
+          },
+          "before": {
+            "id": "wreck",
+            "label": "The wreck",
+            "summary": ""
+          },
+          "after": {
+            "id": "wreck",
+            "label": "The wreck",
+            "summary": "At dusk."
+          }
+        }
+      ]
+    },
+    "outcome": null,
+    "createdAt": 2,
+    "updatedAt": 2
+  },
+  "updatedAt": 2
+}

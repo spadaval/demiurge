@@ -581,6 +581,69 @@ describe.each([
     expect((await story()).drives[0]?.origins).toEqual([]);
   });
 
+  test("puts back where an event happens and what a scene relies on", async () => {
+    const { storage, command, story, undo } = await world();
+    const quay = { kind: "entity", id: "quay" } as const;
+    const lamp = { kind: "fact", id: "lamp" } as const;
+    await command({
+      type: "addEntity",
+      id: "quay",
+      kind: "place",
+      name: "The quay",
+      notes: "",
+    });
+    await command({ type: "addFact", id: "lamp", text: "Out.", about: [] });
+    await command({ type: "addEvent", id: "e", label: "Wreck", summary: "" });
+    await command({ type: "addScene", id: "s", title: "S", summary: "" });
+    await command({ type: "setSceneReliesOn", id: "s", refs: [lamp, quay] });
+    await command({
+      type: "setEventDetails",
+      id: "e",
+      tags: ["sea"],
+      location: lamp,
+      canon: true,
+    });
+    const before = JSON.stringify(
+      (await storage.storyRecords.list())
+        ._unsafeUnwrap()
+        .map(({ id, data }) => [id, data]),
+    );
+    // One command takes the fact out of the event and the scene.
+    await command({ type: "removeFact", id: "lamp" }, RUN);
+    const gone = await story();
+    expect(gone.scenes[0]?.reliesOn).toEqual([quay]);
+    expect(gone.timeline.events[0]).not.toHaveProperty("location");
+    expect(gone.timeline.events[0]).toMatchObject({ tags: ["sea"] });
+    expect(await undo()).toMatchObject({ outcome: "undone", stayed: [] });
+    expect(
+      JSON.stringify(
+        (await storage.storyRecords.list())
+          ._unsafeUnwrap()
+          .map(({ id, data }) => [id, data]),
+      ),
+    ).toBe(before);
+  });
+
+  test("leaves out a location and what a scene relies on once they are gone", async () => {
+    const { command, story, undo } = await world();
+    const lamp = { kind: "fact", id: "lamp" } as const;
+    await command({ type: "addFact", id: "lamp", text: "Out.", about: [] });
+    await command({ type: "addEvent", id: "e", label: "Wreck", summary: "" });
+    await command({ type: "addScene", id: "s", title: "S", summary: "" });
+    await command({ type: "setSceneReliesOn", id: "s", refs: [lamp] });
+    await command({ type: "setEventDetails", id: "e", location: lamp });
+    await command({ type: "setSceneReliesOn", id: "s", refs: [] }, RUN);
+    await command({ type: "setEventDetails", id: "e", location: null }, RUN);
+    await command({ type: "removeFact", id: "lamp" });
+    expect(stays(await undo()).sort()).toEqual([
+      "storyRecords/event/e data:location: missing",
+      "storyRecords/scene/s data:reliesOn: missing",
+    ]);
+    const after = await story();
+    expect(after.scenes[0]).not.toHaveProperty("reliesOn");
+    expect(after.timeline.events[0]).not.toHaveProperty("location");
+  });
+
   test("keeps scenes added since when it takes its own away", async () => {
     const { storage, command, story, undo } = await world();
     const add = (id: string, origin: ChangeOrigin) =>

@@ -130,6 +130,9 @@ const SECTIONS: readonly Section[] = [
           `- **${named(e.title)}** (${e.scope})${spanText(story, e.since, e.until)}`,
           e.outcome,
           e.summary,
+          e.trajectory === undefined
+            ? undefined
+            : sentence(`If nobody steps in: ${e.trajectory}`),
           targets.length ? `Linked to ${targets.join(", ")}.` : undefined,
         ]);
       }),
@@ -621,11 +624,13 @@ function eventLines(story: Story): string[] {
     const parent = parents.get(event.id);
     if (parent !== undefined)
       stated.unshift(`part of ${eventLabel(story, parent)}`);
+    if (event.canon) stated.push("fixed in canon");
+    if (event.tags?.length) stated.push(`tagged ${event.tags.join(", ")}`);
     const when = stated.length === 0 ? "" : ` [${stated.join("; ")}]`;
     const summary =
       event.summary.trim() === "" ? "" : `: ${sentence(event.summary)}`;
     return [
-      `- **${named(event.label)}**${positionText(story, worldPosition(event.id))}${when}${summary}${becauseText(story, event.id, summary !== "")}${participantText(story, event.id)}`,
+      `- **${named(event.label)}**${positionText(story, worldPosition(event.id))}${when}${summary}${becauseText(story, event.id, summary !== "")}${participantText(story, event.id)}${event.location === undefined ? "" : ` At ${refName(story, event.location)}.`}`,
       ...story.versions
         .filter((v) => v.event === event.id)
         .map(
@@ -793,6 +798,11 @@ function sceneLines(story: Story): string[] {
               `${SCENE_LINK_HEADS[how]}: ${scene[how].map((ref) => refName(story, ref)).join("; ")}`,
             ),
       ),
+      scene.reliesOn === undefined || scene.reliesOn.length === 0
+        ? undefined
+        : sentence(
+            `Relies on: ${scene.reliesOn.map((ref) => refName(story, ref)).join("; ")}`,
+          ),
     ];
     const summary =
       scene.summary.trim() === "" ? "" : ` ${sentence(scene.summary)}`;

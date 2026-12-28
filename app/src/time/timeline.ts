@@ -22,6 +22,7 @@
 
 import { err, ok, Result } from "neverthrow";
 import type { JsonValue } from "../storage/types";
+import { checkRef, type Ref } from "../story/ref";
 import {
   type Authority,
   checkAuthority,
@@ -60,12 +61,21 @@ export function sceneOfEvent(event: EventId): string | undefined {
  * an event that is gone, once two devices sync; `resolveEventHierarchy`
  * says what holds then. It is absent, never `undefined` or null, on an event
  * that is part of nothing.
+ *
+ * The three after it are absent when unset too, and never empty or false
+ * when a command set them: a build from before they existed refuses an event
+ * that has one.
  */
 export type TimeEvent = {
   id: EventId;
   label: string;
   summary: string;
   parentEventId?: EventId;
+  tags?: string[];
+  /** Where it happens, mostly a place (`entity:harbour`). */
+  location?: Ref;
+  /** Fixed: whatever else changes, this happens. */
+  canon?: boolean;
 };
 
 /**
@@ -321,12 +331,29 @@ function checkFactRef(value: unknown, at: string): Check<FactRef> {
 const checkEvent = (v: JsonRecord, at: string): Check<TimeEvent> =>
   strings(v, at, ["id", "label"]).andThen(({ id, label }) => {
     // Timelines saved before events had summaries have none.
-    const { summary = "", parentEventId } = v;
+    const { summary = "", parentEventId, tags, location, canon } = v;
     if (!isString(summary)) return err(`${at}.summary must be a string`);
-    if (parentEventId === undefined) return ok({ id, label, summary });
-    return isString(parentEventId)
-      ? ok({ id, label, summary, parentEventId })
-      : err(`${at}.parentEventId must be an event ID`);
+    if (parentEventId !== undefined && !isString(parentEventId))
+      return err(`${at}.parentEventId must be an event ID`);
+    if (tags !== undefined && !(Array.isArray(tags) && tags.every(isString)))
+      return err(`${at}.tags must be a list of strings`);
+    if (canon !== undefined && typeof canon !== "boolean")
+      return err(`${at}.canon must be true or false`);
+    const where: Check<Ref | undefined> =
+      location === undefined
+        ? ok(undefined)
+        : isRecord(location)
+          ? checkRef(location, `${at}.location`)
+          : err(`${at}.location must be a ref`);
+    return where.map((location) => ({
+      id,
+      label,
+      summary,
+      ...(parentEventId === undefined ? {} : { parentEventId }),
+      ...(tags === undefined ? {} : { tags }),
+      ...(location === undefined ? {} : { location }),
+      ...(canon === undefined ? {} : { canon }),
+    }));
   });
 
 function checkPosition(v: JsonRecord, at: string): Check<Position> {

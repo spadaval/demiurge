@@ -1811,6 +1811,56 @@ describe("story CLI", () => {
   });
 });
 
+test("the CLI sets and clears an event's details, what a scene relies on and a trajectory", () => {
+  ok("init", "A harbour");
+  ok("add-object", "quay", "The quay");
+  ok("add-fact", "lamp", "The lamp was out.");
+  ok("add-event", "wreck", "The wreck");
+  ok("add-scene", "arrival", "Arrival");
+  ok("set-etude", "rot", "world", "Rot", "--trajectory", "The piles give way.");
+  const plain = saved().timeline.events[0];
+  ok(
+    "set-event-details",
+    "wreck",
+    "--tags",
+    "loss, sea",
+    "--location",
+    "object:quay",
+    "--canon",
+    "yes",
+  );
+  ok("set-scene-relies-on", "arrival", "fact:lamp", "object:quay");
+  const quay = { kind: "object", id: "quay" } as const;
+  expect(saved().timeline.events[0]).toEqual({
+    ...plain,
+    tags: ["loss", "sea"],
+    location: quay,
+    canon: true,
+  } as NonNullable<typeof plain>);
+  expect(saved().scenes[0]?.reliesOn).toHaveLength(2);
+  expect(saved().etudes[0]?.trajectory).toBe("The piles give way.");
+  expect(ok("show", "event:wreck")).toContain("location: object:quay");
+  expect(ok("render")).toContain("If nobody steps in: The piles give way.");
+  expect(ok("set-scene-relies-on", "arrival", "none")).toContain("relies");
+  ok(
+    "set-event-details",
+    "wreck",
+    "--tags",
+    "none",
+    "--location",
+    "none",
+    "--canon",
+    "no",
+  );
+  expect(saved().timeline.events[0]).toEqual(
+    plain as NonNullable<typeof plain>,
+  );
+  expect(saved().scenes[0]).not.toHaveProperty("reliesOn");
+  expect(cli(file, "set-event-details", "wreck", "--canon", "maybe").code).toBe(
+    2,
+  );
+});
+
 test("CLI Trash reserves scene IDs and keeps old Markdown hidden until restore", () => {
   ok("init", "A harbour");
   ok("add-scene", "arrival", "Arrival");

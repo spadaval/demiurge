@@ -860,6 +860,35 @@ export const EDITS: EditSpecs = {
       };
     },
   },
+  setEventDetails: {
+    group: "Events: what happens in story time",
+    args: ["id"],
+    flags: {
+      tags: text,
+      location: { value: "<ref|none>", help: "where it happens" },
+      canon: { value: "<yes|no>", help: "it happens whatever else changes" },
+    },
+    summary:
+      "Set an event's comma-separated tags, where it happens, or that it is fixed; none or no clears.",
+    example: ["set-event-details", "wreck", "--canon", "yes"],
+    build: (a) => {
+      const location = a.text("location");
+      const canon = a.text("canon");
+      return {
+        type: "setEventDetails",
+        id: a.arg("id"),
+        ...(a.text("tags") === undefined
+          ? {}
+          : { tags: metadataList(a, "tags") ?? null }),
+        ...(location === undefined
+          ? {}
+          : { location: location === "none" ? null : a.ref(location) }),
+        ...(canon === undefined
+          ? {}
+          : { canon: a.choice(canon, ["yes", "no"], "--canon") === "yes" }),
+      };
+    },
+  },
   setEventParent: {
     group: "Events: what happens in story time",
     args: ["event-id", "larger-event-id"],
@@ -1364,6 +1393,29 @@ export const EDITS: EditSpecs = {
     },
   },
 
+  setSceneReliesOn: {
+    group: "Scenes: the telling",
+    args: ["id", "ref..."],
+    flags: LIST_FLAGS,
+    summary:
+      "Set the records the scene takes as established before it opens; none clears them. Without --add or --remove the refs replace the list, and the edit names any it dropped.",
+    example: ["set-scene-relies-on", "storm", "event:letter"],
+    build: (a, story) => {
+      const id = a.arg("id");
+      return {
+        type: "setSceneReliesOn",
+        id,
+        refs: editList(
+          a,
+          story.scenes.find((scene) => scene.id === id)?.reliesOn ?? [],
+          a.restRefs(),
+          formatRef,
+          `${id} relies-on`,
+        ),
+      };
+    },
+  },
+
   addObject: {
     group: "Objects: things that matter",
     args: ["id", "name"],
@@ -1490,11 +1542,16 @@ export const EDITS: EditSpecs = {
       ...spanFlags,
       summary: text,
       outcome: { value: "<resolved|abandoned>" },
+      trajectory: {
+        value: "<text>",
+        help: "what happens next if nobody steps in",
+      },
     },
     summary: "Set a world situation or story arc in full, keeping its links.",
     example: ["set-etude", "watch", "world", "The night watch"],
     build: (a) => {
       const outcome = a.text("outcome");
+      const trajectory = a.text("trajectory");
       return {
         type: "setEtude",
         id: a.arg("id"),
@@ -1511,6 +1568,7 @@ export const EDITS: EditSpecs = {
                 "--outcome",
               ),
             }),
+        ...(trajectory === undefined ? {} : { trajectory }),
       };
     },
   },
@@ -2846,7 +2904,9 @@ function runEdit(
               source: fileSource(path, next),
               maxSuspects: MAX_STALE_LINES,
               linkName: (how) =>
-                SCENE_LINK_NAMES[SCENE_LINK_KINDS.indexOf(how)] ?? how,
+                how === "reliesOn"
+                  ? "relies-on"
+                  : (SCENE_LINK_NAMES[SCENE_LINK_KINDS.indexOf(how)] ?? how),
               droppedHint: "(--add adds without replacing the list)",
             },
           );

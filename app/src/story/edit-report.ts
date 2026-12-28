@@ -319,16 +319,16 @@ function droppedLinks(
   after: Story,
   command: StoryCommand,
 ): DroppedLinks | null {
-  if (command.type !== "setSceneLinks") return null;
+  if (command.type !== "setSceneLinks" && command.type !== "setSceneReliesOn")
+    return null;
+  const how = command.type === "setSceneLinks" ? command.how : "reliesOn";
   const links = (story: Story) =>
-    (story.scenes.find((s) => s.id === command.id)?.[command.how] ?? []).map(
-      formatRef,
-    );
+    (story.scenes.find((s) => s.id === command.id)?.[how] ?? []).map(formatRef);
   const now = new Set(links(after));
   const dropped = links(before).filter((ref) => !now.has(ref));
   return dropped.length === 0
     ? null
-    : { scene: command.id, how: command.how, refs: dropped };
+    : { scene: command.id, how, refs: dropped };
 }
 
 /**
@@ -490,7 +490,7 @@ export type AddedSource = "cause" | "count" | "knowledge" | "membership";
 /** The links a scene-links set took off the list. */
 export type DroppedLinks = {
   scene: string;
-  how: SceneLinkKind;
+  how: SceneLinkKind | "reliesOn";
   refs: string[];
 };
 
@@ -637,7 +637,7 @@ export function editReportLines(
   }: {
     source: Pick<ProseSource, "locate">;
     maxSuspects?: number;
-    linkName?: (how: SceneLinkKind) => string;
+    linkName?: (how: DroppedLinks["how"]) => string;
     droppedHint?: string;
   },
 ): string[] {

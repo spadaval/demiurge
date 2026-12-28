@@ -182,6 +182,7 @@ const LABELS: Readonly<Record<string, string>> = {
   aliases: "Other names",
   label: "Name",
   holdsBack: "Holds back",
+  canon: "Fixed in canon",
 };
 /** Fields that say nothing to a reader, or say it somewhere else. */
 const HIDDEN = new Set([
