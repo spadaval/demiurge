@@ -75,6 +75,17 @@ Every finding held, and all are fixed in `b74b3f75`.
 
 `trial-sweep.ts moved … links` is new: devices also link the scene to another document and back. Round 1's `sync/combine/beats.ts` fails 127 of its first 1,000 seeds, and this one none of 3,000.
 
+### Round 3
+
+Both fix-now findings held, and are fixed in `1dcaff15`. Each test failed before its fix.
+
+- `2-5vbv.1`: History refused to restore a paragraph or the text to a moment before the move, once the emptied annotation was gone. `beatsBack` now makes that record again with `beats: []`. `undo/beats.test.ts` "a paragraph from before the move comes back on its beat after the annotation went", and the same for the text.
+- `2-5vbv.2`: sync took a loose document's new beat into the scene that had left it, when that scene had no beats. The scene now has to be linked to that document still. `story/beats-links.test.ts` "and also when the scene has no beats left", in both sync orders.
+
+`bun run check`: 6709 pass, 1 skip, 0 fail, in 5 min 16 s. The `moved` sweep, seeds 1 to 3000 at 14 steps with and without `links`, and the `beats` sweep, seeds 1 to 1000 at 80 steps in `rule` and `memory`: 0 failed. The `links` sweep can't produce the second finding, because its devices never write in a document the scene has left. Only the test covers it.
+
+Findings `2-5vbv.3`, `.4` and `.5` are deferred.
+
 ### Tests for each harm
 
 | Harm | Test |
