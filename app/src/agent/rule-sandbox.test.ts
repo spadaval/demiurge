@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { ninefoldStory } from "../demo/ninefold-story";
 import { lighthouse } from "../story/fixtures/lighthouse";
+import { longStory } from "../story/fixtures/long-story";
 import { RULE_WORLDS } from "../story/fixtures/rule-worlds";
 import { formatRef } from "../story/refs";
 import { RULE_TEMPLATES } from "../story/rule-templates";
@@ -14,7 +15,6 @@ import {
   ruleWorldOf,
   ruleWorldSnapshot,
 } from "../story/rule-world";
-import { longStory } from "../story/rule-world-scale";
 import {
   type RuleRunError,
   type RuleSandbox,

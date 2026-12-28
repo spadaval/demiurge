@@ -1,12 +1,12 @@
-import type { TimeEvent } from "../time/timeline";
-import { WORLD_FRAME } from "../time/timeline";
+import type { TimeEvent } from "../../time/timeline";
+import { WORLD_FRAME } from "../../time/timeline";
 import {
   type Beat,
   type EntityState,
   newStory,
   type Scene,
   type Story,
-} from "./story";
+} from "../story";
 
 /**
  * A long book for trials of size: `scenes` scenes, half as many events again,

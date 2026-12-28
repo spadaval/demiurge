@@ -72,7 +72,7 @@ The three-device test runs random edits, syncs and failures over the real storag
 
 - `bun scripts/combine-trial.ts <first seed> <seeds> <steps> [deletions]` tests the rule alone.
 - `bun scripts/sync-trial.ts <memory|IndexedDB> <first seed> <seeds> <steps> [deletions]` tests it on storage.
-- `bun scripts/trial-sweep.ts <rule|memory|IndexedDB> <first seed> <seeds> <steps> [deletions|beats] [processes=N]` tests either, goes on past a failure and lists every seed that failed. The two above stop at the first and cut it down to the steps it needs.
+- `bun scripts/trial-sweep.ts <rule|memory|IndexedDB> <first seed> <seeds> <steps> [deletions|beats|rules] [processes=N]` tests either, goes on past a failure and lists every seed that failed. The two above stop at the first and cut it down to the steps it needs.
 - `bun scripts/trial-sweep.ts moved <first seed> <seeds> 14 [links]` tests beats as they become records: devices change one scene's beats, some of them as builds did before the move. With `links` they also link the scene to another document and back. The other runs begin with a scene whose beats are records and a document whose beats never will be. Run it after changing `app/src/story/beats-migration.ts` or either `beats.ts`.
 
 With `deletions`, devices do little else than delete what others write in, which is where the rare faults have been. Seeds 1 to 20,000 of the rule take a few minutes, and a fault that loses a text can need all of them to show.
@@ -398,7 +398,7 @@ Records are checked strictly, so a build stops syncing a world once another devi
 Two sets of builds stop at what came after them. `scripts/sync-builds-trial.ts --base <commit>` tries each entry, up to the reload that brings the newer build:
 
 - Builds up to `405ec020` stop at the `eraConfig`, `relationship`, `entityState`, `etude` and `etudeLink` records, at an event's `parentEventId` and at a count's `about`.
-- Builds up to `d2b622d0` stop at an event's `tags`, `location` or `canon`, at a scene's `reliesOn`, at an Etude's `trajectory`, and at `beat` records and a scene's `beats`. A field that is cleared again leaves its record, so those builds can then read the world.
+- Builds up to `d2b622d0` stop at an event's `tags`, `location` or `canon`, at a scene's `reliesOn`, at an Etude's `trajectory`, and at `beat` records and a scene's `beats`. Every build from before rules came stops at a `rule` record. A field that is cleared again leaves its record, so those builds can then read the world.
 
 ### A revision a device refuses
 

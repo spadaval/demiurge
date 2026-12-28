@@ -84,11 +84,11 @@ The agent has six tools (`agent/co-author-tools.ts`), and `run`, which calls the
 | Tool | What it does |
 |---|---|
 | `search` | Finds records and prose by words, or lists a kind. One line each, with its ref. |
-| `read` | Gives records in full with everything that names them, and a scene's or article's prose. With `at`, what the reader has been told before a scene, or by the end. |
+| `read` | Gives records in full with everything that names them, and a scene's or article's prose. `rules` gives how to write a rule. With `at`, what the reader has been told before a scene, or by the end. |
 | `write` | Creates and changes any number of records of any kind in one call. |
 | `editProse` | Replaces, inserts and deletes paragraphs of a text, or starts one ([Editing prose](#editing-prose)). |
 | `remove` | Takes records away, to Trash where there is one, and restores from it. |
-| `check` | Lists contradictions and gaps. For given records, also what may depend on them. |
+| `check` | Lists contradictions, what breaks the world's rules, and gaps. For given records, also what may depend on them. A rule's ref runs that rule, on or off ([World rules](world-rules.md)). |
 | `run` | Runs a script that calls the others, and saves all it did as one edit ([Scripts](#scripts)). |
 
 **What `write` takes** (`story/write-schema.ts`). A list for each kind of record, each record under its ref with the fields it should have. The fields are named as `read` prints them. A ref that exists is changed and a new one is created. A field left out stays, `""` clears one, and a list replaces the whole list. Replacing a list never deletes another record: drives, versions, knowledge and candidates are records of their own, taken away only with `remove`.
@@ -98,6 +98,8 @@ The agent has six tools (`agent/co-author-tools.ts`), and `run`, which calls the
 **How it is saved.** `executeStoryPlan` (`story/store.ts`) plans and saves in the story's queue, so no other edit comes between. The records, the session and the step go in one batch, which is one entry in the change log. The answer covers the whole set once: what was created and changed, what the lists dropped, what a text that was written over used to say, contradictions it added, and what may still say the old version. The model gets it as plain lines.
 
 **Beats** go in the same way, under `beat:scene-id/its-id`. A new one goes last unless `after` places it, and `after` names a beat of the same scene. Beats that an older build left with the scene's document are read like any other, and a write or removal that names one moves them into the story in the same batch ([history](history.md), "Beats"). Reading them, or a write that changes nothing in them, moves nothing.
+
+**Rules** go in as code under `rule:its-id`, on unless `enabled` is false. What a rule can read is told in full only when the model reads `rules` (`story/rule-help.ts`), so that requests which write none don't carry it: rules added 300 characters to the 14,293 of the prompt and tools. A staged review can neither write a rule nor refer to one, because it is judged on what its commands say, and code can't be judged so.
 
 The one-per-command tools (`STORY_TOOLS`) are still what Process, bookkeeping and the story CLI use.
 
