@@ -2,12 +2,13 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-10u4
-title: Promote Beat to storyRecords with typed links, and add Event tags/location/canon, Scene reliesOn, and Etude trajectory
+title: Promote Beat to storyRecords with typed links, legacy migration, and History/Undo/Sync support
 status: open
 mission: worldcrafter-whvh
 labels: []
 priority: high
-blocked_by: []
+blocked_by:
+- worldcrafter-8xec
 implementers: []
 ready: null
 trivial: null
