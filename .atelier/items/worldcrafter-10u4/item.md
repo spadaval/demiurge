@@ -58,6 +58,23 @@ A scene's beats are now `beat/<scene>/<beat>` story records, ordered by `Scene.b
 
 **Different from the plan: there are no tombstones.** The plan had the migration check tombstones, so that a deleted beat isn't brought back by an older annotation. That can't hold when two updated devices each move the same scene's beats while apart and one of them deletes a beat. It would also hide beats after taking a world back to before the move. Instead the move empties `beats` in the annotation, so a beat still in an annotation is one nobody has moved or deleted. Undo, `putBack` and combining read an older change to those beats as a change to the records (`undo/beats.ts`, `sync/combine/beats.ts`). With that switched off, 14 of the 21 tests in `sync/combine/beats.test.ts` fail. With it, 3,000 seeds of three devices mixing both forms end alike, with no beat lost and no deleted beat back.
 
+### Round 2: what the two reviews found
+
+Every finding held, and all are fixed in `b74b3f75`.
+
+| Finding | What was lost | Fix, and its test |
+|---|---|---|
+| Relinking a scene whose beats had moved (three cases) | A deleted beat came back on Undo, an older build's edit was dropped by sync, and another document's own beat went | The emptied annotation names the scene that has its beats (`movedTo`), and Undo and combining go by that and not by today's link. A scene that has beats takes none from another document. `story/beats-links.test.ts` |
+| An open editor wrote its old map of paragraphs over a command's | The command's change to a paragraph | A save changes only the paragraphs the editor moved. `app/scene-beats.test.ts` "saving a beat leaves the paragraphs a command moved meanwhile" |
+| A command's beat showed only after reopening | | `watchBeats` tells the workspace, which shows it by the way Undo and sync use. While text generates, it shows with the next save. "a command's beat shows in the open editor, and its next save keeps both" |
+| `1-g1k0.1`: a restored paragraph lost its beat when the annotation was gone | An anchor to a live beat | The annotation is made again. `undo/beats.test.ts` "a paragraph that comes back is on its beat after no paragraph was on any" |
+| Undo put a paragraph on a deleted beat | Undo reported success for a beat that wasn't there | It stays where it is and is listed as `missing`. `ac96542c` did the same, so this is older than this item. "Undo puts no paragraph back on a beat that is gone, and says so" |
+| `1-g1k0.2`: a proposal didn't find a beat it refers to | | Beats are looked up by scene and ID. `agent/proposals.test.ts` "a typed plan on a scene that relies on a beat finds the beat" |
+| `1-g1k0.3`: a failed read emptied the open outline | | The editor keeps what it had, and asks again at its next save. "beats that can't be read then leave the editor those it had" |
+| `1-g1k0.4`: deleting a beat in the editor left refs to it | | "deleting a beat takes it out of what refers to it" |
+
+`trial-sweep.ts moved … links` is new: devices also link the scene to another document and back. Round 1's `sync/combine/beats.ts` fails 127 of its first 1,000 seeds, and this one none of 3,000.
+
 ### Tests for each harm
 
 | Harm | Test |
@@ -86,6 +103,16 @@ Scratchpad proposals and bookkeeping can't write beats: `proposal-plan.ts` refus
 
 ### Measured
 
+Run again in round 2, on `b74b3f75`:
+
+- `bun run check`: 6704 pass, 1 skip, 0 fail, in 5 min 18 s. `bun run build` passes.
+- Sweeps, seeds 1 to 1000 at 80 steps, `rule` and `memory`, each ordinary, with `deletions` and with `beats`: 0 failed in all six. In `memory`, a dismissed conflict came back in 4, 22 and 12 seeds, the same seeds as in round 1.
+- `moved`, seeds 1 to 3000 at 14 steps, with and without `links`: 0 failed.
+- `sync-builds-trial.ts --base d2b622d0`: "6 times d2b622d0 asked for an update, kept local writing and left the server intact. After updating, both devices and the server agreed.", in 2 min 2 s.
+- `check:undo`, `check:history`, `check:arrows` and `check:regenerate`: PASS.
+
+Not run again in round 2: the `405ec020` builds trial, `check:versions`, the merge trial and the 120-step sweep. The rest of this section is from round 1.
+
 `bun scripts/trial-sweep.ts`, seeds 1 to 1000 at 80 steps. "Before" is `ac96542c`, which is `master` without this change. No seed fails in either.
 
 | Sweep | Before | After |
@@ -113,9 +140,9 @@ The merge trial found that a scene one device deleted and another edited came ba
 
 None of these loses text.
 
-- A beat that a command adds or changes while its scene is open shows in the editor once the scene is reopened. The editor's own saves keep it.
 - A command can't link to another scene's beat that hasn't been moved yet. It is refused as not existing.
-- Linking a scene to another document leaves its moved beats with the scene.
+- Linking a scene to another document leaves its moved beats with the scene. If that document has older beats of its own, they are kept but out of sight until the scene is unlinked or has no beats left.
+- Ctrl+Z after deleting a beat in the editor brings the beat back, but not other records' links to it. History's Undo brings both.
 - When two scenes share one document, its older beats show in only one of them.
 - A save that changes beats fails, and is tried again, while the story can't be read.
 - An open conflict about an older beat's text can't be put in place after the move. The listing stays, and can be dismissed.
