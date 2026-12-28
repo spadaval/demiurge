@@ -163,3 +163,7 @@ Who gets a scene with its beats' links, and whether anything downstream writes a
 What writes a scene's lists from what it had: `linkArticleCommand` and `unlinkArticleCommands` in `sources-model.ts` (which take a `Scene`, so a rolled-up one doesn't compile), the event editor, and the co-author's `write` in `story/write.ts`, which reads the active story's stored lists. The CLI and the agent's older tools send the lists they are given.
 
 Checks, run again: `bun run check` 6776 pass, 1 skip, 0 fail, 6777 tests in 280 files. `bun run build` "built in 1.16s". The prompt and tools are as in round 1 (14,293 characters). `storyContradictions` takes 0.27, 0.12, 4.54, 10.34, 6.50 and 6.15 ms on the stories in the table above.
+
+### Responses
+
+- 1-ykjl.1: fixed in ba3ec3d20775f6d897db59b1b0128e7410f20ca8
