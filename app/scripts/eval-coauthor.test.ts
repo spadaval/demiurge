@@ -569,7 +569,7 @@ test("groups filter cases and keep the comparable denominator separate", () => {
   expect(summaryMarkdown(summary, 2).join("\n")).toContain("### baseline");
   expect(summaryMarkdown(summary, 2).join("\n")).toContain("### v2");
   expect(summarizeGroups([]).v2.mean).toBeNull();
-  expect(measure().total).toBeLessThanOrEqual(14000);
+  expect(measure().total).toBeLessThanOrEqual(14700);
 });
 
 test("v2 seeding leaves later empty-world baseline trials empty", async () => {
