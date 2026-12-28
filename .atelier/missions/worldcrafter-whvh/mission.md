@@ -5,7 +5,7 @@ id: worldcrafter-whvh
 title: "Executable Story Spec: Typed Beats, Notion-Style Beat Editor, World Rules, and Simulation Tools"
 status: open
 labels: []
-lead: null
+lead: mcp:launch:082053e945cb760035cddc90ec128ed8eeb2aee0a3c8191b2808ba558886520f
 planners:
 - f04ea4ed-23e6-4a4a-adf5-843f0680e0a0
 ready: null
