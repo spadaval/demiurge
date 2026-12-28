@@ -58,7 +58,8 @@ A scene's beats now stand as headers above their text at every width, and can be
 
 ### Known limits
 
-- After typing in a beat, the first press of Undo or Redo under a co-author turn is refused with "Finish or stop the work on one of these documents first." The press takes the caret out of the beat, which asks the model whether the beat still fits, and that question blocks the undo. A second press works and nothing is lost. The build from before this item does the same. It has no item yet. `check:undo` presses again, and says why.
+- After typing in a beat, the first press of Undo or Redo under a co-author turn is refused, and a second works. The build from before this item does the same. `worldcrafter-m5ns` is about it.
+- Typing the first letter in the second-to-last unwritten beat moves the page up by one line (32px), because "Draft 2 unwritten beats" above the first header goes away. The caret and its line move together.
 - A phone browser's "Find in page" menu can't see folded text. Ctrl/⌘+F opens the folds first.
 - Opening a scene of 30 beats and 150 paragraphs takes longer (figures below).
 - A page narrower than 480px has no grip. The beat's menu moves it.
@@ -113,3 +114,41 @@ Tests are in `beats.app.test.tsx` unless another file is named.
 | Opens, Fold | 238 ms | 304 ms |
 | A key, 4K | 2.6 ms | 3.5 ms |
 | A key, Fold | 3.2 ms | 2.5 ms |
+
+### Round 2
+
+All three findings held. Each was reproduced first, by new checks in `check:beats` that failed on the round 1 build.
+
+- **`+ Add a beat` over the first note on the Fold (1), and far below the text on 4K (4, deferred by the review):** the button followed the bottom of the prose, which tall notes stretched. The prose now ends where its text does, and below 1080px the notes keep room for the button.
+- **The caret on top of the header (2):** an unwritten beat's empty line is now treated as its text. The header stands above it and the prompt lies on it, so the caret blinks where the words will appear. If making room would push that line out of the window, the page scrolls to it. The new pictures showed that second fault (21px below the Fold's window).
+- **Agents' marks left behind (3):** they watched a box of no height.
+- **Finding 5 is still deferred.** It has nothing to do with layout.
+
+The cause of all three was that each overlay watched something of its own, or measured something other than the text. They now share one hook, `useProseMoves` (`prose-moves.ts`), which measures again in the same frame when:
+
+1. the sheet or the prose changes size (typing, folding, a wrapped link or a notice in a header, a resized window, the co-author opening);
+2. the beats' layout rules or the mode change (`proseMoved`). This covers moves that change no size, such as one header closing as another opens;
+3. the fonts have loaded.
+
+| Overlay | What it observes | Why that is enough |
+| --- | --- | --- |
+| Beat headers, prompts, `+ Add a beat` (`beats.tsx`) | The hook, and each of its own renders | A header's height, a link and a notice change only in a render |
+| Line where a dragged beat would go | The beats' layout rules, the pointer and the page's scrolling | Paragraphs move under a drag only through those rules |
+| `+ Beat here` | The hook, and the pointer | It goes when its paragraph is folded away, and on a key |
+| Notes and their leader lines (`gloss.tsx`) | The hook, the notes shown, and the editor's version | Notes change with layers and the story, words with the version |
+| Agents' marks (`agent-mark-view.tsx`) | The hook, the marks, and the editor's version | Same, and a mark whose paragraph is hidden is not drawn |
+| The caret's actions (`generation-ui.tsx`) | The hook, the caret's block, and the editor's version | They hang from that block's lower edge |
+| The selection's toolbar (`anchored-talk.tsx`) | The hook, and the selection | It hangs from the selected words |
+| Speakers' cues and an AI text's foot | Nothing | CSS places them inside their own paragraph |
+
+`check:beats` now also opens the demo scene with every layer and a paragraph the co-author wrote, at 3840 and 875. It looks 40 ms and 350 ms after each of these: folding above the mark, folding its beat, unfolding, opening a header, moving to another, a sentence of several lines, typing a new line, three window widths, the co-author opening and closing, notes off and on, Beats, a card opened, Text, Both, a drag, a move, and starting and undoing the first, a middle and the last beat. Each time no overlay covers words or another overlay, and headers, marks, notes and `+ Add a beat` are beside their own text. An AI text's foot stuck to the window's edge may cover its own words, as it always has. `+ Beat here` and the selection's toolbar are not in these checks.
+
+`bun run shots` has five new pages: `beats-end` (the Fold with Notes), `beat-start`, `beat-mark`, `beat-mark-above-folded` and `beat-mark-folded`.
+
+`origin/master` was merged in, with `worldcrafter-dgiq`. Only `AGENTS.md` conflicted, in two neighbouring lines, and both sides are kept.
+
+Results, on the merged code:
+
+- `bun run check`: 6828 pass, 1 skip, 0 fail. `check:beats`, `check:arrows` and `check:undo`: PASS. `check:regenerate` and `check:first-prose`: PASS, before the last fix (scrolling to the caret's line).
+- `bun run shots`: 493 pictures, no failure, also before that fix. The 22 scene and beat pages were taken again after it, on both screens. Text mode has no pixel different from round 1.
+- 30 beats and 150 paragraphs, the middle of three runs: opens in 284 ms on 4K and 249 ms on the Fold, and a key takes 3.4 and 3.2 ms.
