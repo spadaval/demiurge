@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-2qic
 title: Run assembled end-to-end verification and fresh usability walkthrough for worldcrafter-whvh
-status: in_review
+status: approved
 mission: worldcrafter-whvh
 labels: []
 priority: high
