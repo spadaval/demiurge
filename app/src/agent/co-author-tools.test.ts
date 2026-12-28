@@ -428,6 +428,25 @@ describe("the world's rules", () => {
     expect(off).not.toContain("rule:seen");
   });
 
+  test("check in a script runs them on its copy, which is no run of the world", async () => {
+    const { rules } = running();
+    const { said } = await run(
+      "run",
+      {
+        code: `await write({ rules: [${JSON.stringify(seen)}] });
+for (const line of await check()) console.log(line);`,
+      },
+      { rules, scripts: scriptInPlace },
+    );
+    expect(said).toContain("- rule:seen: Mara is here [actor:mara]");
+    expect(rules.state.get().status).toBe("idle");
+    await run("check", {}, { rules });
+    expect(rules.state.get()).toMatchObject({
+      status: "ready",
+      findings: [{ ruleId: "seen" }],
+    });
+  });
+
   test("without a sandbox check names them and runs none", async () => {
     await run("write", {
       rules: [{ ...seen, code: "() => { while (true) {} }" }],

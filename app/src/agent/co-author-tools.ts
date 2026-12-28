@@ -36,7 +36,12 @@ import {
   toldLines,
 } from "../story/reading";
 import { formatRef, parseRef } from "../story/refs";
-import { type RuleRun, ruleRunLines, rulesNotRun } from "../story/rules";
+import {
+  enabledRules,
+  type RuleRun,
+  ruleRunLines,
+  rulesNotRun,
+} from "../story/rules";
 import { isScratchpadId } from "../story/scratchpad-id";
 import {
   freeArticleDocumentId,
@@ -582,7 +587,7 @@ const combine = <T, E>(
  * rule asked for by its ref is tried by itself, also when it is off.
  */
 async function ruledBy(
-  { rules, signal }: LiveCall,
+  { rules, signal, script }: LiveCall,
   story: Story,
   refs: readonly Ref[],
 ): Promise<(ref?: Ref) => string[]> {
@@ -601,7 +606,10 @@ async function ruledBy(
   );
   const [all, alone] = await Promise.all([
     refs.length > tried.length || refs.length === 0
-      ? rules.run(story)
+      ? // A script's copy may never be saved, so it isn't the world's last run.
+        script
+        ? rules.test(story, enabledRules(story), signal)
+        : rules.run(story)
       : NOTHING_RUN,
     tried.length > 0 ? rules.test(story, tried, signal) : NOTHING_RUN,
   ]);
