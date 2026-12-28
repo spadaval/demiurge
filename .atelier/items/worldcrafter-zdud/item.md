@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-zdud
 title: Wire typed beats and reliesOn into worldStateAt, sceneCheck, contradictions, trace, and Co-author tools
-status: building
+status: in_review
 mission: worldcrafter-whvh
 labels: []
 priority: high
