@@ -13,6 +13,7 @@ import type {
   StorageError,
   StoredDocument,
 } from "~/storage/types";
+import { loadDocumentBeats } from "~/story/beats-migration";
 import { isScratchpadId, SCRATCHPAD_ID } from "~/story/scratchpad-id";
 import { loadScratchpad } from "~/story/store";
 import { assertActiveDocument } from "../story/store";
@@ -171,6 +172,15 @@ export interface OutsideRequest<T, E> {
   >;
 }
 
+export type DocumentChange =
+  | {
+      readonly kind: "saved";
+      readonly document: StoredDocument;
+      /** The save also changed its scene's beats, which are the story's. */
+      readonly beats?: true;
+    }
+  | { readonly kind: "refreshed" };
+
 export interface Workspace {
   readonly worldId: string;
   readonly readOnly: boolean;
@@ -180,11 +190,7 @@ export interface Workspace {
   /** Every document in the world, most recently changed first. */
   readonly documents: Store<readonly DocumentSummary[]>;
   /** Durable local saves are distinct from an authoritative document-list read. */
-  readonly documentChanges: Store<
-    | { readonly kind: "saved"; readonly document: StoredDocument }
-    | { readonly kind: "refreshed" }
-    | null
-  >;
+  readonly documentChanges: Store<DocumentChange | null>;
   readonly commands: WorkspaceCommands;
   /**
    * The documents whose sessions are loaded, which `session` returns. Views
@@ -285,11 +291,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   const now = options.now ?? Date.now;
   const tabs = createStore(loadTabs(tabStore, worldId));
   const documents = createStore<readonly DocumentSummary[]>([]);
-  const documentChanges = createStore<
-    | { readonly kind: "saved"; readonly document: StoredDocument }
-    | { readonly kind: "refreshed" }
-    | null
-  >(null);
+  const documentChanges = createStore<DocumentChange | null>(null);
   const sessions = new Map<string, DocumentSession>();
   const loaded = createStore<ReadonlySet<string>>(new Set());
   const syncLoaded = () => loaded.set(new Set(sessions.keys()));
@@ -334,10 +336,14 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     saveDelayMs: options.saveDelayMs ?? 600,
     retryDelayMs: options.retryDelayMs ?? 3000,
     ...(options.schedule ? { schedule: options.schedule } : {}),
-    onSaved: (document: StoredDocument) => {
+    onSaved: (document: StoredDocument, beats: boolean) => {
       if (isScratchpadId(document.id)) return;
       upsertSummary(document);
-      documentChanges.set({ kind: "saved", document });
+      documentChanges.set({
+        kind: "saved",
+        document,
+        ...(beats ? { beats } : {}),
+      });
     },
   };
 
@@ -557,8 +563,21 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       }
       syncLoaded();
       const shown = new Set<string>();
-      for (const { session, hold } of taken) {
+      // Their beats are in the story, which may be all that was written.
+      const outlines = await Promise.all(
+        taken.map(({ session }) =>
+          written.closed.includes(session.documentId)
+            ? null
+            : connection
+                .run((storage) =>
+                  loadDocumentBeats(storage, session.documentId),
+                )
+                .unwrapOr(null),
+        ),
+      );
+      for (const [index, { session, hold }] of taken.entries()) {
         const { documentId } = session;
+        const beats = outlines[index];
         shown.add(documentId);
         hold.show({
           document: written.documents.find((d) => d.id === documentId) ?? null,
@@ -566,10 +585,11 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
             (record) => record.documentId === documentId,
           ),
           removed: written.removedAnnotations,
+          ...(beats ? { beats } : {}),
         });
       }
       for (const document of written.documents)
-        if (!shown.has(document.id)) sessionOptions.onSaved(document);
+        if (!shown.has(document.id)) sessionOptions.onSaved(document, false);
       return ok(value);
     } finally {
       for (const { session, lease, hold } of taken) {

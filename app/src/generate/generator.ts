@@ -816,7 +816,7 @@ export function createGenerator(options: GeneratorOptions): Generator {
     const stopNoting = session.onSaving(() => {
       if (noted) return null;
       noted = true;
-      return record("interrupted", null);
+      return { annotations: [record("interrupted", null)] };
     });
     const save = (annotations: readonly AnnotationRecord[]) => {
       stopNoting();

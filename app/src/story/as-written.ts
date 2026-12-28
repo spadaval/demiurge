@@ -111,7 +111,7 @@ export function asWritten(
           list,
           record: {
             ref:
-              target.kind === "candidate"
+              target.kind === "candidate" || target.kind === "beat"
                 ? formatRef(target)
                 : nameOf(target.kind, target.id),
             ...fields(found),
@@ -119,6 +119,9 @@ export function asWritten(
         };
   const texts = (refs: readonly Ref[]) => refs.map(formatRef);
   switch (target.kind) {
+    // The co-author can't write one yet.
+    case "beat":
+      return undefined;
     case "folder":
       return made("folders", byId(story.folders), (folder) => ({
         name: folder.name,

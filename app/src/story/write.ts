@@ -294,7 +294,7 @@ class Draft {
     if (!this.failed.has(text))
       this.fail(
         path,
-        ref.kind === "candidate"
+        ref.kind === "candidate" || ref.kind === "beat"
           ? `${text} does not exist.`
           : this.absent(text, ref.kind, ref.id),
       );
@@ -2088,7 +2088,10 @@ export function planWrite(
 // -------------------------------------------------------------- Taking away
 
 /** A ref `remove` takes: any record's, or a book's, chapter's or folder's. */
-export type Removable = Ref | WorldTarget | { kind: ContainerKind; id: string };
+export type Removable =
+  | Exclude<Ref, { kind: "beat" }>
+  | WorldTarget
+  | { kind: ContainerKind; id: string };
 
 export const removableText = (target: Removable): string =>
   target.kind === "candidate"

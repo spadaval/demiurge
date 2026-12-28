@@ -93,13 +93,20 @@ const readable: Schema<Readable> = convert(
   (text): Result<Readable, string> => {
     if (text === "world") return ok({ kind: "world" });
     const kind = text.slice(0, text.indexOf(":"));
-    if (!isContainer(kind) && !isWorldKind(kind)) return parseRef(text);
+    if (!isContainer(kind) && !isWorldKind(kind))
+      return parseRef(text).andThen((ref) =>
+        ref.kind === "beat" ? err("can't be a beat yet") : ok(ref),
+      );
     const id = idOf(kind).parse(text, "");
     return id.isOk() ? ok({ kind, id: id.value }) : err(`must be ${kind}:id`);
   },
 );
 const removable: Schema<Removable> = convert(readable, (target) =>
-  target.kind === "world" ? err("can't be the world") : ok(target),
+  target.kind === "world"
+    ? err("can't be the world")
+    : target.kind === "beat"
+      ? err("can't be a beat yet")
+      : ok(target),
 );
 const record: Schema<Ref> = convert(readable, (target) =>
   isRecord(target) ? ok(target) : err(`must be a record, not ${target.kind}`),

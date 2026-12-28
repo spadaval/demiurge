@@ -471,6 +471,19 @@ const containerFields = (a: Reader) => ({
       }),
 });
 
+const BEAT_FLAGS = {
+  summary: text,
+  purpose: text,
+  learns: text,
+  "holds-back": text,
+} as const;
+const beatText = (a: Reader) => ({
+  ...(a.text("learns") === undefined ? {} : { learns: a.text("learns") ?? "" }),
+  ...(a.text("holds-back") === undefined
+    ? {}
+    : { holdsBack: a.text("holds-back") ?? "" }),
+});
+
 const craftFlags = {
   summary: text,
   genre: text,
@@ -1414,6 +1427,149 @@ export const EDITS: EditSpecs = {
         ),
       };
     },
+  },
+
+  addBeat: {
+    group: "Beats: the steps of a scene",
+    args: ["scene", "id", "name"],
+    flags: { ...BEAT_FLAGS, position: { value: "<n>" } },
+    summary:
+      "Add a beat to a scene, last or at a place counted from 1. Its ID is unique in the scene; as a ref it is beat:scene/beat.",
+    example: [
+      "add-beat",
+      "storm",
+      "knock",
+      "A knock",
+      "--summary",
+      "Somebody is at the door.",
+    ],
+    build: (a) => ({
+      type: "addBeat",
+      sceneId: a.arg("scene"),
+      id: a.arg("id"),
+      name: a.arg("name"),
+      summary: a.text("summary") ?? "",
+      purpose: a.text("purpose") ?? "",
+      ...beatText(a),
+      ...(a.text("position") === undefined
+        ? {}
+        : { index: a.number(a.text("position") ?? "", "--position") - 1 }),
+    }),
+  },
+  setBeat: {
+    group: "Beats: the steps of a scene",
+    args: ["scene", "id"],
+    flags: {
+      name: text,
+      ...BEAT_FLAGS,
+      flashback: { value: "<yes|no>" },
+      outdated: { value: "<yes|no>" },
+    },
+    summary:
+      'Change a beat; flags left out are kept, and --learns "" or --holds-back "" clears it.',
+    example: ["set-beat", "storm", "knock", "--flashback", "yes"],
+    build: (a) => {
+      const yes = (flag: "flashback" | "outdated") => {
+        const value = a.text(flag);
+        return value === undefined
+          ? {}
+          : { [flag]: a.choice(value, ["yes", "no"], `--${flag}`) === "yes" };
+      };
+      const given = (flag: "name" | "summary" | "purpose") => {
+        const value = a.text(flag);
+        return value === undefined ? {} : { [flag]: value };
+      };
+      return {
+        type: "setBeat",
+        sceneId: a.arg("scene"),
+        id: a.arg("id"),
+        ...given("name"),
+        ...given("summary"),
+        ...given("purpose"),
+        ...beatText(a),
+        ...yes("flashback"),
+        ...yes("outdated"),
+      };
+    },
+  },
+  setBeatLinks: {
+    group: "Beats: the steps of a scene",
+    args: ["scene", "id", "how", "ref..."],
+    flags: {},
+    summary:
+      "Set the records a beat reveals, implies, withholds, plants, pays-off or relies-on, replacing the list; none clears it.",
+    example: ["set-beat-links", "storm", "knock", "reveals", "event:letter"],
+    build: (a) => {
+      const how = a.choice(
+        a.arg("how"),
+        [...SCENE_LINK_NAMES, "relies-on"],
+        "<how>",
+      );
+      return {
+        type: "setBeatLinks",
+        sceneId: a.arg("scene"),
+        id: a.arg("id"),
+        how:
+          how === "pays-off"
+            ? "paysOff"
+            : how === "relies-on"
+              ? "reliesOn"
+              : how,
+        refs: a.restRefs(),
+      };
+    },
+  },
+  setBeatEvents: {
+    group: "Beats: the steps of a scene",
+    args: ["scene", "id", "event..."],
+    flags: {},
+    summary: "Set the events a beat shows, replacing the list; none clears it.",
+    example: ["set-beat-events", "storm", "knock", "letter"],
+    build: (a) => ({
+      type: "setBeatEvents",
+      sceneId: a.arg("scene"),
+      id: a.arg("id"),
+      depicts: a.rest(),
+    }),
+  },
+  setBeatPressures: {
+    group: "Beats: the steps of a scene",
+    args: ["scene", "id", "drive..."],
+    flags: {},
+    summary:
+      "Set the drives a beat puts under pressure, replacing the list; none clears it.",
+    example: ["set-beat-pressures", "storm", "knock", "find-sender"],
+    build: (a) => ({
+      type: "setBeatPressures",
+      sceneId: a.arg("scene"),
+      id: a.arg("id"),
+      pressures: a.rest(),
+    }),
+  },
+  moveBeat: {
+    group: "Beats: the steps of a scene",
+    args: ["scene", "id", "position"],
+    flags: {},
+    summary: "Move a beat to a place among its scene's beats, counted from 1.",
+    example: ["move-beat", "storm", "knock", "1"],
+    build: (a) => ({
+      type: "moveBeat",
+      sceneId: a.arg("scene"),
+      id: a.arg("id"),
+      index: a.number(a.arg("position"), "<position>") - 1,
+    }),
+  },
+  removeBeat: {
+    group: "Beats: the steps of a scene",
+    args: ["scene", "id"],
+    flags: {},
+    summary: "Remove a beat and every link to it. Its scene's prose stays.",
+    example: ["remove-beat", "storm", "knock"],
+    build: (a) => ({
+      type: "removeBeat",
+      sceneId: a.arg("scene"),
+      id: a.arg("id"),
+    }),
   },
 
   addObject: {

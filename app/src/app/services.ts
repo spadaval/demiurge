@@ -91,6 +91,12 @@ export async function createAppServices(
   const bible = createBible(
     createConnectedStorage(workspace.connection, workspace.readOnly),
   );
+  // An open document saves its scene's beats with its prose, not through
+  // `bible.storage`.
+  workspace.documentChanges.subscribe(() => {
+    const change = workspace.documentChanges.get();
+    if (change?.kind === "saved" && change.beats) void bible.refresh();
+  });
   // For showing what was sent to a model, which may be on another device.
   const behindText = input.transport
     ? readingBodies(

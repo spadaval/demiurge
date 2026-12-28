@@ -37,17 +37,20 @@ export const REF_KINDS: readonly RefKind[] = [
 
 export type Ref =
   | { kind: RefKind; id: string }
-  | { kind: "candidate"; questionId: string; id: string };
+  | { kind: "candidate"; questionId: string; id: string }
+  /** A beat's ID is only unique in its scene. */
+  | { kind: "beat"; sceneId: string; id: string };
 
 /** A stored ref, with no key a ref doesn't have. */
 export function checkRef(
   v: { [key: string]: JsonValue },
   at: string,
 ): Result<Ref, string> {
-  const { kind, id, questionId, ...others } = v;
+  const { kind, id, questionId, sceneId, ...others } = v;
   const [unknown] = [
     ...Object.keys(others),
     ...(kind !== "candidate" && questionId !== undefined ? ["questionId"] : []),
+    ...(kind !== "beat" && sceneId !== undefined ? ["sceneId"] : []),
   ];
   if (unknown !== undefined)
     return err(`${at}.${unknown} is not a known field`);
@@ -56,6 +59,10 @@ export function checkRef(
     return typeof questionId === "string"
       ? ok({ kind, questionId, id })
       : err(`${at}.questionId must be a string`);
+  if (kind === "beat")
+    return typeof sceneId === "string"
+      ? ok({ kind, sceneId, id })
+      : err(`${at}.sceneId must be a string`);
   const found = REF_KINDS.find((each) => each === kind);
   return found === undefined
     ? err(`${at}.kind must be one of ${REF_KINDS.join(", ")}`)

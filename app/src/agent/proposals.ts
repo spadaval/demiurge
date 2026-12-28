@@ -247,6 +247,7 @@ const recordSchema = shape({
 function proposalSnapshot(story: Story) {
   const result: Partial<Story> = { ...story };
   for (const key of [
+    "beats",
     "relationships",
     "entityStates",
     "etudes",

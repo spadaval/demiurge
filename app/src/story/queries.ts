@@ -68,6 +68,9 @@ import {
 import { scenesTouching } from "./scenes";
 import {
   type Article,
+  BEAT_LINK_KINDS,
+  beatNamed,
+  beatsOfScene,
   type Candidate,
   type Drive,
   type GapKind,
@@ -83,6 +86,7 @@ import {
   type Scene,
   type SceneLinkKind,
   type Story,
+  sameRef,
 } from "./story";
 import { TOUCH_KINDS, type TouchGroups, whatThisTouches } from "./touches";
 import { type Prose, type Suspect, traceDependents } from "./trace";
@@ -150,6 +154,7 @@ export const LIST_KINDS = [
   "entity-state",
   "etude",
   "etude-link",
+  "beat",
 ] as const;
 
 export type ListKind = (typeof LIST_KINDS)[number];
@@ -378,6 +383,14 @@ function showRecord(
         ...ids("pressures", "drive", scene.pressures),
         ...SCENE_LINK_KINDS.flatMap((how) => refs(how, scene[how])),
         ...refs("reliesOn", scene.reliesOn ?? []),
+        ...refs(
+          "beats",
+          beatsOfScene(story, scene.id).map(({ sceneId, id }) => ({
+            kind: "beat",
+            sceneId,
+            id,
+          })),
+        ),
         source.proseLine(scene),
       ];
     }
@@ -508,6 +521,26 @@ function showRecord(
         ...(c.id === q.answer ? ["chosen: yes"] : []),
         ...(c.rejected === undefined ? [] : [`ruled out: ${c.rejected}`]),
         ...refs("touches", c.touches),
+      ];
+    }
+    case "beat": {
+      const beat = beatNamed(story, ref);
+      if (beat === undefined) return head;
+      const beats = beatsOfScene(story, ref.sceneId);
+      return [
+        ...head,
+        `name: ${beat.name}`,
+        `scene: ${describe(story, { kind: "scene", id: beat.sceneId })}`,
+        `order: ${beats.indexOf(beat) + 1} of ${beats.length}`,
+        ...field("summary", beat.summary),
+        ...field("purpose", beat.purpose),
+        ...field("the reader learns", beat.learns ?? ""),
+        ...field("held back", beat.holdsBack ?? ""),
+        ...(beat.flashback ? ["flashback: yes"] : []),
+        ...(beat.outdated ? ["its prose changed since: yes"] : []),
+        ...ids("depicts", "event", beat.depicts ?? []),
+        ...ids("pressures", "drive", beat.pressures ?? []),
+        ...BEAT_LINK_KINDS.flatMap((how) => refs(how, beat[how] ?? [])),
       ];
     }
   }
@@ -709,6 +742,13 @@ function listLines(story: Story, kind: (typeof LIST_KINDS)[number]): string[] {
     case "etude-link":
       return story.etudeLinks.map(
         (l) => `Etude ${l.etudeId}: ${line(l.target)}`,
+      );
+    case "beat":
+      return story.scenes.flatMap((scene) =>
+        beatsOfScene(story, scene.id).map(
+          ({ sceneId, id }, i) =>
+            `${i + 1}. ${line({ kind: "beat", sceneId, id })}`,
+        ),
       );
     case "count":
       return story.counts.map(
@@ -1136,6 +1176,8 @@ export function storyRecord(story: Story, ref: Ref): unknown {
       return story.openQuestions
         .find((q) => q.id === ref.questionId)
         ?.candidates.find((c) => c.id === ref.id);
+    case "beat":
+      return beatNamed(story, ref);
   }
 }
 
@@ -1578,11 +1620,7 @@ export type EntityBacklinks = {
  */
 export function entityBacklinks(story: Story, ref: Ref): EntityBacklinks {
   story = activeStory(story);
-  const same = (other: Ref) =>
-    other.kind === ref.kind &&
-    other.id === ref.id &&
-    (other.kind !== "candidate" ||
-      (ref.kind === "candidate" && other.questionId === ref.questionId));
+  const same = (other: Ref) => sameRef(other, ref);
   const is = (kind: Ref["kind"], id: string | null | undefined) =>
     ref.kind === kind && ref.id === id;
   const byId = (items: RecordBacklink[]) =>

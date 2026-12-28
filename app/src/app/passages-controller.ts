@@ -37,7 +37,16 @@ import {
 import { copiedProvenance } from "~/generate/provenance";
 import { type ChangeOrigin, newChangeId } from "~/storage/change-log";
 import { describeStorageError } from "~/storage/describe";
-import type { AnnotationRecord, StorageError } from "~/storage/types";
+import type {
+  AnnotationRecord,
+  StorageAdapter,
+  StorageError,
+} from "~/storage/types";
+import {
+  type BeatsEdit,
+  loadOutline,
+  type OutlineBeat,
+} from "~/story/beats-migration";
 import type { DocumentSession } from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
 import {
@@ -73,6 +82,7 @@ import {
   moveInlineScope,
   nextAlternativeLabel,
   normalizeInlines,
+  outlineBeat,
   PASSAGE_BEATS_KIND,
   PASSAGE_BRANCHES_KIND,
   PASSAGES_SCHEMA_VERSION,
@@ -617,6 +627,24 @@ function withoutVersion(
     : next;
 }
 
+/** The beats of a document with these records; why not, if they can't be read. */
+const readBeats = (
+  storage: StorageAdapter,
+  documentId: string,
+  records: readonly AnnotationRecord[],
+): ResultAsync<Result<readonly OutlineBeat[], string>, StorageError> =>
+  loadOutline(
+    storage,
+    documentId,
+    records.find(({ kind }) => kind === PASSAGE_BEATS_KIND) ?? null,
+  )
+    .map((beats): Result<readonly OutlineBeat[], string> => ok(beats))
+    .orElse((error) =>
+      error.kind === "beats_unreadable"
+        ? okAsync(err(error.reason))
+        : errAsync(error),
+    );
+
 // ------------------------------------------------------------------ Controller
 
 function createPassagesController(
@@ -624,9 +652,13 @@ function createPassagesController(
 ): PassagesController {
   let beatsData: BeatsData = EMPTY_BEATS;
   let branchesData: BranchesData = EMPTY_BRANCHES;
+  /** The beats as the last save has them, or the one still to be tried. */
+  let savedBeats: readonly Beat[] = [];
   let hasBeatsRecord = false;
   let hasBranchesRecord = false;
   let unreadableBeats: string | undefined;
+  /** Whether it is the annotation that can't be read, and not the story. */
+  let unreadableAnchors = false;
   let unreadableBranches: string | undefined;
   let loadStatus: "loading" | "ready" | "error" = "loading";
   let loadError: string | null = null;
@@ -725,16 +757,35 @@ function createPassagesController(
     refreshReadings();
     if (!readingsDirty) return null;
     readingsDirty = false;
-    return serializeBranchesRecord(
-      session.documentId,
-      branchesData,
-      session.now(),
-    );
+    return {
+      annotations: [
+        serializeBranchesRecord(
+          session.documentId,
+          branchesData,
+          session.now(),
+        ),
+      ],
+    };
   });
+  /** The anchors; the beats themselves go as an edit (`takeBeats`). */
+  const anchorsRecord = (now: number) =>
+    serializeBeatsRecord(session.documentId, { ...beatsData, beats: [] }, now);
+  /** What was done to the beats since a save last took it, for the next. */
+  const takeBeats = (): { readonly beats?: BeatsEdit } => {
+    if (savedBeats === beatsData.beats) return {};
+    const beats = { base: savedBeats, outline: beatsData.beats };
+    savedBeats = beatsData.beats;
+    return { beats };
+  };
   const stopAnchors = session.onSaving(() => {
-    if (!pendingDirtyBeats || unreadableBeats !== undefined) return null;
+    if (unreadableBeats !== undefined) return null;
+    const { beats } = takeBeats();
+    if (!pendingDirtyBeats && !beats) return null;
     pendingDirtyBeats = false;
-    return serializeBeatsRecord(session.documentId, beatsData, session.now());
+    return {
+      annotations: [anchorsRecord(session.now())],
+      ...(beats ? { beats } : {}),
+    };
   });
 
   function trackEdit(
@@ -842,9 +893,7 @@ function createPassagesController(
     const now = session.now();
     if (flags.beats) {
       hasBeatsRecord = true;
-      annotations.push(
-        serializeBeatsRecord(session.documentId, beatsData, now),
-      );
+      annotations.push(anchorsRecord(now));
     }
     if (flags.branches) {
       hasBranchesRecord = true;
@@ -853,7 +902,10 @@ function createPassagesController(
       );
     }
     if (annotations.length === 0) return ok(undefined);
-    const saveStatus = await session.saveWith({ annotations }, origin);
+    const saveStatus = await session.saveWith(
+      { annotations, ...(flags.beats ? takeBeats() : {}) },
+      origin,
+    );
     if (copies.size > 0) await linkCopies(origin);
     if (saveStatus.kind === "failed") {
       return err({
@@ -1311,10 +1363,23 @@ function createPassagesController(
     },
   });
 
+  /** Makes the beats these, as stored. */
+  const showBeats = (stored: readonly OutlineBeat[]) => {
+    savedBeats = stored.map(outlineBeat);
+    beatsData = { ...beatsData, beats: savedBeats };
+  };
+
   // Initial load from StorageAdapter.annotations
   const loadAnnotations = async () => {
     const result = await session.connection.run((storage) =>
-      storage.annotations.listForDocument(session.documentId),
+      storage.annotations
+        .listForDocument(session.documentId)
+        .andThen((records) =>
+          readBeats(storage, session.documentId, records).map((outline) => ({
+            records,
+            outline,
+          })),
+        ),
     );
     if (disposed) return;
     if (result.isErr()) {
@@ -1328,7 +1393,8 @@ function createPassagesController(
     const beatsId = beatsAnnotationId(session.documentId);
     const branchesId = branchesAnnotationId(session.documentId);
 
-    for (const record of result.value) {
+    const { records, outline } = result.value;
+    for (const record of records) {
       if (record.id === beatsId || record.kind === PASSAGE_BEATS_KIND) {
         const parsed = parseBeatsRecord(record);
         if (parsed.isOk()) {
@@ -1336,6 +1402,7 @@ function createPassagesController(
           beatsData = parsed.value;
         } else {
           unreadableBeats = parsed.error;
+          unreadableAnchors = true;
         }
       } else if (
         record.id === branchesId ||
@@ -1350,6 +1417,10 @@ function createPassagesController(
         }
       }
     }
+
+    if (unreadableBeats === undefined && outline.isErr())
+      unreadableBeats = outline.error;
+    showBeats(unreadableBeats === undefined ? outline.unwrapOr([]) : []);
 
     // Inactive readings also own their paragraph IDs. Prune only after
     // loading both sidecars so restoring one after a reopen keeps its beats.
@@ -1397,7 +1468,8 @@ function createPassagesController(
     stopOutside();
   });
 
-  const stopOutside = session.onOutsideWrite(({ annotations, removed }) => {
+  const stopOutside = session.onOutsideWrite((write) => {
+    const { annotations, removed } = write;
     const beats = annotations.find((r) => r.kind === PASSAGE_BEATS_KIND);
     const branches = annotations.find((r) => r.kind === PASSAGE_BRANCHES_KIND);
     tracked.clear();
@@ -1406,7 +1478,14 @@ function createPassagesController(
       hasBeatsRecord = beats !== undefined && read.isOk();
       beatsData = read.unwrapOr(EMPTY_BEATS);
       unreadableBeats = read.isErr() ? read.error : undefined;
+      unreadableAnchors = read.isErr();
+      savedBeats = beatsData.beats;
       pendingDirtyBeats = false;
+    }
+    // Everything here was saved before the document was held.
+    if (write.beats && !unreadableAnchors) {
+      unreadableBeats = undefined;
+      showBeats(write.beats);
     }
     if (
       branches ||
@@ -2710,7 +2789,7 @@ function createPassagesController(
       serializeBranchesRecord(session.documentId, branchesData, now),
       // The new segment took the old one's beat as it was put in.
       ...(pendingDirtyBeats && unreadableBeats === undefined
-        ? [serializeBeatsRecord(session.documentId, beatsData, now)]
+        ? [anchorsRecord(now)]
         : []),
     ];
     hasBranchesRecord = true;
@@ -2915,6 +2994,8 @@ function createPassagesController(
   const discardUnreadable = (): ResultAsync<void, PassageError> =>
     whenReady(() => {
       if (session.readOnly) return fail({ kind: "read_only" });
+      if (unreadableBeats !== undefined && !unreadableAnchors)
+        return fail({ kind: "unreadable_data", reason: unreadableBeats });
       const deletes: Array<ResultAsync<void, PassageError>> = [];
       if (unreadableBeats !== undefined) {
         deletes.push(
@@ -2950,20 +3031,34 @@ function createPassagesController(
             ),
         );
       }
-      return ResultAsync.combine(deletes).map(() => {
-        if (unreadableBeats !== undefined) {
-          unreadableBeats = undefined;
-          hasBeatsRecord = false;
-          beatsData = EMPTY_BEATS;
-        }
-        if (unreadableBranches !== undefined) {
-          unreadableBranches = undefined;
-          hasBranchesRecord = false;
-          branchesData = EMPTY_BRANCHES;
-        }
-        emit();
-        return undefined;
-      });
+      return ResultAsync.combine(deletes)
+        .andThen(() =>
+          // The scene may have beats of its own by now.
+          session.connection
+            .run((storage) => readBeats(storage, session.documentId, []))
+            .mapErr(
+              (error): PassageError => ({
+                kind: "storage",
+                message: describeStorageError(error),
+              }),
+            ),
+        )
+        .map((outline) => {
+          if (unreadableBeats !== undefined) {
+            unreadableBeats = outline.isErr() ? outline.error : undefined;
+            unreadableAnchors = false;
+            hasBeatsRecord = false;
+            beatsData = EMPTY_BEATS;
+            showBeats(outline.unwrapOr([]));
+          }
+          if (unreadableBranches !== undefined) {
+            unreadableBranches = undefined;
+            hasBranchesRecord = false;
+            branchesData = EMPTY_BRANCHES;
+          }
+          emit();
+          return undefined;
+        });
     });
 
   const focusBlock = (blockId: string) => {

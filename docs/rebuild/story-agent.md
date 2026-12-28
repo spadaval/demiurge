@@ -108,6 +108,7 @@ Every other story command can be reached through `write` or `remove`; a test com
 - `removeDocument` and `restoreDocument`: these are for loose text the bible has no record of, which the agent isn't shown.
 - `setRelationship`, `removeRelationship`, `setEntityState`, `removeEntityState`, `setEtude`, `removeEtude`, `setEtudeLink` and `removeEtudeLink` are available through the story CLI. Co-author access and count subjects await the shared story-time and scene projections in `worldcrafter-nxmx`, so the model can read what holds when it writes a change.
 - `setEventDetails` and `setSceneReliesOn`, and an Etude's `trajectory`, are also CLI only until `worldcrafter-zdud` gives them to the co-author. `write` keeps a trajectory it can't see.
+- `addBeat`, `setBeat`, `setBeatLinks`, `setBeatEvents`, `setBeatPressures`, `moveBeat` and `removeBeat` are CLI only until `worldcrafter-zdud` too. `read`, `remove` and `check` refuse a beat's ref, and `write` keeps a scene's beats.
 
 Three queries have no counterpart. `span` is answered by the dates `read` prints, `render` was for the CLI's own output, and `check` on a record says what `touches` did, with the prose besides.
 

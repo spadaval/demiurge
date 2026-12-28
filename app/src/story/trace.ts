@@ -39,6 +39,7 @@ import {
   isAnswered,
   type Ref,
   refExists,
+  refOwner,
   type Story,
 } from "./story";
 import { TOUCH_KINDS, type UnknownRef, whatThisTouches } from "./touches";
@@ -172,12 +173,7 @@ export function contentStems(text: string): Set<string> {
   );
 }
 
-const refKey = (ref: Ref) =>
-  JSON.stringify([
-    ref.kind,
-    ref.kind === "candidate" ? ref.questionId : "",
-    ref.id,
-  ]);
+const refKey = (ref: Ref) => JSON.stringify([ref.kind, refOwner(ref), ref.id]);
 
 const sameRef = (a: Ref, b: Ref) => refKey(a) === refKey(b);
 

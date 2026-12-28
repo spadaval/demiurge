@@ -83,6 +83,7 @@ import {
   unreadProse,
 } from "./stored-prose";
 import {
+  BEAT_LINK_KINDS,
   COUNT_DIRECTIONS,
   DRIVE_TURN_HOWS,
   GAP_KINDS,
@@ -383,6 +384,8 @@ const id = (what: string) => string(`The ${what}'s ID.`);
 const events = (what: string) => array(string(), `Event IDs: ${what}.`);
 const refs = (what: string) => array(ref(), what);
 const noArgs = object({});
+
+type AddBeatArgs = Omit<FieldsOf<"addBeat">, "index"> & { position?: number };
 
 const ACTOR_KINDS = ["person", "organization"] as const;
 
@@ -844,6 +847,89 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
       id: id("scene"),
       refs: refs("The records, any kind, candidates included."),
     }),
+  ),
+  addBeat: mutation(
+    "addBeat",
+    "Add a beat, one step of a scene, at a place among its beats, or at the end when none is given.",
+    convert<AddBeatArgs, FieldsOf<"addBeat">>(
+      object(
+        {
+          sceneId: id("scene"),
+          id: string("The beat's ID, unique in its scene."),
+          name: string(),
+          summary: string("What happens."),
+          purpose: string("What it is for."),
+        },
+        {
+          learns: string("What the reader learns."),
+          holdsBack: string("What is held back."),
+          position: fromOne("The place"),
+        },
+      ),
+      ({ position, ...beat }) =>
+        ok(position === undefined ? beat : { ...beat, index: position }),
+    ),
+  ),
+  setBeat: mutation(
+    "setBeat",
+    "Change a beat; fields left out are kept, and empty text clears learns or holdsBack.",
+    object(
+      { sceneId: id("scene"), id: id("beat") },
+      {
+        name: string(),
+        summary: string(),
+        purpose: string(),
+        learns: string(),
+        holdsBack: string(),
+        flashback: boolean(),
+        outdated: boolean(),
+      },
+    ),
+  ),
+  setBeatLinks: mutation(
+    "setBeatLinks",
+    "Set the records a beat reveals, implies, withholds, plants, paysOff or reliesOn, as setSceneLinks does for a scene. The refs replace that list ([] clears it).",
+    object({
+      sceneId: id("scene"),
+      id: id("beat"),
+      how: oneOf(BEAT_LINK_KINDS),
+      refs: refs("The records, any kind, candidates included."),
+    }),
+  ),
+  setBeatEvents: mutation(
+    "setBeatEvents",
+    "Set the events a beat shows, replacing the list ([] clears it).",
+    object({
+      sceneId: id("scene"),
+      id: id("beat"),
+      depicts: events("what the beat shows"),
+    }),
+  ),
+  setBeatPressures: mutation(
+    "setBeatPressures",
+    "Set the drives a beat puts under pressure, replacing the list ([] clears it).",
+    object({
+      sceneId: id("scene"),
+      id: id("beat"),
+      pressures: array(string(), "Drive IDs."),
+    }),
+  ),
+  moveBeat: mutation(
+    "moveBeat",
+    "Move a beat to a place among its scene's beats.",
+    convert(
+      object({
+        sceneId: id("scene"),
+        id: id("beat"),
+        position: fromOne("The place"),
+      }),
+      ({ position, ...beat }) => ok({ ...beat, index: position }),
+    ),
+  ),
+  removeBeat: mutation(
+    "removeBeat",
+    "Remove a beat and every link to it. Its paragraphs stay, in no beat.",
+    object({ sceneId: id("scene"), id: id("beat") }),
   ),
   addOpenQuestion: mutation(
     "addOpenQuestion",

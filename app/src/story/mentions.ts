@@ -14,7 +14,14 @@ import { activeStory } from "./trash";
 import { err, ok, type Result } from "neverthrow";
 import { WORLD_FRAME } from "../time/timeline";
 import { describeSpan, isYear } from "./calendar";
-import { describeRef, type Ref, refExists, type Story } from "./story";
+import {
+  beatNamed,
+  describeRef,
+  type Ref,
+  refExists,
+  refOwner,
+  type Story,
+} from "./story";
 import {
   refLabel,
   TOUCH_KINDS,
@@ -132,12 +139,7 @@ export function whatMentions(
   return ok(sortedByMatch(texts, mentions));
 }
 
-const refKey = (ref: Ref) =>
-  JSON.stringify([
-    ref.kind,
-    ref.kind === "candidate" ? ref.questionId : "",
-    ref.id,
-  ]);
+const refKey = (ref: Ref) => JSON.stringify([ref.kind, refOwner(ref), ref.id]);
 
 /**
  * Closest matches first (`MATCH_ORDER`), so a list cut short keeps the text
@@ -294,6 +296,8 @@ function nameOf(story: Story, ref: Ref): { field: string; value: string } {
             .find((q) => q.id === ref.questionId)
             ?.candidates.find((c) => c.id === ref.id)?.answer ?? "",
       };
+    case "beat":
+      return { field: "name", value: beatNamed(story, ref)?.name ?? "" };
   }
 }
 

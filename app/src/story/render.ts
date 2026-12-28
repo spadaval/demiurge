@@ -39,6 +39,9 @@ import { countSeries, seriesTexts } from "./counts";
 import { CRAFT_FIELDS, type CraftMetadata } from "./metadata";
 import { eventsInStoryOrder, membershipsInStoryOrder } from "./order";
 import {
+  type Beat,
+  beatNamed,
+  beatsOfScene,
   type DriveTurn,
   type OpenQuestion,
   questionState,
@@ -339,6 +342,8 @@ function refName(story: Story, ref: Ref): string {
       return named(story.entities.find((e) => e.id === ref.id)?.name);
     case "count":
       return named(story.counts.find((c) => c.id === ref.id)?.label);
+    case "beat":
+      return `${shortText(beatNamed(story, ref)?.name)} in the scene "${sceneTitle(story, ref.sceneId)}"`;
   }
 }
 
@@ -776,6 +781,40 @@ const SCENE_LINK_HEADS = {
   paysOff: "Pays off",
 } as const;
 
+/** A beat on one line: its name, then all it says of itself. */
+function beatText(story: Story, beat: Beat): string {
+  const refs = (head: string, names: readonly string[] | undefined) =>
+    names?.length ? sentence(`${head}: ${names.join("; ")}`) : undefined;
+  const words = (head: string, text: string | undefined) =>
+    text?.trim() ? sentence(`${head}${text}`) : undefined;
+  const more = joined([
+    beat.flashback ? "A flashback." : undefined,
+    words("", beat.summary),
+    words("For: ", beat.purpose),
+    words("The reader learns: ", beat.learns),
+    words("Held back: ", beat.holdsBack),
+    refs(
+      "Shows",
+      beat.depicts?.map((id) => eventLabel(story, id)),
+    ),
+    refs(
+      "Pressure on",
+      beat.pressures?.map((id) => driveName(story, id)),
+    ),
+    ...SCENE_LINK_KINDS.map((how) =>
+      refs(
+        SCENE_LINK_HEADS[how],
+        beat[how]?.map((ref) => refName(story, ref)),
+      ),
+    ),
+    refs(
+      "Relies on",
+      beat.reliesOn?.map((ref) => refName(story, ref)),
+    ),
+  ]);
+  return `**${named(beat.name)}**. ${more}`;
+}
+
 function sceneLines(story: Story): string[] {
   return story.scenes.flatMap((scene, i) => {
     const details = [
@@ -810,6 +849,9 @@ function sceneLines(story: Story): string[] {
     return [
       `${i + 1}. **${named(scene.title)}**.${summary}`,
       ...(more === "" ? [] : [`   ${more}`]),
+      ...beatsOfScene(story, scene.id).map((beat) =>
+        `   - ${beatText(story, beat)}`.trimEnd(),
+      ),
     ];
   });
 }

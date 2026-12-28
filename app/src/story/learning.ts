@@ -20,6 +20,7 @@ import {
   type Scene,
   type SceneLinkKind,
   type Story,
+  sameRef,
 } from "./story";
 
 /** How a scene puts something before the reader: depicting it, or a link. */
@@ -82,12 +83,6 @@ const LEARNING: readonly TellingHow[] = [
 /** `shows`, `reveals`, `pays off`. */
 export const tellingWords = (how: TellingHow): string =>
   how === "shows" ? "shows" : SCENE_LINK_WORDS[how];
-
-const sameRef = (a: Ref, b: Ref) =>
-  a.kind === b.kind &&
-  a.id === b.id &&
-  (a.kind !== "candidate" ||
-    (b.kind === "candidate" && a.questionId === b.questionId));
 
 /** The first scene that shows, reveals or implies any of `refs`. */
 function firstTold(story: Story, refs: readonly Ref[]): FirstTold | undefined {

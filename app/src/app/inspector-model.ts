@@ -10,6 +10,8 @@ import { eventsInStoryOrder } from "~/story/order";
 import { formatRef, parseRef } from "~/story/refs";
 import { describePosition } from "~/story/render";
 import {
+  BEAT_LINK_KINDS,
+  beatNamed,
   type OpenQuestion,
   questionState,
   type Ref,
@@ -531,6 +533,15 @@ export function outgoingRefs(story: Story, ref: Ref): Ref[] {
         ...[k.since, k.until].flatMap((e) =>
           e === undefined ? [] : [event(e)],
         ),
+      ];
+    }
+    case "beat": {
+      const beat = beatNamed(story, ref);
+      return [
+        scene(ref.sceneId),
+        ...(beat?.depicts ?? []).map(event),
+        ...(beat?.pressures ?? []).map(drive),
+        ...BEAT_LINK_KINDS.flatMap((how) => beat?.[how] ?? []),
       ];
     }
     case "object":

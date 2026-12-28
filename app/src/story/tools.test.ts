@@ -70,6 +70,13 @@ const writeTimes = async () =>
 
 describe("the registry", () => {
   const COMMANDS: Record<StoryCommandType, true> = {
+    addBeat: true,
+    setBeat: true,
+    setBeatLinks: true,
+    setBeatEvents: true,
+    setBeatPressures: true,
+    moveBeat: true,
+    removeBeat: true,
     setRelationship: true,
     removeRelationship: true,
     setEntityState: true,
