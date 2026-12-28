@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-oblq
 title: Build World Rules UI and Continuity custom-rule findings view
-status: building
+status: in_review
 mission: worldcrafter-whvh
 labels: []
 priority: high
