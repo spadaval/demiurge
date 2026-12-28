@@ -146,6 +146,20 @@ const BEATS: Boundary = {
   })),
 };
 
+const RULE: StoryCommand = {
+  type: "addRule",
+  id: "tide",
+  name: "Nobody crosses at high tide",
+  description: "",
+  code: "(world) => []",
+};
+const NEW_RULE: Boundary = {
+  name: "a rule of the world",
+  commands: [RULE],
+  markers: ["rule/tide", '"code":"(world) => []"'],
+  clear: [{ type: "removeRule", id: "tide" }],
+};
+
 const NEWEST_FIELDS = {
   event: ["tags", "location", "canon"],
   scene: ["reliesOn", "beats"],
@@ -155,6 +169,7 @@ const READERS: Readonly<Record<string, Reader>> = {
   "405ec020": {
     kinds: [
       "beat",
+      "rule",
       "eraConfig",
       "relationship",
       "entityState",
@@ -169,6 +184,7 @@ const READERS: Readonly<Record<string, Reader>> = {
     reviews: false,
     boundaries: [
       BEATS,
+      NEW_RULE,
       {
         name: "nesting an event",
         commands: [NEST],
@@ -229,11 +245,12 @@ const READERS: Readonly<Record<string, Reader>> = {
     ],
   },
   d2b622d0: {
-    kinds: ["beat"],
+    kinds: ["beat", "rule"],
     fields: NEWEST_FIELDS,
     reviews: true,
     boundaries: [
       BEATS,
+      NEW_RULE,
       {
         name: "tagging an event",
         commands: [wreck({ tags: ["loss", "sea"] })],

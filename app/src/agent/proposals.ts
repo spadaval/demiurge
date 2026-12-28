@@ -248,6 +248,7 @@ function proposalSnapshot(story: Story) {
   const result: Partial<Story> = { ...story };
   for (const key of [
     "beats",
+    "rules",
     "relationships",
     "entityStates",
     "etudes",

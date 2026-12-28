@@ -356,6 +356,25 @@ export type Beat = {
   pressures?: string[];
 } & { [K in BeatLinkKind]?: Ref[] } & AuthoredTimes;
 
+/**
+ * A law of the world, written as a TypeScript function that lists where the
+ * story breaks it. Its code can come from the model or from another device,
+ * so it only ever runs in the browser's sandbox (`./rules.ts`).
+ */
+export type StoryRule = {
+  id: string;
+  name: string;
+  description: string;
+  /** Whether a check of the story runs it. */
+  enabled: boolean;
+  code: string;
+  /** Absent when it has none. */
+  tags?: string[];
+} & AuthoredTimes;
+
+/** The longest code a rule can have, which bounds the work of reading it. */
+export const MAX_RULE_CODE = 50_000;
+
 /** Every field of a beat that can be absent, in the order files have them. */
 const BEAT_LISTS = ["depicts", "pressures", ...BEAT_LINK_KINDS] as const;
 
@@ -751,6 +770,8 @@ export type Story = {
   scenes: Scene[];
   /** Left out of the file when empty, as `causes` is. */
   beats: Beat[];
+  /** Left out of the file when empty, as `causes` is. */
+  rules: StoryRule[];
   books: Book[];
   chapters: Chapter[];
   openQuestions: OpenQuestion[];
@@ -825,6 +846,8 @@ export function refExists(story: StoryView, ref: Ref): boolean {
       return has(story.entities, ref.id);
     case "count":
       return has(story.counts, ref.id);
+    case "rule":
+      return has(story.rules, ref.id);
     case "candidate": {
       const { questionId, id } = ref;
       const question = story.openQuestions.find((q) => q.id === questionId);
@@ -882,6 +905,7 @@ export function newStory(premise: string, now?: number): Story {
     readerQuestions: [],
     scenes: [],
     beats: [],
+    rules: [],
     books: [],
     chapters: [],
     openQuestions: [],
@@ -1561,6 +1585,38 @@ export const BEAT_KEY = ({ sceneId, id }: Pick<Beat, "sceneId" | "id">) => [
   id,
 ];
 
+function checkRule(v: JsonRecord, at: string): Check<StoryRule> {
+  const known = checkKeys(v, at, [
+    "id",
+    "name",
+    "description",
+    "enabled",
+    "code",
+    "tags",
+    ...Object.keys(TIME_FIELDS),
+  ]);
+  if (known.isErr()) return err(known.error);
+  const { enabled } = v;
+  if (typeof enabled !== "boolean")
+    return err(`${at}.enabled must be true or false`);
+  return Result.combine([
+    checkString(v.id, `${at}.id`),
+    checkString(v.name, `${at}.name`),
+    checkString(v.description, `${at}.description`),
+    checkString(v.code, `${at}.code`),
+    v.tags === undefined ? ok(undefined) : checkStrings(v.tags, `${at}.tags`),
+    readMetadata<AuthoredTimes>(v, at, TIME_FIELDS),
+  ]).map(([id, name, description, code, tags, times]) => ({
+    ...times,
+    id,
+    name,
+    description,
+    enabled,
+    code,
+    ...(tags === undefined ? {} : { tags }),
+  }));
+}
+
 function checkVersion(v: JsonRecord, at: string): Check<Version> {
   const known = checkKeys(v, at, ["id", "event", "text", "by"]);
   if (known.isErr()) return err(known.error);
@@ -2066,6 +2122,7 @@ function checkStory(value: JsonValue): Check<Story> {
     "readerQuestions",
     "scenes",
     "beats",
+    "rules",
     "books",
     "chapters",
     "openQuestions",
@@ -2148,9 +2205,12 @@ function checkStory(value: JsonValue): Check<Story> {
       : checkIdentified(value.etudes, "etudes", checkEtude),
     checkKeyed(value.etudeLinks, "etudeLinks", checkEtudeLink, ETUDE_LINK_KEY),
     checkKeyed(value.beats, "beats", checkBeat, BEAT_KEY),
+    value.rules === undefined
+      ? ok([])
+      : checkIdentified(value.rules, "rules", checkRule),
   ]);
   if (records.isErr()) return err(records.error);
-  const [relationships, entityStates, etudes, etudeLinks, beats] =
+  const [relationships, entityStates, etudes, etudeLinks, beats, rules] =
     records.value;
   const parsedTrash =
     value.trash === undefined ? ok([]) : parseTrash(value.trash);
@@ -2263,6 +2323,7 @@ function checkStory(value: JsonValue): Check<Story> {
         readerQuestions,
         scenes,
         beats,
+        rules,
         books,
         chapters,
         openQuestions,
@@ -2358,6 +2419,7 @@ function normalized(story: Story): Story {
       }),
       BEAT_KEY,
     ),
+    rules: byId(story.rules),
     openQuestions: byId(
       story.openQuestions.map(({ superseded, ...question }) => ({
         ...question,
@@ -2438,6 +2500,7 @@ const KEY_ORDER = [
   "readerQuestions",
   "scenes",
   "beats",
+  "rules",
   "books",
   "chapters",
   "openQuestions",
@@ -2554,6 +2617,7 @@ export function serializeStory(story: Story): string {
     aliases,
     scenes,
     beats,
+    rules,
     drives,
     ...rest
   } = normalized(story);
@@ -2574,6 +2638,7 @@ export function serializeStory(story: Story): string {
       ),
     })),
     ...(beats.length === 0 ? {} : { beats }),
+    ...(rules.length === 0 ? {} : { rules }),
     ...(causes.length === 0 ? {} : { causes }),
     ...(deliberateGaps.length === 0 ? {} : { deliberateGaps }),
     ...(versions.length === 0 ? {} : { versions }),

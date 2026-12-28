@@ -42,6 +42,7 @@ export const TOUCH_KINDS: readonly TouchKind[] = [
   "entity",
   "count",
   "beat",
+  "rule",
 ];
 
 const beatLink = (how: BeatLinkKind) =>
@@ -139,6 +140,8 @@ export function refLabel(story: StoryView, ref: Ref, depth = 0): string {
         return story.entities.find((e) => e.id === ref.id)?.name ?? "";
       case "count":
         return story.counts.find((c) => c.id === ref.id)?.label ?? "";
+      case "rule":
+        return story.rules.find((r) => r.id === ref.id)?.name ?? "";
       case "beat":
         return beatNamed(story, ref)?.name ?? "";
       case "knowledge": {
@@ -595,6 +598,7 @@ function grouped(story: StoryView, links: Link[], subject: Ref): TouchGroups {
     entity: [],
     count: [],
     beat: [],
+    rule: [],
   };
   const seen = new Map<string, Touch>();
   for (const { ref, how } of links) {

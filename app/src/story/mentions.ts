@@ -296,6 +296,8 @@ function nameOf(story: StoryView, ref: Ref): { field: string; value: string } {
             .find((q) => q.id === ref.questionId)
             ?.candidates.find((c) => c.id === ref.id)?.answer ?? "",
       };
+    case "rule":
+      return { field: "name", value: find(story.rules)?.name ?? "" };
     case "beat":
       return { field: "name", value: beatNamed(story, ref)?.name ?? "" };
   }

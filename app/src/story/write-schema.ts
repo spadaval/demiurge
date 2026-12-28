@@ -480,6 +480,18 @@ export const WRITE_FIELDS = {
       },
     ),
   ),
+  rules: array(
+    object(
+      { ref: idOf("rule", "rule:id") },
+      {
+        name: text,
+        description: text,
+        code: text,
+        enabled: boolean(),
+        tags: texts,
+      },
+    ),
+  ),
   readerQuestions: array(
     object(
       { ref: idOf("readerQuestion") },

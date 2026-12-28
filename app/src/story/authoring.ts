@@ -43,6 +43,7 @@ export function stampAuthoredChange(
     beats: records(before.beats, after.beats, (beat) =>
       JSON.stringify(BEAT_KEY(beat)),
     ),
+    rules: records(before.rules, after.rules),
     folders: records(before.folders, after.folders),
     actors: records(before.actors, after.actors),
     objects: records(before.objects, after.objects),

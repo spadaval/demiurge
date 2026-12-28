@@ -87,6 +87,7 @@ const KIND_LABELS: Record<Ref["kind"], string> = {
   entity: "Article",
   count: "Quantity",
   beat: "Beat",
+  rule: "World rule",
 };
 
 export const KIND_GROUPS: Record<Ref["kind"], string> = {
@@ -104,6 +105,7 @@ export const KIND_GROUPS: Record<Ref["kind"], string> = {
   entity: "World",
   count: "Quantities",
   beat: "Beats",
+  rule: "World rules",
 };
 
 /** What kind of record `ref` is, in a word: "Character", "Place", "Object". */

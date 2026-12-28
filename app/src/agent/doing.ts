@@ -146,6 +146,7 @@ const KINDS: Readonly<
   book: { one: "a book", many: "books", named: true },
   chapter: { one: "a chapter", many: "chapters", named: true },
   beat: { one: "a beat", many: "beats", named: true },
+  rule: { one: "a world rule", many: "world rules", named: true },
   scene: { one: "a scene", many: "scenes", named: true },
   event: { one: "an event", many: "events", named: true },
   count: { one: "a quantity", many: "quantities", named: true },
@@ -202,6 +203,7 @@ const LISTS: Readonly<Record<string, readonly [Kind, string]>> = {
   chapters: ["chapter", "title"],
   scenes: ["scene", "title"],
   readerQuestions: ["readerQuestion", "question"],
+  rules: ["rule", "name"],
 };
 
 /** What a record is called, with those in Trash; null when it isn't there. */
@@ -252,6 +254,8 @@ function storedName(
         .find((c) => c.at === id)?.answer;
     case "beat":
       return whole.beats.find((b) => `${b.sceneId}/${b.id}` === id)?.name;
+    case "rule":
+      return whole.rules.find((r) => r.id === id)?.name;
     // They have no name of their own, so they are only ever counted.
     case "version":
       return at(whole.versions) && null;
@@ -481,6 +485,7 @@ export function createTeller(story: () => Story | null) {
         const at = textOf(args.at);
         const what = [
           ...(refs.includes("world") ? ["the premise"] : []),
+          ...(refs.includes("rules") ? ["how rules work"] : []),
           ...(at === ""
             ? []
             : [

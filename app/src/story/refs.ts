@@ -29,6 +29,7 @@ export const KIND_NAMES: Record<Ref["kind"], string> = {
   object: "object",
   entity: "entity",
   count: "count",
+  rule: "rule",
   beat: "beat",
 };
 

@@ -1,4 +1,5 @@
 import { sameAgentScope, scratchpadScopeMismatch } from "../agent/scope";
+import type { WorldRulesService } from "../story/rules";
 /**
  * Talk pages as typed commands: start a topic, take a turn in it, resolve,
  * archive or reopen it, rename it, and raise one as a model. The model's
@@ -127,6 +128,8 @@ export type TalkOptions = {
   prose?: ProseHost;
   /** Runs the scripts the model writes. Without it, it can write none. */
   scripts?: ScriptHost;
+  /** Runs the world's rules when the model checks the story. */
+  rules?: WorldRulesService;
   /** Epoch milliseconds. */
   now?: () => number;
   /** A new topic's ID. */
@@ -534,6 +537,7 @@ export function createTalk(options: TalkOptions): Talk {
       ...(options.complete === undefined ? {} : { complete: options.complete }),
       ...(options.prose === undefined ? {} : { prose: options.prose }),
       ...(options.scripts === undefined ? {} : { scripts: options.scripts }),
+      ...(options.rules === undefined ? {} : { rules: options.rules }),
     });
 
   // Use the same session snapshot for the stop reason and the disclosure.

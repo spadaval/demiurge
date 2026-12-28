@@ -18,8 +18,14 @@ export type RefKind =
   | "knowledge"
   | "object"
   | "entity"
-  | "count";
+  | "count"
+  | "rule";
 
+/**
+ * The kinds a stored link can name. A rule is about the story and no part of
+ * it, so nothing links to one: `rule:<id>` only says which rule to read,
+ * write or remove.
+ */
 export const REF_KINDS: readonly RefKind[] = [
   "actor",
   "drive",
