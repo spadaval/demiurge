@@ -485,6 +485,7 @@ export function createTeller(story: () => Story | null) {
         const at = textOf(args.at);
         const what = [
           ...(refs.includes("world") ? ["the premise"] : []),
+          ...(refs.includes("rules") ? ["how rules work"] : []),
           ...(at === ""
             ? []
             : [

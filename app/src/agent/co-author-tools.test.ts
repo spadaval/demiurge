@@ -9,6 +9,8 @@ import type { StorageAdapter, StoredDocument } from "../storage/types";
 import { lighthouse as fixture } from "../story/fixtures/lighthouse";
 import documentsFile from "../story/fixtures/lighthouse.documents.json";
 import { SEARCH_KINDS } from "../story/reading";
+import { ruleWorldOf, ruleWorldSnapshot } from "../story/rule-world";
+import { createWorldRules } from "../story/rules";
 import {
   addArticleDocument,
   executeStoryCommand,
@@ -17,6 +19,8 @@ import {
 } from "../story/store";
 import { runCoAuthorTool, toolTurnContent } from "./co-author-tools";
 import { type LiveCall, STORED_PROSE } from "./prose-tools";
+import { createRuleSandbox } from "./rule-sandbox";
+import { scriptInPlace } from "./script-in-place";
 
 const documents: StoredDocument[] = documentsFile;
 
@@ -38,7 +42,7 @@ beforeEach(async () => {
   };
 });
 
-async function run(name: string, args: unknown) {
+async function run(name: string, args: unknown, more: Partial<LiveCall> = {}) {
   const input: LiveCall = {
     storage,
     host: STORED_PROSE,
@@ -51,6 +55,7 @@ async function run(name: string, args: unknown) {
     },
     now: () => 5,
     log: () => [],
+    ...more,
   };
   const { result, changes } = (await runCoAuthorTool(input))._unsafeUnwrap();
   return { result, changes, said: toolTurnContent(result) };
@@ -358,6 +363,82 @@ describe("check", () => {
         ]),
       },
     });
+  });
+});
+
+describe("the world's rules", () => {
+  /** Rules of this file alone run in this process. */
+  const running = () => ({
+    rules: createWorldRules({
+      sandbox: createRuleSandbox(() => scriptInPlace),
+    }),
+  });
+  const seen = {
+    ref: "rule:seen",
+    name: "Somebody saw",
+    code: `(world: RuleWorld): RuleFinding[] => [
+  { message: "Mara is here", refs: ["actor:mara"] },
+]`,
+  };
+
+  test("read rules says how to write one, with what there is", async () => {
+    const empty = await run("read", { refs: ["rules"] });
+    // Everything a rule can call, and what it has to give back.
+    for (const word of [
+      "(world: RuleWorld): RuleFinding[]",
+      "{message: string, refs?",
+      ...Object.keys(ruleWorldOf(await ruleWorldSnapshot(fixture))),
+    ])
+      expect(empty.said).toContain(word);
+    expect(empty.said).toContain("This world has no rules yet.");
+    await run("write", { rules: [seen] });
+    expect((await run("read", { refs: ["rules"] })).said).toContain(
+      'rule:seen ("Somebody saw")',
+    );
+    const { said } = await run("read", { refs: ["rule:seen"] });
+    expect(said).toContain("Mara is here");
+    expect((await run("search", { text: "somebody saw" })).said).toStartWith(
+      "rule:seen",
+    );
+    expect((await run("remove", { refs: ["rules"] })).result.ok).toBe(false);
+  });
+
+  test("check runs what is on, and one that is off when it is asked for", async () => {
+    const bare = (await run("check", {}, running())).said;
+    expect(bare).not.toContain("rules");
+    await run("write", {
+      rules: [
+        seen,
+        { ref: "rule:bad", name: "Bad", code: "(world) => world.no()" },
+        { ref: "rule:off", name: "Off", enabled: false, code: "() => []" },
+      ],
+    });
+    const all = (await run("check", {}, running())).said;
+    expect(all).toContain("- rule:seen: Mara is here [actor:mara]");
+    expect(all).toContain('- rule:bad ("Bad") failed, so it checked nothing.');
+    expect(all).not.toContain("rule:off");
+    expect(
+      (await run("check", { refs: ["actor:mara"] }, running())).said,
+    ).toContain("- rule:seen: Mara is here");
+    expect(
+      (await run("check", { refs: ["actor:ivo"] }, running())).said,
+    ).not.toContain("rule:seen");
+    const off = (await run("check", { refs: ["rule:off"] }, running())).said;
+    expect(off).toContain("Nothing breaks what was checked.");
+    expect(off).not.toContain("rule:seen");
+  });
+
+  test("without a sandbox check names them and runs none", async () => {
+    await run("write", {
+      rules: [{ ...seen, code: "() => { while (true) {} }" }],
+    });
+    for (const args of [{}, { refs: ["rule:seen"] }]) {
+      // Where scripts can run is no place for a stored rule.
+      const { said } = await run("check", args, { scripts: scriptInPlace });
+      expect(said).toContain(
+        '- rule:seen ("Somebody saw"): not executed outside browser sandbox',
+      );
+    }
   });
 });
 

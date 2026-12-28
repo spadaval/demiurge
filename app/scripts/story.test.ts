@@ -77,6 +77,40 @@ function ok(...args: string[]): string {
 const saved = (): Story =>
   parseStory(readFileSync(file, "utf8"))._unsafeUnwrap();
 
+describe("the world's rules", () => {
+  test("are written and read, and never run, not even one without an end", () => {
+    ok("init", "A tide");
+    ok(
+      "add-rule",
+      "loop",
+      "Never ends",
+      "--code",
+      `() => { require("node:fs").writeFileSync(${JSON.stringify(join(dir, "ran"))}, ""); while (true) {} }`,
+    );
+    ok("add-rule", "quiet", "Off", "--code", "() => []", "--enabled", "no");
+    const said = ok("contradictions");
+    expect(said).toContain("No contradictions.");
+    expect(said).toContain(
+      '- rule:loop ("Never ends"): not executed outside browser sandbox',
+    );
+    expect(said).not.toContain("quiet");
+    for (const read of [
+      ["show", "rule:loop"],
+      ["list"],
+      ["render"],
+      ["gaps"],
+      ["trace", "rule:loop"],
+    ])
+      ok(...read);
+    ok("update-rule", "loop", "--name", "Still never ends");
+    expect(saved().rules.map(({ name }) => name)).toEqual([
+      "Still never ends",
+      "Off",
+    ]);
+    expect(existsSync(join(dir, "ran"))).toBe(false);
+  });
+});
+
 describe("story CLI", () => {
   test("optional metadata uses authored times, keeps notes and premise, and no-op saves leave the file untouched", () => {
     ok("init", "Keep premise");

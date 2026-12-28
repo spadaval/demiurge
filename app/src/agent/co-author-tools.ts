@@ -11,7 +11,7 @@
  * whole result stays in the session's log.
  */
 
-import { err, ok, okAsync, type Result, type ResultAsync } from "neverthrow";
+import { err, ok, okAsync, type Result, ResultAsync } from "neverthrow";
 import { projectProse } from "../content/projections";
 import { validateDocument } from "../content/schema";
 import { parseToolArguments } from "../llm/parse";
@@ -36,6 +36,7 @@ import {
   toldLines,
 } from "../story/reading";
 import { formatRef, parseRef } from "../story/refs";
+import { type RuleRun, ruleRunLines, rulesNotRun } from "../story/rules";
 import { isScratchpadId } from "../story/scratchpad-id";
 import {
   freeArticleDocumentId,
@@ -43,7 +44,7 @@ import {
   type StoryStoreError,
 } from "../story/store";
 import { storedProse } from "../story/stored-prose";
-import { type Ref, resolveRef, type Story } from "../story/story";
+import { type Ref, resolveRef, type Story, sameRef } from "../story/story";
 import {
   array,
   convert,
@@ -88,11 +89,11 @@ import {
 import { runScript } from "./script";
 import { edit, mistakes, unreadLines } from "./story-edit";
 
-/** `actor:mara`, `chapter:one`, or `world`. */
+/** `actor:mara`, `chapter:one`, `world` or `rules`. */
 const readable: Schema<Readable> = convert(
   string(),
   (text): Result<Readable, string> => {
-    if (text === "world") return ok({ kind: "world" });
+    if (text === "world" || text === "rules") return ok({ kind: text });
     const kind = text.slice(0, text.indexOf(":"));
     if (!isContainer(kind) && !isWorldKind(kind)) return parseRef(text);
     const id = idOf(kind).parse(text, "");
@@ -100,7 +101,9 @@ const readable: Schema<Readable> = convert(
   },
 );
 const removable: Schema<Removable> = convert(readable, (target) =>
-  target.kind === "world" ? err("can't be the world") : ok(target),
+  target.kind === "world" || target.kind === "rules"
+    ? err(`can't be ${target.kind}`)
+    : ok(target),
 );
 const record: Schema<Ref> = convert(readable, (target) =>
   isRecord(target) ? ok(target) : err(`must be a record, not ${target.kind}`),
@@ -117,7 +120,10 @@ const SEARCH = object(
 const READ = object(
   {},
   {
-    refs: array(readable, "Any refs, or world for the premise"),
+    refs: array(
+      readable,
+      "Any refs, world for the premise, or rules for how to write one",
+    ),
     at: string(
       'A scene: what the reader has been told before it. "end": what each scene tells, beside what really happened',
     ),
@@ -181,7 +187,7 @@ export const CO_AUTHOR_TOOLS: readonly CoAuthorTool[] = [
     "edit",
     `Save connected records together in ONE call, all or none. Links take refs, including forward refs in this call. Use kind:id (actor:mara, open-question:why, reader-question:who). Invent short IDs to create, reuse to update. Omitted fields stay. Lists replace, so read first. Clear text or refs with "", lists with [], nullable fields with null.
 In field hints ! marks required keys, bare fields are strings, [] lists, | alternatives. Use the exact keys without !. A candidate ref includes its open question ID. For deliberateGaps use a gap name from check.
-Give each detail one home. Use actors.memberOf for group ties, relationships for other enduring bonds (relationship:id, from kind to, symmetric unless inverseKind). Use entityStates for mutable location, status or heldBy (object to actor ref), one resulting value per subject and attribute at event, omit event for baseline. Numeric ranks, reputations and supplies go in counts with about refs. Arcs go in etudes (etude:id): world uses since/until events, story spans linked scenes. Add etudeLinks to scenes, events, actors, objects, entities, drives or open questions (remove:true to unlink). Steps of a scene go in beats, in order, each with the links it alone makes, which count for the scene too. reliesOn is what has to be told by then. Reserve facts for discrete secrets, truths or rules. Bios go in notes and occurrences in events. body is an article's first prose, one paragraph a line, after its notes. Only when the writer asks for the text; once it has prose, use editProse.`,
+Give each detail one home. Use actors.memberOf for group ties, relationships for other enduring bonds (relationship:id, from kind to, symmetric unless inverseKind). Use entityStates for mutable location, status or heldBy (object to actor ref), one resulting value per subject and attribute at event, omit event for baseline. Numeric ranks, reputations and supplies go in counts with about refs. Arcs go in etudes (etude:id): world uses since/until events, story spans linked scenes. Add etudeLinks to scenes, events, actors, objects, entities, drives or open questions (remove:true to unlink). Steps of a scene go in beats, in order, each with the links it alone makes, which count for the scene too. reliesOn is what has to be told by then. Reserve facts for discrete secrets, truths or rules. A law of the world that code can check goes in rules: read rules first. Bios go in notes and occurrences in events. body is an article's first prose, one paragraph a line, after its notes. Only when the writer asks for the text; once it has prose, use editProse.`,
     { ...WRITE, json: compactWriteSchema() },
     writeRecords,
   ),
@@ -205,7 +211,7 @@ Give each detail one home. Use actors.memberOf for group ties, relationships for
   tool(
     "check",
     "query",
-    "List contradictions and gaps. With refs, those about them, and the records and prose that may depend on them.",
+    "List contradictions, what breaks the world's rules, and gaps. With refs, those about them, and the records and prose that may depend on them. A rule's ref runs it.",
     CHECK,
     check,
   ),
@@ -571,6 +577,57 @@ const combine = <T, E>(
     okAsync([]),
   );
 
+/**
+ * What the world's rules say, in all or about a ref, as lines for a check. A
+ * rule asked for by its ref is tried by itself, also when it is off.
+ */
+async function ruledBy(
+  { rules, signal }: LiveCall,
+  story: Story,
+  refs: readonly Ref[],
+): Promise<(ref?: Ref) => string[]> {
+  if (rules === undefined)
+    return (ref) =>
+      rulesNotRun(
+        story,
+        ref?.kind === "rule"
+          ? story.rules.filter(({ id }) => id === ref.id)
+          : ref === undefined
+            ? undefined
+            : [],
+      );
+  const tried = story.rules.filter(({ id }) =>
+    refs.some((ref) => ref.kind === "rule" && ref.id === id),
+  );
+  const [all, alone] = await Promise.all([
+    refs.length > tried.length || refs.length === 0
+      ? rules.run(story)
+      : NOTHING_RUN,
+    tried.length > 0 ? rules.test(story, tried, signal) : NOTHING_RUN,
+  ]);
+  const said = (run: RuleRun) =>
+    run.findings.length + run.errors.length === 0
+      ? ["Nothing breaks what was checked."]
+      : ruleRunLines(run);
+  return (ref) => {
+    if (ref === undefined) return said(all);
+    if (ref.kind === "rule")
+      return said({
+        findings: alone.findings.filter(({ ruleId }) => ruleId === ref.id),
+        errors: alone.errors.filter(({ ruleId }) => ruleId === ref.id),
+      });
+    return ruleRunLines({
+      findings: all.findings.filter(({ refs }) =>
+        refs.some((each) => sameRef(each, ref)),
+      ),
+      // A rule that failed may have had something to say about it.
+      errors: all.errors,
+    });
+  };
+}
+
+const NOTHING_RUN: RuleRun = { findings: [], errors: [] };
+
 function check(
   input: LiveCall,
   { refs }: Infer<typeof CHECK>,
@@ -588,11 +645,15 @@ function check(
           ],
     );
     if (issues.length > 0) return okAsync(mistakes("check", issues, false));
-    return storedProse(input.storage, story).map((prose) => {
+    return ResultAsync.combine([
+      storedProse(input.storage, story),
+      ResultAsync.fromSafePromise(ruledBy(input, story, refs ?? [])),
+    ] as const).map(([prose, ruled]) => {
       const { lines, suspects } = checkStory(
         story,
         prose,
         refs?.length ? refs : undefined,
+        ruled,
       );
       return answer(
         input,

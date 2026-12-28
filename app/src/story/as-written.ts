@@ -89,6 +89,7 @@ export function asWritten(
   target: Readable,
 ): AsWritten | undefined {
   const story = activeStory(whole);
+  if (target.kind === "rules") return undefined;
   if (target.kind === "world")
     return {
       list: "world",

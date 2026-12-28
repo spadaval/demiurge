@@ -502,8 +502,12 @@ const RULE_ERROR_WORDS: Record<RuleRunErrorKind, string> = {
   not_run: "was not run",
 };
 
-/** The rules that are on, for a place that has no sandbox to run them in. */
-export const rulesNotRun = (story: StoryView): string[] =>
-  enabledRules(story).map(
-    (rule) => `- ${named(rule)}: not executed outside browser sandbox`,
-  );
+/**
+ * What a place with no sandbox says of the rules it would run: those that are
+ * on, unless it is told which.
+ */
+export const rulesNotRun = (
+  story: StoryView,
+  rules: readonly RunnableRule[] = enabledRules(story),
+): string[] =>
+  rules.map((rule) => `- ${named(rule)}: not executed outside browser sandbox`);

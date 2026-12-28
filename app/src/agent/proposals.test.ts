@@ -28,7 +28,12 @@ import { brokenLinks, changesOf } from "../test/change-log";
 import { fromBackup, versionsOf } from "../test/versions";
 import savedByD2b622d0 from "./fixtures/proposal-d2b622d0.json";
 import savedBefore from "./fixtures/proposals-v1.json";
-import { leaveOut, planStoryCommands, proposalNeeds } from "./proposal-plan";
+import {
+  leaveOut,
+  PROPOSAL_MUTATIONS,
+  planStoryCommands,
+  proposalNeeds,
+} from "./proposal-plan";
 import {
   createProposalService,
   loadProposal,
@@ -2306,5 +2311,58 @@ test("a typed plan guards what a scene relies on, and only where it relies on so
     value: [quay],
   });
   expect(after.has("entity/quay")).toBe(true);
+  storage.close();
+});
+
+/**
+ * A review is judged on what its commands say, and a rule's code can't be
+ * judged so. The co-author writes rules directly, with Undo.
+ */
+test("a review can neither write a rule nor refer to one", async () => {
+  const storage = createMemoryStorage();
+  const tide = {
+    id: "tide",
+    name: "The tide",
+    description: "",
+    code: "(world) => []",
+  };
+  await edit(storage, { type: "addRule", ...tide });
+  await seed(storage);
+  const before = (await value(loadStory(storage))).rules;
+  expect(PROPOSAL_MUTATIONS.filter((name) => /Rule/.test(name))).toEqual([]);
+  const pending = await value(
+    service(
+      storage,
+      sequence(
+        answer(
+          call("rule", "addRule", { ...tide, id: "other" }),
+          call("change", "updateRule", { id: "tide", code: "() => [1]" }),
+          call("out", "removeRule", { id: "tide" }),
+          call("about", "addFact", {
+            id: "law",
+            text: "The tide is a law.",
+            about: ["rule:tide"],
+          }),
+          call("fine", "addFact", { id: "fine", text: "Fine.", about: [] }),
+        ),
+        answer(),
+      ),
+    ).stage(spec),
+  );
+  expect(
+    pending.review?.effects.map(({ after }) => (after as { id: string }).id),
+  ).toEqual(["fine"]);
+  const story = await value(loadStory(storage));
+  expect(
+    planStoryCommands(
+      story,
+      [{ type: "addRule", ...tide, id: "other" }],
+      await value(loadStoryIdentities(storage)),
+    ).isErr(),
+  ).toBe(true);
+  await value(service(storage).accept(pending.id));
+  const after = await value(loadStory(storage));
+  expect(after.rules).toEqual(before);
+  expect(after.facts.map(({ id }) => id)).toEqual(["fine"]);
   storage.close();
 });

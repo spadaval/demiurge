@@ -70,6 +70,7 @@ import {
 } from "../src/story/queries";
 import { formatRef, gapName, KIND_NAMES, parseRef } from "../src/story/refs";
 import { RENDER_SECTION_NAMES, wordCount } from "../src/story/render";
+import { rulesNotRun } from "../src/story/rules";
 import {
   COUNT_DIRECTIONS,
   type CountDirection,
@@ -2592,7 +2593,7 @@ export const READS: Record<ReadName, Spec> = {
     group: "Start and read",
     args: [],
     summary:
-      "Timeline problems, effects placed before their causes, circles of causes, knowledge that ends before it starts, and open questions marked as conflicts.",
+      "Timeline problems, effects placed before their causes, circles of causes, knowledge that ends before it starts, and open questions marked as conflicts. The world's rules that are on are named and not run: a rule is code, and only the app's sandbox in the browser runs it.",
     example: ["contradictions"],
   },
   render: {
@@ -3048,7 +3049,8 @@ function runRead(
     case "gaps":
       return ok(gapsQuery(story).lines);
     case "contradictions":
-      return ok(contradictionsQuery(story).lines);
+      // A rule is code from anywhere, and this process keeps nothing in.
+      return ok([...contradictionsQuery(story).lines, ...rulesNotRun(story)]);
     case "render":
       return renderQuery(story, a.list("section"))
         .mapErr(queryFailure)

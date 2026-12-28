@@ -29,6 +29,8 @@ import {
   wikiQuery,
 } from "./queries";
 import { describe, formatRef, gapName, parseRef, refKey } from "./refs";
+import { ruleHelpLines } from "./rule-help";
+import { enabledRules } from "./rules";
 import { beatsOfScene, type Ref, refExists, type Story } from "./story";
 import type { Prose, Suspect } from "./trace";
 import { activeStory } from "./trash";
@@ -41,21 +43,29 @@ import {
 } from "./world-refs";
 import { type ContainerKind, isContainer, nameOf } from "./write-schema";
 
-/** A record, a book, a chapter, a folder, or the world itself. */
+/**
+ * A record, a book, a chapter, a folder, or the world itself. `rules` is how
+ * to write one, with those there are (`./rule-help.ts`).
+ */
 export type Readable =
   | WorldTarget
   | Ref
   | { kind: ContainerKind; id: string }
-  | { kind: "world" };
+  | { kind: "world" }
+  | { kind: "rules" };
+
+/** What `read` takes that has no ID. */
+const isWhole = (
+  target: Readable,
+): target is Extract<Readable, { kind: "world" | "rules" }> =>
+  target.kind === "world" || target.kind === "rules";
 
 export const isRecord = (target: Readable): target is Ref =>
-  target.kind !== "world" &&
-  !isContainer(target.kind) &&
-  !isWorldKind(target.kind);
+  !isWhole(target) && !isContainer(target.kind) && !isWorldKind(target.kind);
 
 export const readableText = (target: Readable): string =>
-  target.kind === "world"
-    ? "world"
+  isWhole(target)
+    ? target.kind
     : isRecord(target)
       ? formatRef(target)
       : nameOf(target.kind, target.id);
@@ -70,7 +80,7 @@ const containerOf = (story: Story, kind: ContainerKind, id: string) =>
 
 /** Whether what a ref names is there, and not in Trash. */
 export const isThere = (story: Story, target: Readable): boolean =>
-  target.kind === "world" ||
+  isWhole(target) ||
   (isRecord(target)
     ? refExists(activeStory(story), target)
     : writeRecord(story, target) !== undefined);
@@ -224,6 +234,7 @@ function asWritten(story: Story, ref: Ref, line: string): string {
 /** One record in full, with what names it. It has to be there. */
 export function readLines(whole: Story, target: Readable): string[] {
   const story = activeStory(whole);
+  if (target.kind === "rules") return ruleHelpLines(story);
   if (target.kind === "world")
     return [
       "world",
@@ -425,8 +436,8 @@ export function allOf(whole: Story, kind?: SearchKind): Readable[] {
 
 /** One record on a line: its ref, and its name or how it starts. */
 export const headOf = (story: Story, target: Readable): string =>
-  target.kind === "world"
-    ? "world"
+  isWhole(target)
+    ? target.kind
     : isRecord(target)
       ? describe(story, target)
       : isContainer(target.kind)
@@ -626,12 +637,14 @@ function names(value: unknown, ref: Ref): boolean {
 
 /**
  * Everything that disagrees and every gap, or only what is about `refs`, with
- * what may depend on them.
+ * what may depend on them. `ruled` says what the world's rules found, in all
+ * or about one ref, since they run elsewhere (`./rules.ts`).
  */
 export function checkStory(
   whole: Story,
   source: ProseSource & { readonly prose: readonly Prose[] },
   refs?: readonly Ref[],
+  ruled: (ref?: Ref) => readonly string[] = () => [],
 ): { lines: string[]; suspects: Suspect[] } {
   const story = activeStory(whole);
   const all = storyContradictions(story);
@@ -641,6 +654,9 @@ export function checkStory(
         "Contradictions, kept until there is a good way through:",
         ...contradictionReport(all).lines,
         "",
+        ...(enabledRules(story).length === 0
+          ? []
+          : ["The rules of this world:", ...ruled(), ""]),
         "Gaps:",
         ...gapsQuery(story).lines,
       ],
@@ -648,6 +664,13 @@ export function checkStory(
     };
   const suspects: Suspect[] = [];
   const lines = refs.flatMap((ref, i) => {
+    // Nothing links to a rule, so it can only be tried.
+    if (ref.kind === "rule")
+      return [
+        ...(i === 0 ? [] : [""]),
+        `${describe(story, ref)}:`,
+        ...ruled(ref),
+      ];
     // A contradiction holds the IDs of what it is between, wherever it does.
     const between = all.filter(({ message: _, ...found }) => names(found, ref));
     const gaps = storyGaps(story).filter(
@@ -657,6 +680,7 @@ export function checkStory(
       ...(i === 0 ? [] : [""]),
       `${describe(story, ref)}:`,
       ...contradictionReport(between).lines,
+      ...ruled(ref),
       ...gaps.map((gap) => `- gap: ${gap.message} [${gapName(gap.kind)}]`),
       ...traceQuery(story, ref, source).match(
         ({ lines, data }) => {

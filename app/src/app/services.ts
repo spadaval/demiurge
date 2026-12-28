@@ -1,11 +1,13 @@
 import { err, ok } from "neverthrow";
 import { type Account, noAccount } from "~/account/account";
 import { createAgentDefaultsStore } from "~/agent/defaults";
+import { createRuleSandbox } from "~/agent/rule-sandbox";
 import { createScriptSandbox } from "~/agent/script-sandbox";
 import { createProviderStore } from "~/generate/providers";
 import { createSharedSettings } from "~/generate/shared-settings";
 import { createLayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
+import { createWorldRules } from "~/story/rules";
 import { registerTrashGuard, watchBeats } from "~/story/store";
 import { trashedDocuments } from "~/story/trash";
 import { prepareWiki } from "~/story/wiki";
@@ -132,6 +134,7 @@ export async function createAppServices(
   const defaults = createAgentDefaultsStore(keyValue, workspace.worldId);
   // Talk turns write the bible through the bible service's storage, so what
   // the model changes shows in open scenes and the World inspector at once.
+  const rules = createWorldRules({ sandbox: createRuleSandbox() });
   const talk = createAppTalk({
     storage: bible.storage,
     behindText,
@@ -158,6 +161,7 @@ export async function createAppServices(
     // Called once a message is sent, when everything here has been made.
     subject: (id) => coAuthor.settle(id),
     scripts: createScriptSandbox(),
+    rules,
     // An agent reads what is on the page, and writes under it as an undo does.
     prose: {
       live: (id) =>
@@ -445,6 +449,7 @@ export async function createAppServices(
     generation,
     trees,
     talk,
+    rules,
     coAuthor,
     titleDrafts,
     worldFile: createWorldFile({
