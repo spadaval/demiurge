@@ -11,6 +11,7 @@ import lighthouseFile from "../src/story/fixtures/lighthouse.story.json";
 import { longStory } from "../src/story/fixtures/long-story";
 import { RULE_WORLDS } from "../src/story/fixtures/rule-worlds";
 import { RULE_TEMPLATES } from "../src/story/rule-templates";
+import { readRule } from "../src/story/rule-types";
 import { ruleWorldSnapshot } from "../src/story/rule-world";
 import { type RunnableRule, runWorldRules } from "../src/story/rules";
 import { loadStory } from "../src/story/store";
@@ -59,7 +60,15 @@ async function watched<T>(work: () => Promise<T>) {
 }
 
 const ruled = (story: Story, rules: readonly RunnableRule[]) =>
-  runWorldRules(story, { sandbox: createRuleSandbox(), rules });
+  runWorldRules(story, {
+    // The app reads a rule's code in a worker of its build, which this page
+    // hasn't. The turn at the end of the trial goes through that one.
+    sandbox: createRuleSandbox(createScriptSandbox, async ({ code }) => ({
+      kind: "done",
+      value: readRule(code),
+    })),
+    rules,
+  });
 
 const trial = {
   /** These rules at once on a story, as a check of a world runs them. */

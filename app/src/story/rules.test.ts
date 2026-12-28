@@ -34,6 +34,7 @@ const found = (message: string): RuleJobEnd => ({
 function answering(answer: (job: RuleJob) => RuleJobEnd | Promise<RuleJobEnd>) {
   const jobs: RuleJob[] = [];
   const sandbox: RuleSandbox = {
+    read: async ({ code }) => ({ kind: "done", value: code }),
     async run(job) {
       jobs.push(job);
       return answer(job);
@@ -192,6 +193,24 @@ describe("what doesn't run rules", () => {
       rulesNotRun(withRules(rule("a"), rule("b", { enabled: false }))),
     ).toEqual(['- rule:a ("Rule a"): not executed outside browser sandbox']);
     expect([RULE_MS, RULES_MS]).toEqual([2_000, 5_000]);
+  });
+
+  test("what reads code is in its worker, and not in the page's own files", async () => {
+    const root = new URL("..", import.meta.url).pathname;
+    const importing: Record<string, string[]> = { sucrase: [], readRule: [] };
+    for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan(root)) {
+      if (file.includes(".test.")) continue;
+      const text = await Bun.file(root + file).text();
+      if (/from "sucrase"|import\("sucrase"\)/.test(text))
+        importing.sucrase?.push(file);
+      if (/import \{[^}]*readRule[^}]*\} from/.test(text))
+        importing.readRule?.push(file);
+    }
+    expect(importing.sucrase).toEqual(["story/rule-types.ts"]);
+    expect(importing.readRule?.sort()).toEqual([
+      "agent/rule-types-worker.ts",
+      "agent/rules-in-place.ts",
+    ]);
   });
 
   test("the story's own files don't import what runs code", async () => {

@@ -17,7 +17,7 @@ A finding is `{ message, refs }`. A rule can return at most 500, and anything el
 
 Its code can come from the model, from another device or from a file somebody sent. So it runs only in the sandbox that the co-author's scripts have ([Scripts](story-agent.md#scripts)), with nothing to call.
 
-- `app/src/story/rules.ts` runs no code. It takes a `RuleSandbox`, and has none of its own. `app/src/agent/rule-sandbox.ts` is the browser's.
+- `app/src/story/rules.ts` runs no code and reads none. It takes a `RuleSandbox`, and has none of its own. `app/src/agent/rule-sandbox.ts` is the browser's.
 - Outside a browser there is none, so rules aren't run there. The CLI's `contradictions` and a co-author without a sandbox name the rules that are on as "not executed outside browser sandbox". `script-in-place.ts` keeps nothing in, and is for tests on rules they wrote themselves. The co-author's `rules` is apart from its `scripts` for that reason.
 - A rule can take hold of the port its worker answers through, and send what it likes. That gains it nothing: whatever arrives is read as data, and only plain text and refs are kept of it. The first message that isn't an answer ends the run, since one that never stops sending would keep the page busy.
 - What it returns is never run, shown as HTML or stored.
@@ -32,7 +32,7 @@ A failure is about the rule and not the story: `RuleRunError` names the rule, th
 |---|---|
 | `syntax` | The code can't be read, or isn't one function. |
 | `runtime` | It threw. |
-| `timeout` | It took longer than 2 seconds. |
+| `timeout` | Reading and running it took longer than 2 seconds. |
 | `invalid_return` | It returned something else than findings. |
 | `not_run` | It never started: the run's 5 seconds were used up, there was nowhere to run it, or what strips the types couldn't be loaded. |
 
@@ -44,7 +44,7 @@ Four rules run at a time, so one that never ends doesn't hold up the others.
 
 ## Types
 
-`sucrase` takes the types out. It is a part of the app of its own (46 kB compressed), loaded when a rule is first run. Nothing checks the types: a wrong name shows as a `runtime` error or as a rule that finds nothing.
+`sucrase` takes the types out (`app/src/story/rule-types.ts`). It is in a worker of its own (46 kB compressed), started when a rule is run and never before. That worker is there because code can be written to take hours to read: 40 nested `<T>(a = ` do. In a worker, reading ends with the rule's 2 seconds. It is no sandbox, and needs none, since reading code runs none of it. Nothing checks the types: a wrong name shows as a `runtime` error or as a rule that finds nothing.
 
 ## Starting from one
 

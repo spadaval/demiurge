@@ -19,7 +19,7 @@ import {
 } from "../story/store";
 import { runCoAuthorTool, toolTurnContent } from "./co-author-tools";
 import { type LiveCall, STORED_PROSE } from "./prose-tools";
-import { createRuleSandbox } from "./rule-sandbox";
+import { rulesInPlace } from "./rules-in-place";
 import { scriptInPlace } from "./script-in-place";
 
 const documents: StoredDocument[] = documentsFile;
@@ -369,9 +369,7 @@ describe("check", () => {
 describe("the world's rules", () => {
   /** Rules of this file alone run in this process. */
   const running = () => ({
-    rules: createWorldRules({
-      sandbox: createRuleSandbox(() => scriptInPlace),
-    }),
+    rules: createWorldRules({ sandbox: rulesInPlace }),
   });
   const seen = {
     ref: "rule:seen",

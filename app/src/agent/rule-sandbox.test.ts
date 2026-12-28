@@ -34,9 +34,10 @@ import {
 } from "../story/world-state";
 import { compareEvents, compileChronology } from "../time/chronology";
 import { createRuleSandbox } from "./rule-sandbox";
+import { rulesInPlace } from "./rules-in-place";
 import { scriptInPlace } from "./script-in-place";
 
-const sandbox = createRuleSandbox(() => scriptInPlace);
+const sandbox = rulesInPlace;
 
 const rule = (code: string, id = "r") => ({ id, name: `Rule ${id}`, code });
 
@@ -233,13 +234,13 @@ describe("a rule that fails", () => {
   test("what a rule sends through the port itself is no answer", async () => {
     // It takes the port as the worker answers, and says that all is well.
     const steal = (sent: string): RuleSandbox =>
-      createRuleSandbox(() => ({
-        run: (script) =>
-          scriptInPlace.run({
-            ...script,
-            code: `return ${sent};`,
-          }),
-      }));
+      createRuleSandbox(
+        () => ({
+          run: (script) =>
+            scriptInPlace.run({ ...script, code: `return ${sent};` }),
+        }),
+        rulesInPlace.read,
+      );
     for (const sent of [
       "null",
       "[]",

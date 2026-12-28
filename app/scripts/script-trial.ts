@@ -30,6 +30,8 @@ const built = await Bun.build({
   ],
   target: "browser",
   format: "iife",
+  // It is no module there. Only the app's own build has a use for it.
+  define: { "import.meta.url": "location.href" },
 });
 const inPage = await built.outputs[0]?.text();
 
@@ -47,6 +49,8 @@ await remove({ refs: ["scene:confession"] });
 await write({ rules: [
   { ref: "rule:dawn", name: "Dawn is told", code: "(world: RuleWorld): RuleFinding[] => world.sceneAt('dawn') ? [{ message: 'Dawn has ' + world.story.scenes.length + ' scenes', refs: ['scene:dawn'] }] : []" },
   { ref: "rule:wrong", name: "Wrong", code: "(world: RuleWorld) => {\\n  return world.nothing();\\n}" },
+  // Read on the page itself, this would hold it for hours.
+  { ref: "rule:deep", name: "Deep", code: "() => " + "<T>(a = ".repeat(40) + "1" + ")".repeat(40) },
 ] });
 for (const line of await check()) console.log(line);
 return "All done.";`;
@@ -460,6 +464,7 @@ async function theTurn() {
   for (const line of [
     "- rule:dawn: Dawn has 3 scenes [scene:dawn]",
     "failed, so it checked nothing. Line 2: TypeError",
+    "Its code can't be read in time.",
   ])
     expect(
       `the check should say ${line}`,

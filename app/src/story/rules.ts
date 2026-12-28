@@ -13,6 +13,7 @@
 import { hashRecord } from "../storage/canonical";
 import { createStore, type Store } from "../workspace/store";
 import { formatRef, parseRef } from "./refs";
+import type { RuleMistake } from "./rule-types";
 import {
   type RuleWorldSnapshot,
   ruleWorldOf,
@@ -57,6 +58,14 @@ export type RuleJobEnd =
 
 /** A place where code reaches nothing but what it is given. */
 export interface RuleSandbox {
+  /**
+   * What `readRule` (`./rule-types.ts`) makes of a rule's code. That runs none
+   * of it, but code can be written to take hours to read, so this too is done
+   * where it can be stopped.
+   */
+  read(
+    job: Omit<RuleJob, "program" | "given"> & { code: string },
+  ): Promise<RuleJobEnd>;
   run(job: RuleJob): Promise<RuleJobEnd>;
 }
 
@@ -210,6 +219,16 @@ function findingsOf(rule: RunnableRule, found: unknown): Outcome {
   return findings;
 }
 
+/** What `readRule` says is wrong with the code. */
+const mistakeOf = (value: unknown): Failure => {
+  const { message, line } = value as RuleMistake;
+  return {
+    kind: "syntax",
+    message: cut(message),
+    ...(line === undefined ? {} : { line }),
+  };
+};
+
 const KINDS: readonly unknown[] = ["syntax", "runtime", "invalid_return"];
 
 /** What the sandbox sent back for a rule. All of it can be the rule's work. */
@@ -252,51 +271,6 @@ export interface RunRules {
 export const enabledRules = (story: Pick<StoryView, "rules">): StoryRule[] =>
   story.rules.filter(({ enabled }) => enabled);
 
-type Strip = (code: string) => string | Failure;
-
-/** `(world: RuleWorld): RuleFinding[] =>`, before a body in braces. */
-const ARROW = /^\s*\([^()]*\)\s*(?::[^=(){}]*)?=>(?=\s*\{)/;
-
-/** Loaded when a rule is first run, so that a world without one never does. */
-async function typeStripper(): Promise<Strip> {
-  const { transform } = await import("sucrase");
-  const start = "const rule = ";
-  const strip = (code: string) =>
-    transform(`${start}${code}\n;`, {
-      transforms: ["typescript"],
-      disableESTransforms: true,
-    });
-  const mistakeIn = (code: string): string | null => {
-    try {
-      strip(code);
-      return null;
-    } catch (cause) {
-      return cause instanceof Error ? cause.message : String(cause);
-    }
-  };
-  return (code) => {
-    const mistake = mistakeIn(code);
-    if (mistake === null)
-      return strip(code).code.slice(start.length).replace(/\n;$/, "");
-    // It gives up on an arrow function at its first line, wherever the mistake
-    // is. The same body in a plain function shows the place.
-    const text =
-      mistakeIn(
-        code.replace(
-          ARROW,
-          (head) => `function (world)${head.replace(/[^\n]/g, "")}`,
-        ),
-      ) ?? mistake;
-    // `Unexpected token (3:5)`, the lines as the code has them.
-    const line = /\((\d+):\d+\)/.exec(text)?.[1];
-    return {
-      kind: "syntax",
-      message: `${text.replace(/\s*\(\d+:\d+\)/, "").replace(/^Error transforming [^:]*: /, "")}. The code has to be one function: (world: RuleWorld): RuleFinding[] => { … }`,
-      ...(line === undefined ? {} : { line: Number(line) }),
-    };
-  };
-}
-
 /**
  * Runs rules on a story and says what they found. It never throws: a rule
  * that fails, and one that couldn't be run, is an error that names it, and
@@ -316,64 +290,38 @@ export async function runWorldRules(
   if (rules.length === 0) return { findings: [], errors: [] };
   const outcomes = new Map<RunnableRule, Outcome>();
   const notRun = (message: string): Failure => ({ kind: "not_run", message });
-  let strip: Strip | null = null;
-  try {
-    strip = await typeStripper();
-  } catch {
-    // Offline, and this part of the app was never fetched.
-    for (const rule of rules)
-      outcomes.set(
-        rule,
-        notRun("What rules need to run could not be loaded. Try again online."),
+  const world = JSON.stringify(
+    (await ruleWorldSnapshot(story)) satisfies RuleWorldSnapshot,
+  );
+  const until = performance.now() + limits.run;
+  const work = async (rule: RunnableRule): Promise<Outcome> => {
+    const begun = performance.now();
+    if (signal?.aborted) return notRun("The run was stopped.");
+    if (until - begun < limits.run * TOO_LITTLE)
+      return notRun(
+        `The other rules used up the ${limits.run / 1000} seconds of the run.`,
       );
-  }
-  if (strip !== null) {
-    const ready: { rule: RunnableRule; code: string }[] = [];
-    for (const rule of rules) {
-      const code = strip(rule.code);
-      if (typeof code === "string") ready.push({ rule, code });
-      else outcomes.set(rule, code);
-    }
-    if (ready.length > 0) {
-      const world = JSON.stringify(
-        (await ruleWorldSnapshot(story)) satisfies RuleWorldSnapshot,
-      );
-      const until = performance.now() + limits.run;
-      const next = ready.values();
-      const work = async () => {
-        for (const { rule, code } of next) {
-          const left = until - performance.now();
-          outcomes.set(
-            rule,
-            signal?.aborted
-              ? notRun("The run was stopped.")
-              : left < limits.run * TOO_LITTLE
-                ? notRun(
-                    `The other rules used up the ${limits.run / 1000} seconds of the run.`,
-                  )
-                : outcomeOf(
-                    rule,
-                    await sandbox
-                      .run({
-                        program: RULE_PROGRAM,
-                        given: `{"code":${JSON.stringify(code)},"snapshot":${world}}`,
-                        ms: Math.min(limits.rule, left),
-                        signal,
-                      })
-                      .catch(
-                        (cause: unknown): RuleJobEnd => ({
-                          kind: "failed",
-                          why: "unavailable",
-                          message: String(cause),
-                        }),
-                      ),
-                  ),
-          );
-        }
-      };
-      await Promise.all(Array.from({ length: AT_ONCE }, work));
-    }
-  }
+    const last = Math.min(until, begun + limits.rule);
+    const left = () => Math.max(1, last - performance.now());
+    const read = await sandbox.read({ code: rule.code, ms: left(), signal });
+    if (read.kind === "failed") return outcomeOf(rule, read);
+    if (typeof read.value !== "string") return mistakeOf(read.value);
+    const given = `{"code":${JSON.stringify(read.value)},"snapshot":${world}}`;
+    return outcomeOf(
+      rule,
+      await sandbox.run({ program: RULE_PROGRAM, given, ms: left(), signal }),
+    );
+  };
+  const next = rules.values();
+  await Promise.all(
+    Array.from({ length: AT_ONCE }, async () => {
+      for (const rule of next)
+        outcomes.set(
+          rule,
+          await work(rule).catch((cause: unknown) => notRun(String(cause))),
+        );
+    }),
+  );
   const findings: WorldRuleFinding[] = [];
   const errors: RuleRunError[] = [];
   for (const rule of rules) {
