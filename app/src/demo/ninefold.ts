@@ -13,6 +13,7 @@
  */
 
 import type { ResultAsync } from "neverthrow";
+import { runOrigin } from "~/agent/runner";
 import { REQUEST_BUDGET } from "~/app/generation";
 import type { LayerSource } from "~/app/layers";
 import { createLayerSource } from "~/app/layers";
@@ -33,6 +34,7 @@ import type { LayerMark, SceneLayers } from "~/layers/model";
 import { LAYERS } from "~/layers/model";
 import type { Fetch } from "~/llm/types";
 import { createMemoryStorage } from "~/storage/memory";
+import { recordedAs } from "~/storage/origin";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
 import type { ArticleRef, StoryCommand } from "~/story/commands";
 import { formatRef } from "~/story/refs";
@@ -460,11 +462,17 @@ export function memoryKeyValue(
  * Seeds the demo world. With `allLayers`, every layer starts on (Subtext
  * opted into 4.2), for looking at the full apparatus; with `stall`, the
  * demo model stops half-way through its answer and waits, and with `refuse`
- * it answers nothing.
+ * it answers nothing. With `agent`, a co-author
+ * wrote a paragraph of 4.2.
  */
 export async function seedDemoWorld(
   worldId: string,
-  options: { allLayers: boolean; stall?: boolean; refuse?: boolean },
+  options: {
+    allLayers: boolean;
+    stall?: boolean;
+    refuse?: boolean;
+    agent?: boolean;
+  },
 ): Promise<DemoWorld> {
   const storage = createMemoryStorage();
   const now = 1_760_000_000_000;
@@ -625,6 +633,29 @@ export async function seedDemoWorld(
   // What the beats tell and set up, through the story's own commands.
   for (const command of SEALED_DOOR_LINKS)
     await unwrap(executeStoryCommand(storage, command, now), command.type);
+  if (options.agent) {
+    // It was something else until then, so the log has the co-author's change.
+    const scene = SCENES.flat().find(({ id }) => id === DEMO_SCENE);
+    const save = (ardelia: string, by: StorageAdapter) =>
+      by.documents.save({
+        id: DEMO_SCENE,
+        title: scene?.title ?? "",
+        content: (scene?.content ?? []).map((block) =>
+          JSON.stringify(block).includes('"p-ardelia"')
+            ? p("p-ardelia", ardelia)
+            : block,
+        ),
+        updatedAt: now,
+      });
+    await unwrap(save("Ardelia said nothing.", storage), "the older text");
+    await unwrap(
+      save(
+        SEALED_DOOR_ARDELIA,
+        recordedAs(storage, runOrigin("demo-agent", 1)),
+      ),
+      "the co-author's text",
+    );
+  }
   const tide = SEALED_DOOR_TIDE;
   await unwrap(
     storage.annotations.save(

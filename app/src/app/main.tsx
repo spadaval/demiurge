@@ -206,8 +206,9 @@ async function openWorld(root: HTMLElement): Promise<Opened | null> {
  * `?demo` opens the synthetic demo world in memory instead of the real one
  * (`?demo&layers=all` with every layer on, `&measure` to time the layer
  * toggles, `&generate=request|send` to press Prompt (and Send) with
- * the demo's canned model, `&stall` to stop that model half-way, and
- * `&refuse` to have it refuse to answer). Its code is loaded only then.
+ * the demo's canned model, `&stall` to stop that model half-way, `&refuse`
+ * to have it refuse to answer, and `&agent` for a paragraph a co-author
+ * wrote). Its code is loaded only then.
  */
 async function openDemo(params: URLSearchParams): Promise<Opened> {
   const demo = await import("~/demo/ninefold");
@@ -215,6 +216,7 @@ async function openDemo(params: URLSearchParams): Promise<Opened> {
     allLayers: params.get("layers") === "all",
     stall: params.has("stall"),
     refuse: params.has("refuse"),
+    agent: params.has("agent"),
   });
   return {
     worldId: "default",

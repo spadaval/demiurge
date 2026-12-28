@@ -586,6 +586,11 @@ button.beat-ghost:hover:not(:disabled) {
   .beat-here-anchor {
     display: none;
   }
+
+  /* Room for "+ Add a beat", which comes after the text and before them. */
+  .sheet:has(.beats-add) > .gloss-column:has(.gloss-note[data-visible="true"]) {
+    margin-top: 44px;
+  }
 }
 
 @container pane (max-width: 839px) {

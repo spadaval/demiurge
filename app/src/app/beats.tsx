@@ -9,6 +9,7 @@
  * text alone has no trace of them. A folded beat's paragraphs are hidden by
  * CSS and stay in the document (`beat-folding.ts`).
  */
+
 import {
   ArrowDown,
   ArrowUp,
@@ -79,6 +80,7 @@ import {
   describePassageError,
   topBlockText,
 } from "./passages-model";
+import { proseMoved, useProseMoves } from "./prose-moves";
 import { beatBrief, hasText, updateWriting } from "./writing-work";
 import "./beats.css";
 
@@ -203,6 +205,24 @@ export function Beats({
     const blocks = beatAnchoredBlocks(state, item.id);
     return hasText(blocks) ? blocks.map((b) => b.id) : [];
   };
+  /** The empty line a beat without text has, where its text will go. */
+  const lineOf = (item: Item): string | null => {
+    if (item.kind !== "beat" || textOf(item).length > 0) return null;
+    const own = beatAnchoredBlocks(state, item.id).find(
+      ({ id }) => !hidden.has(id),
+    );
+    if (own) return own.id;
+    // A page's only line is the first beat's, until one has it.
+    const [only, more] = state.liveBlocks;
+    return only &&
+      !more &&
+      !hidden.has(only.id) &&
+      (state.anchors[only.id] ?? null) === null &&
+      !hasText([only]) &&
+      items.find(({ kind }) => kind === "beat") === item
+      ? only.id
+      : null;
+  };
   /** The block an item without text follows, as its draft will. */
   const follows = (item: Item): string | null => {
     if (item.kind === "beat") return placeOfBeat(state, item.id);
@@ -233,7 +253,22 @@ export function Beats({
     const indexes = new Map(children.map(({ id }, i) => [String(id), i]));
     const tops = new Map<string, number>();
     const room = new Map<string, number>();
-    for (const item of items) {
+    /** The paragraphs a header already follows. */
+    const followed = new Set<string>();
+    const elementOf = (index: number) => {
+      const node = children[index];
+      try {
+        return (node && editor.api.toDOMNode(node)) ?? null;
+      } catch {
+        // Put in from outside the editor and not drawn yet.
+        return null;
+      }
+    };
+    const single =
+      children.length === 1
+        ? items.findIndex((item) => lineOf(item) !== null)
+        : -1;
+    for (const [i, item] of items.entries()) {
       const card = box.querySelector<HTMLElement>(
         `[data-beat="${CSS.escape(item.id)}"]`,
       );
@@ -241,66 +276,60 @@ export function Beats({
       const slotted = box.querySelector<HTMLElement>(
         `[data-ghost="${CSS.escape(item.id)}"]`,
       );
-      const [first] = textOf(item);
+      const line = lineOf(item);
+      const first = textOf(item)[0] ?? line ?? undefined;
       // The paragraph in sight that it comes after: -1 before them all.
       const after = first === undefined ? follows(item) : null;
       let by =
         first !== undefined
           ? (indexes.get(first) ?? 0) - 1
-          : after === null
+          : i < single
             ? -1
-            : (indexes.get(after) ?? -1);
+            : after === null
+              ? -1
+              : (indexes.get(after) ?? -1);
       while (hidden.has(String(children[by]?.id))) by--;
       const node = children[by];
-      let previous: HTMLElement | null = null;
-      try {
-        previous = (node && editor.api.toDOMNode(node)) ?? null;
-      } catch {
-        // Put in from outside the editor and not drawn yet.
-      }
+      const previous = elementOf(by);
       // It is measured again once it is, and until then there is no place.
       if (node && !previous) return;
       const key = previous ? String(node?.id) : "";
       const taken = room.get(key) ?? 0;
-      // An empty line of its own is where its text goes, as is the only
-      // line of a page with nothing on it.
-      const over =
-        previous !== null &&
-        !room.has(key) &&
-        first === undefined &&
-        (children.length === 1 || state.anchors[key] === item.id) &&
-        !hasText(state.liveBlocks.filter((block) => block.id === key))
-          ? previous.offsetHeight + PARAGRAPH_GAP
-          : 0;
-      const above = previous && taken === 0 && over === 0 ? ABOVE : 0;
+      const above = previous && !followed.has(key) ? ABOVE : 0;
+      followed.add(key);
       const top =
         (previous
           ? Math.round(previous.getBoundingClientRect().bottom - base) +
-            PARAGRAPH_GAP -
-            over
+            PARAGRAPH_GAP
           : 0) +
         taken +
         above;
       const { offsetHeight } = card;
       const shown = first !== undefined && !hidden.has(first);
+      const slot = slotted?.offsetHeight ?? 0;
       room.set(
         key,
-        Math.max(
-          0,
-          taken +
-            above +
-            offsetHeight +
-            (slotted?.offsetHeight ?? 0) +
-            (shown
-              ? BELOW
-              : slotted || (first !== undefined && view === "both")
-                ? PARAGRAPH_GAP
-                : BETWEEN) -
-            over,
-        ),
+        taken +
+          above +
+          offsetHeight +
+          (line === null ? slot : 0) +
+          (shown
+            ? BELOW
+            : slotted || (first !== undefined && view === "both")
+              ? PARAGRAPH_GAP
+              : BETWEEN),
       );
       tops.set(item.id, top);
-      if (slotted) tops.set(`ghost:${item.id}`, top + offsetHeight);
+      if (!slotted) continue;
+      // The prompt lies on the beat's own empty line, and the caret blinks
+      // in it. A draft that arrives there can be taller than the line.
+      tops.set(
+        `ghost:${item.id}`,
+        top + offsetHeight + (line === null ? 0 : BELOW),
+      );
+      const own = line === null ? undefined : indexes.get(line);
+      const more = slot - (elementOf(own ?? -1)?.offsetHeight ?? slot);
+      if (line !== null && more > 0) room.set(line, more);
     }
     const prose = box.parentElement?.querySelector(".prose");
     if (prose)
@@ -313,20 +342,7 @@ export function Beats({
   };
   // Before paint: a beat is never seen anywhere but in its place.
   useLayoutEffect(() => measure.current());
-  useEffect(() => {
-    const box = root.current;
-    const sheet = box?.closest(".sheet");
-    if (!box || !sheet || typeof ResizeObserver === "undefined") return;
-    // Now, so that a header moves in the same frame as the text around it.
-    const observer = new ResizeObserver(() =>
-      flushSync(() => measure.current()),
-    );
-    observer.observe(sheet);
-    const prose = sheet.querySelector(".prose");
-    if (prose) observer.observe(prose);
-    void document.fonts?.ready.then(() => measure.current());
-    return () => observer.disconnect();
-  }, []);
+  useProseMoves(root, () => measure.current());
 
   const run = async (
     command: () => ReturnType<typeof controller.deleteBeat>,
@@ -538,14 +554,16 @@ export function Beats({
   };
   /** The caret in an unwritten beat's own empty paragraph. */
   const typeIn = async (beat: Beat) => {
-    const after = placeOfBeat(controller.state.get(), beat.id);
+    const line = lineOf(
+      items.find(({ id }) => id === beat.id) ?? {
+        kind: "beat",
+        id: beat.id,
+        beat,
+      },
+    );
+    const after = line ?? placeOfBeat(controller.state.get(), beat.id);
     const at = editor.children.findIndex((block) => block.id === after);
-    const there = editor.children[at];
-    const blank =
-      there?.type === "p" &&
-      editor.api.string([at]) === "" &&
-      (editor.children.length === 1 ||
-        state.anchors[String(there.id)] === beat.id);
+    const blank = line !== null && at !== -1;
     const index = blank ? at : at + 1;
     if (!blank)
       editor.tf.insertNodes(
@@ -695,6 +713,8 @@ export function Beats({
     readonly top: number;
   } | null>(null);
   const dragging = useRef<(() => void) | null>(null);
+  /** Finds the place under the pointer again. */
+  const placing = useRef<(() => void) | null>(null);
   useEffect(() => () => dragging.current?.(), []);
   const startDrag =
     (beat: Beat) => (event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -723,7 +743,7 @@ export function Beats({
         // Before each header, and after the last beat's text.
         const places = [
           ...cards.map(({ at }) => at.top - 8),
-          Math.max(cards.at(-1)?.at.bottom ?? 0, end ?? 0),
+          Math.max(cards.at(-1)?.at.bottom ?? 0, (end ?? 0) - 10),
         ];
         let near = 0;
         places.forEach((at, i) => {
@@ -757,6 +777,7 @@ export function Beats({
         y = event.clientY;
         if (!moved && Math.abs(y - from) < 4) return;
         moved = true;
+        placing.current = place;
         place();
       };
       const stop = () => {
@@ -766,6 +787,7 @@ export function Beats({
         grip.removeEventListener("pointercancel", stop);
         document.removeEventListener("keydown", giveUp, true);
         dragging.current = null;
+        placing.current = null;
         setDrag(null);
       };
       const drop = (event: PointerEvent) => {
@@ -1281,6 +1303,17 @@ export function Beats({
     rules.push(
       `${[...hidden].map((id) => `.sheet > .prose > [data-block-id="${CSS.escape(id)}"][data-block-id]`).join()} { display: none }`,
     );
+  // Chrome gives an editor with nothing in sight the height of one line.
+  if (hidden.size > 0 && state.liveBlocks.every(({ id }) => hidden.has(id)))
+    rules.push(".sheet > .prose { line-height: 0 }");
+  const layout = rules.join("\n");
+  const heldRule = held.length > 0 ? heldText(`:is(${held.join()})`) : "";
+  // Once these are in force, for all else that lies over the text.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the rules are what move the paragraphs
+  useLayoutEffect(() => {
+    proseMoved(root.current?.closest(".sheet"));
+    placing.current?.();
+  }, [layout, heldRule]);
   const unwritten = readOnly ? [] : unwrittenBeats(state);
   const anyText = hasText(state.liveBlocks);
   const loaded = state.status === "ready";
@@ -1292,8 +1325,8 @@ export function Beats({
       data-active={active ?? undefined}
     >
       <style>
-        {`${rules.join("\n")}
-${held.length > 0 ? heldText(`:is(${held.join()})`) : ""}`}
+        {`${layout}
+${heldRule}`}
       </style>
       <div className="beats-head">
         {state.unreadable !== null && (
@@ -1566,8 +1599,25 @@ function BeatHere({
     if (place) onAdd(place.before, place.blocks);
     setAt(null);
   };
-  const now = useRef({ starts, start });
-  now.current = { starts, start };
+  /** Beside a paragraph, unless it is out of sight or gone. */
+  const placeOf = (block: string) => {
+    const element = anchor.current
+      ?.closest(".sheet")
+      ?.querySelector(`.prose > [data-block-id="${CSS.escape(block)}"]`);
+    if (!element || element.checkVisibility?.() === false) return null;
+    const base = anchor.current?.getBoundingClientRect().top ?? 0;
+    return {
+      block,
+      top: Math.round(element.getBoundingClientRect().top - base),
+    };
+  };
+  useProseMoves(anchor, () => {
+    if (!at) return;
+    const next = placeOf(at.block);
+    if (next?.top !== at.top) setAt(next);
+  });
+  const now = useRef({ starts, start, placeOf });
+  now.current = { starts, start, placeOf };
   useEffect(() => {
     const prose = anchor.current
       ?.closest(".sheet")
@@ -1581,15 +1631,7 @@ function BeatHere({
         element = element.parentElement;
       const block = element?.getAttribute("data-block-id");
       if (!element || !block || element.textContent?.trim() === "") return;
-      const base = anchor.current?.getBoundingClientRect().top ?? 0;
-      setAt(
-        now.current.starts(block)
-          ? null
-          : {
-              block,
-              top: Math.round(element.getBoundingClientRect().top - base),
-            },
-      );
+      setAt(now.current.starts(block) ? null : now.current.placeOf(block));
     };
     const typing = () => setAt(null);
     prose.addEventListener("pointerover", over);

@@ -25,6 +25,7 @@ import type { DocumentSession } from "~/workspace/document-session";
 import { targetOfTab } from "./co-author";
 import { useStoryNow } from "./co-author-parts";
 import { useServices, useStore } from "./hooks";
+import { useProseMoves } from "./prose-moves";
 import { updateWriting, writingSlot } from "./writing-work";
 
 /**
@@ -211,14 +212,7 @@ export function SelectionToolbar({
   useLayoutEffect(() => {
     if (drawn) measure.current();
   }, [drawn]);
-  // A resized sheet (a window, a split, a divider) rewraps the prose.
-  useEffect(() => {
-    const sheet = anchorRef.current?.parentElement;
-    if (!sheet || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => measure.current());
-    observer.observe(sheet);
-    return () => observer.disconnect();
-  }, []);
+  useProseMoves(anchorRef, () => measure.current());
 
   const open = (tool: string, act?: string) => {
     setTaken(passage);

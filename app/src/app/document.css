@@ -263,6 +263,8 @@ textarea.title-field:focus-visible {
 .prose {
   grid-column: 2;
   grid-row: 2;
+  /* It ends where its text does, however tall the notes beside it are. */
+  align-self: start;
   font: 400 var(--text-prose) / 1.7 var(--font-prose);
   color: var(--ink);
   white-space: pre-wrap;

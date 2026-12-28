@@ -470,6 +470,237 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
   return problems;
 }
 
+/**
+ * What is wrong with where everything placed by measuring the prose stands:
+ * over words or over one another, or away from the paragraph it is about.
+ */
+const IN_PLACE = `(() => {
+  const wrong = [];
+  const box = (e) => e.getBoundingClientRect();
+  const over = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  // A speaker's cue reaches 3px into the leading of the line it is for.
+  const around = (e) => { const { left, right, top, bottom } = box(e); return { left, right, top, bottom: bottom - (e.matches(".cue") ? 3 : 0) }; };
+  const shown = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && box(e).width > 1;
+  const all = (q) => [...document.querySelectorAll(q)].filter(shown);
+  const px = (n) => Math.round(n);
+  if (document.documentElement.scrollWidth > innerWidth) wrong.push("the window scrolls sideways");
+  const prose = document.querySelector(".prose");
+  const words = [...prose.querySelectorAll("[data-slate-string]")].filter((s) => s.checkVisibility()).flatMap((s) => [...s.getClientRects()].map((at) => ({ e: s, at, name: "words: " + s.textContent.slice(0, 24) })));
+  const parts = all(".beat, .beat-ghost, .beats-add, .beats-drop, .beat-here, .gloss-note[data-visible=true], .agent-mark-label, .prose .cue, .ai-segment-foot, .inline-generate[data-visible=true], .what-next").map((e) => ({ e, at: around(e), name: e.className + " " + (e.getAttribute("aria-label") ?? e.textContent).slice(0, 24) }));
+  for (const part of parts) {
+// A long AI text's foot is stuck to the window's edge, over its own words.
+    const stuck = part.e.matches(".ai-segment-foot") && part.at.bottom < box(part.e.parentElement).bottom - 1;
+    for (const line of words) if (!(stuck && part.e.parentElement.contains(line.e)) && over(part.at, line.at)) wrong.push(part.name + " is over " + line.name);
+    for (const other of parts)
+      if (part !== other && !part.e.contains(other.e) && !other.e.contains(part.e) && parts.indexOf(part) < parts.indexOf(other) && over(part.at, other.at)) wrong.push(part.name + " is over " + other.name);
+  }
+  const blocks = [...prose.children].filter((b) => b.checkVisibility());
+  // Between the text it follows and its own, with nothing in between.
+  for (const beat of all(".beat")) {
+    const { top, bottom } = box(beat);
+    const next = [...blocks, ...all(".beat, .beat-ghost").filter((e) => e !== beat)].map(box).filter((b) => b.bottom > bottom + 1).sort((a, b) => a.top - b.top)[0];
+    if (next && (next.top < bottom - 1 || next.top > bottom + 40)) wrong.push(beat.ariaLabel + " is " + px(next.top - bottom) + "px above what follows it");
+  }
+  const marked = prose.querySelector('[data-block-id="p-ardelia"]');
+  const marks = [...document.querySelectorAll(".agent-mark")];
+  const markable = document.querySelector(".agent-marks-anchor").checkVisibility();
+  if (markable && marks.length !== (marked.checkVisibility() ? 1 : 0)) wrong.push(marks.length + " marks for a paragraph that is " + (marked.checkVisibility() ? "shown" : "hidden"));
+  for (const mark of marks) if (markable && marked.checkVisibility() && Math.abs(box(mark).top - box(marked).top) > 1.5) wrong.push("the mark is " + px(box(mark).top - box(marked).top) + "px from its paragraph");
+  const add = all(".beats-add")[0];
+  const end = Math.max(...[...blocks, ...all(".beat, .beat-ghost")].map((e) => box(e).bottom));
+  if (add && (box(add).top < end - 1 || box(add).top > end + 40)) wrong.push("+ Add a beat is " + px(box(add).top - end) + "px from the end");
+  // In the column beside it, a note is level with its words or right under the note before.
+  const column = document.querySelector(".gloss-column");
+  if (getComputedStyle(column).position === "relative") {
+    let last = -Infinity;
+    for (const note of all(".gloss-note[data-visible=true]").sort((a, b) => box(a).top - box(b).top)) {
+      const key = note.querySelector(".gloss-key, .gloss-letter")?.textContent.trim();
+      const at = [...prose.querySelectorAll("[data-anchor]")].filter((a) => a.dataset.anchor === note.dataset.note).at(-1);
+      if (at) { const line = [...at.getClientRects()].at(-1); const { top } = box(note); if (Math.abs(top - line.top) > 2 && Math.abs(top - last) > 24) wrong.push("the note " + (key ?? "") + " is " + px(top - line.top) + "px from its words"); }
+      last = box(note).bottom;
+    }
+  }
+  return [...new Set(wrong)];
+})()`;
+
+/** The demo's scene with notes, speakers and a co-author's paragraph. */
+async function layoutAt(origin: string, width: number): Promise<string[]> {
+  const chrome = await openChrome(
+    `${origin}/?demo&layers=all&agent#/doc/scene-4-2`,
+    "1400,900",
+  );
+  const { page } = chrome;
+  const touch = isTouched(width);
+  const problems: string[] = [];
+  let shots = 0;
+  const tap = async (element: string) => {
+    await page.until(`!!(${element})`, element);
+    await page.evaluate(`(${element}).scrollIntoView({ block: "center" })`);
+    await sleep(60);
+    await press(page, element, touch);
+  };
+  const check = async (after: string) => {
+    // Twice: at once, when a frame has passed, and when all has settled.
+    for (const wait of [40, 350]) {
+      await sleep(wait);
+      for (const what of (await page.evaluate(IN_PLACE)) as string[])
+        problems.push(`${width}px, ${after}, after ${wait} ms: ${what}`);
+    }
+    await saveShot(
+      page,
+      folder,
+      `layout-${width}-${String(++shots).padStart(2, "0")}-${after.replaceAll(" ", "-")}`,
+    );
+  };
+  const [A, B, C, , E, F] = [
+    "Ardelia touches the sealed door.",
+    "The door knows her, and Kesh says so.",
+    "Below them, the tide turns.",
+    "Kesh lifts the lamp to see her hand.",
+    "She lies to him about what it means.",
+    "From inside, something knocks.",
+  ] as const;
+  const focusOn = (name: string) =>
+    page.evaluate(`(${card(name)}).querySelector(".beat-name").focus()`);
+  const leave = () => page.evaluate("document.activeElement.blur()");
+  const undo = () => key(page, "z", { modifiers: CTRL });
+  const caretBlock = `[...${PROSE}.children].find((b) => b.contains(getSelection().focusNode))`;
+  /** Presses an unwritten beat's line: the caret is seen there, and stays. */
+  const startWriting = async (name: string, where: string) => {
+    await tap(
+      `document.querySelector('[data-ghost="' + (${card(name)}).dataset.beat + '"]')`,
+    );
+    await sleep(300);
+    const seen = (await page.evaluate(`(() => {
+      const line = (${caretBlock}).getBoundingClientRect();
+      const beat = (${card(name)}).getBoundingClientRect();
+      const ghost = document.querySelector('[data-ghost="' + (${card(name)}).dataset.beat + '"]').getBoundingClientRect();
+      return { under: line.top - beat.bottom, ghost: line.top - ghost.top, top: line.top - ${PROSE}.getBoundingClientRect().top };
+    })()`)) as { under: number; ghost: number; top: number };
+    if (seen.under < -1 || seen.under > 40)
+      problems.push(
+        `${width}px, writing the ${where} beat: the caret is ${Math.round(seen.under)}px under its header`,
+      );
+    if (Math.abs(seen.ghost) > 1.5)
+      problems.push(
+        `${width}px, writing the ${where} beat: the caret is ${Math.round(seen.ghost)}px from the line that was pressed`,
+      );
+    await check(`the caret in the ${where} beat`);
+    await page.send("Input.insertText", { text: "A" });
+    await sleep(200);
+    // In the text: with one beat left to write, "Draft 2 unwritten beats"
+    // goes, and the whole page moves up by its line.
+    const top = (await page.evaluate(
+      `(${caretBlock}).getBoundingClientRect().top - ${PROSE}.getBoundingClientRect().top`,
+    )) as number;
+    if (Math.abs(top - seen.top) > 1.5)
+      problems.push(
+        `${width}px, writing the ${where} beat: the first letter moved the line ${Math.round(top - seen.top)}px`,
+      );
+    await check(`a letter in the ${where} beat`);
+    for (let i = 0; i < 3; i++) await undo();
+    await leave();
+    await check(`undoing the ${where} beat`);
+  };
+  try {
+    await setWidth(page, width);
+    await page.until(
+      `!!${PROSE} && document.fonts.status === "loaded" && document.querySelectorAll(".beat").length === 6 && document.querySelectorAll(".agent-mark").length === 1`,
+      "the scene and its mark",
+    );
+    await check("opened");
+    await tap(labelled(`Hide the text of ${A}`));
+    await check("folding above the mark");
+    await tap(labelled(`Hide the text of ${B}`));
+    await check("folding the marked paragraph");
+    await tap(labelled(`Show the text of ${A}`));
+    await tap(labelled(`Show the text of ${B}`));
+    await check("unfolding");
+    await focusOn(A);
+    await check("a header open");
+    // One closes as another opens, which can leave the page as tall.
+    await focusOn(C);
+    await check("another header open");
+    await page.send("Input.insertText", {
+      text: " And it goes on turning, under the gate and the stair and the lamps, until nobody on the quay can say how long the water has been going out or what it means to take along with it when it does.",
+    });
+    await check("a header of several lines");
+    await key(page, "Escape");
+    await check("the header as it was");
+    await tap(
+      `document.querySelector('[data-block-id="p-lamps"] [data-slate-string]')`,
+    );
+    await page.send("Input.insertText", {
+      text: " and the long street down to the water stood dark from one end to the other, with every shutter closed and nobody left awake to ask her where she was going",
+    });
+    await check("typing a line more");
+    await sleep(900);
+    await check("the caret at rest");
+    await undo();
+    await leave();
+    for (const other of touch ? [700, 450, width] : [1500, 1000, width]) {
+      await setWidth(page, other);
+      await check(`${other} wide`);
+    }
+    await tap(called("Co-author"));
+    await page.until(`!!document.querySelector(".co-author")`, "the co-author");
+    await check("the co-author open");
+    await tap(`document.querySelector(".co-author-hide")`);
+    await check("the co-author closed");
+    const notes = async (layer: string, what: string) => {
+      await tap(
+        `[...document.querySelectorAll("button")].find((b) => b.offsetWidth > 0 && b.textContent.startsWith("Layers"))`,
+      );
+      await tap(`document.querySelector(${JSON.stringify(layer)})`);
+      await key(page, "Escape");
+      await check(what);
+    };
+    await notes(".layers-foot button", "notes off");
+    await notes(".layers-popover [data-layer=time]", "notes on");
+    for (const name of ["Beats", "Text", "Both"]) {
+      await tap(called(name));
+      await check(name);
+      if (name !== "Beats") continue;
+      await tap(labelled(`Show the text of ${B}`));
+      await check("a card open");
+    }
+    await startWriting(F, "last");
+    await page.evaluate(`(${card(B)}).scrollIntoView({ block: "center" })`);
+    await drag(
+      page,
+      labelled(`Move ${B}`),
+      (await page.evaluate(
+        `(${card(C)}).getBoundingClientRect().top + 200`,
+      )) as number,
+      touch,
+      async () => {
+        await check("dragging");
+        await key(page, "Escape");
+      },
+    );
+    for (const [name, times] of [
+      [E, 4],
+      [F, 2],
+    ] as const) {
+      await focusOn(name);
+      for (let i = 0; i < times; i++) {
+        await key(page, "ArrowUp", { modifiers: ALT });
+        await sleep(250);
+      }
+    }
+    await leave();
+    await check("moved");
+    await startWriting(E, "first");
+    await startWriting(F, "middle");
+  } catch (cause) {
+    problems.push(`${width}px, layout: ${String(cause)}`);
+    await saveShot(page, folder, `layout-${width}-failed`);
+  } finally {
+    await chrome.close();
+  }
+  return problems;
+}
+
 /** Opening and typing in a long scene, the middle of three runs. */
 async function measureAt(origin: string, width: number) {
   const { page, reload, close } = await openWorld(origin, width);
@@ -503,7 +734,12 @@ try {
   else
     problems.push(
       ...(
-        await Promise.all([3840, 875].map((width) => tryAt(origin, width)))
+        await Promise.all(
+          [3840, 875].flatMap((width) => [
+            tryAt(origin, width),
+            layoutAt(origin, width),
+          ]),
+        )
       ).flat(),
     );
 } finally {

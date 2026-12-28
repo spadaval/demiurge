@@ -484,6 +484,38 @@ const SHOTS: readonly Shot[] = [
     act: `for (let i = 0; i < 40 && !document.querySelector(".beat"); i++) await wait(50); ${press("Hide the text of The door knows her, and Kesh says so.")} document.activeElement.blur(); await wait(300);`,
   },
   {
+    // "+ Add a beat", between the last beat and the notes under the text.
+    name: "beats-end",
+    at: BEATS,
+    query: "&layers=all",
+    act: `${until('document.querySelector(".beats-add")', "the end")} document.querySelector(".beats-add").scrollIntoView({ block: "center" }); await wait(300);`,
+  },
+  {
+    // The caret in the empty line of a beat that isn't written yet.
+    name: "beat-start",
+    at: BEATS,
+    act: `${until('document.querySelector(".beat-ghost")', "an unwritten beat")} ${press("Not written yet. Type here, or draft it.")} await wait(400);`,
+  },
+  // A paragraph the co-author wrote, and what folding does to its mark.
+  {
+    name: "beat-mark",
+    at: BEATS,
+    query: "&agent",
+    act: `${until('document.querySelector(".agent-mark")', "the mark")} await wait(300);`,
+  },
+  {
+    name: "beat-mark-above-folded",
+    at: BEATS,
+    query: "&agent",
+    act: `${until('document.querySelector(".agent-mark")', "the mark")} ${press("Hide the text of Ardelia touches the sealed door.")} document.activeElement.blur(); await wait(300);`,
+  },
+  {
+    name: "beat-mark-folded",
+    at: BEATS,
+    query: "&agent",
+    act: `${until('document.querySelector(".agent-mark")', "the mark")} ${press("Hide the text of The door knows her, and Kesh says so.")} document.activeElement.blur(); await wait(300);`,
+  },
+  {
     // A beat with several links, each with its way to unlink.
     name: "beat-links",
     at: BEATS,

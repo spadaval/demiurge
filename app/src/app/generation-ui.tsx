@@ -30,6 +30,7 @@ import { OnPageFrame } from "./page-frame";
 import { getPassagesController } from "./passages-controller";
 import { branchOfSegment } from "./passages-model";
 import { backToProse } from "./prose-focus";
+import { useProseMoves } from "./prose-moves";
 
 /**
  * What the writer can do to generate in a document, and why not, if they
@@ -164,13 +165,7 @@ export function InlineGenerate({
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: these are what move the block
   useLayoutEffect(() => measure.current(), [index, version, rested]);
-  useEffect(() => {
-    const sheet = anchorRef.current?.parentElement;
-    if (!sheet) return;
-    const observer = new ResizeObserver(() => measure.current());
-    observer.observe(sheet);
-    return () => observer.disconnect();
-  }, []);
+  useProseMoves(anchorRef, () => measure.current());
 
   // Whether focus is in this sheet's prose.
   useEffect(() => {
