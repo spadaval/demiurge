@@ -56,6 +56,7 @@ Dropped by mcp:launch:082053e945cb760035cddc90ec128ed8eeb2aee0a3c8191b2808ba5588
 ## Finding 3: Useful: `afterPress` does not settle on `pointercancel`, leaving the old header stuck open and leaking a `pointerup` listener
 
 Recommendation: defer
+Dropped by mcp:launch:082053e945cb760035cddc90ec128ed8eeb2aee0a3c8191b2808ba558886520f: Fixed in the item's round 2: afterPress settles on pointercancel, with a test.
 
 In `app/src/app/beats.tsx:944-946`, when `press.down` is true, `afterPress` attaches `document.addEventListener("pointerup", ended, { once: true })` and does not listen for `pointercancel`. If a press blurs the open header and ends with `pointercancel` (for example, an interrupted pointer or HTML5 drag-start), the previous beat stays open (`data-on`) with unsaved edits uncommitted while `document.activeElement` is already in another beat, and the orphaned `pointerup` listener fires on the next unrelated click. Ordinary touch scrolling and 700ms long presses worked in Chrome because touch does not blur on `touchStart`, so this is rarer and can be deferred (or cleaned up with Finding 1).
 
