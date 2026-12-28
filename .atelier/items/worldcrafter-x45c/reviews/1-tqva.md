@@ -49,6 +49,7 @@ Flush the header close and scroll compensation before `click` opens the menu (or
 ## Finding 2: Useful: Clicking another beat's fold arrow while an earlier header is open still misses the button
 
 Recommendation: defer
+Dropped by mcp:launch:082053e945cb760035cddc90ec128ed8eeb2aee0a3c8191b2808ba558886520f: Fixed in the item's round 2: another beat's fold arrow works while a header is open (after-press.ts).
 
 `beats.tsx:911` excludes `.beat-lead` (`!target.closest(".beat-lead")`) from `afterPress`, so pressing Beat 2's fold arrow (`.beat-fold`) while Beat 1's header is open sets `press.line = null` and collapses Beat 1 immediately on `pointerdown`. Unlike `.beat-grip`, `.beat-fold` does not call `preventDefault()` on `pointerdown`, so Beat 2 jumps up (`62px` on 4K, `91px` on Fold) before `pointerup` and the click misses (`bFolded: false` in headless Chrome on both `3840x2160` and `875x915`). Marked deferred because this was already true on `origin/master` before this change, though excluding only `.beat-grip` instead of `.beat-lead` would fix it alongside Finding 1.
 
