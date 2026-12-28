@@ -156,3 +156,4 @@ Results, on the merged code:
 ### Responses
 
 - 1-b18s.1: fixed in 498375b3044425caf575c658a15fb3df4bb08f3d
+- 1-b18s.2: fixed in c529a895277aa78e7583ec459f09041665ea5661
