@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-2qic
 title: Run assembled end-to-end verification and fresh usability walkthrough for worldcrafter-whvh
-status: open
+status: building
 mission: worldcrafter-whvh
 labels: []
 priority: high
@@ -11,7 +11,8 @@ blocked_by:
 - worldcrafter-0tvf
 - worldcrafter-oblq
 - worldcrafter-x45c
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A9f18731b-e768-4fb7-8ee0-8c292d6974da%3Adelegate-task%3A2d996502-3cf5-48d6-875a-c95e6adcbcae
 ready: null
 trivial: null
 caused_by: null
