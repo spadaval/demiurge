@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-cys8
 title: Move the Atelier policy from config.toml to atelier.ts, so the next atelier can read it
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
