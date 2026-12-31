@@ -7,7 +7,7 @@
 
 Work is tracked with Atelier, in `.atelier/`: missions in
 `missions/<id>/mission.md`, items in `items/<id>/item.md` with their
-reviews beside them, and the rules in `config.toml`.
+reviews beside them. The project's policy is `atelier.ts` at the root.
 
 - Run `atelier status` first; Claude Code and Codex run it at session start
   through `.claude/settings.json` and `.codex/hooks.json`. It says what you
