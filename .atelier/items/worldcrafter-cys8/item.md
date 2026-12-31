@@ -10,6 +10,7 @@ priority: medium
 blocked_by: []
 implementers:
 - thread:delegated-task:command%3Amcp%3Af35d4c81-c9aa-47c6-9e68-cf63780045b0%3Adelegate-task%3A50592cc3-1b6a-47fb-a08d-bf6c89406820
+- thread:delegated-task:command%3Amcp%3A9a608d33-fc40-494b-a503-a32a4760df64%3Adelegate-task%3A0fd8e73f-fb15-4012-bfc6-f6a5cb6e7a5c
 ready: null
 trivial: null
 caused_by: null
