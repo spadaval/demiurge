@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-y9tn
 title: Reset the test viewport after anchored-talk so find-dialog passes in any file order
-status: open
+status: done
 mission: null
 labels: []
 priority: low
@@ -26,3 +26,7 @@ The failing tests depend on the window's width, so something `anchored-talk` lea
 - [ ] The pair passes in that order, and the cause is fixed where the state leaks, not worked around in `find-dialog`.
 
 ## Scope
+
+## Report
+
+Fixed by worldcrafter-olyz, merged as 886469ab. anchored-talk.app.test.tsx assigned window.innerWidth, which broke happy-dom's setViewport for every later file; it now calls setViewport and puts the width back. The pair in the item's order still fails three find-dialog tests on a51327b1 and on 3d88bba1, the merge before, and passes on 886469ab. On today's master it passes in both orders (72 pass).
