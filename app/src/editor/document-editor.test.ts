@@ -712,6 +712,59 @@ describe("Backspace and Delete between a placeholder and writing", () => {
     }
   });
 
+  test("any other empty block goes too, and the hint stays", () => {
+    const segment = (...children: Value) => ({
+      type: "ai_segment",
+      id: "s",
+      status: "ready",
+      children,
+    });
+    const full = segment(p("more", "q"));
+    for (const [block, left] of [
+      [{ type: "h2", id: "p", children: [{ text: "" }] }, []],
+      [{ type: "blockquote", id: "p", children: [{ text: "" }] }, []],
+      [li("", "p"), []],
+      [segment(p("", "p")), []],
+      [segment(p("more", "q"), p("", "p")), [full]],
+    ] as [Value[number], Value][])
+      for (const unit of ["character", "word"] as const)
+        for (const key of ["Backspace", "Delete"] as const) {
+          const editor = createDocumentEditor(structuredClone([block, cue]));
+          const edge =
+            key === "Backspace" ? editor.api.start([1]) : editor.api.end([0]);
+          if (!edge) throw new Error("no edge");
+          editor.tf.select(edge);
+          press(editor, key, unit);
+          expect(content(editor)).toEqual([...left, cue] as ContentDocument);
+          // The caret is in the hint, so the next key replaces it.
+          if (key === "Backspace") {
+            type(editor, "On");
+            expect(content(editor)).toEqual([
+              ...left,
+              p("On", "h"),
+            ] as ContentDocument);
+          }
+        }
+  });
+
+  test("an empty block after a hint goes too, with the caret in the hint", () => {
+    for (const block of [
+      { type: "blockquote", id: "p", children: [{ text: "" }] },
+      li("", "p"),
+      {
+        type: "ai_segment",
+        id: "s",
+        status: "ready",
+        children: [p("", "p")],
+      },
+    ]) {
+      const editor = open([cue, block], [0, 0], 7);
+      press(editor, "Delete");
+      expect(content(editor)).toEqual([cue] as ContentDocument);
+      expect(editor.selection).toEqual(at([0, 0], 7));
+    }
+  });
+
   test("deleting inside a hint edits it, and paragraphs still join", () => {
     const inside = open([cue, old], [0, 0], 7);
     press(inside, "Backspace");

@@ -79,8 +79,8 @@ export const PlaceholderPlugin = createPlatePlugin({
       },
       // Slate ends every deletion that crosses blocks by joining them here.
       mergeNodes(options) {
-        const hint = hintJoinedToWriting(editor, options?.at);
-        if (hint) editor.tf.removeNodes({ at: hint });
+        const removed = removedInsteadOfJoined(editor, options?.at);
+        if (removed) editor.tf.removeNodes({ at: removed });
         else mergeNodes(options);
       },
     },
@@ -88,11 +88,13 @@ export const PlaceholderPlugin = createPlatePlugin({
 );
 
 /**
- * The placeholder that joining the block at `at` to the one before it would
- * mix with writing, whichever of the two it is. None when the other block is
- * empty: the join then only drops that block, and the hint stays.
+ * What goes when the block at `at` would be joined to the one before it and
+ * one of the two is a placeholder: the hint if the other holds writing, or
+ * else the empty block. Plate drops only some empty blocks by itself, and
+ * would put the hint's words in a quote or a list item. None when the join
+ * mixes no hint with anything else.
  */
-function hintJoinedToWriting(
+function removedInsteadOfJoined(
   editor: SlateEditor,
   at: unknown,
 ): Path | undefined {
@@ -105,7 +107,14 @@ function hintJoinedToWriting(
   const isHint = ([node]: NodeEntry) => node.type === "placeholder";
   if (isHint(block) === isHint(previous)) return;
   const [hint, other] = isHint(block) ? [block, previous] : [previous, block];
-  return NodeApi.string(other[0]) === "" ? undefined : hint[1];
+  // Plate has its own rules for a horizontal rule.
+  if (ElementApi.isElement(other[0]) && editor.api.isVoid(other[0])) return;
+  if (NodeApi.string(other[0]) !== "") return hint[1];
+  // AI text left with no block would be given a new empty one.
+  const parent = editor.api.parent(other[1]);
+  return parent && parent[1].length > 0 && parent[0].children.length === 1
+    ? parent[1]
+    : other[1];
 }
 
 /**
