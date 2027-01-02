@@ -17,6 +17,8 @@ import {
   createSlatePlugin,
   ElementApi,
   NodeApi,
+  type NodeEntry,
+  type Path,
   PathApi,
   PointApi,
   RangeApi,
@@ -53,13 +55,14 @@ export const AiSegmentPlugin = createPlatePlugin({
  * the block becomes an empty paragraph (keeping its ID) and the input lands
  * there. A selection across blocks replaces the hint at either end of it the
  * same way, also when it is deleted before the input comes, as an input
- * method does.
+ * method does. A Backspace or Delete that would join a hint to writing
+ * removes the hint and leaves the writing as it is.
  */
 export const PlaceholderPlugin = createPlatePlugin({
   key: "placeholder",
   node: { isElement: true, component: PlaceholderElement },
 }).overrideEditor(
-  ({ editor, tf: { insertText, insertData, deleteFragment } }) => ({
+  ({ editor, tf: { insertText, insertData, deleteFragment, mergeNodes } }) => ({
     transforms: {
       insertText(text, options) {
         if (!options?.at) replacePlaceholders(editor);
@@ -74,9 +77,45 @@ export const PlaceholderPlugin = createPlatePlugin({
         if (editor.api.isAt({ blocks: true })) replacePlaceholders(editor);
         deleteFragment(options);
       },
+      // Slate ends every deletion that crosses blocks by joining them here.
+      mergeNodes(options) {
+        const removed = removedInsteadOfJoined(editor, options?.at);
+        if (removed) editor.tf.removeNodes({ at: removed });
+        else mergeNodes(options);
+      },
     },
   }),
 );
+
+/**
+ * What goes when the block at `at` would be joined to the one before it and
+ * one of the two is a placeholder: the hint if the other holds writing, or
+ * else the empty block. Plate drops only some empty blocks by itself, and
+ * would put the hint's words in a quote or a list item. None when the join
+ * mixes no hint with anything else.
+ */
+function removedInsteadOfJoined(
+  editor: SlateEditor,
+  at: unknown,
+): Path | undefined {
+  if (!PointApi.isPoint(at)) return;
+  const match = (node: unknown) =>
+    ElementApi.isElement(node) && editor.api.isBlock(node);
+  const block = editor.api.above({ at, match });
+  const previous = editor.api.previous({ at, match, mode: "lowest" });
+  if (!block || !previous) return;
+  const isHint = ([node]: NodeEntry) => node.type === "placeholder";
+  if (isHint(block) === isHint(previous)) return;
+  const [hint, other] = isHint(block) ? [block, previous] : [previous, block];
+  // Plate has its own rules for a horizontal rule.
+  if (ElementApi.isElement(other[0]) && editor.api.isVoid(other[0])) return;
+  if (NodeApi.string(other[0]) !== "") return hint[1];
+  // AI text left with no block would be given a new empty one.
+  const parent = editor.api.parent(other[1]);
+  return parent && parent[1].length > 0 && parent[0].children.length === 1
+    ? parent[1]
+    : other[1];
+}
 
 /**
  * Makes the placeholder at each end of the selection an empty paragraph.
