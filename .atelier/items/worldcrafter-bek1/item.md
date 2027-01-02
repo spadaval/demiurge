@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-bek1
 title: Keep a paragraph joined to a placeholder with Backspace or Delete from being wiped by the next key
-status: open
+status: building
 mission: null
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- mcp:b54e20f7-5747-41cc-bfc2-309fe2180f42
 ready: null
 trivial: null
 caused_by: null
