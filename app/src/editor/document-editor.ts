@@ -17,6 +17,8 @@ import {
   createSlatePlugin,
   ElementApi,
   NodeApi,
+  type NodeEntry,
+  type Path,
   PathApi,
   PointApi,
   RangeApi,
@@ -53,13 +55,14 @@ export const AiSegmentPlugin = createPlatePlugin({
  * the block becomes an empty paragraph (keeping its ID) and the input lands
  * there. A selection across blocks replaces the hint at either end of it the
  * same way, also when it is deleted before the input comes, as an input
- * method does.
+ * method does. A Backspace or Delete that would join a hint to writing
+ * removes the hint and leaves the writing as it is.
  */
 export const PlaceholderPlugin = createPlatePlugin({
   key: "placeholder",
   node: { isElement: true, component: PlaceholderElement },
 }).overrideEditor(
-  ({ editor, tf: { insertText, insertData, deleteFragment } }) => ({
+  ({ editor, tf: { insertText, insertData, deleteFragment, mergeNodes } }) => ({
     transforms: {
       insertText(text, options) {
         if (!options?.at) replacePlaceholders(editor);
@@ -74,9 +77,36 @@ export const PlaceholderPlugin = createPlatePlugin({
         if (editor.api.isAt({ blocks: true })) replacePlaceholders(editor);
         deleteFragment(options);
       },
+      // Slate ends every deletion that crosses blocks by joining them here.
+      mergeNodes(options) {
+        const hint = hintJoinedToWriting(editor, options?.at);
+        if (hint) editor.tf.removeNodes({ at: hint });
+        else mergeNodes(options);
+      },
     },
   }),
 );
+
+/**
+ * The placeholder that joining the block at `at` to the one before it would
+ * mix with writing, whichever of the two it is. None when the other block is
+ * empty: the join then only drops that block, and the hint stays.
+ */
+function hintJoinedToWriting(
+  editor: SlateEditor,
+  at: unknown,
+): Path | undefined {
+  if (!PointApi.isPoint(at)) return;
+  const match = (node: unknown) =>
+    ElementApi.isElement(node) && editor.api.isBlock(node);
+  const block = editor.api.above({ at, match });
+  const previous = editor.api.previous({ at, match, mode: "lowest" });
+  if (!block || !previous) return;
+  const isHint = ([node]: NodeEntry) => node.type === "placeholder";
+  if (isHint(block) === isHint(previous)) return;
+  const [hint, other] = isHint(block) ? [block, previous] : [previous, block];
+  return NodeApi.string(other[0]) === "" ? undefined : hint[1];
+}
 
 /**
  * Makes the placeholder at each end of the selection an empty paragraph.

@@ -593,6 +593,143 @@ describe("a selection that spans a placeholder", () => {
   });
 });
 
+describe("Backspace and Delete between a placeholder and writing", () => {
+  const hint = (text: string, id: string) => ({
+    type: "placeholder",
+    id,
+    children: [{ text }],
+  });
+  const at = (path: number[], offset: number) => ({
+    anchor: { path, offset },
+    focus: { path, offset },
+  });
+  const open = (value: Value, path: number[], offset: number) => {
+    const editor = createDocumentEditor(structuredClone(value));
+    editor.tf.select(at(path, offset));
+    return editor;
+  };
+  const press = (
+    editor: DocumentEditor,
+    key: "Backspace" | "Delete",
+    unit: "character" | "word" | "line" = "character",
+  ) =>
+    key === "Backspace"
+      ? editor.tf.deleteBackward(unit)
+      : editor.tf.deleteForward(unit);
+
+  const old = p("old words", "p");
+  const cue = hint("the cue", "h");
+  // The block, offset and key that join the two, and the caret after.
+  const EDGES = [
+    ["Backspace", "the writing after a hint", [cue, old], [1, 0], 0, 0],
+    ["Delete", "a hint before writing", [cue, old], [0, 0], 7, 0],
+    ["Backspace", "a hint after writing", [old, cue], [1, 0], 0, 9],
+    ["Delete", "the writing before a hint", [old, cue], [0, 0], 9, 9],
+  ] as const;
+
+  // Backspace by line needs the page (delete-line.app.test.tsx).
+  for (const [key, where, blocks, path, offset, caret] of EDGES)
+    for (const unit of key === "Delete"
+      ? (["character", "word", "line"] as const)
+      : (["character", "word"] as const))
+      test(`${key} by ${unit} in ${where} keeps the writing alone`, async () => {
+        const value: Value = structuredClone([...blocks]);
+        const editor = open(value, [...path], offset);
+        await Promise.resolve();
+        press(editor, key, unit);
+        expect(content(editor)).toEqual([old] as ContentDocument);
+        expect(editor.selection).toEqual(at([0, 0], caret));
+
+        await Promise.resolve();
+        type(editor, "On");
+        const typed = `${"old words".slice(0, caret)}On${"old words".slice(caret)}`;
+        expect(content(editor)).toEqual([p(typed, "p")] as ContentDocument);
+        expect(editor.selection).toEqual(at([0, 0], caret + 2));
+
+        while (editor.history.undos.length > 0) editor.tf.undo();
+        expect(content(editor)).toEqual(value as ContentDocument);
+        while (editor.history.redos.length > 0) editor.tf.redo();
+        expect(content(editor)).toEqual([p(typed, "p")] as ContentDocument);
+      });
+
+  test("one undo brings the hint back", async () => {
+    const editor = open([cue, old], [1, 0], 0);
+    await Promise.resolve();
+    press(editor, "Backspace");
+    editor.tf.undo();
+    expect(content(editor)).toEqual([cue, old] as ContentDocument);
+    expect(editor.selection).toEqual(at([1, 0], 0));
+  });
+
+  test("headings, quotes, list items, marked text and AI text stay whole", () => {
+    const blocks: Value = [
+      { type: "h2", id: "p", children: [{ text: "old" }] },
+      { type: "blockquote", id: "p", children: [{ text: "old" }] },
+      li("old", "p"),
+      {
+        type: "p",
+        id: "p",
+        children: [{ text: "o" }, { text: "ld", bold: true }],
+      },
+      {
+        type: "ai_segment",
+        id: "s",
+        status: "ready",
+        children: [p("old", "p"), p("more", "q")],
+      },
+    ];
+    for (const block of blocks) {
+      const before = createDocumentEditor([structuredClone(block), cue]);
+      before.tf.select(at([1, 0], 0));
+      press(before, "Backspace");
+      expect(content(before)).toEqual([block] as ContentDocument);
+      const after = open([cue, block], [0, 0], 7);
+      press(after, "Delete");
+      expect(content(after)).toEqual([block] as ContentDocument);
+    }
+  });
+
+  test("an empty hint goes, and the writing keeps its block", () => {
+    const empty = hint("", "h");
+    const after = open([empty, old], [1, 0], 0);
+    press(after, "Backspace");
+    expect(content(after)).toEqual([old] as ContentDocument);
+    const before = open([old, empty], [0, 0], 9);
+    press(before, "Delete");
+    expect(content(before)).toEqual([old] as ContentDocument);
+  });
+
+  test("an empty paragraph goes, and the hint stays", () => {
+    for (const [key, value, path, offset] of [
+      ["Backspace", [cue, p("", "p")], [1, 0], 0],
+      ["Delete", [cue, p("", "p")], [0, 0], 7],
+      ["Backspace", [p("", "p"), cue], [1, 0], 0],
+      ["Delete", [p("", "p"), cue], [0, 0], 0],
+    ] as const) {
+      const editor = open(structuredClone([...value]), [...path], offset);
+      press(editor, key);
+      expect(content(editor)).toEqual([cue] as ContentDocument);
+    }
+  });
+
+  test("deleting inside a hint edits it, and paragraphs still join", () => {
+    const inside = open([cue, old], [0, 0], 7);
+    press(inside, "Backspace");
+    expect(content(inside)).toEqual([
+      hint("the cu", "h"),
+      old,
+    ] as ContentDocument);
+    press(inside, "Backspace", "word");
+    expect(content(inside)).toEqual([
+      hint("the ", "h"),
+      old,
+    ] as ContentDocument);
+    const paragraphs = open([p("one", "a"), p("two", "b")], [1, 0], 0);
+    press(paragraphs, "Backspace");
+    expect(content(paragraphs)).toEqual([p("onetwo", "a")] as ContentDocument);
+  });
+});
+
 test("a suspended editor takes selections but no writing until released", () => {
   const editor = createDocumentEditor([p("Kept", "a")]);
   editor.tf.select({ path: [0, 0], offset: 4 });

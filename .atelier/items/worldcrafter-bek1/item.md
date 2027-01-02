@@ -24,9 +24,23 @@ Reproduced at 6cb8ad6d with createDocumentEditor: a placeholder "cue" and a para
 
 ## Done when
 
-- [ ] No paragraph text is lost or put in a placeholder by Backspace or Delete at the edge between the two, in either order, by character, word or line, and the hint's words never enter the paragraph. Tests cover the text, caret and block types after the deletion and after the next key, and undo.
-- [ ] Deleting inside a placeholder, and between ordinary paragraphs, works as before.
+- [x] No paragraph text is lost or put in a placeholder by Backspace or Delete at the edge between the two, in either order, by character, word or line, and the hint's words never enter the paragraph. Tests cover the text, caret and block types after the deletion and after the next key, and undo.
+- [x] Deleting inside a placeholder, and between ordinary paragraphs, works as before.
 
 ## Scope
 
 Deletion from a caret next to a placeholder, in app/src/editor/. The stored format stays unchanged.
+
+## Report
+
+Backspace or Delete where a placeholder meets writing now removes the hint and leaves the writing as it was: same text, block type and ID, with the caret at the edge. The next key goes into the writing. One undo brings the hint back.
+
+Slate ends every deletion across blocks with `editor.tf.mergeNodes`, so `PlaceholderPlugin` in `app/src/editor/document-editor.ts` decides there. That covers both keys, every unit, and a deletion that starts away from the edge. When the neighbour is an empty block, Slate still drops that block and the hint stays, as before. Two placeholders also join as before.
+
+Evidence:
+
+- New tests in `document-editor.test.ts` cover text, caret, block type and ID after the deletion and after the next key, then undo and redo. They also cover headings, quotes, list items, marked text, AI text and empty blocks. 12 of them fail without the fix.
+- Backspace by line stops at the start of its block, so it joins nothing, before and after this change. Slate measures the line in the page, so `delete-line.app.test.tsx` shows it in a mounted editor.
+- In the built app in headless Chrome, real Backspace, Delete, Ctrl+Backspace and Ctrl+Delete presses at all four edges, in a scene and in the Scratchpad, kept the writing. Ctrl+Z brought the hint back. That script was a throwaway and is not in the change.
+
+Not checked: a phone's keyboard, and Cmd+Backspace on a Mac.
