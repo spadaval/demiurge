@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-bek1
 title: Keep a paragraph joined to a placeholder with Backspace or Delete from being wiped by the next key
-status: changes_requested
+status: in_review
 mission: null
 labels: []
 priority: high
