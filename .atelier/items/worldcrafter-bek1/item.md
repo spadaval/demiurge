@@ -44,3 +44,7 @@ Evidence:
 - In the built app in headless Chrome, real Backspace, Delete, Ctrl+Backspace and Ctrl+Delete presses at all four edges, in a scene and in the Scratchpad, kept the writing. Ctrl+Z brought the hint back. That script was a throwaway and is not in the change. It ran before the round 1 fix for empty blocks, which only the tests cover.
 
 Not checked: a phone's keyboard, and Cmd+Backspace on a Mac.
+
+### Responses
+
+- 1-irxp.1: fixed in 4066246733095dd0bbab0969635c80a89a4104ae
